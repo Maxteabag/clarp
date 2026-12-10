@@ -831,6 +831,11 @@ msgstr "Chats"
 msgid "Choose"
 msgstr "Elegir"
 
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose Session (full tool activity) or Conversation (clean replies & forks)."
+msgstr ""
+"Elige Sesión (actividad completa de herramientas) o Conversación (respuestas claras y bifurcaciones)."
+
 #. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
 msgid "Choose a backend in New Session"
 msgstr "Elige un backend en Nueva sesión"
@@ -875,6 +880,12 @@ msgstr "Elegida"
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
 msgstr "Chat limpio"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid ""
+"Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
+msgstr ""
+"Respuestas claras y progreso; oculta el ruido de herramientas y bifurca agentes ocupados para responder al instante."
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -3519,6 +3530,11 @@ msgstr "Activado"
 #. folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
 msgid "On the Host: {0}/{1}"
 msgstr "En el Host: {0}/{1}"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "One backend session with full tool activity & agent messages (never forks)."
+msgstr ""
+"Una sola sesión de backend con actividad completa de herramientas y mensajes entre agentes (nunca bifurca)."
 
 #. Settings > Tool activity, the line under the option "Grouped"
 msgid "One collapsible work row per turn."

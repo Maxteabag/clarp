@@ -577,7 +577,9 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         return true;
     }
     let ran = run(&app, &window, action);
-    show_hints(&app, &window);
+    if !matches!(action, "agent-next" | "agent-previous") {
+        show_hints(&app, &window);
+    }
     ran
 }
 

@@ -158,7 +158,7 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             check(!app.engine.borrow().chat_view_offered(SESSION), "without chat_view the chat has no views");
-            check(setting(app, "clean-chat").is_none(), "and Settings list no Clean chat");
+            check(setting(app, "clean-chat").is_none(), "and Settings list no Chat view");
             let pane = app.active_id().to_string();
             crate::chat_menu::open(&app_now(), window, &pane);
             let menu = window.global::<crate::ChatMenu>();
@@ -194,7 +194,10 @@ pub fn conversation_view_check(out: String) {
             check(choices == ["Follow Settings", "Conversation", "Session"], &format!("three choices: {choices:?}"));
             check(!menu.get_activity_shown(), "Tool activity applies in Session view: Conversation leaves it out");
             crate::chat_menu::close(window);
-            check(setting(app, "clean-chat").is_some_and(|r| !r.on && r.label == "Clean chat"), "Settings list Clean chat, off");
+            check(
+                setting(app, "clean-chat").is_some_and(|r| r.kind == "choice" && r.label == "Chat view" && r.detail == "Session"),
+                "Settings list Chat view, on Session",
+            );
             app_now().focus_transcript();
             shot(&out1, "conversation-01-view");
             // W, with the keyboard on nothing: the latest turn's work.
@@ -380,7 +383,7 @@ pub fn conversation_view_check(out: String) {
             if !app.engine.borrow().clean_chat() || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(setting(app, "clean-chat").is_some_and(|r| r.on), "Clean chat is on");
+            check(setting(app, "clean-chat").is_some_and(|r| r.detail == "Conversation"), "Chat view is Conversation");
             check(has("w-1") && app.engine.borrow().chat_view(SESSION) == "session", "the chat's own Session still wins over it");
             menu_open(window);
             crate::chat_menu::pick(&app_now(), window, "view", "default");

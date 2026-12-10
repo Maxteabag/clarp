@@ -61,7 +61,12 @@ pub fn key(app: &Rc<App>, window: &AppWindow, state: &str, text: &str, chord: &s
             return None;
         }
     };
-    STATE.with(|s| s.borrow_mut().message.clear());
+    let mut had_message = false;
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        had_message = !s.message.is_empty();
+        s.message.clear();
+    });
     // The user's own keys win, unless a sequence is under way.
     let pending = STATE.with(|s| s.borrow().normal.pending());
     if !pending && crate::keymap::user_bound(state, chord, &commands::overrides(app)) {
@@ -69,15 +74,21 @@ pub fn key(app: &Rc<App>, window: &AppWindow, state: &str, text: &str, chord: &s
     }
     let on_card = crate::artifacts_view::selected(app).is_some();
     let outcome = STATE.with(|s| s.borrow_mut().normal.feed(region, chord, on_card));
+    let mut skip_hints = false;
     let used = match outcome {
         Outcome::Pending | Outcome::Cancelled => Some(true),
         Outcome::Pass => None,
         Outcome::Run { action, count } => {
+            skip_hints = !pending
+                && !had_message
+                && matches!(action, "agent-next" | "agent-previous");
             run(app, window, region, action, count);
             Some(true)
         }
     };
-    commands::show_hints(app, window);
+    if !skip_hints {
+        commands::show_hints(app, window);
+    }
     used
 }
 
@@ -333,11 +344,7 @@ fn run(app: &Rc<App>, window: &AppWindow, region: Region, action: &'static str, 
             app.scroll_pages((if action == "vim-half-down" { 0.5 } else { -0.5 }) * times as f32);
         }
         ("vim-top" | "vim-bottom", Region::Explorer) => {
-            let sessions: Vec<String> = window.get_chats().iter().map(|c| c.session.to_string()).collect();
-            let pick = if action == "vim-top" { sessions.first() } else { sessions.last() };
-            if let Some(session) = pick {
-                window.set_sidebar_cursor(session.as_str().into());
-            }
+            crate::explorer_nav::jump_edge(app, window, action == "vim-top");
         }
         ("vim-top", Region::Chat) => {
             let rows = rows(app);
@@ -390,6 +397,7 @@ fn run(app: &Rc<App>, window: &AppWindow, region: Region, action: &'static str, 
         // l in the explorer: a chat with folded sub-agents unfolds; any
         // other opens, with the keyboard on its chat (still Normal).
         ("vim-open", _) => {
+            crate::explorer_nav::cancel_preview();
             let cursor = window.get_sidebar_cursor().to_string();
             let folded = window.get_chats().iter().any(|c| c.session == cursor.as_str() && c.fold_count > 0 && c.folded);
             if folded {
@@ -410,8 +418,12 @@ fn run(app: &Rc<App>, window: &AppWindow, region: Region, action: &'static str, 
                 app.focus_transcript();
             }
         }
+        ("agent-next" | "agent-previous", _) => {
+            let delta = if action == "agent-next" { times as isize } else { -(times as isize) };
+            crate::explorer_nav::step(app, window, delta);
+        }
         // Moves repeat with a count; the rest run once.
-        ("agent-next" | "agent-previous" | "artifact-next" | "artifact-previous" | "previous-workspace", _) => {
+        ("artifact-next" | "artifact-previous" | "previous-workspace", _) => {
             for _ in 0..times {
                 commands::run(app, window, action);
             }

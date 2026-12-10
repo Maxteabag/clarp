@@ -564,8 +564,8 @@ mod tests {
                     "id": "int-1",
                     "title": "Fix desktop parity",
                     "status": "active",
-                    "owner_session": "neon-fixer",
-                    "owner_name": "Neon Fixer",
+                    "owner_session": "builder-agent",
+                    "owner_name": "Builder",
                     "checkpoint": "In progress",
                     "source_prompts": ["Bring desktop up to parity"],
                     "updated_at": 200

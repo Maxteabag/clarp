@@ -897,6 +897,11 @@ fn no_personal_or_corp_identifiers_in_desktop_sources() {
         concat!("xp", "s15"),
         concat!("xp", "s-15"),
         concat!("xp", "s 15"),
+        concat!("haz", "el-74f6"),
+        concat!("arn", "ie-85ef"),
+        concat!("max", "imus-6c37"),
+        concat!("jas", "per-050b"),
+        concat!("ne", "on-fixer"),
     ];
 
     fn collect_text_files(dir: &Path, out: &mut Vec<PathBuf>) {

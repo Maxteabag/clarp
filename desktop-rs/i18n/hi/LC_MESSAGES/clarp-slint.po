@@ -831,6 +831,10 @@ msgstr "चैट"
 msgid "Choose"
 msgstr "चुनें"
 
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose Session (full tool activity) or Conversation (clean replies & forks)."
+msgstr "सेशन (पूरी टूल गतिविधि) या बातचीत (साफ़ जवाब और फ़ॉर्क) चुनें।"
+
 #. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
 msgid "Choose a backend in New Session"
 msgstr "नया सेशन में कोई बैकएंड चुनें"
@@ -875,6 +879,12 @@ msgstr "चुना गया"
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
 msgstr "साफ़ चैट"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid ""
+"Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
+msgstr ""
+"साफ़ जवाब और प्रगति; टूल की भीड़ छिपाता है और व्यस्त एजेंटों को तुरंत जवाब देने के लिए फ़ॉर्क करता है।"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -3505,6 +3515,11 @@ msgstr "चालू"
 #. folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
 msgid "On the Host: {0}/{1}"
 msgstr "Host पर: {0}/{1}"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "One backend session with full tool activity & agent messages (never forks)."
+msgstr ""
+"पूरी टूल गतिविधि और एजेंट संदेशों वाला एक बैकएंड सेशन (कभी फ़ॉर्क नहीं करता)।"
 
 #. Settings > Tool activity, the line under the option "Grouped"
 msgid "One collapsible work row per turn."

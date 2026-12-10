@@ -40,8 +40,11 @@ pub const OWN_KEY: &str = "conversation/chatView";
 pub const CLEAN_KEY: &str = "conversation/cleanChat";
 
 pub const TITLE: &str = "Chat view";
-pub const CLEAN_TITLE: &str = "Clean chat";
-pub const CLEAN_DETAIL: &str = "Messages and replies only.";
+pub const CLEAN_TITLE: &str = TITLE;
+pub const SESSION_DETAIL: &str = "One backend session with full tool activity & agent messages (never forks).";
+pub const CONVERSATION_DETAIL: &str = "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately.";
+pub const SETTING_DETAIL: &str = "Choose Session (full tool activity) or Conversation (clean replies & forks).";
+pub const CLEAN_DETAIL: &str = SETTING_DETAIL;
 pub const SHOW_WORK: &str = "Show work";
 pub const HIDE_WORK: &str = "Hide work";
 /// The Tool activity menu's place in Conversation view.
@@ -98,15 +101,25 @@ pub fn menu_label(value: &str) -> String {
     }
 }
 
-/// Clean chat's title and description (Settings), in the app's language.
+/// Chat view setting's title and 1-line mode descriptions (Settings), in the app's language.
 pub fn clean_title() -> String {
-    // i18n: Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
-    tr!("Clean chat")
+    // i18n: Settings > Chats, row title: default chat view choice (Session vs Conversation)
+    tr!("Chat view")
+}
+
+pub fn session_detail() -> String {
+    // i18n: Settings > Chats > Chat view, 1-line description of Session mode
+    tr!("One backend session with full tool activity & agent messages (never forks).")
+}
+
+pub fn conversation_detail() -> String {
+    // i18n: Settings > Chats > Chat view, 1-line description of Conversation mode
+    tr!("Clean replies & progress; hides tool clutter and forks busy agents to reply immediately.")
 }
 
 pub fn clean_detail() -> String {
-    // i18n: Settings, description under the Clean chat row
-    tr!("Messages and replies only.")
+    // i18n: Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+    tr!("Choose Session (full tool activity) or Conversation (clean replies & forks).")
 }
 
 /// The quiet line after a write the Host refused.

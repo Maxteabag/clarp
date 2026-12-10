@@ -20,6 +20,7 @@ mod commands;
 mod composition;
 #[cfg(feature = "e2e")]
 mod e2e;
+mod explorer_nav;
 #[cfg(feature = "e2e")]
 mod headless;
 mod host_down_view;

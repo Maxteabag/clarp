@@ -748,7 +748,7 @@ mod tests {
                                 {"label": "Tue", "value": 24, "tone": "good"}
                             ]},
                             {"type": "list", "items": [
-                                {"title": "Neon Fixer", "subtitle": "Working", "value": "12m", "badge": "Active", "tone": "good", "action": {"type": "open_chat", "session": "neon-fixer"}}
+                                {"title": "Builder", "subtitle": "Working", "value": "12m", "badge": "Active", "tone": "good", "action": {"type": "open_chat", "session": "builder-agent"}}
                             ]},
                             {"type": "table", "headers": ["Host", "State"], "rows": [["workstation", "live"], ["studio", "live"]]},
                             {"type": "card", "title": "Notes", "body": "All checks nominal.", "tone": "info"},

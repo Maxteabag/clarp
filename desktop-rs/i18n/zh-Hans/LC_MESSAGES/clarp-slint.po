@@ -815,6 +815,10 @@ msgstr "聊天"
 msgid "Choose"
 msgstr "选择"
 
+#. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
+msgid "Choose Session (full tool activity) or Conversation (clean replies & forks)."
+msgstr "选择“会话”（完整工具活动）或“对话”（简洁回复与分叉）。"
+
 #. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
 msgid "Choose a backend in New Session"
 msgstr "请在“新会话”中选择后端"
@@ -859,6 +863,11 @@ msgstr "已选择"
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
 msgstr "简洁聊天"
+
+#. Settings > Chats > Chat view, 1-line description of Conversation mode
+msgid ""
+"Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
+msgstr "简洁的回复与进度；隐藏工具杂项，并在代理忙碌时分叉以立即回复。"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -3469,6 +3478,10 @@ msgstr "开"
 #. folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
 msgid "On the Host: {0}/{1}"
 msgstr "在 Host 上：{0}/{1}"
+
+#. Settings > Chats > Chat view, 1-line description of Session mode
+msgid "One backend session with full tool activity & agent messages (never forks)."
+msgstr "单个后端会话，显示完整工具活动和代理消息（从不分叉）。"
 
 #. Settings > Tool activity, the line under the option "Grouped"
 msgid "One collapsible work row per turn."

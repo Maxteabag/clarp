@@ -681,15 +681,15 @@ mod tests {
                     "source": "tracked",
                     "source_prompts": ["Add Intentions to desktop"],
                     "prompt_entries": [
-                        {"id": "pe-1", "text": "Add Intentions to desktop", "session": "neon-fixer", "timestamp_ms": 1700000000000i64, "message_id": "m1"}
+                        {"id": "pe-1", "text": "Add Intentions to desktop", "session": "builder-agent", "timestamp_ms": 1700000000000i64, "message_id": "m1"}
                     ],
                     "status_history": [
                         {"status": "captured", "at_ms": 1700000000000i64, "actor": "host-ingress", "note": ""},
-                        {"status": "active", "at_ms": 1700000010000i64, "actor": "agent:neon-fixer", "note": "Started"}
+                        {"status": "active", "at_ms": 1700000010000i64, "actor": "agent:builder-agent", "note": "Started"}
                     ],
-                    "owner_session": "neon-fixer",
-                    "owner_name": "Neon Fixer",
-                    "worker_sessions": ["nf-desktop-intentions-dashboards"],
+                    "owner_session": "builder-agent",
+                    "owner_name": "Builder",
+                    "worker_sessions": ["builder-worker-1"],
                     "live_state": "working",
                     "completed_steps": 2,
                     "total_steps": 4,
@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(payload.summary.active, 1);
         assert_eq!(payload.summary.captured, 1);
         assert_eq!(payload.summary.uncaptured_count, 1);
-        assert!(payload.items[0].matches_query("neon"));
+        assert!(payload.items[0].matches_query("builder"));
         assert!(payload.items[0].matches_query("abc1234"));
         assert!(!payload.items[0].matches_query("unrelated"));
     }

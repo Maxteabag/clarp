@@ -106,19 +106,47 @@ fn chats() -> Vec<Setting> {
         )
         .default(clarp_core::send_while_working::Mode::Steer.wire())
         .when(|app| app.engine.borrow().send_while_working_offered()),
-        // Conversation view for every chat (#702), this device's switch:
-        // a chat's own choice in its menu still wins. Listed while a Host
-        // this desktop reads offers the views.
-        Setting::toggle(
+        // Default chat view for every chat (#702): explicit Session vs
+        // Conversation picker backed by `conversation/cleanChat`. A chat's own
+        // choice in its menu still wins. Listed while a Host offers the views.
+        Setting::choice(
             entry::CLEAN_CHAT,
             "CHATS",
-            |app| app.engine.borrow().clean_chat(),
-            |app, _, on| {
+            |_| {
+                vec![
+                    Choice::new(
+                        clarp_core::chat_view::SESSION,
+                        clarp_core::chat_view::label(clarp_core::chat_view::SESSION),
+                    )
+                    .about(clarp_core::chat_view::session_detail()),
+                    Choice::new(
+                        clarp_core::chat_view::CONVERSATION,
+                        clarp_core::chat_view::label(clarp_core::chat_view::CONVERSATION),
+                    )
+                    .about(clarp_core::chat_view::conversation_detail()),
+                ]
+            },
+            |app| {
+                if app.engine.borrow().clean_chat() {
+                    clarp_core::chat_view::CONVERSATION.to_owned()
+                } else {
+                    clarp_core::chat_view::SESSION.to_owned()
+                }
+            },
+            |app, _, value| {
+                let on = value == clarp_core::chat_view::CONVERSATION;
                 app.engine.borrow_mut().set_clean_chat(on);
                 app.refresh(&[Change::Preferences]);
             },
         )
-        .default("off")
+        .describe_from(|app| {
+            if app.engine.borrow().clean_chat() {
+                clarp_core::chat_view::conversation_detail()
+            } else {
+                clarp_core::chat_view::session_detail()
+            }
+        })
+        .default(clarp_core::chat_view::SESSION)
         .when(|app| app.engine.borrow().chat_view_anywhere()),
         // Coordination between agents (`hidden_coordination`, #653): the
         // Host's own setting, written only when the reader flips it.
@@ -341,7 +369,8 @@ fn appearance() -> Vec<Setting> {
             "APPEARANCE",
             "explorer/livePreview",
             false,
-        ),
+        )
+        .then(|_, _| crate::explorer_nav::cancel_preview()),
         Setting::toggle(
             entry::WORKSPACE_BAR,
             "APPEARANCE",

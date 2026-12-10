@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use clarp_engine::Change;
-use slint::{ComponentHandle, Model, SharedString};
+use slint::{ComponentHandle, SharedString};
 
 use crate::view::open_link;
 use crate::{
@@ -59,16 +59,10 @@ fn wire_sidebar(window: &AppWindow) {
         let Some(window) = crate::window() else {
             return -1;
         };
-        let rows = match kind.as_str() {
-            "rooms" => window.get_rooms(),
-            "archived" => window.get_archived(),
-            _ => window.get_chats(),
-        };
-        rows.iter()
-            .position(|row| row.session == session)
-            .map_or(-1, |at| at as i32)
+        crate::explorer_nav::row_index(&window, &session, &kind)
     });
     window.on_chat_chosen(|session| {
+        crate::explorer_nav::cancel_preview();
         if let Some(app) = crate::app() {
             if let Some(window) = crate::window() {
                 if launch_view::is_instant_open() {
@@ -105,6 +99,7 @@ fn wire_sidebar(window: &AppWindow) {
         if let Some(app) = crate::app() {
             app.list_frozen.set(held);
             if !held {
+                crate::explorer_nav::cancel_preview();
                 app.refresh(&[Change::Roster]);
             }
         }

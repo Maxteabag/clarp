@@ -80,6 +80,7 @@ export component ScopePill inherits Rectangle {
     height: 24px;
     border-radius: Look.keyboard-focus ? 3px : 7px;
     background: root.on ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.words;
     accessible-checked: root.on;
@@ -110,6 +111,7 @@ export component ListSwitch inherits Rectangle {
     callback clicked();
     height: 36px;
     background: touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
         padding-left: 12px;
@@ -166,7 +168,28 @@ export component Row inherits Rectangle {
     opacity: root.chat.archived ? 0.65 : 1;
     property <bool> lit: root.cursor || root.chat.selected || touch.has-hover;
     border-radius: !Look.keyboard-focus && self.lit ? 8px : 0px;
+    border-width: 1px;
+    border-color: root.cursor ? Palette.accent.with-alpha(0.45)
+        : root.chat.selected ? Palette.border.with-alpha(0.55)
+        : transparent;
     background: root.cursor ? Focus.cursor : root.chat.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: root.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    animate border-color { duration: root.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    // Crisp left accent indicator for keyboard cursor / active chat (kept in
+    // the tree so cursor movement never rebuilds row items).
+    Rectangle {
+        x: 2px;
+        width: 3px;
+        height: root.cursor ? Math.max(18px, root.height - 16px) : root.chat.selected ? Math.max(14px, root.height - 24px) : 8px;
+        y: (root.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: root.cursor ? Palette.accent : Palette.accent.with-alpha(0.55);
+        opacity: (root.cursor || root.chat.selected) ? 1 : 0;
+        animate opacity { duration: root.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+        animate height { duration: root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate y { duration: root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate background { duration: root.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    }
     accessible-role: list-item;
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""

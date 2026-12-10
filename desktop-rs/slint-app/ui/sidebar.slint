@@ -97,6 +97,23 @@ export component Sidebar inherits Rectangle {
     property <int> reveal-ticks;
     changed revealing => { root.reveal-ticks = 0; }
     changed shown-kind => { root.cursor-drawn = ""; }
+    changed cursor => {
+        root.reveal-ticks = 0;
+        // Start scrolling off-screen targets immediately on the key-repeat tick
+        // instead of waiting for the next 16ms timer frame.
+        if (list.has-focus && root.visible && root.cursor != "" && root.shown.length > 0 && flick.content-height > flick.visible-height && root.cursor-placed != root.cursor) {
+            let index = root.row-index(root.cursor, root.shown-kind);
+            if (index >= 0) {
+                let each = flick.content-height / Math.max(1, root.shown.length);
+                let top = index * each;
+                if (top + flick.content-y < 0px) {
+                    flick.content-y = Math.max(Math.min(0px, flick.visible-height - flick.content-height), Math.min(0px, -top));
+                } else if (top + each + flick.content-y > flick.visible-height) {
+                    flick.content-y = Math.max(Math.min(0px, flick.visible-height - flick.content-height), Math.min(0px, flick.visible-height - top - each));
+                }
+            }
+        }
+    }
     Timer {
         interval: 16ms;
         running: root.revealing;
@@ -438,6 +455,9 @@ export component Sidebar inherits Rectangle {
                         flick.content-y = -y;
                     } else if (y + h + flick.content-y > flick.visible-height) {
                         flick.content-y = flick.visible-height - y - h;
+                    }
+                    if (y + flick.content-y >= -0.5px && y + h + flick.content-y <= flick.visible-height + 0.5px) {
+                        root.cursor-drawn = root.cursor;
                     }
                 }
                 clicked => { if (!row.archived) { root.chosen(row.session); } }

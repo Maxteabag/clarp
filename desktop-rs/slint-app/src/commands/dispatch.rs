@@ -11,10 +11,6 @@ use super::{
     toggle_explanations, vim_on,
 };
 
-fn sidebar_sessions(window: &AppWindow) -> Vec<String> {
-    window.get_chats().iter().map(|row| row.session.to_string()).collect()
-}
-
 /// Runs `action`; false for one this app does not do yet, so the key
 /// reaches the focused control instead.
 pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
@@ -208,6 +204,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             } else {
                 // From the list or the composer, the conversation keeps the
                 // keyboard: arrows and Page keys scroll it.
+                crate::explorer_nav::cancel_preview();
                 app.focus_transcript();
             }
         }
@@ -233,10 +230,17 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
                 return false;
             }
         }
-        "focus-pane" => app.focus_transcript(),
-        "focus-composer" => app.focus_composer(),
+        "focus-pane" => {
+            crate::explorer_nav::cancel_preview();
+            app.focus_transcript();
+        }
+        "focus-composer" => {
+            crate::explorer_nav::cancel_preview();
+            app.focus_composer();
+        }
         "toggle-focus" => {
             if window.get_sidebar_focused() {
+                crate::explorer_nav::cancel_preview();
                 app.focus_transcript();
             } else {
                 focus_sidebar(app, window);
@@ -245,10 +249,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // The next chat in the explorer's order, from anywhere; the
         // keyboard stays where it was.
         "next-agent" | "previous-agent" => {
-            let sessions = sidebar_sessions(window);
-            let Some(at) = sessions.iter().position(|s| *s == selected).or_else(|| sessions.len().checked_sub(1)) else { return false };
-            let step = if action == "next-agent" { 1 } else { sessions.len() - 1 };
-            let next = sessions[(at + step) % sessions.len()].clone();
+            crate::explorer_nav::cancel_preview();
+            let delta = if action == "next-agent" { 1 } else { -1 };
+            let Some(next) = crate::explorer_nav::step_wrapping(window, &selected, delta) else {
+                return false;
+            };
             let (composer, sidebar) = (app.active_report().composer_focused, window.get_sidebar_focused());
             app.engine.borrow_mut().select(&next);
             pump_now(app);
@@ -261,34 +266,22 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
         }
         "agent-next" | "agent-previous" => {
-            let sessions = sidebar_sessions(window);
-            let cursor = window.get_sidebar_cursor().to_string();
-            let at = sessions.iter().position(|s| *s == cursor);
-            let next = match (at, action == "agent-next") {
-                (None, _) => sessions.first(),
-                (Some(i), true) => sessions.get((i + 1).min(sessions.len().saturating_sub(1))),
-                (Some(i), false) => sessions.get(i.saturating_sub(1)),
-            };
-            if let Some(next) = next {
-                window.set_sidebar_cursor(next.as_str().into());
-                // Live preview: the chat under the cursor opens in the active
-                // pane while the keyboard stays in the explorer.
-                let preview = app.engine.borrow().settings().boolean("explorer/livePreview", false);
-                if preview && !next.starts_with("pair:") && app.engine.borrow().selected_session() != next.as_str() {
-                    app.previewing.set(true);
-                    app.engine.borrow_mut().select(next);
-                    pump_now(app);
-                    app.previewing.set(false);
-                    window.set_sidebar_cursor(next.as_str().into());
-                }
-            }
+            let delta = if action == "agent-next" { 1 } else { -1 };
+            crate::explorer_nav::step(app, window, delta);
+            // Pure cursor movement mutates no engine state; debounced live
+            // preview pumps once after movement settles.
+            return true;
         }
         "toggle-compact" => crate::settings_view::change(app, window, "compact-explorer", 1),
         "toggle-preview" => {
             let on = app.engine.borrow().settings().boolean("explorer/livePreview", false);
+            if on {
+                crate::explorer_nav::cancel_preview();
+            }
             app.engine.borrow_mut().settings_mut().set("explorer/livePreview", !on);
         }
         "agent-open" => {
+            crate::explorer_nav::cancel_preview();
             let cursor = window.get_sidebar_cursor().to_string();
             if !cursor.is_empty() {
                 app.engine.borrow_mut().select(&cursor);

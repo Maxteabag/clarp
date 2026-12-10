@@ -50,7 +50,13 @@ pub const ACTIVITY: Entry = keyed(
 
 pub const SEND_WHILE_WORKING: Entry = e("send-while-working", clarp_core::send_while_working::TITLE, "chats", clarp_core::send_while_working::FOOTER, &["steer", "steer now", "after the turn", "stop and send", "while working", "busy", "interrupt"]);
 
-pub const CLEAN_CHAT: Entry = e("clean-chat", clarp_core::chat_view::CLEAN_TITLE, "chats", clarp_core::chat_view::CLEAN_DETAIL, &["conversation view", "session view", "chat view", "only replies", "hide work", "running box", "toggle"]);
+pub const CLEAN_CHAT: Entry = e(
+    "clean-chat",
+    clarp_core::chat_view::TITLE,
+    "chats",
+    clarp_core::chat_view::SETTING_DETAIL,
+    &["clean chat", "conversation view", "session view", "chat view", "session", "conversation", "only replies", "hide work", "running box", "fork"],
+);
 
 pub const AGENT_MESSAGES: Entry = e("agent-messages", clarp_core::coordination::SETTING, "chats", "Show inter-agent messages (Host setting).", &["coordination", "between agents", "agent to agent", "a2a", "hide agent messages", "quiet chat", "toggle"]);
 

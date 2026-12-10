@@ -125,6 +125,7 @@ impl App {
                     );
                     *self.busy_chat_indices.borrow_mut() = busy_indices;
                     sync_rows(&self.chats, chats);
+                    crate::explorer_nav::invalidate_cursor();
                     laps.lap("set");
                 }
                 if rooms_changed {

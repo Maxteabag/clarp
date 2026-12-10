@@ -18,8 +18,8 @@ fn falls_back_when_markdown_is_blank() {
 
 #[test]
 fn builds_research_artifact_payload() {
-    let body = save_answer_artifact_payload("neon-fixer", "# Plan\n\nShip it.", "Saved answer");
-    assert_eq!(body["session"], "neon-fixer");
+    let body = save_answer_artifact_payload("builder-agent", "# Plan\n\nShip it.", "Saved answer");
+    assert_eq!(body["session"], "builder-agent");
     assert_eq!(body["type"], "document");
     assert_eq!(body["title"], "Plan");
     assert_eq!(body["summary"], "Plan Ship it.");
