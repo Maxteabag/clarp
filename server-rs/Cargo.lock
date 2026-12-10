@@ -283,6 +283,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-experience"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-feature-sdk"
 version = "0.0.1"
 dependencies = [
@@ -313,8 +321,10 @@ dependencies = [
  "clarp-child",
  "clarp-codec",
  "clarp-dashboards",
+ "clarp-experience",
  "clarp-feature-sdk",
  "clarp-goals-domain",
+ "clarp-hygiene",
  "clarp-intentions",
  "clarp-janitors",
  "clarp-kernel",
@@ -328,6 +338,7 @@ dependencies = [
  "clarp-quota",
  "clarp-schedules",
  "clarp-sealed",
+ "clarp-search",
  "clarp-shim",
  "clarp-skills",
  "clarp-speech",
@@ -369,6 +380,14 @@ dependencies = [
  "url",
  "webpki-roots 1.0.12",
  "zstd",
+]
+
+[[package]]
+name = "clarp-hygiene"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -494,6 +513,14 @@ dependencies = [
 [[package]]
 name = "clarp-sealed"
 version = "0.0.1"
+
+[[package]]
+name = "clarp-search"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "clarp-shim"

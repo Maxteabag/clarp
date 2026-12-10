@@ -13,7 +13,7 @@ use crate::edge::{ApiError, App, Principal, principal_name};
 use crate::fleet::Directory;
 use crate::gallery::Failure;
 
-pub(crate) enum Denied {
+pub enum Denied {
     Error(ApiError),
     Gone { id: String, at: i64 },
 }
@@ -98,22 +98,14 @@ fn changed(app: &App, image: &Image, change: &str, at: i64, favorite: Option<boo
     app.hub.publish(event, at);
 }
 
-pub(crate) async fn favorite(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Json<Value>, Denied> {
-    let Some(id) = id
-        .strip_suffix("/favorite")
-        .filter(|id| !id.is_empty() && !id.contains('/'))
-        .map(str::to_owned)
-    else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found").into());
-    };
-    allow(&principal, &headers)?;
-    let wanted = gallery::wanted(&json_body(&body)?).map_err(|why| error(&id, why.into()))?;
+pub(crate) async fn favorite_checked(
+    app: &App,
+    principal: &Principal,
+    id: String,
+    headers: &HeaderMap,
+    wanted: bool,
+) -> Result<Value, Denied> {
+    allow(principal, headers)?;
     let operation = app.clone();
     let key = id.clone();
     let image = app
@@ -128,7 +120,7 @@ pub(crate) async fn favorite(
         })
         .await
         .map_err(|why| error(&id, why))?;
-    Ok(Json(image.row(used_as(&app.fleet.directory(), &image))))
+    Ok(image.row(used_as(&app.fleet.directory(), &image)))
 }
 
 fn remember(store: &mut crate::gallery::Store, image: &Image, change: &str) -> bool {

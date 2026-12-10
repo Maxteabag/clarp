@@ -3,6 +3,7 @@
 use super::*;
 
 mod settle;
+mod finish;
 
 impl Actor {
     /// Reads on in the spools of the agent's turn and of its fork's, the fork's first: a
@@ -633,80 +634,19 @@ impl Actor {
                             live.cost = Some(micros);
                             continue;
                         }
-                        Signal::Reply(mut reply) => {
-                            // The finished reply takes the place of the one being written.
-                            live.drafts.retain(|draft| draft.id != reply.id);
-                            reply.trace_id = live.trace_id.clone();
-                            reply.origin = live.origin.clone();
-                            // Whose words these are: the agent's own session with its tool.
-                            reply.backend_session =
-                                batch.agent().backend_session().map(str::to_owned);
-                            let speak = if let Some(separate) = &live.steering.separate {
-                                reply.turn = separate.turn.0;
-                                reply.trace_id.clone_from(&separate.message.trace_id);
-                                reply.origin = separate.reply_origin();
-                                separate.message.speak
-                            } else {
-                                live.speak
-                            };
-                            let has_teams = self.teams.is_some();
-                            let (text, idle) =
-                                kept_words(std::mem::take(&mut reply.text), &reply.origin);
-                            reply.text = text;
-                            if idle && has_teams {
-                                teams::record_noop(&mut batch, &reply.id, t)?;
-                            }
-                            if has_teams {
-                                teams::capture(&mut batch, &reply, t)?;
-                            }
-                            let followed = live.said.reply(
-                                &reply.id,
-                                !reply.text.trim().is_empty(),
-                                !reply.tools.is_empty(),
-                                Some(Shown {
-                                    hub: &mut self.shown,
-                                    now: t,
-                                    events: &mut self.shown_events,
-                                }),
-                            );
-                            follow(&mut batch, followed, turn, t)?;
-                            // What the reply marks for the ear waits to be spoken from the
-                            // moment the reply is in the conversation.
-                            if speak {
-                                let trace = reply.trace_id.as_deref();
-                                for line in lines_of(&reply.id, reply.turn, &reply.text, trace, t) {
-                                    batch.item(record_item(kind::LINE, line.id.clone(), &line, t)?);
-                                    aloud.push(line);
-                                }
-                            }
-                            Entry::Reply(reply)
-                        }
-                        Signal::Tool(mut call) => {
-                            call.origin = live.origin.clone();
-                            call.trace_id = live.trace_id.clone();
-                            if let Some(separate) = &live.steering.separate {
-                                call.turn = separate.turn.0;
-                                call.trace_id.clone_from(&separate.message.trace_id);
-                                call.origin = separate.reply_origin();
-                            }
-                            // A call no message carries is a row, and work, when it begins.
-                            let known = live.tools.iter().any(|tool| tool.id == call.id);
-                            if call.reply.is_none()
-                                && (call.status == ToolStatus::Running || !known)
-                            {
-                                follow(&mut batch, live.said.work(), turn, t)?;
-                            }
-                            // Every call is counted once, when it is first seen, also one that
-                            // comes already done (a file change): as those who watch the turn
-                            // are shown it (issue 801).
-                            if live.counted.insert(call.id.clone()) {
-                                live.tool_count = live.tool_count.saturating_add(1);
-                                if call.status != ToolStatus::Running {
-                                    live.came_done = live.came_done.saturating_add(1);
-                                }
-                            }
-                            follow_tool(&mut live.tools, &mut live.calls, &call);
-                            Entry::Tool(call)
+                        Signal::Reply(reply) => finish::apply_reply_signal(
+                            live,
+                            &mut self.shown,
+                            &mut self.shown_events,
+                            self.teams.is_some(),
+                            &mut batch,
+                            turn,
+                            reply,
+                            &mut aloud,
+                            t,
+                        )?,
+                        Signal::Tool(call) => {
+                            finish::apply_tool_signal(live, &mut batch, turn, call, t)?
                         }
                         Signal::Notice(notice) => Entry::Notice(notice),
                     };
@@ -772,77 +712,20 @@ impl Actor {
             let began = std::time::Instant::now();
             let committed = batch.commit()?;
             held(&self.profile.session, "a window's commit", began);
-            if let Some(at) = revealed_at {
-                let events = self
-                    .shown
-                    .set_turn_audience(clarp_kernel::coordination::USER, at);
-                self.shown_events.extend(events);
-            }
-            if !already_refused && self.recorder.agent().refused_live_binding() {
-                clarp_backend::past::report_refused_session(self.backend.id());
-            }
-            live.offset = read_until;
-            for line in &aloud {
-                self.speech.apply(line);
-                out.changed.speech = true;
-            }
-            if wrote {
-                self.unstored_changes = 0;
-                out.changed.conversation = true;
-                out.changed.status |= !committed.events.is_empty();
-            }
-            let base = self.recorder.last_seq() * REVISION_STEP;
-            for draft in &mut live.drafts {
-                if shown.contains(&draft.id) {
-                    self.unstored_changes += 1;
-                    draft.revision = base + self.unstored_changes.min(REVISION_STEP - 1);
-                    self.shown_revision = draft.revision;
-                    out.changed.conversation = true;
-                }
-            }
-            let over = live.over;
-            let lingers = live.ended_at.is_some();
-            self.say_owed_compaction()?;
-            // The turn is over when its attempt is and it does not wait for another. One that
-            // ended before its process is followed to its exit.
-            if lingers {
-                self.linger(now_ms);
-            } else if over && self.recorder.agent().live().map(Turn::id) != Some(turn) {
-                self.forget_live();
-            }
-            if let Some((origin, was_stopping, was_stopped_by_shim, seqs)) = cut_short_candidate
-                && let Some(note) = self.maybe_cut_short_note(
-                    turn,
-                    &origin,
-                    was_stopping,
-                    was_stopped_by_shim,
-                    &seqs,
-                )?
-            {
-                out.cut_short = Some(note);
-            }
-            // Reading one window, what follows from it waits for the next step: what the window
-            // wrote is shown first.
-            if reading == Reading::Window {
-                self.step_owes = Some(committed.effects);
-            } else {
-                self.carry_out(committed.effects, out, now_ms)?;
-            }
-            // That nothing of the turn runs any more is in the log: the pool is told.
-            if std::mem::take(&mut self.stopped_for_pool)
-                && let Some(pool) = &self.pool
-            {
-                pool.stopped(now_ms);
-            }
-            if let Some(until) = stopped_at {
-                // What could not be read after that point is found again by the next reading.
-                let again = read.damaged.iter().filter(|line| line.offset >= until);
-                out.damaged_lines = out.damaged_lines.saturating_sub(again.count());
-                out.passed.push(self.status());
-            }
-            // One window is in the log: a step ends here, for what it wrote to be shown before
-            // anything follows from it.
-            if reading == Reading::Window {
+            let damaged_offsets = read.damaged.iter().map(|line| line.offset).collect();
+            let res = finish::WindowResult {
+                read_until,
+                wrote,
+                committed,
+                revealed_at,
+                already_refused,
+                aloud,
+                shown,
+                cut_short_candidate,
+                stopped_at,
+                damaged_offsets,
+            };
+            if self.finish_window(turn, res, reading, out, now_ms)? {
                 return Ok(Stepped::Wrote);
             }
         }

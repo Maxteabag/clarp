@@ -33,6 +33,7 @@
 
 use std::collections::BTreeMap;
 mod interpreter;
+mod tools;
 
 pub use interpreter::AcpInterpreter;
 use interpreter::text_of;

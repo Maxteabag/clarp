@@ -42,43 +42,42 @@ use tokio::sync::{Semaphore, oneshot};
 use crate::edge::App;
 
 mod indexer;
+mod port;
 mod query;
 #[cfg(test)]
 mod tests;
 
 use indexer::Indexer;
-pub(crate) use query::{route, tool};
+pub use port::{SearchPort, routes, routes_for};
+pub(crate) use query::tool;
 /// The file of the index, in the Host's data folder.
 pub const SEARCH_DB: &str = "search.db";
 /// How many rows one read of an agent asks for.
-const PAGE: usize = 200;
+const PAGE: usize = clarp_search::PAGE_SIZE;
 /// The least time between two reads of one agent's changes: a reply that grows is told a few
 /// times a second, and is kept once it has settled.
-const EVERY: Duration = Duration::from_secs(2);
+const EVERY: Duration = clarp_search::EVERY;
 /// The least time between two pages of history read in the background.
-const PACE: Duration = Duration::from_millis(250);
+const PACE: Duration = clarp_search::PACE;
 /// The pause after a read of an agent's changes.
-const BREATH: Duration = Duration::from_millis(50);
+const BREATH: Duration = clarp_search::BREATH;
 /// How long after the Host is up the index begins: what a start does first comes first.
-const AFTER_START: Duration = Duration::from_secs(5);
-/// How many hits a page has when the caller does not say.
-const LIMIT: usize = 20;
+const AFTER_START: Duration = clarp_search::AFTER_START;
 /// How many searches read at once.
 const READERS: usize = 4;
 /// Maximum warm read-only connections kept pooled between searches.
 const POOLED_READERS: usize = 2;
 /// How long after its last command the search writer waits before shrinking its SQLite cache.
-const WRITER_IDLE_SHRINK: Duration = Duration::from_secs(30);
+const WRITER_IDLE_SHRINK: Duration = clarp_search::WRITER_IDLE_SHRINK;
 /// How long an agent with history to read may work before it is read while it works.
-const BUSY_AFTER: Duration = Duration::from_secs(10 * 60);
+const BUSY_AFTER: Duration = clarp_search::BUSY_AFTER;
 /// How often an agent that works is read then: one page a minute.
-const SLOW_EVERY: Duration = Duration::from_secs(60);
+const SLOW_EVERY: Duration = clarp_search::SLOW_EVERY;
 /// A page read slower than this skips the agent's next minute: a slow disk never adds to a
 /// working agent's held time.
-const SLOW_READ: Duration = Duration::from_millis(500);
-/// Maximum UTF-8 byte length indexed per individual message row so gigantic pasted logs or tool
-/// dumps cannot bloat `search.db`'s FTS5 inverted index.
-const MAX_INDEXED_TEXT_BYTES: usize = 32 * 1024;
+#[cfg(test)]
+const MAX_INDEXED_TEXT_BYTES: usize = clarp_search::MAX_INDEXED_TEXT_BYTES;
+const SLOW_READ: Duration = clarp_search::SLOW_READ;
 
 // ---- the index's own thread ------------------------------------------------------------------
 

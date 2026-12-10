@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::time::Duration;
+
 use super::dormant_logs::{compact_dormant_logs_with_limits, log_disk_bytes};
 use super::prune::{prune_heard_with_limits, prune_sub_agents_with_limits};
 use super::*;

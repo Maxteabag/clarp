@@ -1,0 +1,13 @@
+[package]
+name = "clarp-experience"
+description = "Experience watch domain: check classifiers, threshold/recipient policies, backend failure windowing, findings book dedup/lifecycle, and summary formatting without any runtime or I/O"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

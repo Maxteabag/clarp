@@ -13,9 +13,7 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::wire;
 
-use super::{
-    BREATH, BUSY_AFTER, EVERY, MAX_INDEXED_TEXT_BYTES, PACE, PAGE, SLOW_EVERY, SLOW_READ,
-};
+use super::{BREATH, BUSY_AFTER, EVERY, PACE, PAGE, SLOW_EVERY, SLOW_READ};
 
 pub(super) struct Indexer {
     app: App,
@@ -200,20 +198,15 @@ impl Indexer {
     /// event wakes the indexer, so an agent that stood busy has its history read once a turn's
     /// end (which changes its conversation) has been told.
     fn heard(&mut self, event: &str) {
-        if event.contains("\"type\":\"transcript-updated\"") {
-            #[derive(serde::Deserialize)]
-            struct TranscriptEvent<'a> {
-                #[serde(borrow)]
-                agent_id: Option<&'a str>,
+        match clarp_search::parse_hub_signal(event) {
+            clarp_search::HubSearchSignal::TranscriptUpdated(agent_id) => {
+                self.stalled.remove(&agent_id);
+                self.mark_due(agent_id);
             }
-            if let Ok(parsed) = serde_json::from_str::<TranscriptEvent<'_>>(event)
-                && let Some(agent_id) = parsed.agent_id
-            {
-                self.stalled.remove(agent_id);
-                self.mark_due(agent_id.to_owned());
+            clarp_search::HubSearchSignal::RosterChanged => {
+                self.roster_changed = true;
             }
-        } else if event.contains("\"type\":\"agent-roster\"") {
-            self.roster_changed = true;
+            clarp_search::HubSearchSignal::Ignore => {}
         }
     }
 
@@ -323,7 +316,7 @@ impl Indexer {
         // Purge removed, janitor, and archived ephemeral helper agents in bounded chunks, each
         // chunk committed as one SQLite transaction so upgrade cleanups do not trigger per-agent
         // FTS5 merges and WAL checkpoints or starve live searches.
-        const PURGE_CHUNK: usize = 16;
+        const PURGE_CHUNK: usize = clarp_search::PURGE_CHUNK;
         for (chunk_idx, chunk) in gone.chunks(PURGE_CHUNK).enumerate() {
             if !self.forget_chunk(chunk).await && self.reread {
                 return;
@@ -528,27 +521,18 @@ impl Indexer {
 /// short-lived automation logs never bloat `search.db`. Active helpers and archived primary
 /// conversations remain searchable.
 pub(super) fn is_indexable(member: &Member) -> bool {
-    if member.record.is_janitor {
-        return false;
-    }
-    if member.record.archived_at_ms.is_some() && member.record.is_helper_chat() {
-        return false;
-    }
-    member.agent.view().status.moved.is_none()
+    clarp_search::is_agent_indexable(
+        member.record.is_janitor,
+        member.record.archived_at_ms.is_some(),
+        member.record.is_helper_chat(),
+        member.agent.view().status.moved.is_some(),
+    )
 }
 
-/// Caps a single indexed message body at [`MAX_INDEXED_TEXT_BYTES`] on a valid UTF-8 boundary
-/// so gigantic pasted logs or tool dumps never bloat `search.db`'s FTS5 inverted index.
-pub(super) fn cap_indexed_text(mut text: String) -> String {
-    if text.len() <= MAX_INDEXED_TEXT_BYTES {
-        return text;
-    }
-    let mut end = MAX_INDEXED_TEXT_BYTES;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-    text
+/// Caps a single indexed message body at `clarp_search::MAX_INDEXED_TEXT_BYTES` on a valid UTF-8
+/// boundary so gigantic pasted logs or tool dumps never bloat `search.db`'s FTS5 inverted index.
+pub(super) fn cap_indexed_text(text: String) -> String {
+    clarp_search::cap_indexed_text(text)
 }
 
 /// Whether an agent rests: no turn of it runs, and nothing waits that could run. What a Stop
@@ -556,7 +540,11 @@ pub(super) fn cap_indexed_text(mut text: String) -> String {
 /// never: such an agent rests.
 fn resting(member: &Member) -> bool {
     let view = member.agent.view();
-    view.status.live.is_none() && (view.status.waiting.is_empty() || view.status.paused)
+    clarp_search::is_agent_resting(
+        view.status.live.is_some(),
+        view.status.waiting.is_empty(),
+        view.status.paused,
+    )
 }
 
 /// The rows an agent's chat shows, as `/log` reads them for an app.

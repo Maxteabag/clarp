@@ -33,6 +33,7 @@ use crate::personas::object;
 
 mod call;
 pub(crate) mod delegations;
+mod delegations_port;
 mod elevenlabs;
 pub(crate) mod handoffs;
 pub(crate) mod memory;
@@ -41,6 +42,7 @@ mod router;
 mod tools;
 mod upstream;
 
+pub use delegations_port::{OracleDelegationsPort, routes_for as delegation_routes_for};
 pub use port::OracleControlPort;
 
 type Answered = Result<Json<Value>, ApiError>;

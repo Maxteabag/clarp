@@ -13,24 +13,19 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use axum::body::Bytes;
-use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::Router;
 use clarp_actor::TurnFate;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::oracle::delegations::{
-    Agent, Asked, Book, Delegation, Fate, Refused, SHOWN_USUALLY, Taken, normalize_id,
+    Agent, Asked, Book, Delegation, Fate, Refused, Taken, normalize_id,
 };
-use clarp_kernel::{oracle, python};
+use clarp_kernel::python;
 use clarp_protocol::requests::SendRequest;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::agent::Unavailable;
-use crate::calls::caller;
-use crate::edge::{self, ApiError, App, Principal};
-use crate::personas::object;
+use crate::edge::{self, ApiError, App};
 
 /// What this desk keeps, declared once (`kept.rs`). Listed whole at the first question, not at
 /// the start (a delegation is kept for ever): judged when read, as the delegation it reads.
@@ -46,16 +41,9 @@ const KEPT: &str = "oracle-delegation";
 /// Why a delegation failed whose turn ended with nothing said.
 const SAID_NOTHING: &str = clarp_oracle::SAID_NOTHING;
 
-type Answered = Result<Json<Value>, ApiError>;
-
-fn refusal(refused: &Refused) -> ApiError {
+pub(super) fn refusal(refused: &Refused) -> ApiError {
     let status = StatusCode::from_u16(refused.status).unwrap_or(StatusCode::BAD_REQUEST);
     ApiError::new(status, refused.why)
-}
-
-/// A field of a request as the text the Python Host makes of it (`str(value or "")`).
-fn text(said: &Map<String, Value>, key: &str) -> String {
-    oracle::said(said.get(key).unwrap_or(&Value::Null))
 }
 
 /// The book, read from what was kept the first time it is asked for.
@@ -177,24 +165,6 @@ async fn with_book<T>(
     answered
 }
 
-/// `POST /oracle/delegations` with `{delegation_id, session, request}`: the Oracle hands
-/// an agent something to look into. Taken once however often it is asked.
-async fn hand(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    body: Bytes,
-) -> Answered {
-    let said = object(&body)?;
-    let owner = caller(&principal)?;
-    let (id, session, request) = (
-        text(&said, "delegation_id"),
-        text(&said, "session"),
-        text(&said, "request"),
-    );
-    let delegation = handed(&app, &owner, (&id, &session, &request)).await?;
-    Ok(Json(json!({ "delegation": delegation })))
-}
-
 /// Work is handed to an agent under a name, for the one who asks: a turn of the agent's,
 /// sent as the Oracle's. Taken once however often it is asked. Says the delegation as it is
 /// told.
@@ -298,79 +268,42 @@ async fn handed_with(
     .await
 }
 
-/// `GET /oracle/delegations`: what the one who asks is still to be told, the result that
-/// came first first; with `?all=1`, every delegation of theirs, the newest first.
-async fn list(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    Query(asked): Query<HashMap<String, String>>,
-) -> Answered {
-    let owner = caller(&principal)?;
-    let (limit, all) = clarp_oracle::parse_delegation_list_query(
-        asked.get("limit").map(String::as_str),
-        asked.get("all").map(String::as_str),
-        SHOWN_USUALLY,
-    );
-    with_book(&app, async |book| {
+pub(super) async fn list_for_app(
+    app: &App,
+    owner: &str,
+    limit: i64,
+    all: bool,
+) -> Result<Vec<Value>, ApiError> {
+    with_book(app, async |book| {
         let rows = if all {
-            book.recent(&owner, limit)
+            book.recent(owner, limit)
         } else {
-            book.undelivered(&owner, limit)
+            book.undelivered(owner, limit)
         };
-        let rows: Vec<Value> = rows.into_iter().map(Delegation::told).collect();
-        Ok(Json(json!({ "delegations": rows })))
+        Ok(rows.into_iter().map(Delegation::told).collect())
     })
     .await
 }
 
-/// `POST /oracle/delegations/ack` with `{delegation_id}`: the phone that asked has the
-/// result.
-async fn acknowledge(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    body: Bytes,
-) -> Answered {
-    let said = object(&body)?;
-    let owner = caller(&principal)?;
-    let id = text(&said, "delegation_id");
-    let id = normalize_id(&id).map_err(|refused| refusal(&refused))?;
-    with_book(&app, async |book| {
-        if !book.acknowledge(id, &owner, app.clock.now_ms()) {
-            let why = "terminal delegation not found";
-            return Err(ApiError::new(StatusCode::NOT_FOUND, why));
-        }
-        Ok(Json(json!({ "ok": true })))
+pub(super) async fn acknowledge_for_app(
+    app: &App,
+    owner: &str,
+    id: &str,
+) -> Result<bool, ApiError> {
+    with_book(app, async |book| {
+        Ok(book.acknowledge(id, owner, app.clock.now_ms()))
     })
     .await
 }
 
-/// `POST /oracle/delegations/cancel`. With `{session}`: the agent is stopped, and what the
-/// one who asks handed it and was not over is called off. With `{delegation_id}`: one that
-/// is over is told as it is; one that is not is the agent's to stop.
-async fn cancel(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    body: Bytes,
-) -> Answered {
-    let said = object(&body)?;
-    let owner = caller(&principal)?;
-    let session = text(&said, "session");
-    let session = python::strip(&session);
-    if !session.is_empty() {
-        let rows = called_off(&app, &owner, session).await?;
-        return Ok(Json(
-            json!({ "cancelled_count": rows.len(), "delegations": rows }),
-        ));
-    }
-    with_book(&app, async |book| {
-        let id = text(&said, "delegation_id");
-        let id = normalize_id(&id).map_err(|refused| refusal(&refused))?;
-        let found = book.cancel(id, &owner);
-        let found = found.map_err(|refused| refusal(&refused))?;
-        let none = || ApiError::new(StatusCode::NOT_FOUND, "delegation not found");
-        Ok(Json(
-            json!({ "delegation": found.ok_or_else(none)?.told() }),
-        ))
+pub(super) async fn cancel_by_id_for_app(
+    app: &App,
+    owner: &str,
+    id: &str,
+) -> Result<Option<Value>, ApiError> {
+    with_book(app, async |book| {
+        let found = book.cancel(id, owner).map_err(|refused| refusal(&refused))?;
+        Ok(found.map(Delegation::told))
     })
     .await
 }
@@ -448,8 +381,5 @@ pub(super) async fn all(app: &App) -> Result<Vec<Delegation>, ApiError> {
 }
 
 pub(super) fn routes() -> Router<App> {
-    Router::new()
-        .route("/oracle/delegations", get(list).post(hand))
-        .route("/oracle/delegations/ack", post(acknowledge))
-        .route("/oracle/delegations/cancel", post(cancel))
+    super::delegations_port::routes_for::<App>()
 }

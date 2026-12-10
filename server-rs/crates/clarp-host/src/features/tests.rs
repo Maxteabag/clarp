@@ -473,11 +473,11 @@ fn the_boot_and_the_router_never_check_a_module() {
 }
 
 /// Non-test Rust source files across all workspace crates under `server-rs/crates/` stay
-/// at or below 850 lines so monoliths do not grow back after modularization.
+/// at or below 750 lines so monoliths do not grow back after modularization.
 #[test]
-fn no_workspace_source_file_exceeds_850_lines() {
-    const MIN_CRATES: usize = 37;
-    const MAX_LINES: usize = 850;
+fn no_workspace_source_file_exceeds_750_lines() {
+    const MIN_CRATES: usize = 40;
+    const MAX_LINES: usize = 750;
     let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap();
@@ -542,6 +542,9 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-quota",
         "clarp-privacy",
         "clarp-push",
+        "clarp-hygiene",
+        "clarp-search",
+        "clarp-experience",
     ];
     const ZERO_TOKIO_FEATURES: &[&str] = &[
         "clarp-feature-sdk",
@@ -562,6 +565,9 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-quota",
         "clarp-privacy",
         "clarp-push",
+        "clarp-hygiene",
+        "clarp-search",
+        "clarp-experience",
     ];
     const FORBIDDEN: &[&str] = &["clarp-host", "axum"];
 

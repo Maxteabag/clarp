@@ -1,9 +1,12 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use clarp_hygiene::{DormantLogCandidate, plan_dormant_logs, should_record_compaction};
+
 use super::{
-    ACTIVE_GRACE, DORMANT_LOG_BLOATED_WAL_BYTES, DORMANT_LOG_MAX_PER_SWEEP, DORMANT_LOG_MIN_BYTES,
+    DORMANT_LOG_BLOATED_WAL_BYTES, DORMANT_LOG_MAX_PER_SWEEP, DORMANT_LOG_MIN_BYTES,
     DORMANT_LOG_TIME_BUDGET, DormantLogSweepStats, DormantLogTargets,
 };
 
@@ -100,7 +103,8 @@ pub(super) fn compact_dormant_logs_with_limits(
         return stats;
     };
 
-    let mut candidates: Vec<(u64, String, PathBuf)> = Vec::new();
+    let mut candidates = Vec::new();
+    let mut dirs: HashMap<String, PathBuf> = HashMap::new();
     for entry in entries.flatten() {
         let dir = entry.path();
         let Ok(dir_meta) = fs::symlink_metadata(&dir) else {
@@ -112,9 +116,6 @@ pub(super) fn compact_dormant_logs_with_limits(
         let Some(agent_id) = dir.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if targets.active_agent_ids.contains(agent_id) {
-            continue;
-        }
         let db_path = dir.join("log.db");
         let Ok(db_meta) = fs::symlink_metadata(&db_path) else {
             continue;
@@ -127,36 +128,38 @@ pub(super) fn compact_dormant_logs_with_limits(
             .filter(|meta| meta.is_file());
         let db_bytes = db_meta.len();
         let wal_bytes = wal_meta.as_ref().map_or(0, fs::Metadata::len);
-        let total_bytes = db_bytes.saturating_add(wal_bytes);
-        if total_bytes < min_bytes && wal_bytes <= DORMANT_LOG_BLOATED_WAL_BYTES {
-            continue;
-        }
-        if !targets.handles.contains_key(agent_id) {
-            let newest_mtime = [
-                db_meta.modified().ok(),
-                wal_meta.and_then(|meta| meta.modified().ok()),
-            ]
-            .into_iter()
-            .flatten()
-            .max();
-            if newest_mtime.is_none_or(|modified| {
-                now.duration_since(modified).unwrap_or_default() < ACTIVE_GRACE
-            }) {
-                continue;
-            }
-        }
-        candidates.push((total_bytes, agent_id.to_owned(), dir));
+        let newest_mtime = [
+            db_meta.modified().ok(),
+            wal_meta.and_then(|meta| meta.modified().ok()),
+        ]
+        .into_iter()
+        .flatten()
+        .max();
+        let agent_id = agent_id.to_owned();
+        let is_active = targets.active_agent_ids.contains(&agent_id);
+        let has_handle = targets.handles.contains_key(&agent_id);
+        dirs.insert(agent_id.clone(), dir);
+        candidates.push(DormantLogCandidate {
+            agent_id,
+            db_bytes,
+            wal_bytes,
+            is_active,
+            has_handle,
+            newest_mtime,
+        });
     }
 
-    candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-
+    let ordered = plan_dormant_logs(&candidates, now, min_bytes);
     let started = Instant::now();
-    for (_, agent_id, dir) in candidates {
+    for (_, agent_id) in ordered {
         if stats.compacted >= max_per_sweep || started.elapsed() >= time_budget {
             break;
         }
+        let Some(dir) = dirs.get(&agent_id) else {
+            continue;
+        };
         let Ok(Some(probe)) = clarp_store_sqlite::probe_log_compaction(
-            &dir,
+            dir,
             clarp_actor::log_compaction::SUPERSEDED_KEYED_KINDS,
             Some(clarp_actor::log_compaction::CONSOLIDATED_GOAL_KIND),
         ) else {
@@ -165,7 +168,7 @@ pub(super) fn compact_dormant_logs_with_limits(
         if !probe.needs_work(DORMANT_LOG_BLOATED_WAL_BYTES) {
             continue;
         }
-        let before_bytes = log_disk_bytes(&dir);
+        let before_bytes = log_disk_bytes(dir);
         let report = if let Some(handle) = targets.handles.get(&agent_id) {
             match handle.compact_if_dormant(|agent_dir, agent_codecs| {
                 compact_dormant_log_at(agent_dir, agent_codecs, probe.last_seq)
@@ -174,27 +177,28 @@ pub(super) fn compact_dormant_logs_with_limits(
                 None | Some(Err(_)) => continue,
             }
         } else {
-            match compact_dormant_log_at(&dir, codecs, probe.last_seq) {
+            match compact_dormant_log_at(dir, codecs, probe.last_seq) {
                 Ok(report) => report,
                 Err(_) => continue,
             }
         };
-        let after_bytes = log_disk_bytes(&dir);
+        let after_bytes = log_disk_bytes(dir);
         let reclaimed = before_bytes.saturating_sub(after_bytes);
-        if report.superseded_removed > 0
-            || report.consolidated_removed > 0
-            || report.migrated_auto_vacuum
-            || report.reclaimed_pages > 0
-            || reclaimed > 0
-        {
-            stats.compacted += 1;
-            stats.bytes_reclaimed = stats.bytes_reclaimed.saturating_add(reclaimed);
-            stats.superseded_removed += report.superseded_removed;
-            stats.consolidated_removed += report.consolidated_removed;
-            stats.migrated_auto_vacuum += usize::from(report.migrated_auto_vacuum);
-            stats.reclaimed_pages = stats.reclaimed_pages.saturating_add(report.reclaimed_pages);
+        if should_record_compaction(
+            report.superseded_removed,
+            report.consolidated_removed,
+            report.migrated_auto_vacuum,
+            report.reclaimed_pages,
+            reclaimed,
+        ) {
+            stats.record_compacted(
+                reclaimed,
+                report.superseded_removed,
+                report.consolidated_removed,
+                report.migrated_auto_vacuum,
+                report.reclaimed_pages,
+            );
         }
     }
     stats
 }
-

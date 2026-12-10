@@ -4,13 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::routing::{get, post};
-use axum::{Json, Router};
-use clarp_kernel::python;
+use axum::Router;
 use clarp_kernel::said;
 use clarp_kernel::spoken::{self, Line, LineState, Meant};
 use serde_json::{Map, Value, json};
@@ -32,33 +28,15 @@ use crate::wire;
 // ---- the routes -------------------------------------------------------------------------------
 
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/audio/", get(nothing_named))
-        .route("/audio/{*name}", get(audio))
-        .route("/clips/ack", post(ack))
-        .route("/clips/recoverable", get(recoverable))
-        .route("/clips/message", get(of_message))
-        .route("/clips/{clip}/stream", get(clip_stream))
-        .route("/clips/{clip}/complete.mp3", get(clip_complete))
-}
-
-async fn nothing_named() -> Response {
-    plain(StatusCode::FORBIDDEN, "forbidden")
+    super::port::routes_for::<App>()
 }
 
 /// `GET /audio/<name>`: a clip by the name of its file. One that is being made is sent as
 /// it grows; one that is whole is sent as a file, in parts when a player asks for parts.
-async fn audio(State(app): State<App>, Path(name): Path<String>, headers: HeaderMap) -> Response {
-    // Nothing outside the place where clips are kept is anybody's to fetch.
-    if matches!(name.as_str(), "" | ".") || name.split('/').any(|part| part == "..") {
-        return plain(StatusCode::FORBIDDEN, "forbidden");
-    }
-    if name.contains(['/', '\0']) {
-        return plain(StatusCode::NOT_FOUND, "not found");
-    }
+pub(super) async fn audio_for_app(app: &App, name: String, headers: HeaderMap) -> Response {
     let range = header_text(&headers, "range");
     if clarp_kernel::router::phrases::blob_name(&name) {
-        return match app.router.phrases.audio(&app, &name).await {
+        return match app.router.phrases.audio(app, &name).await {
             Some(bytes) => {
                 if range.is_empty() && etag_matches(&headers, &name) {
                     return preview_not_modified(&name, PHRASE_IMMUTABLE_CACHE);
@@ -99,16 +77,11 @@ async fn audio(State(app): State<App>, Path(name): Path<String>, headers: Header
 /// `GET /clips/<number>/stream`: a clip by its number, in the shape the player asks for.
 /// While it is being made: as a stream, or the part that was asked for as far as the clip
 /// has come. Once it is over: its file.
-async fn clip_stream(
-    State(app): State<App>,
-    Path(clip): Path<String>,
+pub(super) async fn clip_stream_for_app(
+    app: &App,
+    clip: Option<u64>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(number) = python::int(&clip) else {
-        return plain(StatusCode::BAD_REQUEST, "bad clip id");
-    };
-    // A number no clip has is no clip.
-    let clip = u64::try_from(number).ok();
     let range = said::clip_range(&header_text(&headers, "range"));
     let growing = clip.and_then(|clip| app.mouth.growing(clip));
     if let Some(growing) = &growing {
@@ -142,17 +115,7 @@ async fn clip_stream(
 
 /// `GET /clips/<number>/complete.mp3`: the whole clip, once it is whole. A player that
 /// cannot play a stream asks here and waits.
-async fn clip_complete(
-    State(app): State<App>,
-    Path(clip): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    let Some(number) = python::int(&clip) else {
-        return plain(StatusCode::BAD_REQUEST, "bad clip id");
-    };
-    let Ok(clip) = u64::try_from(number) else {
-        return plain(StatusCode::NOT_FOUND, "not found");
-    };
+pub(super) async fn clip_complete_for_app(app: &App, clip: u64, headers: HeaderMap) -> Response {
     let range = header_text(&headers, "range");
     if let Some(bytes) = app.mouth.recent_by_clip(clip) {
         return Preview::Temporary(bytes).send(&range);
@@ -202,30 +165,14 @@ async fn clip_complete(
     }
 }
 
-fn bad(why: &str) -> ApiError {
-    ApiError::new(StatusCode::BAD_REQUEST, why)
-}
-
-/// `POST /clips/ack` with `{clip_id, url, status, error}`: an app says what became of a
-/// clip in its hands: it has it, it holds it back, it plays it, it played it, it could not.
-async fn ack(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
-    // No body at all is an empty one, as the Python Host reads it.
-    let said: Map<String, Value> = if body.is_empty() {
-        Map::new()
-    } else {
-        match serde_json::from_slice(&body) {
-            Ok(Value::Object(said)) => said,
-            _ => return Err(bad("bad json")),
-        }
-    };
-    let status = crate::edge::body_text(&said, "status")?;
-    let meant = spoken::clip_meant(said.get("clip_id")).map_err(|_| bad("bad clip_id"))?;
-    let url = crate::edge::body_text(&said, "url")?;
-    let error = crate::edge::body_text(&said, "error")?;
-    let error = (!error.is_empty()).then_some(error);
-    if !spoken::PLAYED.contains(&status) {
-        return Err(bad("bad status"));
-    }
+pub(super) async fn ack_for_app(
+    app: &App,
+    said: Map<String, Value>,
+    status: &str,
+    meant: Meant,
+    url: &str,
+    error: Option<&str>,
+) -> Result<Value, ApiError> {
     let directory = app.fleet.directory();
     let found = match meant {
         Meant::Clip(clip) => clip_of(&directory, clip),
@@ -254,7 +201,7 @@ async fn ack(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiErro
             let agent = &member.record.agent_id;
             let turn = line.turn;
             app.audio
-                .playback(&app)
+                .playback(app)
                 .await?
                 .record(
                     agent.clone(),
@@ -265,7 +212,7 @@ async fn ack(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiErro
                     app.clock.now_ms(),
                 )
                 .await?;
-            crate::audio::said(&app, agent, clip, turn, status).await;
+            crate::audio::said(app, agent, clip, turn, status).await;
             true
         }
         None => false,
@@ -277,13 +224,13 @@ async fn ack(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiErro
             .cloned()
             .unwrap_or_else(|| json!(identity.as_ref().and_then(|(_, t)| t.as_ref())));
         crate::voice_timeline::record(
-            &app,
+            app,
             event,
             json!({"trace_id":trace,"session":identity.as_ref().map(|(s,_)|s),
             "detail":{"clip_id":said.get("clip_id").and_then(|v| v.as_i64().or_else(||v.as_str()?.parse().ok())),"url":(!url.is_empty()).then_some(url),"error":error}}),
         );
     }
-    Ok(Json(json!({ "ok": true, "updated": updated })))
+    Ok(json!({ "ok": true, "updated": updated }))
 }
 
 /// The clips of the agents a request is about, with whose they are: every agent's, or one
@@ -304,11 +251,7 @@ fn lines_of(directory: &Directory, session: &str) -> Vec<(Arc<Member>, Arc<View>
 
 /// `GET /clips/recoverable?session=`: the clips an app may have missed, as they were
 /// announced. An app that was not listening asks when it listens again.
-async fn recoverable(
-    State(app): State<App>,
-    Query(asked): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, ApiError> {
-    let session = asked.get("session").map_or("", |session| session.trim());
+pub(super) async fn recoverable_for_app(app: &App, session: &str) -> Result<Value, ApiError> {
     let directory = app.fleet.directory();
     let views = lines_of(&directory, session);
     let clips: Vec<(&AgentRecord, &Line)> = views
@@ -319,7 +262,7 @@ async fn recoverable(
         })
         .filter(|(_, line)| line.clip_id.is_some())
         .collect();
-    let receipts = app.audio.playback_if_kept(&app).await;
+    let receipts = app.audio.playback_if_kept(app).await;
     let shown: Vec<_> = clips
         .iter()
         .map(|(record, line)| {
@@ -350,21 +293,16 @@ async fn recoverable(
             events.push(event);
         }
     }
-    Ok(Json(json!({ "events": events })))
+    Ok(json!({ "events": events }))
 }
 
 /// `GET /clips/message?session=&message_id=`: the clips of one reply, to be played again.
 /// All of what the reply said aloud, or nothing: half of it is never played.
-async fn of_message(
-    State(app): State<App>,
-    Query(asked): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, ApiError> {
-    let given = |name: &str| asked.get(name).map_or("", |value| value.trim());
-    let (session, message) = (given("session"), given("message_id"));
-    let too_long = session.chars().count() > 256 || message.chars().count() > 1024;
-    if session.is_empty() || message.is_empty() || too_long {
-        return Err(bad("session and message_id required"));
-    }
+pub(super) async fn of_message_for_app(
+    app: &App,
+    session: &str,
+    message: &str,
+) -> Result<Value, ApiError> {
     let unavailable = || {
         ApiError::new(
             StatusCode::NOT_FOUND,
@@ -411,5 +349,5 @@ async fn of_message(
         }
         events.push(event);
     }
-    Ok(Json(json!({ "events": events })))
+    Ok(json!({ "events": events }))
 }

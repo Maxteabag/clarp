@@ -173,7 +173,8 @@ fn one_scroll_flash_is_a_finding_of_its_device_and_goes_to_the_apps_owner() {
 }
 
 use super::*;
-use crate::experience_watch::book::{Book, Notice};
+use crate::experience_watch::book::{Book, BookExt as _, Notice};
+use serde_json::Value;
 use axum::{
     body::Body,
     http::{Method, Request, StatusCode, header},

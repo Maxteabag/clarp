@@ -33,6 +33,9 @@ STANDALONE_CRATES=(
     clarp-quota
     clarp-privacy
     clarp-push
+    clarp-hygiene
+    clarp-search
+    clarp-experience
 )
 
 usage() {
@@ -64,6 +67,9 @@ Standalone feature crates:
   quota         (clarp-quota)
   privacy       (clarp-privacy)
   push          (clarp-push)
+  hygiene       (clarp-hygiene)
+  search        (clarp-search)
+  experience    (clarp-experience)
 EOF
 }
 

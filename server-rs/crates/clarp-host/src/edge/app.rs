@@ -163,7 +163,7 @@ pub fn router(app: App) -> Router {
         .route("/log", get(log))
         .route("/log-row", get(log_row))
         .route("/agent-conversations", get(crate::pairs::list))
-        .route("/search", get(crate::search::route))
+        .merge(crate::search::routes())
         .route("/events", get(events))
         .route("/events/{stream_id}/live", post(change_live))
         .route("/send", post(send))

@@ -567,110 +567,16 @@ async fn serve(config: Config) -> Result<(), String> {
         steps.mark("calls");
         // A ring on an event stream is judged by these from now on (issue 935).
         app.start.recovered_calls();
-        app.mouth.bindings_ready.notify_one();
-        // And the chips of the phones are kept current from now on.
-        clarp_host::chip::run(&app, is_limited);
-        tokio::spawn(clarp_host::android_chip::run(app.clone()));
-        // A contact's picture that was being made when the Host stopped ends failed, as a try:
-        // nothing is asked of a provider at a start.
-        {
-            let app = app.clone();
-            tokio::spawn(async move { clarp_host::pictures::interrupted(&app).await });
-        }
-        // Idle lanes leave while memory is short.
-        clarp_host::watch_lane_pressure(&app);
-        // And what is due of the schedules is sent.
-        clarp_host::schedules::run(&app);
-        clarp_host::experience_watch::run(&app);
-        // And the conversations are kept searchable, their history read in the background.
-        if app.config.modules.search_enabled() {
-            clarp_host::search::run(&app);
-        }
-        // And an idle agent that asked for it is given a heartbeat when one is due.
-        clarp_host::heartbeat::run(&app);
-        // And the optional features it was composed with start their workers (the Oracle's
-        // handoff deadlines, the Teams leader checks, the Goals listener and keeper, the
-        // Janitors runner, the rings and openings of Calls, the staging sweep of the speaking
-        // features, ...); one that is off was never built and starts nothing.
-        app.features.start_workers(&app);
-        clarp_host::seats::start_switcher(&app);
-        // And whether an account is used up or near a limit is looked at again as it may change.
-        clarp_host::quota::watch(&app);
-        // And what waits to be explained of the use of tools is asked of its janitor's model.
-        clarp_host::explain::run(&app);
-        // And an idle agent's own label that outlived its time is taken back.
-        clarp_host::labels::run(&app);
-        // Off-boot + daily bounded disk retention for heard clips, finished sub-agents, and
-        // orphaned upload staging temp files.
-        clarp_host::storage_hygiene::run(&app);
-        steps.mark("started");
-        // Said once the start has finished. The Host has answered since `answering`; whoever
-        // waits for this line (the tests, an installer) finds the whole start done.
-        eprintln!("clarp-host listens on {address}");
-        // What could not be read of what it keeps, in one line: the door shows the same counts.
-        // Said after where it listens, which is the Host's first line.
-        eprintln!("{}", app.fleet.left_out().line());
-        if held_by_unit {
-            eprintln!(
-                "clarp-host: its port is held by its socket unit: what comes in while it restarts waits for it"
-            );
-        }
-        if app.config.peers.is_none() {
-            eprintln!("clarp-host: started without --peers: this Host has no peers");
-        }
-        if app.config.config_dir.is_none() {
-            eprintln!(
-                "clarp-host: started without --config: every owner's setting is its default, and \
-                 no account reset command runs"
-            );
-        }
-        if let Some(why) = app.turns.unkept() {
-            app.fleet.unkept(clarp_host::turn_identity::KIND, why);
-        } else if !app.turns.has_key() {
-            eprintln!(
-                "clarp-host: the key of the turns' tokens cannot be read: no turn is given one, and a \
-                 token presented is answered that it cannot be said whose it is"
-            );
-        }
-        eprintln!(
-            "clarp-host {} serves {} (engine {}, codec {}, blobs {}, launcher {})",
-            clarp_host::VERSION,
-            config.data_dir.display(),
-            config.engine,
-            config.codec,
-            config.blobs,
-            config.launcher
-        );
-        for pool in &pools {
-            eprintln!(
-                "clarp-host: the {} accounts: the owner's selector is run by this Host",
-                pool.tool()
-            );
-        }
-        // The start is done once every agent is open and gallery history/recovery has run
-        // against the opened agent views: what waits for Stage::Started is answered now.
-        app.start.reached(clarp_host::start::Stage::Agents).await;
-        clarp_host::media_manage::import_history(&app)
-            .await
-            .map_err(|e| e.words().to_owned())?;
-        steps.mark("gallery");
-        clarp_host::media_manage::recover(&app).await;
-        steps.mark("media");
-        app.start.reach(clarp_host::start::Stage::Started);
-        steps.mark("ready");
-        // Replaying a legacy turn needs no provider discovery. Start the
-        // transport changes and the existing-agent directory flag sweep beside ordinary
-        // service after startup is reported.
-        clarp_host::agent_transit::retire_legacy_agy(&app);
-        {
-            let data = config.data_dir.clone();
-            tokio::task::spawn_blocking(move || {
-                clarp_host::data_flags::tell(&clarp_host::data_flags::mark_existing_agents(&data));
-            });
-        }
-        // Said last of its start, after every line the start has always said.
-        eprintln!("{}", steps.line());
-        Ok::<(), String>(())
+        boot_support::finish_startup(
+            &app,
+            &config,
+            &pools,
+            &address,
+            held_by_unit,
+            is_limited,
+            &mut steps,
+        )
+        .await
     };
     // A start that fails ends the Host, as before; a Host told to stop while it starts stops.
     tokio::select! {

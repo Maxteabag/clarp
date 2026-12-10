@@ -1,18 +1,23 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use clarp_hygiene::{
+    HeardClipItem, HeardTempItem, SubAgentGroupInput, UploadStagingItem, is_heard_clip,
+    is_heard_temp, plan_heard_prune, plan_sub_agent_prune, plan_upload_staging_prune,
+    split_sub_agent_file,
+};
+
 use super::{
-    ACTIVE_GRACE, ActiveSubAgents, HEARD_MAX_AGE, HEARD_MAX_BYTES, PruneStats,
-    SUB_AGENT_NO_EXIT_SESSION_GRACE, SUB_AGENT_RAW_WORKER_GRACE, SUB_AGENT_SUFFIXES,
-    SUB_AGENTS_MAX_AGE, SUB_AGENTS_MAX_GROUPS, TEMP_STALE_AGE,
+    ActiveSubAgents, HEARD_MAX_AGE, HEARD_MAX_BYTES, PruneStats, SUB_AGENTS_MAX_AGE,
+    SUB_AGENTS_MAX_GROUPS,
 };
 
 /// Prunes completed `.clip` files under `dir` (`data/heard/`) exceeding [`HEARD_MAX_AGE`] or
 /// [`HEARD_MAX_BYTES`] (strictly oldest-first), plus stale abandoned `.*.tmp` files older than
-/// [`TEMP_STALE_AGE`]. Never deletes symlinks, unrelated files, or files modified within
-/// [`ACTIVE_GRACE`].
+/// `TEMP_STALE_AGE`. Never deletes symlinks, unrelated files, or files modified within
+/// `ACTIVE_GRACE`.
 pub fn prune_heard(dir: &Path, now: SystemTime) -> PruneStats {
     prune_heard_with_limits(dir, now, HEARD_MAX_AGE, HEARD_MAX_BYTES)
 }
@@ -27,12 +32,10 @@ pub(super) fn prune_heard_with_limits(
     let Ok(entries) = fs::read_dir(dir) else {
         return stats;
     };
-    struct ClipFile {
-        modified: SystemTime,
-        size: u64,
-        path: PathBuf,
-    }
-    let mut clips: Vec<ClipFile> = Vec::new();
+    let mut temps = Vec::new();
+    let mut clips = Vec::new();
+    let mut paths: HashMap<String, (PathBuf, u64)> = HashMap::new();
+
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(meta) = fs::symlink_metadata(&path) else {
@@ -48,70 +51,25 @@ pub(super) fn prune_heard_with_limits(
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.starts_with('.') && name.ends_with(".tmp") {
-            let age = now.duration_since(modified).unwrap_or_default();
-            if age > TEMP_STALE_AGE && fs::remove_file(&path).is_ok() {
-                stats.record_removed(size);
-            }
-            continue;
-        }
-        if path.extension().is_some_and(|ext| ext == "clip") {
-            clips.push(ClipFile {
-                modified,
-                size,
-                path,
-            });
+        let id = path.to_string_lossy().into_owned();
+        if is_heard_temp(name) {
+            paths.insert(id.clone(), (path, size));
+            temps.push(HeardTempItem { id, modified, size });
+        } else if is_heard_clip(name) {
+            paths.insert(id.clone(), (path, size));
+            clips.push(HeardClipItem { id, modified, size });
         }
     }
 
-    // Pass 1: prune expired clips older than max_age (always sparing ACTIVE_GRACE).
-    let mut kept = Vec::with_capacity(clips.len());
-    let mut total_bytes: u64 = 0;
-    for clip in clips {
-        let age = now.duration_since(clip.modified).unwrap_or_default();
-        if age >= ACTIVE_GRACE && age > max_age {
-            if fs::remove_file(&clip.path).is_ok() {
-                stats.record_removed(clip.size);
-            }
-        } else {
-            total_bytes = total_bytes.saturating_add(clip.size);
-            kept.push(clip);
-        }
-    }
-
-    // Pass 2: enforce total byte cap strictly oldest-first.
-    if total_bytes > max_bytes {
-        kept.sort_unstable_by(|a, b| {
-            a.modified
-                .cmp(&b.modified)
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        for clip in kept {
-            if total_bytes <= max_bytes {
-                break;
-            }
-            let age = now.duration_since(clip.modified).unwrap_or_default();
-            if age < ACTIVE_GRACE {
-                continue;
-            }
-            if fs::remove_file(&clip.path).is_ok() {
-                total_bytes = total_bytes.saturating_sub(clip.size);
-                stats.record_removed(clip.size);
-            }
+    let plan = plan_heard_prune(&temps, &clips, now, max_age, max_bytes);
+    for id in plan.remove_ids {
+        if let Some((path, size)) = paths.get(&id)
+            && fs::remove_file(path).is_ok()
+        {
+            stats.record_removed(*size);
         }
     }
     stats
-}
-
-fn split_sub_agent_file(name: &str) -> Option<(&str, &'static str)> {
-    for suffix in SUB_AGENT_SUFFIXES {
-        if let Some(base) = name.strip_suffix(suffix)
-            && !base.is_empty()
-        {
-            return Some((base, suffix));
-        }
-    }
-    None
 }
 
 /// Prunes finished/stale sub-agent groups under `dir` (`data/sub-agents/`) that are older than
@@ -132,13 +90,15 @@ pub(super) fn prune_sub_agents_with_limits(
     let Ok(entries) = fs::read_dir(dir) else {
         return stats;
     };
-    struct Group {
-        files: Vec<(PathBuf, u64)>,
+    struct RawGroup {
+        files: Vec<(String, u64)>,
         newest_mtime: SystemTime,
         has_exit: bool,
         session_path: Option<PathBuf>,
     }
-    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+    let mut groups: BTreeMap<String, RawGroup> = BTreeMap::new();
+    let mut paths: HashMap<String, (PathBuf, u64)> = HashMap::new();
+
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(meta) = fs::symlink_metadata(&path) else {
@@ -157,7 +117,8 @@ pub(super) fn prune_sub_agents_with_limits(
             continue;
         };
         let size = meta.len();
-        let group = groups.entry(base.to_owned()).or_insert_with(|| Group {
+        let id = path.to_string_lossy().into_owned();
+        let group = groups.entry(base.to_owned()).or_insert_with(|| RawGroup {
             files: Vec::new(),
             newest_mtime: modified,
             has_exit: false,
@@ -171,88 +132,52 @@ pub(super) fn prune_sub_agents_with_limits(
         } else if suffix == ".session" {
             group.session_path = Some(path.clone());
         }
-        group.files.push((path, size));
+        paths.insert(id.clone(), (path, size));
+        group.files.push((id, size));
     }
 
-    let mut eligible: Vec<(String, Group)> = Vec::new();
-    for (name, group) in groups {
-        let age = now.duration_since(group.newest_mtime).unwrap_or_default();
-        if age < ACTIVE_GRACE
-            || active.active_names.contains(&name)
-            || active.active_sessions.contains(&name)
+    let inputs: Vec<SubAgentGroupInput> = groups
+        .into_iter()
+        .map(|(name, group)| {
+            let has_session_file = group.session_path.is_some();
+            let session = group
+                .session_path
+                .as_deref()
+                .and_then(|p| fs::read_to_string(p).ok());
+            SubAgentGroupInput {
+                name,
+                session,
+                newest_mtime: group.newest_mtime,
+                has_exit: group.has_exit,
+                has_session_file,
+                files: group.files,
+            }
+        })
+        .collect();
+
+    let snapshot = active.to_snapshot();
+    let plan = plan_sub_agent_prune(inputs, &snapshot, now, max_age, max_groups);
+    for id in plan.remove_ids {
+        if let Some((path, size)) = paths.get(&id)
+            && fs::remove_file(path).is_ok()
         {
-            continue;
-        }
-        let session_active = group
-            .session_path
-            .as_deref()
-            .and_then(|p| fs::read_to_string(p).ok())
-            .is_some_and(|raw| {
-                let session = raw.trim();
-                !session.is_empty()
-                    && (active.active_sessions.contains(session)
-                        || active.active_names.contains(session))
-            });
-        if session_active {
-            continue;
-        }
-        if !group.has_exit {
-            let grace = if group.session_path.is_some() {
-                SUB_AGENT_NO_EXIT_SESSION_GRACE
-            } else {
-                SUB_AGENT_RAW_WORKER_GRACE
-            };
-            if age < grace {
-                continue;
-            }
-        }
-        eligible.push((name, group));
-    }
-
-    // Keep the newest `max_groups` finished/stale groups that are also within `max_age`.
-    eligible.sort_unstable_by(|a, b| {
-        b.1.newest_mtime
-            .cmp(&a.1.newest_mtime)
-            .then_with(|| a.0.cmp(&b.0))
-    });
-    for (rank, (_name, group)) in eligible.into_iter().enumerate() {
-        let age = now.duration_since(group.newest_mtime).unwrap_or_default();
-        if rank >= max_groups || age > max_age {
-            for (path, size) in group.files {
-                if fs::remove_file(&path).is_ok() {
-                    stats.record_removed(size);
-                }
-            }
+            stats.record_removed(*size);
         }
     }
     stats
 }
 
-/// Returns `true` only for hidden crash-leftover staging temp files written by
-/// `apps::written_whole`: `.<name>.<12 lowercase hex chars>`. Never matches normal user
-/// attachments or `.upload-records/*.json`.
-fn is_upload_staging_temp(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix('.') else {
-        return false;
-    };
-    let Some((prefix, suffix)) = rest.rsplit_once('.') else {
-        return false;
-    };
-    !prefix.is_empty()
-        && suffix.len() == 12
-        && suffix
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
 /// Prunes only provably orphaned hidden upload staging temp files (`apps::written_whole`
-/// `.<name>.<12hex>`) older than [`TEMP_STALE_AGE`] under `data/uploads/*/`. Never deletes user
+/// `.<name>.<12hex>`) older than `TEMP_STALE_AGE` under `data/uploads/*/`. Never deletes user
 /// chat attachments or `.upload-records/*.json`.
 pub fn prune_upload_staging(root: &Path, now: SystemTime) -> PruneStats {
     let mut stats = PruneStats::default();
     let Ok(subdirs) = fs::read_dir(root) else {
         return stats;
     };
+    let mut items = Vec::new();
+    let mut paths: HashMap<String, (PathBuf, u64)> = HashMap::new();
+
     for subdir in subdirs.flatten() {
         let dir_path = subdir.path();
         let Ok(dir_meta) = fs::symlink_metadata(&dir_path) else {
@@ -275,18 +200,29 @@ pub fn prune_upload_staging(root: &Path, now: SystemTime) -> PruneStats {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if !is_upload_staging_temp(name) {
-                continue;
-            }
             let Ok(modified) = meta.modified() else {
                 continue;
             };
-            let age = now.duration_since(modified).unwrap_or_default();
-            if age > TEMP_STALE_AGE && fs::remove_file(&path).is_ok() {
-                stats.record_removed(meta.len());
-            }
+            let name = name.to_owned();
+            let size = meta.len();
+            let id = path.to_string_lossy().into_owned();
+            paths.insert(id.clone(), (path, size));
+            items.push(UploadStagingItem {
+                id,
+                name,
+                modified,
+                size,
+            });
+        }
+    }
+
+    let plan = plan_upload_staging_prune(&items, now);
+    for id in plan.remove_ids {
+        if let Some((path, size)) = paths.get(&id)
+            && fs::remove_file(path).is_ok()
+        {
+            stats.record_removed(*size);
         }
     }
     stats
 }
-

@@ -1,0 +1,13 @@
+[package]
+name = "clarp-hygiene"
+description = "Storage hygiene domain: retention rules, prune budgets, age/size thresholds, dormant-log classification, and dry-run report types without any runtime or I/O"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

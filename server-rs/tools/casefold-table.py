@@ -8,7 +8,7 @@ what to.
 
     <the Python Host's interpreter> server-rs/tools/casefold-table.py
 
-Writes crates/clarp-kernel/src/python/folds/{mod,lower,upper}.rs; the same files at every run on the same interpreter.
+Writes crates/clarp-kernel/src/python/folds/{mod,part0,part1,part2}.rs; the same files at every run on the same interpreter.
 """
 import pathlib
 import sys
@@ -36,24 +36,28 @@ def _write_part(path: pathlib.Path, rows: list[tuple[int, str]], include_max: bo
 
 def main() -> int:
     folds = [(sign, chr(sign).casefold()) for sign in range(0x110000) if chr(sign).casefold() != chr(sign)]
-    mid = len(folds) // 2
-    lower, upper = folds[:mid], folds[mid:]
+    c1 = len(folds) // 3
+    c2 = (2 * len(folds)) // 3
+    part0, part1, part2 = folds[:c1], folds[c1:c2], folds[c2:]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     mod_lines = [
         '//! The signs Python folds to something else when it folds the case of a text (`str.casefold()`), and what to.',
         '//!',
         f'//! Written by `server-rs/tools/casefold-table.py` from the Python Host\'s interpreter (Unicode '
         f'{unicodedata.unidata_version}): do not',
-        '//! change it by hand. Split across `lower` and `upper` in the order of the signs, so that one is found by halving.',
+        '//! change it by hand. Split across `part0`, `part1`, and `part2` in the order of the signs, so that one is found by halving.',
         '',
-        'mod lower;',
-        'mod upper;',
+        'mod part0;',
+        'mod part1;',
+        'mod part2;',
         '',
         'pub(super) fn lookup(codepoint: u32) -> Option<&\'static str> {',
-        '    let table: &[(u32, &str)] = if codepoint <= lower::MAX_CODEPOINT {',
-        '        &lower::FOLDS',
+        '    let table: &[(u32, &str)] = if codepoint <= part0::MAX_CODEPOINT {',
+        '        &part0::FOLDS',
+        '    } else if codepoint <= part1::MAX_CODEPOINT {',
+        '        &part1::FOLDS',
         '    } else {',
-        '        &upper::FOLDS',
+        '        &part2::FOLDS',
         '    };',
         '    table',
         '        .binary_search_by_key(&codepoint, |(from, _)| *from)',
@@ -62,8 +66,9 @@ def main() -> int:
         '}',
     ]
     (OUT_DIR / 'mod.rs').write_text('\n'.join(mod_lines) + '\n', encoding='ascii')
-    _write_part(OUT_DIR / 'lower.rs', lower, include_max=True)
-    _write_part(OUT_DIR / 'upper.rs', upper, include_max=False)
+    _write_part(OUT_DIR / 'part0.rs', part0, include_max=True)
+    _write_part(OUT_DIR / 'part1.rs', part1, include_max=True)
+    _write_part(OUT_DIR / 'part2.rs', part2, include_max=False)
     print(f'{OUT_DIR.relative_to(REPO)}: {len(folds)} signs, {sum(len(f) > 1 for _, f in folds)} of them to more than one, '
           f'Unicode {unicodedata.unidata_version}, Python {sys.version.split()[0]}')
     return 0

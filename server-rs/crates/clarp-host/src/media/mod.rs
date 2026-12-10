@@ -21,17 +21,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Extension, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::Router;
 use clarp_kernel::gallery::Image;
 use clarp_kernel::media::{self, Asset};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::edge::{ApiError, App, Principal};
+use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::ids;
 use crate::media_manage::{self, Denied};
@@ -62,6 +59,7 @@ const MOOV_HEAD_READ: usize = 64 * 1024;
 
 
 mod cache;
+mod port;
 mod probe;
 mod serve;
 #[cfg(test)]
@@ -69,23 +67,12 @@ mod tests;
 
 pub(crate) use cache::on_media_deleted;
 use cache::{hex_lower, warm_published_slabs};
+pub use port::{MediaPort, PublishRequest, routes_for};
 pub(crate) use probe::{probe_duration_ms, probe_local_video_duration_ms};
 pub(crate) use serve::{if_none_match, send_kept_async};
-use serve::{content, no_id};
 
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/media", get(list).post(publish))
-        .route("/tools/media", post(publish))
-        .route("/media/", get(no_id))
-        .route("/media/deleted", get(media_manage::deleted))
-        .route("/media/delete", post(media_manage::delete_batch))
-        .route(
-            "/media/{*asset_id}",
-            get(content)
-                .delete(media_manage::delete)
-                .post(media_manage::favorite),
-        )
+    port::routes_for::<App>()
 }
 
 /// A header's value as text, without the space around it. Bytes that are no plain signs
@@ -96,79 +83,30 @@ pub(crate) fn header_text(headers: &HeaderMap, name: &str) -> String {
     text.trim().to_string()
 }
 
-fn bad(why: &str) -> ApiError {
+pub(super) fn bad(why: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, why)
 }
 
-/// `POST /media`: an agent publishes a file. The body is the file; `X-Session` says whose
-/// it is, `X-File-Name` and `X-Caption` what it is called (written with `%XX`),
-/// `Content-Type` what it is declared as.
-async fn publish(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
-    request: Request,
-) -> Result<Json<Value>, Denied> {
-    let (parts, body) = request.into_parts();
-    let headers = &parts.headers;
-    // A file that comes with an agent that moves here says which id it had, and whether it
-    // only comes along because the agent names it: a file the Host it was on does not say
-    // is the agent's own.
-    let (moved_id, moved_at) = (
-        header_text(headers, "x-asset-id"),
-        header_text(headers, "x-created-at"),
-    );
-    let named_only = !moved_id.is_empty() && header_text(headers, "x-named-only") == "1";
-    if !moved_id.is_empty() {
-        if principal != Principal::Administrator {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "only the administrator says which id a file has",
-            )
-            .into());
-        }
-        let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
-        if moved_id.len() > 180 || !moved_id.bytes().all(plain) {
-            return Err(bad("bad asset id").into());
-        }
-    }
-    // How long the file is has to be said before it is read, and within what is taken.
-    let length = header_text(headers, "content-length")
-        .parse::<usize>()
-        .ok()
-        .filter(|length| (1..=media::MAX_BYTES).contains(length))
-        .ok_or_else(|| bad("bad size"))?;
-    let blob = axum::body::to_bytes(body, length)
-        .await
-        .ok()
-        .filter(|blob| blob.len() == length)
-        .ok_or_else(|| bad("incomplete body"))?;
-
-    let session = header_text(headers, "x-session");
-    if session.is_empty() {
-        return Err(bad("session required").into());
-    }
-    let name = media::unquoted(&header_text(headers, "x-file-name"));
-    let caption = media::unquoted(&header_text(headers, "x-caption"));
-    let created_by = header_text(headers, "x-created-by");
+pub(super) async fn publish_for_app(app: &App, req: PublishRequest) -> Result<Value, Denied> {
     let member = app
-        .member(&session)
+        .member(&req.session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown session"))?;
     let row = store_asset(
-        &app,
+        app,
         &member,
-        blob,
-        &name,
-        &header_text(headers, "content-type"),
-        &caption,
-        &created_by,
-        &moved_id,
-        &moved_at,
-        named_only,
+        req.blob,
+        &req.name,
+        &req.content_type,
+        &req.caption,
+        &req.created_by,
+        &req.moved_id,
+        &req.moved_at,
+        req.named_only,
     )
     .await?;
-    Ok(Json(answered(
+    Ok(answered(
         row.row(media_manage::used_as(&app.fleet.directory(), &row)),
-    )))
+    ))
 }
 
 /// Stores raw media bytes for `member` through the Host's gallery store and agent media journal.
@@ -285,29 +223,17 @@ fn answered(row: Value) -> Value {
     answer
 }
 
-#[derive(Debug, Deserialize)]
-struct ListQuery {
-    session: Option<String>,
-    limit: Option<String>,
-    #[serde(default)]
+pub(super) async fn list_for_app(
+    app: &App,
+    session: String,
+    limit: usize,
     before: String,
-    #[serde(default)]
-    favorites: String,
-}
-
-async fn list(
-    State(app): State<App>,
-    Query(query): Query<ListQuery>,
-) -> Result<Json<Value>, Denied> {
-    let session = query.session.unwrap_or_default().trim().to_owned();
-    let limit = media::page_size(query.limit.as_deref());
-    let favorites = matches!(query.favorites.trim(), "1" | "true");
+    favorites: bool,
+) -> Result<Value, Denied> {
     let directory = app.fleet.directory();
     app.gallery
         .ask(move |store| {
-            let page = store
-                .index
-                .page(&session, favorites, &query.before, limit)?;
+            let page = store.index.page(&session, favorites, &before, limit)?;
             let assets: Vec<_> = page
                 .rows
                 .into_iter()
@@ -319,7 +245,6 @@ async fn list(
             }))
         })
         .await
-        .map(Json)
         .map_err(|why| media_manage::error("", why))
 }
 

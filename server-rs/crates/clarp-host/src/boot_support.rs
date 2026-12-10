@@ -197,3 +197,90 @@ pub(crate) fn still_opening(app: &App) -> usize {
         .count()
 }
 
+
+pub(crate) async fn finish_startup(
+    app: &App,
+    config: &clarp_host::config::Config,
+    pools: &[Arc<clarp_host::pool::Service>],
+    address: &std::net::SocketAddr,
+    held_by_unit: bool,
+    is_limited: tokio::sync::mpsc::UnboundedReceiver<clarp_host::relay::Limited>,
+    steps: &mut Steps,
+) -> Result<(), String> {
+    app.mouth.bindings_ready.notify_one();
+    clarp_host::chip::run(app, is_limited);
+    tokio::spawn(clarp_host::android_chip::run(app.clone()));
+    {
+        let app = app.clone();
+        tokio::spawn(async move { clarp_host::pictures::interrupted(&app).await });
+    }
+    clarp_host::watch_lane_pressure(app);
+    clarp_host::schedules::run(app);
+    clarp_host::experience_watch::run(app);
+    if app.config.modules.search_enabled() {
+        clarp_host::search::run(app);
+    }
+    clarp_host::heartbeat::run(app);
+    app.features.start_workers(app);
+    clarp_host::seats::start_switcher(app);
+    clarp_host::quota::watch(app);
+    clarp_host::explain::run(app);
+    clarp_host::labels::run(app);
+    clarp_host::storage_hygiene::run(app);
+    steps.mark("started");
+    eprintln!("clarp-host listens on {address}");
+    eprintln!("{}", app.fleet.left_out().line());
+    if held_by_unit {
+        eprintln!(
+            "clarp-host: its port is held by its socket unit: what comes in while it restarts waits for it"
+        );
+    }
+    if app.config.peers.is_none() {
+        eprintln!("clarp-host: started without --peers: this Host has no peers");
+    }
+    if app.config.config_dir.is_none() {
+        eprintln!(
+            "clarp-host: started without --config: every owner's setting is its default, and              no account reset command runs"
+        );
+    }
+    if let Some(why) = app.turns.unkept() {
+        app.fleet.unkept(clarp_host::turn_identity::KIND, why);
+    } else if !app.turns.has_key() {
+        eprintln!(
+            "clarp-host: the key of the turns' tokens cannot be read: no turn is given one, and a              token presented is answered that it cannot be said whose it is"
+        );
+    }
+    eprintln!(
+        "clarp-host {} serves {} (engine {}, codec {}, blobs {}, launcher {})",
+        clarp_host::VERSION,
+        config.data_dir.display(),
+        config.engine,
+        config.codec,
+        config.blobs,
+        config.launcher
+    );
+    for pool in pools {
+        eprintln!(
+            "clarp-host: the {} accounts: the owner's selector is run by this Host",
+            pool.tool()
+        );
+    }
+    app.start.reached(clarp_host::start::Stage::Agents).await;
+    clarp_host::media_manage::import_history(app)
+        .await
+        .map_err(|e| e.words().to_owned())?;
+    steps.mark("gallery");
+    clarp_host::media_manage::recover(app).await;
+    steps.mark("media");
+    app.start.reach(clarp_host::start::Stage::Started);
+    steps.mark("ready");
+    clarp_host::agent_transit::retire_legacy_agy(app);
+    {
+        let data = config.data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            clarp_host::data_flags::tell(&clarp_host::data_flags::mark_existing_agents(&data));
+        });
+    }
+    eprintln!("{}", steps.line());
+    Ok(())
+}

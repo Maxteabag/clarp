@@ -1,4 +1,7 @@
 //! The Host's experience watcher and its HTTP-only signals.
+//!
+//! Pure thresholds, check classifiers, backend failure windowing, findings-book dedup/lifecycle,
+//! and summary formatting live in [`clarp_experience`].
 
 mod backends;
 mod book;
@@ -8,52 +11,45 @@ mod settings;
 
 pub(crate) use backends::{Ended, judged, said};
 pub(crate) use checks::AgentFacts;
+pub use clarp_experience::RelaunchStats as Relaunches;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 
+use axum::http::{HeaderMap, HeaderValue};
+use clarp_experience::{
+    MAX_DELIVERY_ATTEMPTS, SENDER, format_text_report, parse_duration_ms, parse_recipient_address,
+    stalled_after_ms_from_minutes,
+};
+use clarp_protocol::requests::SendRequest;
+use clarp_protocol::responses::SendResponse;
+use jiff::{Zoned, tz::TimeZone};
+use serde_json::json;
+
+use book::{Book, BookExt as _, Row, refresh_subject};
+use settings::Settings;
+
 use crate::client_events::{self, TelemetryClient};
+use crate::coordination::Made;
+use crate::edge::{self, ApiError, App};
 use crate::fleet::Directory;
 use crate::kept::{Found, Key, Kind};
 use crate::tools::ToolAnswer;
-use book::{Book, Row};
-use jiff::{Zoned, tz::TimeZone};
-use settings::Settings;
-
-use axum::http::{HeaderMap, HeaderValue};
-use clarp_protocol::requests::SendRequest;
-use clarp_protocol::responses::SendResponse;
-use serde_json::json;
-
-use crate::coordination::Made;
-use crate::edge::{self, ApiError, App};
 
 /// This setting also applies when periodic finding notices are disabled.
 pub(crate) fn stalled_after_ms(path: Option<std::path::PathBuf>) -> i64 {
-    crate::owner::OwnerFile::new(path)
+    let minutes = crate::owner::OwnerFile::new(path)
         .read()
         .as_ref()
         .and_then(|table| table.get("experience_watch"))
         .and_then(|section| section.get("thresholds"))
         .and_then(|thresholds| thresholds.get("stalled_turn_minutes"))
-        .and_then(toml::Value::as_integer)
-        .filter(|minutes| *minutes > 0)
-        .unwrap_or(10)
-        .saturating_mul(60_000)
+        .and_then(toml::Value::as_integer);
+    stalled_after_ms_from_minutes(minutes)
 }
 
-const SENDER: &str = "experience-watch";
 const MAX_EVENTS: usize = 32_768;
-const KEEP_MS: i64 = 24 * 60 * 60 * 1_000;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Relaunches {
-    pub foreground_sessions: usize,
-    pub legacy_requests: usize,
-    pub platform: String,
-    pub build: String,
-    pub contract: Option<i64>,
-}
+const KEEP_MS: i64 = clarp_experience::DAY_MS;
 
 struct Event<T> {
     at: i64,
@@ -236,20 +232,10 @@ pub async fn tell(
 ) -> Result<SendResponse, ApiError> {
     let request = request(session, message_id, text);
     let made = Made {
-        // The Host itself authorizes this fixed sender.
         internal_sender: Some(SENDER),
         ..Made::default()
     };
     edge::send_from(app, request, &made).await
-}
-
-/// Where a recipient is: a session of this Host, or `session@host`, an agent of the paired Host
-/// of that name (`clarp-admin prompt --server`'s way).
-fn addressed(to: &str) -> (&str, Option<&str>) {
-    match to.rsplit_once('@') {
-        Some((session, host)) if !session.is_empty() && !host.is_empty() => (session, Some(host)),
-        _ => (to, None),
-    }
 }
 
 /// Tells a recipient of this Host or of a paired one.
@@ -282,7 +268,6 @@ async fn deliver(app: &App, to: &str, message_id: String, text: String) -> Resul
     .await
 }
 
-/// A recipient of this Host is told here; one of a paired Host is sent that Host's own send.
 async fn deliver_by(
     to: &str,
     message_id: String,
@@ -290,7 +275,7 @@ async fn deliver_by(
     here: impl AsyncFnOnce(&str, String, String) -> Result<(), String>,
     peer: impl AsyncFnOnce(&str, serde_json::Value) -> Result<(), String>,
 ) -> Result<(), String> {
-    match addressed(to) {
+    match parse_recipient_address(to) {
         (session, None) => here(session, message_id, text).await,
         (session, Some(host)) => peer(host, json!(request(session, message_id, text))).await,
     }
@@ -340,12 +325,10 @@ async fn pass(app: &App, settings: &Settings, previous: i64, now: i64) -> Result
         .collect();
     backends::findings(&mut seen, &book.turns, &open, &app.config.name, &zone, now);
     book.reconcile(seen, settings, &directory, &zone, now);
-    // Record pending notices before sending, with stable IDs across a restart.
     save(app, &book).await?;
     if book.owed.is_empty() {
         return Ok(());
     }
-    const MAX_DELIVERY_ATTEMPTS: u32 = 10;
     for mut owed in std::mem::take(&mut book.owed) {
         if let book::Notice::Summary(day) = &owed.notice
             && book::summary_day(settings, &zone, app.clock.now_ms()).as_ref() != Some(day)
@@ -398,19 +381,6 @@ pub fn run(app: &App) {
     });
 }
 
-fn duration_ms(raw: &str) -> Option<i64> {
-    let raw = raw.trim();
-    let (value, scale) = match raw.as_bytes().last()?.to_ascii_lowercase() {
-        b's' => (&raw[..raw.len() - 1], 1_000),
-        b'm' => (&raw[..raw.len() - 1], 60_000),
-        b'h' => (&raw[..raw.len() - 1], 3_600_000),
-        b'd' => (&raw[..raw.len() - 1], 86_400_000),
-        _ => (raw, 1_000),
-    };
-    let value: i64 = value.parse().ok()?;
-    (value >= 0).then_some(value.saturating_mul(scale))
-}
-
 fn local(ms: i64, zone: &TimeZone) -> Option<Zoned> {
     let ts = jiff::Timestamp::from_millisecond(ms).ok()?;
     Some(ts.to_zoned(zone.clone()))
@@ -429,7 +399,7 @@ pub(crate) async fn command(app: &App, args: &[String]) -> ToolAnswer {
         Err(why) => return ToolAnswer::said(2, why),
     };
     let since = if let Some(raw) = parsed.option("--since") {
-        let Some(ms) = duration_ms(raw) else {
+        let Some(ms) = parse_duration_ms(raw) else {
             return ToolAnswer::said(2, "--since: give a duration such as 30m, 1h or 2d");
         };
         app.clock.now_ms().saturating_sub(ms)
@@ -440,14 +410,7 @@ pub(crate) async fn command(app: &App, args: &[String]) -> ToolAnswer {
         Ok(book) => book,
         Err(why) => return ToolAnswer::said(1, format!("clarp-admin experience: {why}")),
     };
-    let only_open = parsed.flags.contains("--open");
-    let mut rows = book
-        .rows
-        .into_iter()
-        .filter(|row| row.last_seen >= since && (!only_open || row.cleared_at.is_none()))
-        .collect::<Vec<_>>();
-    rows.sort_unstable_by_key(|row| std::cmp::Reverse((row.last_seen, row.id)));
-    rows.truncate(500);
+    let rows = book.filter_rows(since, parsed.flags.contains("--open"), 500);
     render(
         rows,
         &Settings::read(),
@@ -465,7 +428,7 @@ fn render(
     json_output: bool,
 ) -> ToolAnswer {
     for row in &mut rows {
-        row.refresh_subject(directory);
+        refresh_subject(row, directory);
     }
     if json_output {
         #[derive(serde::Serialize)]
@@ -490,36 +453,7 @@ fn render(
             Err(why) => ToolAnswer::said(1, format!("clarp-admin experience: {why}")),
         };
     }
-    let enabled = if settings.enabled { "on" } else { "off" };
-    let mut lines = vec![format!(
-        "experience watch: {enabled}, every {}s; {} finding(s)",
-        settings.interval.as_secs(),
-        rows.len(),
-    )];
-    for row in rows {
-        let state = if row.cleared_at.is_none() {
-            "OPEN"
-        } else {
-            "cleared"
-        };
-        let told = |to: &[String]| {
-            if to.is_empty() {
-                "-".to_owned()
-            } else {
-                to.join(", ")
-            }
-        };
-        let cleared = row
-            .cleared_at
-            .map(|at| format!(", cleared {}", clock(at, zone)))
-            .unwrap_or_default();
-        lines.push(format!(
-            "  {state:<7} {:<18} {:<28} since {}, last {}{cleared}, seen {}x, told on open {}, on clear {}\n          {}",
-            row.kind, row.subject_label(), clock(row.first_seen, zone), clock(row.last_seen, zone),
-            row.count, told(&row.notified_open), told(&row.notified_clear), row.detail,
-        ));
-    }
-    ToolAnswer::printed(0, lines.join("\n"))
+    ToolAnswer::printed(0, format_text_report(&rows, settings, |ms| clock(ms, zone)))
 }
 
 #[cfg(test)]
@@ -530,11 +464,14 @@ mod tests {
     #[tokio::test]
     async fn a_recipient_of_a_paired_host_goes_through_the_peer_send() {
         assert_eq!(
-            addressed("helper-01@workstation"),
+            parse_recipient_address("helper-01@workstation"),
             ("helper-01", Some("workstation"))
         );
-        assert_eq!(addressed("nori-5aac"), ("nori-5aac", None));
-        assert_eq!(addressed("@workstation"), ("@workstation", None));
+        assert_eq!(parse_recipient_address("nori-5aac"), ("nori-5aac", None));
+        assert_eq!(
+            parse_recipient_address("@workstation"),
+            ("@workstation", None)
+        );
         let went = std::sync::Mutex::new(Vec::new());
         for to in ["helper-01@workstation", "nori-5aac"] {
             deliver_by(

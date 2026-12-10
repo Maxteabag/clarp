@@ -1,12 +1,9 @@
 //! The devices a Host tells of finished turns, as the Host serves them.
 //!
 //! The rules are in [`clarp_kernel::devices`], and the register is the fleet's to keep
-//! ([`crate::fleet`]). Here are the routes, answered as the Python Host's are
-//! (`server/lib/routes/ops.py`): a device registers the token its push service gave it,
-//! takes it back, and reads what the Host has of it.
-//!
-//! A token is bound to the paired device that registers it, by the token the request was
-//! made with: never by a field of the body.
+//! ([`crate::fleet`]). Here are the routes, answered behind [`PushDevicesPort`]: a device
+//! registers the token its push service gave it, takes it back, reads what the Host has of
+//! it, and reports desktop presence.
 
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
@@ -15,11 +12,111 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_kernel::devices::{self, Refused};
 use clarp_kernel::presence::LEASE_MS;
+use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::PushRegistration;
 use crate::pairing::Scope;
+
+/// Narrow async port backing `/devices`, `/devices/push-tokens`, and `/desktop-presence`.
+pub trait PushDevicesPort: Clone + Send + Sync + 'static {
+    fn push_register(
+        &self,
+        registration: PushRegistration,
+    ) -> BoxFuture<'_, Result<Result<(), Refused>, ApiError>>;
+
+    fn matching_active_tokens(&self, prefix: String) -> BoxFuture<'_, Vec<String>>;
+
+    fn push_disable(
+        &self,
+        token: String,
+        device: String,
+        owner: Option<String>,
+    ) -> BoxFuture<'_, Result<Result<usize, Refused>, ApiError>>;
+
+    fn list_tokens(&self, owner: Option<String>) -> BoxFuture<'_, Vec<Value>>;
+
+    fn desktop_presence_requires_auth(&self) -> bool;
+
+    fn update_desktop_presence(
+        &self,
+        reporter: String,
+        instance_id: Value,
+        sequence: Value,
+        active: Value,
+        sent_at_ms: Value,
+    ) -> BoxFuture<'_, Result<bool, ApiError>>;
+}
+
+impl PushDevicesPort for App {
+    fn push_register(
+        &self,
+        registration: PushRegistration,
+    ) -> BoxFuture<'_, Result<Result<(), Refused>, ApiError>> {
+        Box::pin(async move { Ok(self.fleet.push_register(registration).await?) })
+    }
+
+    fn matching_active_tokens(&self, prefix: String) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            let directory = self.fleet.directory();
+            directory
+                .push
+                .active()
+                .map(|row| row.token.as_str())
+                .filter(|token| token.starts_with(&prefix))
+                .map(str::to_owned)
+                .collect()
+        })
+    }
+
+    fn push_disable(
+        &self,
+        token: String,
+        device: String,
+        owner: Option<String>,
+    ) -> BoxFuture<'_, Result<Result<usize, Refused>, ApiError>> {
+        Box::pin(async move { Ok(self.fleet.push_disable(token, device, owner).await?) })
+    }
+
+    fn list_tokens(&self, owner: Option<String>) -> BoxFuture<'_, Vec<Value>> {
+        Box::pin(async move {
+            let directory = self.fleet.directory();
+            let can_receive = |owner: &str| directory.can_receive(owner);
+            directory.push.shown(owner.as_deref(), &can_receive)
+        })
+    }
+
+    fn desktop_presence_requires_auth(&self) -> bool {
+        self.config.auth_token.is_empty()
+    }
+
+    fn update_desktop_presence(
+        &self,
+        reporter: String,
+        instance_id: Value,
+        sequence: Value,
+        active: Value,
+        sent_at_ms: Value,
+    ) -> BoxFuture<'_, Result<bool, ApiError>> {
+        Box::pin(async move {
+            self.desks
+                .lock()
+                .map_err(|_| {
+                    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "presence is not kept")
+                })?
+                .update(
+                    &reporter,
+                    &instance_id,
+                    &sequence,
+                    &active,
+                    &sent_at_ms,
+                    self.clock.now_ms(),
+                )
+                .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))
+        })
+    }
+}
 
 /// A refusal the apps read by its code.
 fn refused(status: StatusCode, code: &str) -> Response {
@@ -50,11 +147,8 @@ fn text(data: &Map<String, Value>, key: &str) -> String {
         .to_string()
 }
 
-/// `POST /devices`: a device registers its push token, with the agent it has open, the side
-/// of the push service the token belongs to, the address it reaches this Host at, and, when
-/// it has one, the phone's own leave to push to it through the relay.
-async fn register(
-    State(app): State<App>,
+async fn register<P: PushDevicesPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
@@ -63,7 +157,6 @@ async fn register(
     if token.is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "token required"));
     }
-    // Only a paired device with full scope owns what it registers.
     let owner = match &principal {
         Principal::Device {
             device_id,
@@ -71,8 +164,6 @@ async fn register(
         } => device_id.clone(),
         _ => String::new(),
     };
-    // An Android phone says with its token how it can hold a ring's conversation; any other
-    // registration says nothing of it, whatever it sent.
     let platform = crate::edge::body_text(&data, "platform")?;
     let platform = if platform.is_empty() { "ios" } else { platform };
     let provider = text(&data, "provider");
@@ -95,7 +186,7 @@ async fn register(
         provider,
         modes,
     };
-    Ok(match app.fleet.push_register(registration).await? {
+    Ok(match port.push_register(registration).await? {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(Refused::OwnedElsewhere) => {
             refused(StatusCode::CONFLICT, "device_token_owned_elsewhere")
@@ -110,11 +201,8 @@ async fn register(
     })
 }
 
-/// `DELETE /devices`: stops pushes to a token. A paired device names its own token and
-/// stops only its own rows. The administrator names one token, the beginning of one, or a
-/// device, whose every row then stops.
-async fn unregister(
-    State(app): State<App>,
+async fn unregister<P: PushDevicesPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
@@ -133,8 +221,7 @@ async fn unregister(
             if token.is_empty() || !prefix.is_empty() || !device.is_empty() {
                 return Ok(refused(StatusCode::BAD_REQUEST, "token_required"));
             }
-            app.fleet
-                .push_disable(token, String::new(), Some(device_id.clone()))
+            port.push_disable(token, String::new(), Some(device_id.clone()))
                 .await?
         }
         Principal::Administrator | Principal::Tools => {
@@ -157,20 +244,14 @@ async fn unregister(
                 if prefix.chars().count() < 12 {
                     return Ok(refused(StatusCode::BAD_REQUEST, "token_prefix_too_short"));
                 }
-                let directory = app.fleet.directory();
-                let begun: Vec<&str> = directory
-                    .push
-                    .active()
-                    .map(|row| row.token.as_str())
-                    .filter(|token| token.starts_with(&prefix))
-                    .collect();
+                let begun = port.matching_active_tokens(prefix).await;
                 match begun.as_slice() {
                     [] => return Ok(refused(StatusCode::NOT_FOUND, "device_token_not_found")),
-                    [one] => (*one).to_string(),
+                    [one] => one.clone(),
                     _ => return Ok(refused(StatusCode::CONFLICT, "token_prefix_ambiguous")),
                 }
             };
-            app.fleet.push_disable(token, device, None).await?
+            port.push_disable(token, device, None).await?
         }
     };
     Ok(match stopped {
@@ -179,38 +260,32 @@ async fn unregister(
     })
 }
 
-/// `GET /devices/push-tokens`: the rows this Host holds, without the whole token. The
-/// administrator sees every row, a paired device with full scope its own.
-async fn tokens(
-    State(app): State<App>,
+async fn tokens<P: PushDevicesPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
-    let directory = app.fleet.directory();
-    let can_receive = |owner: &str| directory.can_receive(owner);
-    let rows = match &principal {
-        Principal::Administrator => directory.push.shown(None, &can_receive),
+    let owner = match &principal {
+        Principal::Administrator => None,
         Principal::Tools => {
             eprintln!("clarp-host: agent token read GET /devices/push-tokens");
-            directory.push.shown(None, &can_receive)
+            None
         }
         Principal::Device {
             device_id,
             scope: Scope::Full,
-        } => directory.push.shown(Some(device_id.as_str()), &can_receive),
+        } => Some(device_id.clone()),
         Principal::Device { .. } => return Err(forbidden()),
     };
+    let rows = port.list_tokens(owner).await;
     Ok(Json(json!({ "ok": true, "tokens": rows })))
 }
 
-/// `POST /desktop-presence`: a desktop app says whether it is in front of its user, every
-/// few seconds, with a lease that runs out by itself. While one runs, no phone is paged.
-async fn desktop_presence(
-    State(app): State<App>,
+async fn desktop_presence<P: PushDevicesPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    // A Host that asks nobody for a token cannot know whose desk reports.
-    if app.config.auth_token.is_empty() {
+    if port.desktop_presence_requires_auth() {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "authenticated desktop required",
@@ -237,25 +312,27 @@ async fn desktop_presence(
         }
     };
     let field = |key: &str| data.get(key).cloned().unwrap_or(Value::Null);
-    let accepted = app
-        .desks
-        .lock()
-        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "presence is not kept"))?
-        .update(
-            reporter,
-            &field("instance_id"),
-            &field("sequence"),
-            &field("active"),
-            &field("sent_at_ms"),
-            app.clock.now_ms(),
+    let accepted = port
+        .update_desktop_presence(
+            reporter.to_owned(),
+            field("instance_id"),
+            field("sequence"),
+            field("active"),
+            field("sent_at_ms"),
         )
-        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
+        .await?;
     Ok(Json(json!({ "accepted": accepted, "lease_ms": LEASE_MS })))
 }
 
-pub fn routes() -> Router<App> {
+/// Builds the `/devices`, `/devices/push-tokens`, and `/desktop-presence` router against any
+/// [`PushDevicesPort`] implementation.
+pub fn routes_for<P: PushDevicesPort>() -> Router<P> {
     Router::new()
-        .route("/devices", post(register).delete(unregister))
-        .route("/devices/push-tokens", get(tokens))
-        .route("/desktop-presence", post(desktop_presence))
+        .route("/devices", post(register::<P>).delete(unregister::<P>))
+        .route("/devices/push-tokens", get(tokens::<P>))
+        .route("/desktop-presence", post(desktop_presence::<P>))
+}
+
+pub fn routes() -> Router<App> {
+    routes_for::<App>()
 }

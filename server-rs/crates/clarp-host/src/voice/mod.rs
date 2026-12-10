@@ -29,6 +29,7 @@ mod names;
 
 mod catalog;
 mod herald;
+mod port;
 mod preview;
 mod profile;
 mod routes;
@@ -37,6 +38,8 @@ mod speak;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
+
+pub use port::{VoiceClipsPort, routes_for};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write;

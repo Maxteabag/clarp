@@ -1,62 +1,27 @@
 //! An opted-in check job needs a live check step before it can hold a release.
+//!
+//! Pure step classification and hold evaluation live in [`clarp_experience::classifiers`].
 
+pub(super) use clarp_experience::ReleaseStep as Step;
+use clarp_experience::{classify_release_step, evaluate_release_hold, is_release_job_eligible};
 use clarp_kernel::jobs::{Job, JobStatus};
 use jiff::tz::TimeZone;
 
 use super::{book::Seen, clock, settings::Settings};
 use crate::process;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
-    Check(&'static str),
-    Other,
-}
-
-fn name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or_default()
-}
-
 pub(super) fn step(args: &[String]) -> Option<Step> {
-    let (command, args) = args.split_first()?;
-    let (command, args) = match name(command) {
-        "sh" | "bash" | "dash" | "zsh" => {
-            let (script, rest) = args.split_first()?;
-            (script, rest)
-        }
-        _ => (command, args),
-    };
-    let action = args.first().map(String::as_str);
-    let has = |actions: &[&str]| args.iter().any(|arg| actions.contains(&arg.as_str()));
-    Some(match (name(command), action) {
-        ("cargo", Some("check")) => Step::Check("cargo check"),
-        ("cargo", Some("clippy")) => Step::Check("cargo clippy"),
-        ("cargo", Some("test")) => Step::Check("cargo test"),
-        ("cargo-clippy", _) => Step::Check("cargo clippy"),
-        ("pytest" | "py.test", _) => Step::Check("pytest"),
-        ("python" | "python3", Some("-m")) if args.get(1).is_some_and(|arg| arg == "pytest") => {
-            Step::Check("python -m pytest")
-        }
-        ("swift", Some("test")) => Step::Check("swift test"),
-        ("xcodebuild", _) if has(&["build", "archive", "install", "build-for-testing"]) => {
-            Step::Other
-        }
-        ("xcodebuild", _) if has(&["test", "test-without-building"]) => {
-            Step::Check("xcodebuild test")
-        }
-        ("cargo" | "swift" | "xcodebuild" | "ssh", _) => Step::Other,
-        _ => return None,
-    })
-}
-
-fn eligible(settings: &Settings, job: &Job, now: i64) -> bool {
-    job.status == JobStatus::Running
-        && matches!(job.kind.as_str(), "check" | "test")
-        && settings.release_kinds.contains(&job.kind)
-        && now.saturating_sub(job.started_at_ms) > settings.release_hold_ms
+    classify_release_step(args)
 }
 
 pub(super) fn collect(seen: &mut Seen, settings: &Settings, job: &Job, now: i64) {
-    if !eligible(settings, job, now) {
+    if !is_release_job_eligible(
+        job.status == JobStatus::Running,
+        &job.kind,
+        job.started_at_ms,
+        settings,
+        now,
+    ) {
         return;
     }
     match process::worker_commands(&job.worker, step) {
@@ -73,35 +38,15 @@ pub(super) fn observe(
     now: i64,
     zone: &TimeZone,
 ) {
-    if !eligible(settings, job, now) {
-        return;
-    }
-    let mut active = None;
-    for &(step, elapsed) in commands {
-        match step {
-            Step::Other => return,
-            Step::Check(name) => {
-                if active.is_none_or(|(_, age)| elapsed > age) {
-                    active = Some((name, elapsed));
-                }
-            }
-        }
-    }
-    let Some((name, elapsed)) = active else {
-        return;
-    };
-    let started = job.started_at_ms.max(now.saturating_sub(elapsed));
-    let held = now.saturating_sub(started);
-    if held > settings.release_hold_ms {
-        seen.add(
-            "release",
-            &job.id,
-            format!(
-                "Registered kind {}. Active step {name} has held the release for {} min, since {}.",
-                job.kind,
-                held / 60_000,
-                clock(started, zone),
-            ),
-        );
-    }
+    evaluate_release_hold(
+        seen,
+        settings,
+        &job.id,
+        job.status == JobStatus::Running,
+        &job.kind,
+        job.started_at_ms,
+        commands,
+        now,
+        |ms| clock(ms, zone),
+    );
 }
