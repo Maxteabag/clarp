@@ -184,7 +184,7 @@ pub fn prompt(run: &Run) -> String {
         "Scheduled Janitor task. Registered run: {id}. Carry out the instructions below, \
          which the owner configured as this Janitor's job. You are a quiet maintenance \
          agent: your replies are kept in your own chat and never notify the owner. Do not \
-         create schedules.\n\n{instructions}\n\nFinish by closing the run: clarp-admin \
+         create schedules.\n\n{instructions}\n\nFinish by closing the run: pod-admin \
          janitor outcome {id} --status STATUS --summary SUMMARY, where STATUS is worked (you \
          found and did something), idle (there was nothing to do) or failed (you could not \
          complete it), and SUMMARY is one line. Then give a concise run summary."

@@ -96,7 +96,7 @@ fn leader_memory_only_a_leaders_turn_gets_the_values_and_can_call_its_tool() {
     };
     let lead = read("leader");
     let prompt = lead["prompt"].as_str().unwrap();
-    assert!(prompt.contains("clarp-admin leader-decision search"));
+    assert!(prompt.contains("pod-admin leader-decision search"));
     assert!(prompt.contains("## Compact User Values"));
     assert!(prompt.contains("Use a scratch proof."));
     assert!(!prompt.contains("A held promotion."));

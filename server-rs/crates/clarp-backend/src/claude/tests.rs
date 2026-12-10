@@ -1142,9 +1142,9 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
         "the user's words first"
     );
     let said = content[1]["text"].as_str().unwrap();
-    assert!(said.starts_with("<system-reminder>\nYou are running inside Clarp."));
+    assert!(said.starts_with("<system-reminder>\nYou are running inside Pod."));
     assert!(said.ends_with("\n</system-reminder>"));
-    assert!(said.contains("This turn belongs to Maximus (Clarp session maximus)."));
+    assert!(said.contains("This turn belongs to Maximus (Pod session maximus)."));
     assert!(said.contains("<speak>") && said.contains("Humanness: 0/10."));
     assert!(said.contains("Narration level: milestones."));
     // The header of a call the turn is a part of comes after everything else.
@@ -1199,7 +1199,7 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
     let said = content[1]["text"].as_str().unwrap();
     assert!(said.starts_with("<system-reminder>\nThis turn arrived via"));
     assert!(said.contains("<speak>"));
-    assert!(!said.contains("You are running inside Clarp."));
+    assert!(!said.contains("You are running inside Pod."));
     assert!(!said.contains("This turn belongs to"));
 
     let named = Claude::new().launch(&TurnSpec {

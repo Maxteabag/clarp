@@ -119,19 +119,24 @@ pub const NOT_IN_A_FORK: i32 = 77;
 /// and leaves helpers, background jobs and new agents to the agent's own session. Its turn's
 /// tools are started with [`clarp_actor::fork::FORK_ENV`].
 fn fenced(call: &ToolCall) -> Option<ToolAnswer> {
-    let in_a_fork = call
-        .env
-        .get(clarp_actor::fork::FORK_ENV)
-        .is_some_and(|value| !value.trim().is_empty());
+    let in_a_fork = [clarp_actor::fork::FORK_ENV, "POD_FORK"].iter().any(|key| {
+        call.env
+            .get(*key)
+            .is_some_and(|value| !value.trim().is_empty())
+    });
     if !in_a_fork {
         return None;
     }
     let argv: Vec<&str> = call.argv.iter().map(String::as_str).collect();
     let what = match (call.tool.as_str(), argv.as_slice()) {
-        ("clarp-agent-bg", [_, "job-upsert" | "job-restart", ..]) => "register a background job",
-        ("clarp-admin", ["agent", "create" | "fork", ..]) => "make or fork an agent",
-        ("clarp-admin", ["agent", "archive", ..]) => "put an agent away",
-        ("clarp-admin", ["persona" | "portrait", ..]) => "make a contact or change a picture",
+        ("pod-agent-bg" | "clarp-agent-bg", [_, "job-upsert" | "job-restart", ..]) => {
+            "register a background job"
+        }
+        ("pod-admin" | "clarp-admin", ["agent", "create" | "fork", ..]) => "make or fork an agent",
+        ("pod-admin" | "clarp-admin", ["agent", "archive", ..]) => "put an agent away",
+        ("pod-admin" | "clarp-admin", ["persona" | "portrait", ..]) => {
+            "make a contact or change a picture"
+        }
         _ => return None,
     };
     Some(ToolAnswer::said(
@@ -174,10 +179,12 @@ async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         return feature.run_agent_tool(app, call).await;
     }
     match call.tool.as_str() {
-        "clarp-agent-bg" => agent_bg(app, call).await,
-        "clarp-goal" | "clarp-agent-tasks" => goal(app, call).await,
-        "clarp-agent-artifacts" => artifact_tool::run(app, call).await,
-        "clarp-admin" => match admin_tool::stop_resume_help(&call.argv) {
+        "pod-agent-bg" | "clarp-agent-bg" => agent_bg(app, call).await,
+        "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks" => {
+            goal(app, call).await
+        }
+        "pod-agent-artifacts" | "clarp-agent-artifacts" => artifact_tool::run(app, call).await,
+        "pod-admin" | "clarp-admin" => match admin_tool::stop_resume_help(&call.argv) {
             Some(answer) => answer,
             None => admin_tool::run(app, call, owner_token).await,
         },
@@ -255,7 +262,8 @@ const WORKER_PID_ENV: &str = "CLARP_BACKGROUND_WORKER_PID";
 fn worker_of(call: &ToolCall) -> Worker {
     let explicit = call
         .env
-        .get(WORKER_PID_ENV)
+        .get("POD_BACKGROUND_WORKER_PID")
+        .or_else(|| call.env.get(WORKER_PID_ENV))
         .map(|value| value.trim())
         .filter(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|value| value.parse::<u32>().ok());

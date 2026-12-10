@@ -286,3 +286,48 @@ def test_pre_upgrade_db_backup_snapshots_stores_and_retains_last_three(machine):
     conn = sqlite3.connect(str(latest / "fleet.db"))
     assert conn.execute("SELECT v FROM t WHERE k = 'ver'").fetchone()[0] == "before-d"
     conn.close()
+
+
+def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(machine):
+    builds(machine, "a")
+    # Seed an unrelated user binary in ~/.local/bin to prove install-host never clobbers it.
+    local_bin = machine.home / ".local/bin"
+    local_bin.mkdir(parents=True, exist_ok=True)
+    custom = local_bin / "pod-memory"
+    custom.write_text("#!/bin/sh\necho custom-user-tool\n")
+    custom.chmod(0o755)
+
+    out = machine.run(
+        "--from", str(machine.base / "dist-a"),
+        "--skills-from", str(machine.skills),
+        "--claude", str(machine.standin / "claude"),
+        "--seats-tool", "off", "--whisper", "off", "--speech-keys", "off",
+        "--push-keys", "off", "--push-relay", "off", "--files-only",
+    ).stdout
+    assert "the agents' own tools: 15 names" in out
+
+    suffixes = (
+        "admin", "goal", "sub-agent", "agent-artifacts", "agent-bg", "agent-tasks",
+        "media-publish", "story", "memory", "status-fork", "adopt", "tui",
+        "message-watch", "podcast-history", "github-workflow-artifact",
+    )
+    tools = machine.share / "tools"
+    assert not (tools / "pod").exists(), "never install a bare `pod` binary (CocoaPods collision)"
+    assert not (local_bin / "pod").exists(), "never install a bare `pod` binary (CocoaPods collision)"
+
+    for suffix in suffixes:
+        pod_tool = tools / f"pod-{suffix}"
+        clarp_tool = tools / f"clarp-{suffix}"
+        assert pod_tool.is_file() and os.access(pod_tool, os.X_OK), pod_tool
+        assert clarp_tool.is_symlink() and os.readlink(clarp_tool) == f"pod-{suffix}", clarp_tool
+
+        clarp_bin = local_bin / f"clarp-{suffix}"
+        assert clarp_bin.is_file() and os.access(clarp_bin, os.X_OK), clarp_bin
+        assert "# managed-by-clarp" in clarp_bin.read_text()
+
+        pod_bin = local_bin / f"pod-{suffix}"
+        if suffix == "memory":
+            assert pod_bin.read_text() == "#!/bin/sh\necho custom-user-tool\n"
+        else:
+            assert pod_bin.is_file() and os.access(pod_bin, os.X_OK), pod_bin
+            assert "# managed-by-clarp" in pod_bin.read_text()

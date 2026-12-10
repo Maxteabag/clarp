@@ -455,7 +455,7 @@ async fn cancel_background_job(
         let handle = job.handle();
         let text = format!(
             "{caller_label} cancelled background job {}: {} (handle {handle}; pid={worker_pid} \
-             start_token={token}). Before stopping anything, run `clarp-agent-bg {} job-cancelled \
+             start_token={token}). Before stopping anything, run `pod-agent-bg {} job-cancelled \
              {handle}`. Proceed only if it returns 0 and the target process still matches that \
              exact worker identity; otherwise this cleanup was superseded by a newer generation.",
             job.id, job.title, member.record.session

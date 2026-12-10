@@ -96,10 +96,10 @@ pub fn instruction(session: &str, document: &str) -> String {
     let orders = include_str!("teams/leader-standing-orders.txt");
     let helper = concat!(
         "## Decision Memory CLI\n",
-        "- Search before asking: `clarp-admin leader-decision search --question \"...\" --tags tag1,tag2`\n",
-        "- Covered: `clarp-admin leader-decision apply --decision-id dec_... --reason \"reused for this task\"`\n",
-        "- Novel: ask once with recommended default/consequence, then `clarp-admin leader-decision log --question \"...\" --answer \"...\" --type workflow --tags tag1,tag2`\n",
-        "- Durable user values: `clarp-admin leader-decision user-values --statement \"...\" --category preference --promote` or `--decision-id dec_... --promote`\n",
+        "- Search before asking: `pod-admin leader-decision search --question \"...\" --tags tag1,tag2`\n",
+        "- Covered: `pod-admin leader-decision apply --decision-id dec_... --reason \"reused for this task\"`\n",
+        "- Novel: ask once with recommended default/consequence, then `pod-admin leader-decision log --question \"...\" --answer \"...\" --type workflow --tags tag1,tag2`\n",
+        "- Durable user values: `pod-admin leader-decision user-values --statement \"...\" --category preference --promote` or `--decision-id dec_... --promote`\n",
     );
     let session_line = if session.is_empty() {
         String::new()

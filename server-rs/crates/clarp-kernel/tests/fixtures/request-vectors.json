@@ -20,7 +20,7 @@
     "session": "vera"
    },
    "text": "Please add an event log to forms; tell me when it is live.",
-   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
+   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -31,7 +31,7 @@
     "session": "vera"
    },
    "text": "Two\nlines",
-   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
+   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -42,7 +42,7 @@
     "session": "vera"
    },
    "text": "",
-   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
+   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -53,7 +53,7 @@
     "session": "vera"
    },
    "text": "  padded  ",
-   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
+   "said": "[Request r0123456789ab from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -64,7 +64,7 @@
     "session": "omar-2"
    },
    "text": "Please add an event log to forms; tell me when it is live.",
-   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
+   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -75,7 +75,7 @@
     "session": "omar-2"
    },
    "text": "Two\nlines",
-   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
+   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -86,7 +86,7 @@
     "session": "omar-2"
    },
    "text": "",
-   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
+   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -97,7 +97,7 @@
     "session": "omar-2"
    },
    "text": "  padded  ",
-   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
+   "said": "[Request r0123456789ab from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -108,7 +108,7 @@
     "session": "u"
    },
    "text": "Please add an event log to forms; tell me when it is live.",
-   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
+   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -119,7 +119,7 @@
     "session": "u"
    },
    "text": "Two\nlines",
-   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
+   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -130,7 +130,7 @@
     "session": "u"
    },
    "text": "",
-   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
+   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -141,7 +141,7 @@
     "session": "u"
    },
    "text": "  padded  ",
-   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
+   "said": "[Request r0123456789ab from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request r0123456789ab --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
    "client_id": "peer-req-r0123456789ab",
    "dependency": "peer:r0123456789ab"
   },
@@ -152,7 +152,7 @@
     "session": "vera"
    },
    "text": "Please add an event log to forms; tell me when it is live.",
-   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
+   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -163,7 +163,7 @@
     "session": "vera"
    },
    "text": "Two\nlines",
-   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
+   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -174,7 +174,7 @@
     "session": "vera"
    },
    "text": "",
-   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
+   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -185,7 +185,7 @@
     "session": "vera"
    },
    "text": "  padded  ",
-   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
+   "said": "[Request rffffffffffff from Vera (vera). Your answers in your own chat do not reach Vera. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -196,7 +196,7 @@
     "session": "omar-2"
    },
    "text": "Please add an event log to forms; tell me when it is live.",
-   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
+   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -207,7 +207,7 @@
     "session": "omar-2"
    },
    "text": "Two\nlines",
-   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
+   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -218,7 +218,7 @@
     "session": "omar-2"
    },
    "text": "",
-   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
+   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -229,7 +229,7 @@
     "session": "omar-2"
    },
    "text": "  padded  ",
-   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
+   "said": "[Request rffffffffffff from Omar the Second (omar-2). Your answers in your own chat do not reach Omar the Second. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -240,7 +240,7 @@
     "session": "u"
    },
    "text": "Please add an event log to forms; tell me when it is live.",
-   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
+   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nPlease add an event log to forms; tell me when it is live.",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -251,7 +251,7 @@
     "session": "u"
    },
    "text": "Two\nlines",
-   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
+   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\nTwo\nlines",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -262,7 +262,7 @@
     "session": "u"
    },
    "text": "",
-   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
+   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   },
@@ -273,7 +273,7 @@
     "session": "u"
    },
    "text": "  padded  ",
-   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: clarp-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
+   "said": "[Request rffffffffffff from Ünïcödé (u). Your answers in your own chat do not reach Ünïcödé. When you have the result, or are blocked (for example waiting for an approval), say so with: pod-admin reply --request rffffffffffff --from <your session> --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n  padded  ",
    "client_id": "peer-req-rffffffffffff",
    "dependency": "peer:rffffffffffff"
   }

@@ -1,36 +1,36 @@
-//! `clarp-admin`, as far as an agent uses it: writing to another agent.
+//! `pod-admin`, as far as an agent uses it: writing to another agent.
 //!
-//! On the Python Host `clarp-admin` is the owner's tool for the whole installation, and
-//! agents use one part of it: `clarp-admin prompt --to SESSION --from ME --text ...` is how
+//! On the Python Host `pod-admin` is the owner's tool for the whole installation, and
+//! agents use one part of it: `pod-admin prompt --to SESSION --from ME --text ...` is how
 //! an agent hands work or a result to another (the skill `clarp-agent-communication`). An
 //! agent on this Host calls the same command; this is what it does here. The arguments, what
-//! is printed and the exit codes are the Python tool's (`bin/clarp-admin.py`, `cmd_prompt`).
+//! is printed and the exit codes are the Python tool's (`bin/pod-admin.py`, `cmd_prompt`).
 //!
 //! With `--server NAME` the message goes to an agent of another Host the owner named
 //! ([`crate::peers`]): the Python Host beside this one, while agents move over one by one.
 //!
-//! Two more commands are an agent's: `clarp-admin sessions` lists the agents it can write
-//! to, and `clarp-admin model` shows or sets which model an agent runs (the skill
+//! Two more commands are an agent's: `pod-admin sessions` lists the agents it can write
+//! to, and `pod-admin model` shows or sets which model an agent runs (the skill
 //! `clarp-sessions`). And an agent makes another, and says how a helper's work stands, with
-//! `clarp-admin agent create` and `clarp-admin agent helper-state`: these are what the
+//! `pod-admin agent create` and `pod-admin agent helper-state`: these are what the
 //! program `clarp-sub-agent` calls (the skill `clarp-sub-agents`).
 //!
-//! Two more are what an agent asks of its user's phone: `clarp-admin location` gives where
+//! Two more are what an agent asks of its user's phone: `pod-admin location` gives where
 //! the user is, asking the phone for it when what is known is old (the skill `location`),
-//! and `clarp-admin calendar` asks for an event in the user's calendar (the skill
+//! and `pod-admin calendar` asks for an event in the user's calendar (the skill
 //! `calendar`).
 //!
-//! And an agent stops another's turn, or repairs it, with `clarp-admin stop` and `clarp-admin
+//! And an agent stops another's turn, or repairs it, with `pod-admin stop` and `pod-admin
 //! repair` (the skill `clarp-sessions`), known by its own turn.
 //!
 //! And an agent shows or sets how an agent is heard, its language and engines, with
-//! `clarp-admin transcription agent` (the skill `clarp-transcription`).
+//! `pod-admin transcription agent` (the skill `clarp-transcription`).
 //!
-//! And an agent leaves a note for its user with `clarp-admin tell-user` (the Python Host's PR
+//! And an agent leaves a note for its user with `pod-admin tell-user` (the Python Host's PR
 //! 482): from its own running turn, known by the turn's token, also from a turn that answers
 //! another agent ([`crate::coordination::leave_note`]).
 //!
-//! Everything else `clarp-admin` does belongs to the Python installation: asked for here, it
+//! Everything else `pod-admin` does belongs to the Python installation: asked for here, it
 //! says that it is not on this Host, and does nothing.
 
 
@@ -59,9 +59,9 @@ fn usage(why: &str) -> ToolAnswer {
     ToolAnswer::said(
         2,
         format!(
-            "usage: clarp-admin prompt [-h] --to TO [--from FROM_SESSION] --text TEXT [--delay DELAY] \
+            "usage: pod-admin prompt [-h] --to TO [--from FROM_SESSION] --text TEXT [--delay DELAY] \
              [--origin {{automation,watcher}}] [--server SERVER]\n\
-             clarp-admin prompt: error: {why}"
+             pod-admin prompt: error: {why}"
         ),
     )
 }
@@ -69,28 +69,28 @@ fn usage(why: &str) -> ToolAnswer {
 fn not_here(what: &str) -> ToolAnswer {
     let message = match what {
         "setup" | "onboard" => format!(
-            "clarp-admin {what}: not supported. Run `clarp-admin pair create` to connect a device, \
-             `clarp-admin url` to check the Host address, or `clarp-admin doctor` to verify setup."
+            "pod-admin {what}: not supported. Run `pod-admin pair create` to connect a device, \
+             `pod-admin url` to check the Host address, or `pod-admin doctor` to verify setup."
         ),
-        "network" => "clarp-admin network: run `clarp-host network` for network commands, \
+        "network" => "pod-admin network: run `clarp-host network` for network commands, \
              or `tailscale serve --bg <port>` to expose this Host on your tailnet."
             .to_owned(),
-        "tts" => "clarp-admin tts: configure text-to-speech providers and API keys in Pod Settings -> \
+        "tts" => "pod-admin tts: configure text-to-speech providers and API keys in Pod Settings -> \
              Voice & Transcription or ~/.config/clarp-host/config.toml."
             .to_owned(),
-        "transcription" => "clarp-admin transcription: use `clarp-admin transcription discover` to inspect \
-             available engines, `clarp-admin transcription agent` for per-agent settings, or configure \
+        "transcription" => "pod-admin transcription: use `pod-admin transcription discover` to inspect \
+             available engines, `pod-admin transcription agent` for per-agent settings, or configure \
              engines in Pod Settings -> Voice & Transcription."
             .to_owned(),
-        "push" => "clarp-admin push: push registrations are managed per paired device (`clarp-admin pair list`)."
+        "push" => "pod-admin push: push registrations are managed per paired device (`pod-admin pair list`)."
             .to_owned(),
-        "peers" => "clarp-admin peers: only `clarp-admin peers list` is supported.".to_owned(),
-        "uninstall" => "clarp-admin uninstall: stop and disable the service with \
+        "peers" => "pod-admin peers: only `pod-admin peers list` is supported.".to_owned(),
+        "uninstall" => "pod-admin uninstall: stop and disable the service with \
              `systemctl --user disable --now clarp-host.service` (or your OS service manager) \
              and remove ~/.local/share/clarp-host."
             .to_owned(),
         _ => format!(
-            "clarp-admin {what}: unsupported command. Run `clarp-admin --help` to see available commands."
+            "pod-admin {what}: unsupported command. Run `pod-admin --help` to see available commands."
         ),
     };
     ToolAnswer::said(NOT_HERE, message)
@@ -100,7 +100,7 @@ fn not_here(what: &str) -> ToolAnswer {
 fn shown(value: &Value) -> ToolAnswer {
     match serde_json::to_string_pretty(value) {
         Ok(shown) => ToolAnswer::printed(0, shown),
-        Err(error) => ToolAnswer::said(1, format!("clarp-admin: {error}")),
+        Err(error) => ToolAnswer::said(1, format!("pod-admin: {error}")),
     }
 }
 
@@ -126,7 +126,7 @@ fn python_indented(value: &Value) -> String {
 fn refused_by_host(status: u16, body: &Value) -> ToolAnswer {
     ToolAnswer::said(
         1,
-        format!("clarp-admin: HTTP {status}: {}", python::dumps(body)),
+        format!("pod-admin: HTTP {status}: {}", python::dumps(body)),
     )
 }
 
@@ -192,7 +192,7 @@ fn utc(ms: i64) -> String {
 /// What argparse says of the command line of a command that has no commands of its own,
 /// when it cannot read it; and exits 2 with.
 fn misread(command: &str, line: &str, why: &str) -> ToolAnswer {
-    let named = format!("clarp-admin {command}");
+    let named = format!("pod-admin {command}");
     ToolAnswer::said(
         2,
         format!("usage: {named} [-h] {line}\n{named}: error: {why}"),
@@ -295,7 +295,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, [action])) if command == "peers" && action == "list" => {
             match peers::list_public(app).await {
                 Ok(listed) => shown(&json!(listed)),
-                Err(why) => ToolAnswer::said(2, format!("clarp-admin peers: {}", why.message())),
+                Err(why) => ToolAnswer::said(2, format!("pod-admin peers: {}", why.message())),
             }
         }
         Some((command, _)) if command == "sessions" => messaging::sessions(app),
@@ -355,6 +355,6 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             messaging::control(app, call, command, rest).await
         }
         Some((command, _)) => not_here(command),
-        None => ToolAnswer::said(2, "usage: clarp-admin COMMAND ..."),
+        None => ToolAnswer::said(2, "usage: pod-admin COMMAND ..."),
     }
 }

@@ -351,7 +351,7 @@ pub(super) fn require_payload(
             {
                 let secs = (duration_ms + 500) / 1_000;
                 return refuse(format!(
-                    "story video duration is {secs}s, exceeding the {MAX_STORY_VIDEO_DURATION_SECS}s single-clip story limit; record or trim a short highlight clip (<= {MAX_STORY_VIDEO_DURATION_SECS}s), use `clarp-story publish --split` to split into sequential labelled parts, or publish a regular `video` artifact for full-length recordings"
+                    "story video duration is {secs}s, exceeding the {MAX_STORY_VIDEO_DURATION_SECS}s single-clip story limit; record or trim a short highlight clip (<= {MAX_STORY_VIDEO_DURATION_SECS}s), use `pod-story publish --split` to split into sequential labelled parts, or publish a regular `video` artifact for full-length recordings"
                 ));
             }
             Ok(())

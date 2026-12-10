@@ -11,10 +11,10 @@ use crate::owner::{OwnerFile, text_at};
 use crate::pairing::DEFAULT_TTL_SECONDS;
 use crate::tools::ToolAnswer;
 
-const CREATE: &str = "usage: clarp-admin pair create [-h] [--url URL] [--relay] [--name NAME] \
+const CREATE: &str = "usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] \
     [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]";
-const LIST: &str = "usage: clarp-admin pair list [-h] [--all]";
-const REVOKE: &str = "usage: clarp-admin pair revoke [-h] device_id";
+const LIST: &str = "usage: pod-admin pair list [-h] [--all]";
+const REVOKE: &str = "usage: pod-admin pair revoke [-h] device_id";
 const VALID_URL: &str = "pairing requires a valid http:// or https:// Host URL";
 
 /// Reachable and local URLs discovered for this Host.
@@ -83,7 +83,7 @@ pub(crate) fn render_qr(text: &str) -> String {
 
 pub(crate) async fn run(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
     if !owner_token {
-        return ToolAnswer::said(1, "clarp-admin pair: owner token required");
+        return ToolAnswer::said(1, "pod-admin pair: owner token required");
     }
     match args.split_first() {
         Some((command, rest)) if command == "create" => create(app, rest).await,
@@ -113,19 +113,19 @@ pub(crate) async fn run(app: &App, args: &[String], owner_token: bool) -> ToolAn
                 Err(why) => refused(&why),
             }
         }
-        _ => ToolAnswer::said(2, "usage: clarp-admin pair [-h] {create,list,revoke} ..."),
+        _ => ToolAnswer::said(2, "usage: pod-admin pair [-h] {create,list,revoke} ..."),
     }
 }
 
 fn usage(line: &str, command: &str, why: &str) -> ToolAnswer {
     ToolAnswer::said(
         2,
-        format!("{line}\nclarp-admin pair {command}: error: {why}"),
+        format!("{line}\npod-admin pair {command}: error: {why}"),
     )
 }
 
 fn refused(why: &ApiError) -> ToolAnswer {
-    ToolAnswer::said(1, format!("clarp-admin pair: {}", why.message()))
+    ToolAnswer::said(1, format!("pod-admin pair: {}", why.message()))
 }
 
 fn printed_json(value: &Value) -> ToolAnswer {
@@ -303,22 +303,22 @@ fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
         format!(
             "Same Wi-Fi (LAN):\n\
              \x20 1. Restart the Host with `--listen 0.0.0.0:{port}` (or pass `--listen 0.0.0.0:{port}` to `install-host`).\n\
-             \x20 2. Run: clarp-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
+             \x20 2. Run: pod-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
              \x20    (`--allow-local` / `--allow-loopback` allows private LAN or loopback URLs.)"
         )
     } else {
         format!(
             "Same Wi-Fi (LAN):\n\
-             \x20 clarp-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
+             \x20 pod-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
              \x20 (`--allow-local` / `--allow-loopback` allows private LAN or loopback URLs.)"
         )
     };
     let relay_step = if relay_configured {
-        "Relay:\n  clarp-admin pair create --relay".to_owned()
+        "Relay:\n  pod-admin pair create --relay".to_owned()
     } else {
         "Relay (no relay configured yet):\n\
          \x20 Configure a managed relay first (see docs/security/relay-authentication.md), then run:\n\
-         \x20 clarp-admin pair create --relay"
+         \x20 pod-admin pair create --relay"
             .to_owned()
     };
     format!(
@@ -327,8 +327,8 @@ fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
          \n\
          Recommended (Tailscale):\n\
          \x20 tailscale serve --bg {port}\n\
-         \x20 clarp-admin pair create\n\
-         \x20 (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)\n\
+         \x20 pod-admin pair create\n\
+         \x20 (or: pod-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)\n\
          \n\
          {lan_step}\n\
          \n\
@@ -461,16 +461,16 @@ mod tests {
         assert!(err.contains("loopback only"));
         assert!(err.contains("--listen 0.0.0.0:7690"));
         assert!(err.contains("tailscale serve --bg 7690"));
-        assert!(err.contains("clarp-admin pair create --url http://<lan-ip>:7690 --allow-local"));
+        assert!(err.contains("pod-admin pair create --url http://<lan-ip>:7690 --allow-local"));
         assert!(err.contains("--allow-loopback"));
         assert!(err.contains("no relay configured yet"));
-        assert!(err.contains("clarp-admin pair create --relay"));
+        assert!(err.contains("pod-admin pair create --relay"));
 
         let lan_bound: SocketAddr = "0.0.0.0:7690".parse().unwrap();
         let err_relay = checked_url("http://192.168.1.5:7690", false, lan_bound, true).unwrap_err();
         assert!(!err_relay.contains("loopback only"));
         assert!(!err_relay.contains("no relay configured yet"));
-        assert!(err_relay.contains("clarp-admin pair create --relay"));
+        assert!(err_relay.contains("pod-admin pair create --relay"));
 
         // --allow-local / --allow-loopback permits private LAN/loopback URLs.
         assert_eq!(

@@ -17821,12 +17821,12 @@ fn a_plan_that_lacks_the_model_is_asked_of_the_selector_only_when_nothing_else_r
 
 #[test]
 fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
-    // `clarp-sub-agent` is the repository's own program (skills/clarp-sub-agents). It asks
-    // no Host anything itself: it calls clarp-admin and clarp-agent-bg by name. Here those
-    // names are this Host's, as an installation puts them on an agent's path.
+    // `pod-sub-agent` is the repository's own program (skills/pod-sub-agents). It asks
+    // no Host anything itself: it calls pod-admin and pod-agent-bg (falling back to clarp-*)
+    // by name. Here those names are this Host's, as an installation puts them on an agent's path.
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../skills/clarp-sub-agents/scripts/sub_agent.py"
+        "/../../../skills/pod-sub-agents/scripts/sub_agent.py"
     );
     assert!(
         std::path::Path::new(script).is_file(),

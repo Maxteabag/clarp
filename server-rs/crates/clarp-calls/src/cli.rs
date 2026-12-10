@@ -49,10 +49,10 @@ pub fn validate_ring_cli(
     }
     let has_context = context_file.is_some_and(|file| !file.is_empty());
     if has_context && !oracle {
-        return Err("clarp-admin call ring: --context-file needs --oracle".to_string());
+        return Err("pod-admin call ring: --context-file needs --oracle".to_string());
     }
     if oracle && !has_context {
-        return Err("clarp-admin call ring: --oracle needs --context-file".to_string());
+        return Err("pod-admin call ring: --oracle needs --context-file".to_string());
     }
     Ok(())
 }

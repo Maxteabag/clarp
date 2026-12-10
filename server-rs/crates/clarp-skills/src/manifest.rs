@@ -216,6 +216,48 @@ pub fn enrolled(off: &[String], items: &[Value]) -> Result<Vec<String>, Malforme
     Ok(after)
 }
 
+/// Maps legacy `clarp-<name>` skill IDs in a saved opt-in/opt-out list to `pod-<name>` when
+/// the manifest ships `pod-<name>` and does not ship `clarp-<name>`.
+pub fn migrate_renamed_ids(chosen: &[String], items: &[Value]) -> Result<Vec<String>, Malformed> {
+    let mut ids = Vec::with_capacity(items.len());
+    for item in items {
+        ids.push(skill_id(item)?);
+    }
+    let mut migrated = Vec::with_capacity(chosen.len());
+    for id in chosen {
+        if ids.iter().any(|known| known == id) {
+            migrated.push(id.clone());
+        } else if let Some(rest) = id.strip_prefix("clarp-") {
+            let pod_id = format!("pod-{rest}");
+            if ids.iter().any(|known| known == &pod_id) {
+                migrated.push(pod_id);
+            } else {
+                migrated.push(id.clone());
+            }
+        } else {
+            migrated.push(id.clone());
+        }
+    }
+    migrated.sort();
+    migrated.dedup();
+    Ok(migrated)
+}
+
+/// Resolves a requested skill ID against `items`, accepting a legacy `clarp-<name>` alias
+/// when `pod-<name>` is present in `items`.
+pub fn resolve_skill_id(items: &[Value], skill: &str) -> Result<String, Malformed> {
+    if entry(items, skill)?.is_some() {
+        return Ok(skill.to_owned());
+    }
+    if let Some(rest) = skill.strip_prefix("clarp-") {
+        let pod_id = format!("pod-{rest}");
+        if entry(items, &pod_id)?.is_some() {
+            return Ok(pod_id);
+        }
+    }
+    Ok(skill.to_owned())
+}
+
 /// Computes the active enrolled skill IDs applying `default_enabled`, explicit `on`/`off`,
 /// and binary-dependency gating.
 pub fn enrolled_with(

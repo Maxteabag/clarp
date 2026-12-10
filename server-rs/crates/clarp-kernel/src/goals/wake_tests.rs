@@ -176,7 +176,7 @@ fn an_enrolled_goal_that_is_due_wakes_its_owner_when_it_rests() {
         "{prompt}"
     );
     assert!(
-        prompt.contains(&format!("clarp-goal get {}\n", d.plan_id)),
+        prompt.contains(&format!("pod-goal get {}\n", d.plan_id)),
         "{prompt}"
     );
     assert!(

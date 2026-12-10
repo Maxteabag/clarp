@@ -20,7 +20,7 @@ def load(name, path):
     return module
 
 
-rust_host = load("rust_host_under_test", SKILLS / "clarp-status-fork/scripts/rust_host.py")
+rust_host = load("rust_host_under_test", SKILLS / "pod-status-fork/scripts/rust_host.py")
 
 
 def config_in(tmp_path, tools=None):
@@ -67,7 +67,7 @@ def test_a_tools_file_of_another_host_is_passed_over(tmp_path):
 
 def test_a_sub_agents_watcher_is_told_the_host_and_tools_token_by_name(monkeypatch, tmp_path):
     monkeypatch.setenv("CLARP_SUB_AGENT_DIR", str(tmp_path))
-    sub_agent = load("sub_agent_under_test", SKILLS / "clarp-sub-agents/scripts/sub_agent.py")
+    sub_agent = load("sub_agent_under_test", SKILLS / "pod-sub-agents/scripts/sub_agent.py")
     for name, value in {
         "PATH": "/usr/bin", "HOME": "/home/u", "CLARP_HOST_ADDR": "127.0.0.1:7690",
         "CLARP_TOOL_TOKEN": "the-tools-token", "CLARP_PROVIDER_TURN": "1.ab.3.cd",

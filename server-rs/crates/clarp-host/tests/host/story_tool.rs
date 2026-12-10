@@ -2,16 +2,17 @@
 
 use super::*;
 
-fn story_env(
+fn story_env_as(
     host: &Host,
     dir: &std::path::Path,
+    tool_name: &str,
     envs: &[(&str, &str)],
     args: &[&str],
 ) -> (i32, String, String) {
     let mut command = sealed_command(dir, env!("CARGO_BIN_EXE_clarp-host"));
     command
         .arg("tool")
-        .arg("clarp-story")
+        .arg(tool_name)
         .args(args)
         .current_dir(dir)
         .env("CLARP_HOST_ADDR", &host.address)
@@ -28,6 +29,15 @@ fn story_env(
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
+}
+
+fn story_env(
+    host: &Host,
+    dir: &std::path::Path,
+    envs: &[(&str, &str)],
+    args: &[&str],
+) -> (i32, String, String) {
+    story_env_as(host, dir, "pod-story", envs, args)
 }
 
 fn fetch_bytes(host: &Host, path: &str) -> (u16, Vec<u8>) {
@@ -322,10 +332,22 @@ fn clarp_story_publishes_image_gif_video_multislide_and_text_then_lists_and_dele
             .all(|s| s["artifact_id"] != to_delete)
     );
 
-    // Deleting the same story again fails cleanly.
-    let (exit, _, err) = story_env(&host, &place.root, &[], &["delete", to_delete]);
+    // Deleting the same story again fails cleanly (tested via legacy `clarp-story` alias too).
+    let (exit, _, err) = story_env_as(&host, &place.root, "clarp-story", &[], &["delete", to_delete]);
     assert_eq!(exit, 1);
     assert!(err.contains("story not found"), "unexpected stderr: {err}");
+
+    // Legacy `clarp-story` alias still lists and publishes identically to `pod-story`.
+    let (exit, out, err) = story_env_as(
+        &host,
+        &place.root,
+        "clarp-story",
+        &[("POD_SESSION", &session)],
+        &["list"],
+    );
+    assert_eq!(exit, 0, "stderr: {err}");
+    let listed_alias: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(listed_alias["session"], session);
 }
 
 #[test]

@@ -666,9 +666,9 @@ def build_space(floor, debug=False, outcome=None):
 PUBLISHED = (
     ('server-rs/', ['--delete', '--exclude', 'target/', '--exclude', 'conformance/out/', '--exclude', 'dist/']),
     ('contract/', ['--delete']),
-    ('skills/clarp-sub-agents/', ['--delete', '--exclude', '__pycache__']),
+    ('skills/pod-sub-agents/', ['--delete', '--exclude', '__pycache__']),
     ('scripts/clarp-media-publish.py', []),
-    ('skills/clarp-background-jobs/scripts/run_detached_job.sh', []),
+    ('skills/pod-background-jobs/scripts/run_detached_job.sh', []),
 )
 
 

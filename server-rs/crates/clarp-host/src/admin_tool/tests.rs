@@ -57,21 +57,21 @@ fn admin_gap_paths_names_the_rust_installation() {
 #[test]
 fn admin_gap_help_reports_the_selected_command_without_dispatching() {
     for (args, expected) in [
-        ("--help", "usage: clarp-admin [-h]"),
+        ("--help", "usage: pod-admin [-h]"),
         (
             "agent --help",
-            "usage: clarp-admin agent [-h] {archive,create,fork,helper-state,provider,transit}",
+            "usage: pod-admin agent [-h] {archive,create,fork,helper-state,provider,transit}",
         ),
-        ("agent create -h", "usage: clarp-admin agent create [-h]"),
+        ("agent create -h", "usage: pod-admin agent create [-h]"),
         (
             "prompt --to oak --help",
-            "usage: clarp-admin prompt [-h] --to TO",
+            "usage: pod-admin prompt [-h] --to TO",
         ),
-        ("request --help", "usage: clarp-admin request [-h]"),
-        ("reply -h", "usage: clarp-admin reply [-h]"),
+        ("request --help", "usage: pod-admin request [-h]"),
+        ("reply -h", "usage: pod-admin reply [-h]"),
         (
             "leader-decision log --help",
-            "usage: clarp-admin leader-decision log [-h]",
+            "usage: pod-admin leader-decision log [-h]",
         ),
     ] {
         let argv: Vec<_> = args.split_whitespace().map(str::to_string).collect();
@@ -170,7 +170,7 @@ fn what_this_host_does_not_have_of_clarp_admin_says_so() {
     let legacy = not_here("setup");
     assert_eq!(legacy.exit, NOT_HERE);
     assert!(!legacy.stderr.contains("the Rust Host"));
-    assert!(legacy.stderr.contains("clarp-admin pair create"));
+    assert!(legacy.stderr.contains("pod-admin pair create"));
 
     let top_help = help(&["--help".to_string()]).unwrap();
     for dead in ["setup", "onboard", "network", "tts", "push", "uninstall"] {
@@ -189,7 +189,7 @@ fn what_this_host_does_not_have_of_clarp_admin_says_so() {
     assert!(said.stderr.contains("{automation,watcher}"));
     assert!(
         said.stderr.ends_with(
-            "clarp-admin prompt: error: the following arguments are required: --to\n"
+            "pod-admin prompt: error: the following arguments are required: --to\n"
         )
     );
 }

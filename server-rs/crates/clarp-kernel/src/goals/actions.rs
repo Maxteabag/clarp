@@ -223,7 +223,7 @@ impl GoalBook {
                     return Err(Refused(if plan.status == "blocked" {
                         format!(
                             "resume goal before checkpointing: it is blocked; \
-                             `clarp-goal resume {plan_id} {} '{{\"reason\":\"...\"}}'`",
+                             `pod-goal resume {plan_id} {} '{{\"reason\":\"...\"}}'`",
                             plan.revision
                         )
                     } else {
@@ -575,7 +575,7 @@ impl GoalBook {
             _ => {
                 return Err(Refused(format!(
                     "unknown goal action {}: use one of {} \
-                 (and `clarp-goal complete PLAN REVISION` to finish a goal)",
+                 (and `pod-goal complete PLAN REVISION` to finish a goal)",
                     crate::python::text(action),
                     GOAL_ACTIONS.join(", ")
                 )));

@@ -23,7 +23,7 @@ an unrelated provider.
 
 ## Pairing
 
-`clarp-admin pair create` creates a random, single-use bootstrap code. Only a
+`pod-admin pair create` creates a random, single-use bootstrap code. Only a
 SHA-256 digest is stored. The code expires after ten minutes by default and is
 exchanged through the public `/pairing/exchange` endpoint for a random,
 revocable device token. The QR/deep link contains the public URL, server
@@ -50,8 +50,8 @@ user selecting that mode. Public Funnel is not configured by Clarp.
 
 ## Interfaces
 
-- `clarp-admin` subcommands are the automation and recovery authority.
-- `clarp-tui` is the friendly setup/configuration/doctor interface and invokes
+- `pod-admin` subcommands are the automation and recovery authority.
+- `pod-tui` is the friendly setup/configuration/doctor interface and invokes
   those same service functions.
 - A Host is installed on Linux with
   `curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash`,

@@ -11,10 +11,10 @@ fn stop_resume_issue_308_admin_resume_releases_a_held_queue() {
     let owner = host.new_agent("Owner");
     let (code, help, err) = tool(&host, &place.root, None, &["clarp-admin", "stop", "--help"]);
     assert_eq!(code, 0, "{err}");
-    assert!(help.contains("clarp-admin resume --session"));
+    assert!(help.contains("pod-admin resume --session"));
     let (code, help, err) = tool(&host, &place.root, None, &["clarp-admin", "resume", "-h"]);
     assert_eq!(code, 0, "{err}");
-    assert!(help.contains("usage: clarp-admin resume"));
+    assert!(help.contains("usage: pod-admin resume"));
     let commitment = json!({
         "outcome": "Finish work", "criteria": ["Done"], "limits": "Disposable Host only",
     })

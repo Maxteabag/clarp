@@ -129,7 +129,7 @@ fn chat_views_keep_the_settled_reply_and_remember_how_the_user_reads() {
     let prompts = std::fs::read_to_string(place.root.join("prompts.jsonl")).unwrap();
     let prompt: String = serde_json::from_str(prompts.lines().next().unwrap()).unwrap();
     assert!(prompt.contains("Your final reply reaches them"));
-    assert!(prompt.contains(&format!("clarp-admin tell-user --from {session}")));
+    assert!(prompt.contains(&format!("pod-admin tell-user --from {session}")));
     host.kill();
     let restarted = start();
     assert_eq!(view(&restarted), "conversation");
@@ -205,7 +205,7 @@ fn only_new_user_text_turns_get_the_enabled_instruction() {
     let session = made["session"].as_str().unwrap();
     let prompts = place.root.join("prompts.jsonl");
     let marker =
-        format!("Otherwise, before any other tool, use `clarp-admin tell-user --from {session}");
+        format!("Otherwise, before any other tool, use `pod-admin tell-user --from {session}");
     // Default is opt-in (false): a plain text turn before any toggle gets 0 text_turn_ack reminders.
     assert_eq!(
         host.get("/text-turn-ack/settings"),

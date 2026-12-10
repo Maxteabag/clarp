@@ -7,11 +7,11 @@ with Tailscale, LAN, or an existing HTTPS proxy.
 
 ## Pair a phone
 
-Use `clarp-admin pair create --relay` to display a one-use QR code and Clarp
+Use `pod-admin pair create --relay` to display a one-use QR code and Clarp
 pairing link. The code expires after ten minutes by default. The phone exchanges
 it for its own device credential; the Host stores only its hash. Normal app
-connections remain automatic. List and revoke devices with `clarp-admin pair
-list` and `clarp-admin pair revoke DEVICE_ID`. Revocation closes that device's
+connections remain automatic. List and revoke devices with `pod-admin pair
+list` and `pod-admin pair revoke DEVICE_ID`. Revocation closes that device's
 active HTTP/event-stream/WebSocket connections as well as rejecting new requests.
 
 Passkeys, passwords, and recurring MFA prompts are not part of this setup.
@@ -28,8 +28,8 @@ The relay operator supplies an HTTPS relay origin, Host ID and connector key.
 Configure them once:
 
 ```
-clarp-admin network relay configure --url https://relay.example --host-id HOST_ID
-clarp-admin network relay enable --pair
+pod-admin network relay configure --url https://relay.example --host-id HOST_ID
+pod-admin network relay enable --pair
 ```
 
 The first command prompts for the connector key without echoing it. Automation
@@ -39,17 +39,17 @@ The relay operator's master secret is never needed by the Host or the phone.
 Provisioning accounts/Host keys at a hosted relay remains the operator's job;
 these commands do not create an anonymous public relay registration service.
 
-Inspect the connection with `clarp-admin network relay status`, or use
-`clarp-admin network status` to see both network modes. Lost sessions are
+Inspect the connection with `pod-admin network relay status`, or use
+`pod-admin network status` to see both network modes. Lost sessions are
 recorded with their close code; see [relay connection diagnostics](../relay-connection-diagnostics.md). Disable the connector
-with `clarp-admin network relay disable`. These operations preserve the primary
+with `pod-admin network relay disable`. These operations preserve the primary
 network configuration and Tailscale Serve routes. `network use off` disables the
 managed relay too.
 
 For the former standalone Linux connector, run:
 
 ```
-clarp-admin network relay migrate --pair
+pod-admin network relay migrate --pair
 ```
 
 This imports the private `relay.env` as data, retains the Host ID/key, stops the
@@ -70,7 +70,7 @@ Tailscale or revoke paired phones.
   by an HTTP server sharing that listener.
 - Remote clients authenticate with their paired-device bearer token or cookie.
   URL query credentials are accepted only for direct local bootstrap use.
-  `clarp-admin pwa` consequently uses the local URL for administrator bootstrap.
+  `pod-admin pwa` consequently uses the local URL for administrator bootstrap.
 - Remote networking refuses to start without configured authentication. A
   non-loopback listener without authentication is rejected, not merely warned.
 - Failed authentication and failed pairing are limited per client source to

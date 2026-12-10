@@ -175,6 +175,22 @@ fn stale_clarp_release_symlink_detection_preserves_user_skills() {
         At::Link("/other/share/clarp-host/releases/r1/skills/my-skill"),
         &releases,
     ));
+    assert!(is_clarp_release_link(
+        "pod-old",
+        At::Link("/home/u/.local/share/clarp-host/releases/r1/skills/pod-old"),
+        &releases,
+    ));
+    assert!(is_clarp_release_link(
+        "clarp-goal",
+        At::Link("/home/u/.local/share/clarp/releases/r0/skills/clarp-goal"),
+        &releases,
+    ));
+    assert!(!is_clarp_release_link(
+        "pod-custom",
+        At::Link("/home/u/dotfiles/my-skills/pod-custom"),
+        &releases,
+    ));
+    assert!(!is_clarp_release_link("pod-custom", At::Thing, &releases));
 
     assert_eq!(at_start_for(Link::Modified, false, true), Act::Unlink);
     assert_eq!(at_start_for(Link::Modified, true, true), Act::Link);
@@ -196,6 +212,36 @@ fn settled_releases_preserves_unknown_or_merges_partial_scans() {
 }
 
 #[test]
+fn migrate_renamed_ids_maps_legacy_clarp_preferences_to_pod() {
+    let items = vec![
+        json!({"id": "pod-goal", "pack": "optional", "default_enabled": false}),
+        json!({"id": "pod-stories", "pack": "optional", "default_enabled": false}),
+        json!({"id": "pod-sessions", "pack": "core"}),
+    ];
+    let migrated = migrate_renamed_ids(
+        &[
+            "clarp-goal".into(),
+            "clarp-stories".into(),
+            "pod-stories".into(),
+            "clarp-unknown".into(),
+            "custom".into(),
+        ],
+        &items,
+    )
+    .unwrap();
+    assert_eq!(
+        migrated,
+        ["clarp-unknown", "custom", "pod-goal", "pod-stories"]
+    );
+    assert_eq!(resolve_skill_id(&items, "clarp-goal").unwrap(), "pod-goal");
+    assert_eq!(resolve_skill_id(&items, "pod-goal").unwrap(), "pod-goal");
+    assert_eq!(
+        resolve_skill_id(&items, "clarp-missing").unwrap(),
+        "clarp-missing"
+    );
+}
+
+#[test]
 fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/manifest.json");
@@ -212,15 +258,21 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
         "clarp-notifications",
         "clarp-tasks",
         "clarp-whatsapp",
+        "pod-countdown",
+        "pod-podcast-history",
+        "pod-goal-bookkeeping",
+        "pod-notifications",
+        "pod-tasks",
+        "pod-whatsapp",
     ] {
         assert!(
             entry(&items, removed).unwrap().is_none(),
             "{removed} should be removed from skills/manifest.json"
         );
     }
-    let calendar = entry(&items, "clarp-calendar")
+    let calendar = entry(&items, "pod-calendar")
         .unwrap()
-        .expect("clarp-calendar must remain in skills/manifest.json");
+        .expect("pod-calendar must remain in skills/manifest.json");
     assert!(!default_enabled(calendar));
 
     let mut core_ids: Vec<String> = items
@@ -230,14 +282,14 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
         .collect();
     core_ids.sort();
     let expected_core = [
-        "clarp-agent-communication",
-        "clarp-background-jobs",
-        "clarp-decisions",
-        "clarp-files",
-        "clarp-media",
-        "clarp-self-prompt",
-        "clarp-sessions",
-        "clarp-sub-agents",
+        "pod-agent-communication",
+        "pod-background-jobs",
+        "pod-decisions",
+        "pod-files",
+        "pod-media",
+        "pod-self-prompt",
+        "pod-sessions",
+        "pod-sub-agents",
     ];
     assert_eq!(core_ids, expected_core);
 
@@ -246,18 +298,18 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
 
     let roots = [(Root::Claude, Link::Healthy), (Root::Codex, Link::Healthy)];
     for id in [
-        "clarp-voice-adapters",
-        "clarp-stories",
-        "clarp-dashboards",
-        "clarp-janitors",
-        "clarp-calls",
-        "clarp-oracle-contact",
-        "clarp-issue-reporting",
-        "clarp-switch-agent-host",
-        "clarp-transcription",
-        "clarp-transcription-model-installation",
-        "clarp-avatar-generation",
-        "clarp-goal",
+        "pod-voice-adapters",
+        "pod-stories",
+        "pod-dashboards",
+        "pod-janitors",
+        "pod-calls",
+        "pod-oracle-contact",
+        "pod-issue-reporting",
+        "pod-switch-agent-host",
+        "pod-transcription",
+        "pod-transcription-model-installation",
+        "pod-avatar-generation",
+        "pod-goal",
     ] {
         let item = entry(&items, id).unwrap().expect(id);
         assert_ne!(item.get("pack"), Some(&json!("core")), "{id}");
@@ -269,9 +321,9 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
         );
     }
 
-    let sessions = entry(&items, "clarp-sessions").unwrap();
+    let sessions = entry(&items, "pod-sessions").unwrap();
     assert_eq!(
-        change(sessions, "clarp-sessions", false, true, &roots),
+        change(sessions, "pod-sessions", false, true, &roots),
         Err(Refusal::CoreStays)
     );
 }

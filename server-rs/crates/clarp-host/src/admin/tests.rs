@@ -20,18 +20,18 @@ fn the_goal_tools_dash_is_what_was_piped_in_once_a_call() {
             .collect::<Vec<_>>()
     };
     let piped = || Ok("{\"progress\":\"p\"}\n".to_string());
-    assert_eq!(
-        from_stdin("clarp-goal", args(&["checkpoint", "p1", "3", "-"]), piped),
-        Ok(args(&["checkpoint", "p1", "3", "{\"progress\":\"p\"}\n"]))
-    );
-    assert_eq!(
-        from_stdin(
-            "clarp-agent-tasks",
-            args(&["subgoal", "p1", "add", "-"]),
-            piped
-        ),
-        Ok(args(&["subgoal", "p1", "add", "{\"progress\":\"p\"}\n"]))
-    );
+    for tool in ["pod-goal", "clarp-goal"] {
+        assert_eq!(
+            from_stdin(tool, args(&["checkpoint", "p1", "3", "-"]), piped),
+            Ok(args(&["checkpoint", "p1", "3", "{\"progress\":\"p\"}\n"]))
+        );
+    }
+    for tool in ["pod-agent-tasks", "clarp-agent-tasks"] {
+        assert_eq!(
+            from_stdin(tool, args(&["subgoal", "p1", "add", "-"]), piped),
+            Ok(args(&["subgoal", "p1", "add", "{\"progress\":\"p\"}\n"]))
+        );
+    }
     let unread = || -> std::io::Result<String> { panic!("nothing is read without a dash") };
     assert_eq!(
         from_stdin("clarp-goal", args(&["get", "p1"]), unread),
@@ -60,9 +60,11 @@ fn a_wait_for_a_card_is_asked_again_through_a_restart_and_nothing_else_is() {
             .map(|arg| (*arg).to_string())
             .collect::<Vec<_>>()
     };
-    let wait = |list: &[&str]| wait_ends("clarp-agent-artifacts", &args(list));
+    let wait = |list: &[&str]| wait_ends("pod-agent-artifacts", &args(list));
+    let wait_legacy = |list: &[&str]| wait_ends("clarp-agent-artifacts", &args(list));
     let minutes = |count: u64| Some(Duration::from_secs(count * 60));
     assert_eq!(wait(&["wait", "card-1", "--timeout", "300"]), minutes(5));
+    assert_eq!(wait_legacy(&["wait", "card-1", "--timeout", "300"]), minutes(5));
     assert_eq!(wait(&["wait", "card-1", "--timeout=60"]), minutes(1));
     assert_eq!(
         wait(&["wait", "card-1"]),
@@ -647,62 +649,60 @@ fn a_move_needs_to_know_where_from_and_whom() {
 #[test]
 fn write_tool_classification_and_unanswered_readback_hint() {
     let s = |xs: &[&str]| xs.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
-    assert!(is_write_tool(
-        "clarp-admin",
-        &s(&["prompt", "--to", "ada", "--text", "hi"])
-    ));
-    assert!(is_write_tool(
-        "clarp-admin",
-        &s(&["tell-user", "--from", "oak", "--text", "done"])
-    ));
-    assert!(is_write_tool(
-        "clarp-admin",
-        &s(&["backup", "create", "/tmp/b"])
-    ));
-    assert!(is_write_tool(
-        "clarp-agent-bg",
-        &s(&["ada", "job-finish", "j1"])
-    ));
-    assert!(is_write_tool(
-        "clarp-goal",
-        &s(&["checkpoint", "p1", "progress"])
-    ));
-    assert!(!is_write_tool("clarp-admin", &s(&["sessions"])));
-    assert!(!is_write_tool("clarp-admin", &s(&["search", "foo"])));
-    assert!(!is_write_tool("clarp-admin", &s(&["doctor"])));
-    assert!(!is_write_tool(
-        "clarp-admin",
-        &s(&["backup", "verify", "/tmp/b"])
-    ));
-    assert!(!is_write_tool(
-        "clarp-agent-bg",
-        &s(&["ada", "job-active", "j1"])
-    ));
-    assert!(!is_write_tool("clarp-admin", &s(&["prompt", "--help"])));
+    for admin in ["pod-admin", "clarp-admin"] {
+        assert!(is_write_tool(
+            admin,
+            &s(&["prompt", "--to", "ada", "--text", "hi"])
+        ));
+        assert!(is_write_tool(
+            admin,
+            &s(&["tell-user", "--from", "oak", "--text", "done"])
+        ));
+        assert!(is_write_tool(admin, &s(&["backup", "create", "/tmp/b"])));
+        assert!(!is_write_tool(admin, &s(&["sessions"])));
+        assert!(!is_write_tool(admin, &s(&["search", "foo"])));
+        assert!(!is_write_tool(admin, &s(&["doctor"])));
+        assert!(!is_write_tool(admin, &s(&["backup", "verify", "/tmp/b"])));
+        assert!(!is_write_tool(admin, &s(&["prompt", "--help"])));
+    }
+    for bg in ["pod-agent-bg", "clarp-agent-bg"] {
+        assert!(is_write_tool(bg, &s(&["ada", "job-finish", "j1"])));
+        assert!(!is_write_tool(bg, &s(&["ada", "job-active", "j1"])));
+    }
+    for goal in ["pod-goal", "clarp-goal", "pod-agent-tasks", "clarp-agent-tasks"] {
+        assert!(is_write_tool(goal, &s(&["checkpoint", "p1", "progress"])));
+        assert!(!is_write_tool(goal, &s(&["get", "p1"])));
+    }
+    for story in ["pod-story", "clarp-story"] {
+        assert!(is_write_tool(story, &s(&["publish", "shot.png"])));
+        assert!(!is_write_tool(story, &s(&["list"])));
+    }
 
-    let prompt_hint = unanswered_write_hint(
-        "clarp-admin",
-        &s(&["prompt", "--to", "ada", "--text", "deploy finished\nnow"]),
-    );
-    assert!(prompt_hint.contains("may yet land"), "{prompt_hint}");
-    assert!(
-        prompt_hint.contains("clarp-admin search \"deploy finished now\" --session ada"),
-        "{prompt_hint}"
-    );
+    for admin in ["pod-admin", "clarp-admin"] {
+        let prompt_hint = unanswered_write_hint(
+            admin,
+            &s(&["prompt", "--to", "ada", "--text", "deploy finished\nnow"]),
+        );
+        assert!(prompt_hint.contains("may yet land"), "{prompt_hint}");
+        assert!(
+            prompt_hint.contains("pod-admin search \"deploy finished now\" --session ada"),
+            "{prompt_hint}"
+        );
 
-    let tell_hint = unanswered_write_hint(
-        "clarp-admin",
-        &s(&["tell-user", "--from", "oak", "--text", "Blue."]),
-    );
-    assert!(
-        tell_hint.contains("clarp-admin search \"Blue.\" --session oak"),
-        "{tell_hint}"
-    );
+        let tell_hint = unanswered_write_hint(
+            admin,
+            &s(&["tell-user", "--from", "oak", "--text", "Blue."]),
+        );
+        assert!(
+            tell_hint.contains("pod-admin search \"Blue.\" --session oak"),
+            "{tell_hint}"
+        );
 
-    let generic_hint = unanswered_write_hint("clarp-admin", &s(&["agent", "create"]));
-    assert!(generic_hint.contains("may yet land"), "{generic_hint}");
-    assert!(
-        generic_hint.contains("clarp-admin search"),
-        "{generic_hint}"
-    );
+        let generic_hint = unanswered_write_hint(admin, &s(&["agent", "create"]));
+        assert!(generic_hint.contains("may yet land"), "{generic_hint}");
+        assert!(
+            generic_hint.contains("pod-admin search"),
+            "{generic_hint}"
+        );
+    }
 }

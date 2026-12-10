@@ -82,7 +82,7 @@ fn a_goal_refusal_names_the_next_command_at_its_current_revision() {
             .unwrap_err()
             .0,
         format!(
-            "revision required for durable goal {plan_id} (now revision {revision}): run `clarp-goal step {plan_id} {revision} build completed`"
+            "revision required for durable goal {plan_id} (now revision {revision}): run `pod-goal step {plan_id} {revision} build completed`"
         ),
     );
     assert_eq!(
@@ -90,7 +90,7 @@ fn a_goal_refusal_names_the_next_command_at_its_current_revision() {
             .unwrap_err()
             .0,
         format!(
-            "revision required for durable goal {plan_id} (now revision {revision}): run `clarp-goal complete {plan_id} {revision}`"
+            "revision required for durable goal {plan_id} (now revision {revision}): run `pod-goal complete {plan_id} {revision}`"
         ),
     );
     assert_eq!(
@@ -98,7 +98,7 @@ fn a_goal_refusal_names_the_next_command_at_its_current_revision() {
             .unwrap_err()
             .0,
         format!(
-            "required work remains unresolved: build; settle each with `clarp-goal step {plan_id} {revision} ITEM completed` (or removed, with a reason)"
+            "required work remains unresolved: build; settle each with `pod-goal step {plan_id} {revision} ITEM completed` (or removed, with a reason)"
         ),
     );
     let built = book
@@ -121,7 +121,7 @@ fn a_goal_refusal_names_the_next_command_at_its_current_revision() {
             .unwrap_err()
             .0,
         format!(
-            "running work must be resolved or deferred before completion: note; `clarp-goal step {plan_id} {current} ITEM completed` (or deferred, with a reason)"
+            "running work must be resolved or deferred before completion: note; `pod-goal step {plan_id} {current} ITEM completed` (or deferred, with a reason)"
         ),
     );
     assert_eq!(book.plan(plan_id).unwrap().revision, current);

@@ -1,117 +1,117 @@
-		usage: clarp-admin [-h] {experience,leader-decision,janitor,trigger,controller-action,intention,skills,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
-janitor		usage: clarp-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
-janitor list		usage: clarp-admin janitor list [-h]
-janitor templates		usage: clarp-admin janitor templates [-h]
-janitor inspect		usage: clarp-admin janitor inspect [-h] session
-janitor runs	--limit	usage: clarp-admin janitor runs [-h] [--limit LIMIT] session
-janitor configure	--expected-revision --config --scope --template --model --effort	usage: clarp-admin janitor configure [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--config CONFIG] [--scope SCOPE] [--template TEMPLATE] [--model MODEL] [--effort EFFORT] session
-janitor attach	--expected-revision --config --scope --trigger	usage: clarp-admin janitor attach [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--config CONFIG] [--scope SCOPE] --trigger TRIGGER session
-janitor enable	--expected-revision	usage: clarp-admin janitor enable [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
-janitor pause	--expected-revision	usage: clarp-admin janitor pause [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
-janitor remove	--expected-revision	usage: clarp-admin janitor remove [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
-janitor release	--expected-revision --successor --successor-revision	usage: clarp-admin janitor release [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--successor SUCCESSOR] [--successor-revision SUCCESSOR_REVISION] session
-janitor export		usage: clarp-admin janitor export [-h] session
-janitor reset-defaults	--expected-revision	usage: clarp-admin janitor reset-defaults [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
-janitor create	--agent --name --backend --cwd --template --model --effort --config --scope --request-id	usage: clarp-admin janitor create [-h] [--agent AGENT] [--name NAME] [--backend BACKEND] [--cwd CWD] [--template TEMPLATE] [--model MODEL] [--effort EFFORT] [--config CONFIG] [--scope SCOPE] [--request-id REQUEST_ID] [--paused] [--dry-run]
-janitor run-context		usage: clarp-admin janitor run-context [-h] run_id
-janitor review	--session --state-id --outcome --label --reason	usage: clarp-admin janitor review [-h] --session TARGET_SESSION --state-id OBSERVED_STATE_ID --outcome {changed,same_task,insufficient_context,error} [--label LABEL] --reason REASON [--dry-run] run_id
-janitor outcome	--status --summary	usage: clarp-admin janitor outcome [-h] --status {worked,idle,failed} --summary SUMMARY [--dry-run] run_id
-janitor migrate-pilot	--session --agent-id --pilot-dir --service --cron-id --backup --resume-backup	usage: clarp-admin janitor migrate-pilot [-h] --session SESSION --agent-id AGENT_ID --pilot-dir PILOT_DIR --service SERVICE --cron-id CRON_ID [--backup BACKUP] [--resume-backup RESUME_BACKUP] [--apply | --dry-run]
-trigger		usage: clarp-admin trigger [-h] {list} ...
-trigger list		usage: clarp-admin trigger list [-h]
-controller-action		usage: clarp-admin controller-action [-h] {list,add,update,remove,map,unmap,run,audit} ...
-controller-action list		usage: clarp-admin controller-action list [-h] [--json]
-controller-action add	--title --http-post --body --agent --text	usage: clarp-admin controller-action add [-h] --title TITLE [--http-post URL] [--body BODY] [--agent SESSION] [--text TEXT] [--disabled] action_id
-controller-action update	--title --http-post --body --agent --text	usage: clarp-admin controller-action update [-h] [--title TITLE] [--http-post URL] [--body BODY] [--agent SESSION] [--text TEXT] [--enable] [--disable] action_id
-controller-action remove		usage: clarp-admin controller-action remove [-h] action_id
-controller-action map	--device --button --gesture --action	usage: clarp-admin controller-action map [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE --action ACTION
-controller-action unmap	--device --button --gesture	usage: clarp-admin controller-action unmap [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE
-controller-action run		usage: clarp-admin controller-action run [-h] action_id
-controller-action audit	--limit	usage: clarp-admin controller-action audit [-h] [--limit LIMIT]
-skills		usage: clarp-admin skills [-h] {repair-links} ...
-skills repair-links		usage: clarp-admin skills repair-links [-h]
-transcription		usage: clarp-admin transcription [-h] {agent,discover} ...
-transcription agent	--session --language --engines	usage: clarp-admin transcription agent [-h] [--session SESSION] [--language LANGUAGE] [--engines ENGINES]
-transcription discover		usage: clarp-admin transcription discover [-h] [--json]
-doctor		usage: clarp-admin doctor [-h]
-url		usage: clarp-admin url [-h] [--qr] [--json]
-paths		usage: clarp-admin paths [-h]
-sessions		usage: clarp-admin sessions [-h]
-oracle		usage: clarp-admin oracle [-h] {connect} ...
-oracle connect	--principal	usage: clarp-admin oracle connect [-h] [--principal PRINCIPAL] agent
-call		usage: clarp-admin call [-h] {status,start,end,add,remove,hold,resume,switch,transfer,ring,ring-status,ring-cancel,rings} ...
-call status	--call --principal	usage: clarp-admin call status [-h] [--call CALL] [--principal PRINCIPAL]
-call start	--call --principal	usage: clarp-admin call start [-h] [--call CALL] [--principal PRINCIPAL] AGENT [AGENT ...]
-call end	--call --principal	usage: clarp-admin call end [-h] [--call CALL] [--principal PRINCIPAL]
-call add	--call --principal	usage: clarp-admin call add [-h] [--call CALL] [--principal PRINCIPAL] AGENT
-call remove	--call --principal	usage: clarp-admin call remove [-h] [--call CALL] [--principal PRINCIPAL] AGENT
-call hold	--call --principal	usage: clarp-admin call hold [-h] [--call CALL] [--principal PRINCIPAL] AGENT
-call resume	--call --principal	usage: clarp-admin call resume [-h] [--call CALL] [--principal PRINCIPAL] AGENT
-call switch	--call --principal	usage: clarp-admin call switch [-h] [--call CALL] [--principal PRINCIPAL] AGENT
-call transfer	--call --principal	usage: clarp-admin call transfer [-h] [--call CALL] [--principal PRINCIPAL] AGENT
-call ring	--reason --say --agent --context-file	usage: clarp-admin call ring [-h] --reason REASON --say SAY [--agent AGENT] [--wait] [--oracle] [--context-file CONTEXT_FILE] [--listen-first]
-call ring-status		usage: clarp-admin call ring-status [-h] [ring_id]
-call ring-cancel		usage: clarp-admin call ring-cancel [-h] ring_id
-call rings		usage: clarp-admin call rings [-h] {on,off,status}
-pair		usage: clarp-admin pair [-h] {create,list,revoke} ...
-pair create	--url --name --scope --ttl	usage: clarp-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]
-pair list		usage: clarp-admin pair list [-h] [--all]
-pair revoke		usage: clarp-admin pair revoke [-h] device_id
-voice		usage: clarp-admin voice [-h] {migrate} ...
-voice migrate	--apply	usage: clarp-admin voice migrate [-h] [--apply DIGEST] [--json]
-backup		usage: clarp-admin backup [-h] {create,verify,restore} ...
-backup create	--out	usage: clarp-admin backup create [-h] [--db-only] [path]
-backup verify		usage: clarp-admin backup verify [-h] path
-backup restore	--data	usage: clarp-admin backup restore [-h] [--data DIR] [--json] path
-update	--ref	usage: clarp-admin update [-h] [--ref REF] [--allow-older-schema]
-rollback		usage: clarp-admin rollback [-h] [--allow-older-schema] [version]
-agent		usage: clarp-admin agent [-h] {archive,create,fork,helper-state,provider,transit} ...
-agent archive	--session	usage: clarp-admin agent archive [-h] --session SESSION [--restore]
-agent create	--parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: clarp-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
-agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: clarp-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
-agent helper-state	--from	usage: clarp-admin agent helper-state [-h] [--from FROM_SESSION] session [{done,failed,running}]
-agent provider	--session --codex-home --codex-provider --cloud-speech --reader --no-reader	usage: clarp-admin agent provider [-h] --session SESSION [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--clear] [--cloud-speech {on,off,default}] [--reader READER] [--no-reader READER]
-agent transit	--session --backend --model --effort	usage: clarp-admin agent transit [-h] --session SESSION --backend BACKEND [--model MODEL] [--effort EFFORT]
-stop	--session --reason --from	usage: clarp-admin stop [-h] --session SESSION --reason REASON [--from FROM_SESSION]
-repair	--session --reason --from	usage: clarp-admin repair [-h] --session SESSION --reason REASON [--from FROM_SESSION]
-prompt	--to --from --text --delay --origin --server	usage: clarp-admin prompt [-h] --to TO [--from FROM_SESSION] --text TEXT [--delay DELAY] [--origin {automation,watcher}] [--server SERVER]
-tell-user	--from --text	usage: clarp-admin tell-user [-h] --from FROM_SESSION --text TEXT
-request	--to --from --text --goal --deadline	usage: clarp-admin request [-h] --to TO --from FROM_SESSION --text TEXT [--goal GOAL] [--deadline DEADLINE]
-reply	--request --from --kind --text	usage: clarp-admin reply [-h] --request REQUEST --from FROM_SESSION --kind {result,blocked,progress} --text TEXT
-bookkeeping		usage: clarp-admin bookkeeping [-h] {enable,stop,status} ...
-bookkeeping enable	--principal --delegate --reason	usage: clarp-admin bookkeeping enable [-h] --principal PRINCIPAL --delegate DELEGATE --reason REASON
-bookkeeping stop	--delegation --reason	usage: clarp-admin bookkeeping stop [-h] --delegation DELEGATION --reason REASON
-bookkeeping status	--session	usage: clarp-admin bookkeeping status [-h] --session SESSION
-model	--effort --session	usage: clarp-admin model [-h] [--effort EFFORT] [--session SESSION] [model]
-search	--session --limit --before	usage: clarp-admin search [-h] [--session SESSION] [--limit LIMIT] [--before BEFORE] words [words ...]
-client-log	--device --since --level --event --limit	usage: clarp-admin client-log [-h] [--device DEVICE] [--since SINCE] [--level LEVEL] [--event EVENT] [--limit LIMIT]
-peers		usage: clarp-admin peers [-h] {list} ...
-peers list		usage: clarp-admin peers list [-h]
-location	--session --max-age --timeout	usage: clarp-admin location [-h] --session SESSION [--max-age MAX_AGE] [--timeout TIMEOUT]
-calendar	--session --title --start --end --time-zone --location --notes --url --calendar	usage: clarp-admin calendar [-h] --session SESSION --title TITLE --start START --end END [--time-zone TIME_ZONE] [--location LOCATION] [--notes NOTES] [--url URL] [--calendar CALENDAR] [--all-day]
-schedule		usage: clarp-admin schedule [-h] {list,add,toggle,remove} ...
-schedule list	--session -s	usage: clarp-admin schedule list [-h] [--session SESSION]
-schedule add	--name -n --cron -c --prompt -p	usage: clarp-admin schedule add [-h] --name NAME --cron CRON --prompt PROMPT [--disabled] session
-schedule toggle		usage: clarp-admin schedule toggle [-h] [--enable] [--disable] schedule_id
-schedule remove		usage: clarp-admin schedule remove [-h] schedule_id
-experience	--since	usage: clarp-admin experience [-h] [--since SINCE] [--open] [--json]
-leader-decision		usage: clarp-admin leader-decision [-h] {search,log,apply,user-values} ...
-leader-decision search	--question --tags	usage: clarp-admin leader-decision search [-h] --question QUESTION [--tags TAGS]
-leader-decision log	--question --answer --type --tags --risk --time-horizon --source-trace --source-message-id --source-agent-id	usage: clarp-admin leader-decision log [-h] --question QUESTION --answer ANSWER [--type TYPE] [--tags TAGS] [--risk RISK] [--time-horizon TIME_HORIZON] [--source-trace TRACE] [--source-message-id ID] [--source-agent-id ID]
-leader-decision apply	--decision-id --reason --trace-id	usage: clarp-admin leader-decision apply [-h] --decision-id ID [--reason REASON] [--trace-id TRACE]
-leader-decision user-values	--statement --category --decision-id --tags	usage: clarp-admin leader-decision user-values [-h] [--statement STATEMENT] [--category CATEGORY] [--decision-id ID] [--tags TAGS] [--promote]
-persona		usage: clarp-admin persona [-h] {create} ...
-persona create	--voice-id --personality --avatar-symbol	usage: clarp-admin persona create [-h] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] [--no-picture] name
-portrait		usage: clarp-admin portrait [-h] {add,select} ...
-portrait add	--session --asset	usage: clarp-admin portrait add [-h] --session SESSION --asset ASSET_ID
-portrait select	--session --portrait	usage: clarp-admin portrait select [-h] --session SESSION --portrait PORTRAIT_ID
-intention		usage: clarp-admin intention [-h] {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...
-intention list	--status --owner	usage: clarp-admin intention list [-h] [--status STATUS] [--owner SESSION]
-intention get		usage: clarp-admin intention get [-h] id
-intention triage	--owner --plan --title --summary --status --note	usage: clarp-admin intention triage [-h] [--owner SESSION] [--plan PLAN_ID] [--title TITLE] [--summary SUMMARY] [--status STATUS] [--note NOTE] id
-intention checkpoint	--text --status --completed --total --progress --worker --evidence-kind --evidence-label --evidence-target --note	usage: clarp-admin intention checkpoint [-h] --text TEXT [--status STATUS] [--completed N] [--total N] [--progress F] [--worker SESSION] [--evidence-kind KIND] [--evidence-label LABEL] [--evidence-target TARGET] [--note NOTE] id
-intention complete	--evidence-kind --evidence-label --evidence-target --checkpoint --note	usage: clarp-admin intention complete [-h] [--evidence-kind KIND] [--evidence-label LABEL] [--evidence-target TARGET] [--checkpoint TEXT] [--note NOTE] [--force-without-evidence] id
-intention merge	--source --target --note	usage: clarp-admin intention merge [-h] --source SOURCE_ID --target TARGET_ID [--note NOTE]
-intention promote	--title --owner --plan --prompt --status	usage: clarp-admin intention promote [-h] [--title TITLE] [--owner SESSION] [--plan PLAN_ID] [--prompt TEXT] [--status STATUS] projected_id
-intention delete		usage: clarp-admin intention delete [-h] id
-intention dismiss		usage: clarp-admin intention dismiss [-h] id
+		usage: pod-admin [-h] {experience,leader-decision,janitor,trigger,controller-action,intention,skills,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
+janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
+janitor list		usage: pod-admin janitor list [-h]
+janitor templates		usage: pod-admin janitor templates [-h]
+janitor inspect		usage: pod-admin janitor inspect [-h] session
+janitor runs	--limit	usage: pod-admin janitor runs [-h] [--limit LIMIT] session
+janitor configure	--expected-revision --config --scope --template --model --effort	usage: pod-admin janitor configure [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--config CONFIG] [--scope SCOPE] [--template TEMPLATE] [--model MODEL] [--effort EFFORT] session
+janitor attach	--expected-revision --config --scope --trigger	usage: pod-admin janitor attach [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--config CONFIG] [--scope SCOPE] --trigger TRIGGER session
+janitor enable	--expected-revision	usage: pod-admin janitor enable [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
+janitor pause	--expected-revision	usage: pod-admin janitor pause [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
+janitor remove	--expected-revision	usage: pod-admin janitor remove [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
+janitor release	--expected-revision --successor --successor-revision	usage: pod-admin janitor release [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] [--successor SUCCESSOR] [--successor-revision SUCCESSOR_REVISION] session
+janitor export		usage: pod-admin janitor export [-h] session
+janitor reset-defaults	--expected-revision	usage: pod-admin janitor reset-defaults [-h] [--expected-revision EXPECTED_REVISION] [--dry-run] session
+janitor create	--agent --name --backend --cwd --template --model --effort --config --scope --request-id	usage: pod-admin janitor create [-h] [--agent AGENT] [--name NAME] [--backend BACKEND] [--cwd CWD] [--template TEMPLATE] [--model MODEL] [--effort EFFORT] [--config CONFIG] [--scope SCOPE] [--request-id REQUEST_ID] [--paused] [--dry-run]
+janitor run-context		usage: pod-admin janitor run-context [-h] run_id
+janitor review	--session --state-id --outcome --label --reason	usage: pod-admin janitor review [-h] --session TARGET_SESSION --state-id OBSERVED_STATE_ID --outcome {changed,same_task,insufficient_context,error} [--label LABEL] --reason REASON [--dry-run] run_id
+janitor outcome	--status --summary	usage: pod-admin janitor outcome [-h] --status {worked,idle,failed} --summary SUMMARY [--dry-run] run_id
+janitor migrate-pilot	--session --agent-id --pilot-dir --service --cron-id --backup --resume-backup	usage: pod-admin janitor migrate-pilot [-h] --session SESSION --agent-id AGENT_ID --pilot-dir PILOT_DIR --service SERVICE --cron-id CRON_ID [--backup BACKUP] [--resume-backup RESUME_BACKUP] [--apply | --dry-run]
+trigger		usage: pod-admin trigger [-h] {list} ...
+trigger list		usage: pod-admin trigger list [-h]
+controller-action		usage: pod-admin controller-action [-h] {list,add,update,remove,map,unmap,run,audit} ...
+controller-action list		usage: pod-admin controller-action list [-h] [--json]
+controller-action add	--title --http-post --body --agent --text	usage: pod-admin controller-action add [-h] --title TITLE [--http-post URL] [--body BODY] [--agent SESSION] [--text TEXT] [--disabled] action_id
+controller-action update	--title --http-post --body --agent --text	usage: pod-admin controller-action update [-h] [--title TITLE] [--http-post URL] [--body BODY] [--agent SESSION] [--text TEXT] [--enable] [--disable] action_id
+controller-action remove		usage: pod-admin controller-action remove [-h] action_id
+controller-action map	--device --button --gesture --action	usage: pod-admin controller-action map [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE --action ACTION
+controller-action unmap	--device --button --gesture	usage: pod-admin controller-action unmap [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE
+controller-action run		usage: pod-admin controller-action run [-h] action_id
+controller-action audit	--limit	usage: pod-admin controller-action audit [-h] [--limit LIMIT]
+skills		usage: pod-admin skills [-h] {repair-links} ...
+skills repair-links		usage: pod-admin skills repair-links [-h]
+transcription		usage: pod-admin transcription [-h] {agent,discover} ...
+transcription agent	--session --language --engines	usage: pod-admin transcription agent [-h] [--session SESSION] [--language LANGUAGE] [--engines ENGINES]
+transcription discover		usage: pod-admin transcription discover [-h] [--json]
+doctor		usage: pod-admin doctor [-h]
+url		usage: pod-admin url [-h] [--qr] [--json]
+paths		usage: pod-admin paths [-h]
+sessions		usage: pod-admin sessions [-h]
+oracle		usage: pod-admin oracle [-h] {connect} ...
+oracle connect	--principal	usage: pod-admin oracle connect [-h] [--principal PRINCIPAL] agent
+call		usage: pod-admin call [-h] {status,start,end,add,remove,hold,resume,switch,transfer,ring,ring-status,ring-cancel,rings} ...
+call status	--call --principal	usage: pod-admin call status [-h] [--call CALL] [--principal PRINCIPAL]
+call start	--call --principal	usage: pod-admin call start [-h] [--call CALL] [--principal PRINCIPAL] AGENT [AGENT ...]
+call end	--call --principal	usage: pod-admin call end [-h] [--call CALL] [--principal PRINCIPAL]
+call add	--call --principal	usage: pod-admin call add [-h] [--call CALL] [--principal PRINCIPAL] AGENT
+call remove	--call --principal	usage: pod-admin call remove [-h] [--call CALL] [--principal PRINCIPAL] AGENT
+call hold	--call --principal	usage: pod-admin call hold [-h] [--call CALL] [--principal PRINCIPAL] AGENT
+call resume	--call --principal	usage: pod-admin call resume [-h] [--call CALL] [--principal PRINCIPAL] AGENT
+call switch	--call --principal	usage: pod-admin call switch [-h] [--call CALL] [--principal PRINCIPAL] AGENT
+call transfer	--call --principal	usage: pod-admin call transfer [-h] [--call CALL] [--principal PRINCIPAL] AGENT
+call ring	--reason --say --agent --context-file	usage: pod-admin call ring [-h] --reason REASON --say SAY [--agent AGENT] [--wait] [--oracle] [--context-file CONTEXT_FILE] [--listen-first]
+call ring-status		usage: pod-admin call ring-status [-h] [ring_id]
+call ring-cancel		usage: pod-admin call ring-cancel [-h] ring_id
+call rings		usage: pod-admin call rings [-h] {on,off,status}
+pair		usage: pod-admin pair [-h] {create,list,revoke} ...
+pair create	--url --name --scope --ttl	usage: pod-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]
+pair list		usage: pod-admin pair list [-h] [--all]
+pair revoke		usage: pod-admin pair revoke [-h] device_id
+voice		usage: pod-admin voice [-h] {migrate} ...
+voice migrate	--apply	usage: pod-admin voice migrate [-h] [--apply DIGEST] [--json]
+backup		usage: pod-admin backup [-h] {create,verify,restore} ...
+backup create	--out	usage: pod-admin backup create [-h] [--db-only] [path]
+backup verify		usage: pod-admin backup verify [-h] path
+backup restore	--data	usage: pod-admin backup restore [-h] [--data DIR] [--json] path
+update	--ref	usage: pod-admin update [-h] [--ref REF] [--allow-older-schema]
+rollback		usage: pod-admin rollback [-h] [--allow-older-schema] [version]
+agent		usage: pod-admin agent [-h] {archive,create,fork,helper-state,provider,transit} ...
+agent archive	--session	usage: pod-admin agent archive [-h] --session SESSION [--restore]
+agent create	--parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: pod-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
+agent fork	--task --task-file --count --spec --worktree --cwd --from --backend --model --effort	usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [name]
+agent helper-state	--from	usage: pod-admin agent helper-state [-h] [--from FROM_SESSION] session [{done,failed,running}]
+agent provider	--session --codex-home --codex-provider --cloud-speech --reader --no-reader	usage: pod-admin agent provider [-h] --session SESSION [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--clear] [--cloud-speech {on,off,default}] [--reader READER] [--no-reader READER]
+agent transit	--session --backend --model --effort	usage: pod-admin agent transit [-h] --session SESSION --backend BACKEND [--model MODEL] [--effort EFFORT]
+stop	--session --reason --from	usage: pod-admin stop [-h] --session SESSION --reason REASON [--from FROM_SESSION]
+repair	--session --reason --from	usage: pod-admin repair [-h] --session SESSION --reason REASON [--from FROM_SESSION]
+prompt	--to --from --text --delay --origin --server	usage: pod-admin prompt [-h] --to TO [--from FROM_SESSION] --text TEXT [--delay DELAY] [--origin {automation,watcher}] [--server SERVER]
+tell-user	--from --text	usage: pod-admin tell-user [-h] --from FROM_SESSION --text TEXT
+request	--to --from --text --goal --deadline	usage: pod-admin request [-h] --to TO --from FROM_SESSION --text TEXT [--goal GOAL] [--deadline DEADLINE]
+reply	--request --from --kind --text	usage: pod-admin reply [-h] --request REQUEST --from FROM_SESSION --kind {result,blocked,progress} --text TEXT
+bookkeeping		usage: pod-admin bookkeeping [-h] {enable,stop,status} ...
+bookkeeping enable	--principal --delegate --reason	usage: pod-admin bookkeeping enable [-h] --principal PRINCIPAL --delegate DELEGATE --reason REASON
+bookkeeping stop	--delegation --reason	usage: pod-admin bookkeeping stop [-h] --delegation DELEGATION --reason REASON
+bookkeeping status	--session	usage: pod-admin bookkeeping status [-h] --session SESSION
+model	--effort --session	usage: pod-admin model [-h] [--effort EFFORT] [--session SESSION] [model]
+search	--session --limit --before	usage: pod-admin search [-h] [--session SESSION] [--limit LIMIT] [--before BEFORE] words [words ...]
+client-log	--device --since --level --event --limit	usage: pod-admin client-log [-h] [--device DEVICE] [--since SINCE] [--level LEVEL] [--event EVENT] [--limit LIMIT]
+peers		usage: pod-admin peers [-h] {list} ...
+peers list		usage: pod-admin peers list [-h]
+location	--session --max-age --timeout	usage: pod-admin location [-h] --session SESSION [--max-age MAX_AGE] [--timeout TIMEOUT]
+calendar	--session --title --start --end --time-zone --location --notes --url --calendar	usage: pod-admin calendar [-h] --session SESSION --title TITLE --start START --end END [--time-zone TIME_ZONE] [--location LOCATION] [--notes NOTES] [--url URL] [--calendar CALENDAR] [--all-day]
+schedule		usage: pod-admin schedule [-h] {list,add,toggle,remove} ...
+schedule list	--session -s	usage: pod-admin schedule list [-h] [--session SESSION]
+schedule add	--name -n --cron -c --prompt -p	usage: pod-admin schedule add [-h] --name NAME --cron CRON --prompt PROMPT [--disabled] session
+schedule toggle		usage: pod-admin schedule toggle [-h] [--enable] [--disable] schedule_id
+schedule remove		usage: pod-admin schedule remove [-h] schedule_id
+experience	--since	usage: pod-admin experience [-h] [--since SINCE] [--open] [--json]
+leader-decision		usage: pod-admin leader-decision [-h] {search,log,apply,user-values} ...
+leader-decision search	--question --tags	usage: pod-admin leader-decision search [-h] --question QUESTION [--tags TAGS]
+leader-decision log	--question --answer --type --tags --risk --time-horizon --source-trace --source-message-id --source-agent-id	usage: pod-admin leader-decision log [-h] --question QUESTION --answer ANSWER [--type TYPE] [--tags TAGS] [--risk RISK] [--time-horizon TIME_HORIZON] [--source-trace TRACE] [--source-message-id ID] [--source-agent-id ID]
+leader-decision apply	--decision-id --reason --trace-id	usage: pod-admin leader-decision apply [-h] --decision-id ID [--reason REASON] [--trace-id TRACE]
+leader-decision user-values	--statement --category --decision-id --tags	usage: pod-admin leader-decision user-values [-h] [--statement STATEMENT] [--category CATEGORY] [--decision-id ID] [--tags TAGS] [--promote]
+persona		usage: pod-admin persona [-h] {create} ...
+persona create	--voice-id --personality --avatar-symbol	usage: pod-admin persona create [-h] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] [--no-picture] name
+portrait		usage: pod-admin portrait [-h] {add,select} ...
+portrait add	--session --asset	usage: pod-admin portrait add [-h] --session SESSION --asset ASSET_ID
+portrait select	--session --portrait	usage: pod-admin portrait select [-h] --session SESSION --portrait PORTRAIT_ID
+intention		usage: pod-admin intention [-h] {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...
+intention list	--status --owner	usage: pod-admin intention list [-h] [--status STATUS] [--owner SESSION]
+intention get		usage: pod-admin intention get [-h] id
+intention triage	--owner --plan --title --summary --status --note	usage: pod-admin intention triage [-h] [--owner SESSION] [--plan PLAN_ID] [--title TITLE] [--summary SUMMARY] [--status STATUS] [--note NOTE] id
+intention checkpoint	--text --status --completed --total --progress --worker --evidence-kind --evidence-label --evidence-target --note	usage: pod-admin intention checkpoint [-h] --text TEXT [--status STATUS] [--completed N] [--total N] [--progress F] [--worker SESSION] [--evidence-kind KIND] [--evidence-label LABEL] [--evidence-target TARGET] [--note NOTE] id
+intention complete	--evidence-kind --evidence-label --evidence-target --checkpoint --note	usage: pod-admin intention complete [-h] [--evidence-kind KIND] [--evidence-label LABEL] [--evidence-target TARGET] [--checkpoint TEXT] [--note NOTE] [--force-without-evidence] id
+intention merge	--source --target --note	usage: pod-admin intention merge [-h] --source SOURCE_ID --target TARGET_ID [--note NOTE]
+intention promote	--title --owner --plan --prompt --status	usage: pod-admin intention promote [-h] [--title TITLE] [--owner SESSION] [--plan PLAN_ID] [--prompt TEXT] [--status STATUS] projected_id
+intention delete		usage: pod-admin intention delete [-h] id
+intention dismiss		usage: pod-admin intention dismiss [-h] id

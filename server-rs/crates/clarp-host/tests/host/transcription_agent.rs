@@ -69,7 +69,7 @@ fn an_agent_shows_and_sets_how_an_agent_is_heard_and_default_takes_it_away() {
     let (code, _, err) = admin(&["--session", &session, "--loud"]);
     assert_eq!(code, 2);
     assert!(
-        err.contains("usage: clarp-admin transcription agent"),
+        err.contains("usage: pod-admin transcription agent"),
         "{err}"
     );
 

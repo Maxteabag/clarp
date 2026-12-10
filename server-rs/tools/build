@@ -308,13 +308,13 @@ up=(rsync -rlpD --checksum)
 # The contract's schemas and fixtures sit beside server-rs in the repository; tests read them.
 "${up[@]}" --delete -e "ssh ${ssh_opts[*]}" "$here/../contract/" "$HOST:$src/contract/"
 # So does the program an agent starts helpers with; a test runs it against the Rust Host.
-ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/clarp-sub-agents $src_q/scripts"
-"${up[@]}" --delete --exclude __pycache__ -e "ssh ${ssh_opts[*]}" "$here/../skills/clarp-sub-agents/" "$HOST:$src/skills/clarp-sub-agents/"
+ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-sub-agents $src_q/scripts"
+"${up[@]}" --delete --exclude __pycache__ -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-sub-agents/" "$HOST:$src/skills/pod-sub-agents/"
 # And the program an agent publishes a file with; a test publishes with it.
 "${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../scripts/clarp-media-publish.py" "$HOST:$src/scripts/"
 # The background-task test runs the repository's goal launcher.
-ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/clarp-background-jobs/scripts"
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../skills/clarp-background-jobs/scripts/run_detached_job.sh" "$HOST:$src/skills/clarp-background-jobs/scripts/"
+ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-background-jobs/scripts"
+"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-background-jobs/scripts/run_detached_job.sh" "$HOST:$src/skills/pod-background-jobs/scripts/"
 who="${CLAUDE_PWA_SESSION:-$(whoami)}@$(hostname) $name $cmd"
 # The job gives up its copy before rsync fetches what it set aside in its stage's out/, which only it writes. A
 # release's binaries are copies of their own (reflinks where the disk has them), so a later build in the copy, from

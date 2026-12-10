@@ -1579,3 +1579,100 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
     );
     host.kill();
 }
+
+#[test]
+fn pod_rebrand_prunes_obsolete_clarp_release_links_migrates_prefs_and_preserves_user_skills() {
+    let place = Place::new("skills-pod-rebrand");
+    let root = &place.root;
+    let home = root.join("home");
+    let older = root.join("share/releases/r1/skills");
+    let tree = root.join("share/releases/r2/skills");
+    let manifest = json!({
+        "version": 1,
+        "skills": [
+            { "id": "pod-sessions", "pack": "core", "description": "Core sessions" },
+            { "id": "pod-goal", "pack": "optional", "default_enabled": false, "description": "Durable goals" },
+            { "id": "pod-stories", "pack": "optional", "default_enabled": false, "description": "Stories" }
+        ]
+    });
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(tree.join("manifest.json"), manifest.to_string()).unwrap();
+    for id in ["pod-sessions", "pod-goal", "pod-stories"] {
+        skill(&tree, id);
+    }
+    for old_id in ["clarp-sessions", "clarp-goal", "clarp-stories"] {
+        skill(&older, old_id);
+    }
+
+    // Seed prior Host install record with legacy `clarp-goal` enabled.
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("install.json"),
+        json!({
+            "skills": ["clarp-goal", "clarp-sessions"],
+            "skills_on": ["clarp-goal"],
+            "skills_off": ["clarp-stories"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let claude = home.join(".claude/skills");
+    let codex = home.join(".codex/skills");
+    let agy = home.join(".gemini/config/skills");
+    for folder in [&claude, &codex, &agy] {
+        link(&folder.join("clarp-sessions"), &older.join("clarp-sessions"));
+        link(&folder.join("clarp-goal"), &older.join("clarp-goal"));
+    }
+    // User-owned skills must never be touched.
+    std::fs::create_dir_all(claude.join("clarp-user-own")).unwrap();
+    std::fs::write(claude.join("clarp-user-own/SKILL.md"), "mine\n").unwrap();
+    let user_pod = root.join("user-skills/pod-custom");
+    skill(&root.join("user-skills"), "pod-custom");
+    link(&claude.join("pod-custom"), &user_pod);
+
+    let args = ["--skills", tree.to_str().unwrap(), "--accounts", "select"];
+    let world = [("HOME", home.to_str().unwrap())];
+    let without = [
+        "CODEX_HOME",
+        "CLARP_CLAUDE_SKILLS",
+        "CLARP_CODEX_SKILLS",
+        "CLARP_AGY_SKILLS",
+        "POD_CLAUDE_SKILLS",
+        "POD_CODEX_SKILLS",
+        "POD_AGY_SKILLS",
+    ];
+    let host = place.start_without("fixture", &args, &world, &without);
+    wait_for("pod skills reconciled", || reconciled(&host) > 0);
+
+    let canonical_tree = std::fs::canonicalize(&tree).unwrap();
+    for folder in [&claude, &codex, &agy] {
+        assert_eq!(
+            std::fs::read_link(folder.join("pod-sessions")).unwrap(),
+            canonical_tree.join("pod-sessions")
+        );
+        assert_eq!(
+            std::fs::read_link(folder.join("pod-goal")).unwrap(),
+            canonical_tree.join("pod-goal")
+        );
+        assert!(std::fs::symlink_metadata(folder.join("clarp-sessions")).is_err());
+        assert!(std::fs::symlink_metadata(folder.join("clarp-goal")).is_err());
+    }
+    assert_eq!(
+        std::fs::read_to_string(claude.join("clarp-user-own/SKILL.md")).unwrap(),
+        "mine\n"
+    );
+    assert_eq!(std::fs::read_link(claude.join("pod-custom")).unwrap(), user_pod);
+
+    // Legacy `clarp-goal` toggle in POST /managed-skills resolves to `pod-goal`.
+    let toggled = host.post(
+        "/managed-skills",
+        json!({ "skill_id": "clarp-goal", "enabled": false }),
+    );
+    assert_eq!(toggled["ok"], true);
+    assert_eq!(toggled["skill"]["id"], "pod-goal");
+    assert_eq!(toggled["skill"]["enabled"], false);
+    assert!(std::fs::symlink_metadata(claude.join("pod-goal")).is_err());
+    host.kill();
+}

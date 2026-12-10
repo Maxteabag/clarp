@@ -1,4 +1,4 @@
-//! `clarp-admin call`, `oracle`, and `schedule` commands.
+//! `pod-admin call`, `oracle`, and `schedule` commands.
 
 use clarp_backend::SESSION_ENV;
 use clarp_kernel::calls::{ADMINISTRATOR, Refused};
@@ -28,7 +28,7 @@ fn event_context(file: &std::path::Path) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|error| error.to_string())
 }
 
-/// `clarp-admin call status|start|end|add|remove|hold|resume|switch|transfer`: an agent
+/// `pod-admin call status|start|end|add|remove|hold|resume|switch|transfer`: an agent
 /// manages its user's call (the skill `clarp-calls`): who is in it, on hold, or has the
 /// floor. The answer is printed as the Python tool prints it: the Host's answer as JSON, and
 /// exit 1 when the Host refuses. The agent that asks is the one whose turn this is.
@@ -39,7 +39,7 @@ pub(super) async fn call(app: &App, tool: &ToolCall, args: &[String]) -> ToolAns
                         ring-cancel,rings}";
         ToolAnswer::said(
             2,
-            format!("usage: clarp-admin call [-h] {commands} ...\nclarp-admin call: error: {why}"),
+            format!("usage: pod-admin call [-h] {commands} ...\npod-admin call: error: {why}"),
         )
     };
     let Some((command, rest)) = args.split_first() else {
@@ -106,19 +106,19 @@ pub(super) async fn call(app: &App, tool: &ToolCall, args: &[String]) -> ToolAns
         Ok(Ok(answer)) => shown(&answer),
         Ok(Err(refused)) => match serde_json::to_string_pretty(&refused.body) {
             Ok(body) => ToolAnswer::printed(1, body),
-            Err(error) => ToolAnswer::said(1, format!("clarp-admin: {error}")),
+            Err(error) => ToolAnswer::said(1, format!("pod-admin: {error}")),
         },
-        Err(unavailable) => ToolAnswer::said(1, format!("clarp-admin call: {}", unavailable.0)),
+        Err(unavailable) => ToolAnswer::said(1, format!("pod-admin call: {}", unavailable.0)),
     }
 }
 
-/// `clarp-admin oracle connect AGENT [--principal PRINCIPAL]`: an agent puts the user's call
+/// `pod-admin oracle connect AGENT [--principal PRINCIPAL]`: an agent puts the user's call
 /// of the Oracle through to an agent, or back to the Oracle (`docs/oracle-handoff.md`). It is
 /// answered once the phone has settled the handoff, and printed as the Python tool prints
 /// it: the Host's answer as JSON, and exit 1 where the Host refuses.
 pub(super) async fn oracle(app: &App, args: &[String]) -> ToolAnswer {
     let usage = |of: &str, line: &str, why: &str| {
-        let said = format!("usage: clarp-admin {of} [-h] {line}\nclarp-admin {of}: error: {why}");
+        let said = format!("usage: pod-admin {of} [-h] {line}\npod-admin {of}: error: {why}");
         ToolAnswer::said(2, said)
     };
     let Some((command, rest)) = args.split_first() else {
@@ -142,9 +142,9 @@ pub(super) async fn oracle(app: &App, args: &[String]) -> ToolAnswer {
         Ok(Ok(answer)) => shown(&answer),
         Ok(Err(refused)) => match serde_json::to_string_pretty(&refused.body()) {
             Ok(body) => ToolAnswer::printed(1, body),
-            Err(error) => ToolAnswer::said(1, format!("clarp-admin: {error}")),
+            Err(error) => ToolAnswer::said(1, format!("pod-admin: {error}")),
         },
-        Err(error) => ToolAnswer::said(1, format!("clarp-admin oracle: {}", error.message())),
+        Err(error) => ToolAnswer::said(1, format!("pod-admin oracle: {}", error.message())),
     }
 }
 
@@ -155,9 +155,9 @@ fn ring_said(asked: Result<Result<Value, Refused>, Unavailable>) -> ToolAnswer {
         Ok(Ok(answer)) => shown(&answer),
         Ok(Err(refused)) => match serde_json::to_string_pretty(&refused.body) {
             Ok(body) => ToolAnswer::printed(1, body),
-            Err(error) => ToolAnswer::said(1, format!("clarp-admin: {error}")),
+            Err(error) => ToolAnswer::said(1, format!("pod-admin: {error}")),
         },
-        Err(unavailable) => ToolAnswer::said(1, format!("clarp-admin call: {}", unavailable.0)),
+        Err(unavailable) => ToolAnswer::said(1, format!("pod-admin call: {}", unavailable.0)),
     }
 }
 
@@ -165,7 +165,7 @@ fn ring_said(asked: Result<Result<Value, Refused>, Unavailable>) -> ToolAnswer {
 const RING_ASKED_EVERY_MS: u64 = clarp_calls::state::RING_ASKED_EVERY_MS;
 const RING_WAITED_MS: i64 = clarp_calls::state::RING_WAITED_MS;
 
-/// `clarp-admin call ring --reason WHY --say LINE [--agent A] [--wait]`: an agent calls its
+/// `pod-admin call ring --reason WHY --say LINE [--agent A] [--wait]`: an agent calls its
 /// owner (the skill `clarp-calls`, `docs/agent-rings.md`): the phone rings with the reason,
 /// and when the user answers, the line is heard first, in the agent's own voice. The agent
 /// whose turn this is rings as itself; outside a turn, `--agent` names who rings. With
@@ -177,7 +177,7 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin call {command} [-h] {line}\nclarp-admin call {command}: error: {why}"
+                "usage: pod-admin call {command} [-h] {line}\npod-admin call {command}: error: {why}"
             ),
         )
     };
@@ -207,7 +207,7 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
                 live,
                 parsed.option("--context-file"),
             ) {
-                if why.starts_with("clarp-admin call ring:") {
+                if why.starts_with("pod-admin call ring:") {
                     return ToolAnswer::said(2, why);
                 }
                 return usage(line, &why);
@@ -227,7 +227,7 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
                             Ok(context) => Some(context),
                             Err(why) => {
                                 let said = format!(
-                                    "clarp-admin call ring: cannot use --context-file: {why}"
+                                    "pod-admin call ring: cannot use --context-file: {why}"
                                 );
                                 return ToolAnswer::said(2, &said);
                             }
@@ -309,22 +309,22 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
     }
 }
 
-/// `clarp-admin schedule list|add|toggle|remove`: an agent, or the owner, sets what an agent
+/// `pod-admin schedule list|add|toggle|remove`: an agent, or the owner, sets what an agent
 /// is sent at set times (the skill `clarp-self-prompt`). Printed as the Python tool prints
 /// it; what the Host refuses is said in a line, with exit 1.
 pub(super) async fn schedule(app: &App, args: &[String]) -> ToolAnswer {
     let usage = |command: &str, line: &str, why: &str| {
         // The tool itself, or one of its commands, as argparse names it.
         let named = match command {
-            "" => "clarp-admin schedule".to_string(),
-            command => format!("clarp-admin schedule {command}"),
+            "" => "pod-admin schedule".to_string(),
+            command => format!("pod-admin schedule {command}"),
         };
         ToolAnswer::said(
             2,
             format!("usage: {named} [-h] {line}\n{named}: error: {why}"),
         )
     };
-    let refused = |why: &str| ToolAnswer::said(1, format!("clarp-admin schedule: {why}"));
+    let refused = |why: &str| ToolAnswer::said(1, format!("pod-admin schedule: {why}"));
     let desk = app.schedules.clone();
     let Some((command, rest)) = args.split_first() else {
         let why = "the following arguments are required: schedule_command";

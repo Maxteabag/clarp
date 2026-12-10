@@ -1,4 +1,4 @@
-//! `clarp-admin janitor` and `clarp-admin trigger` commands.
+//! `pod-admin janitor` and `pod-admin trigger` commands.
 
 use axum::http::{Method, StatusCode};
 use clarp_kernel::python;
@@ -11,7 +11,7 @@ use crate::ids;
 use crate::janitors;
 use crate::tools::{ToolAnswer, ToolCall};
 
-// ---- clarp-admin janitor --------------------------------------------------------------------
+// ---- pod-admin janitor --------------------------------------------------------------------
 
 /// A name as it stands in an address: delegates percent-encoding to [`clarp_janitors`].
 fn quoted(name: &str) -> String {
@@ -75,14 +75,14 @@ async fn janitor_sent(
     janitor_asked(app, method, path, body.as_ref()).await
 }
 
-/// `clarp-admin trigger list`: the triggers a janitor can be given.
+/// `pod-admin trigger list`: the triggers a janitor can be given.
 pub(super) async fn trigger(app: &App, args: &[String]) -> ToolAnswer {
     if args.first().map(String::as_str) != Some("list") || args.len() != 1 {
         let why = "the following arguments are required: trigger_command";
         return ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin trigger [-h] {{list}} ...\nclarp-admin trigger: error: {why}"
+                "usage: pod-admin trigger [-h] {{list}} ...\npod-admin trigger: error: {why}"
             ),
         );
     }
@@ -92,14 +92,14 @@ pub(super) async fn trigger(app: &App, args: &[String]) -> ToolAnswer {
     }
 }
 
-/// `clarp-admin janitor ...`: the janitors of this Host, read and set by an agent's own
+/// `pod-admin janitor ...`: the janitors of this Host, read and set by an agent's own
 /// tool, and what a run says of itself (`outcome`). Each command asks the Host's own routes
 /// what the Python tool asks them (`server/lib/janitor_cli.py`), and prints what it prints.
 pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     let usage = |command: &str, why: &str| {
         let named = match command {
-            "" => "clarp-admin janitor".to_string(),
-            command => format!("clarp-admin janitor {command}"),
+            "" => "pod-admin janitor".to_string(),
+            command => format!("pod-admin janitor {command}"),
         };
         ToolAnswer::said(2, format!("usage: {named} [-h] ...\n{named}: error: {why}"))
     };

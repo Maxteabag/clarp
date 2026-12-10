@@ -89,7 +89,7 @@ pub fn guard(
     }
     if descendant {
         return Err(
-            "a bookkeeping delegate (or an agent it started) cannot change its principal's goal; use `clarp-goal bookkeeping record`",
+            "a bookkeeping delegate (or an agent it started) cannot change its principal's goal; use `pod-goal bookkeeping record`",
         );
     }
     Ok(())

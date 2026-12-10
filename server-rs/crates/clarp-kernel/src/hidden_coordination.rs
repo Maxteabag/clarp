@@ -110,7 +110,7 @@ pub fn reminder(session: &str, sender: Option<&str>) -> String {
         "Coordination: this turn answers a message from another agent{sender}. The user has \
          chosen not to see such turns in this chat, so nothing you write in it, your final \
          reply included, reaches the user. To tell the user something, run \
-         `clarp-admin tell-user --from {session} --text '...'`: it appears in this chat \
+         `pod-admin tell-user --from {session} --text '...'`: it appears in this chat \
          and notifies the user. Decision cards and artifacts are shown as always."
     )
 }

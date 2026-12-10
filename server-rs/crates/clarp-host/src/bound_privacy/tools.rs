@@ -27,7 +27,10 @@ pub fn tool_refused(
     if !clarp_privacy::reads_about(&call.tool, verb) {
         return None;
     }
-    let goals = !matches!(call.tool.as_str(), "clarp-agent-artifacts" | "clarp-story");
+    let goals = !matches!(
+        call.tool.as_str(),
+        "pod-agent-artifacts" | "pod-story" | "clarp-agent-artifacts" | "clarp-story"
+    );
     let about = call.argv.iter().find_map(|said| {
         let said = said.trim();
         let said = said.strip_prefix("--session=").unwrap_or(said);

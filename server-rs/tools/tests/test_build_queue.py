@@ -243,10 +243,10 @@ def staged(root, name, machine, marker):
     """What tools/build on `machine` uploads for checkout `name`: its stage, with `marker` in its sources."""
     stage = root / '.stage' / f'{name}@{machine}.00000000'
     src = lane(stage, 'src', 0, target=False).parent
-    (src / 'skills/clarp-sub-agents').mkdir(parents=True)
-    (src / 'skills/clarp-sub-agents/run.py').write_text('')
-    (src / 'skills/clarp-background-jobs/scripts').mkdir(parents=True)
-    (src / 'skills/clarp-background-jobs/scripts/run_detached_job.sh').write_text('')
+    (src / 'skills/pod-sub-agents').mkdir(parents=True)
+    (src / 'skills/pod-sub-agents/run.py').write_text('')
+    (src / 'skills/pod-background-jobs/scripts').mkdir(parents=True)
+    (src / 'skills/pod-background-jobs/scripts/run_detached_job.sh').write_text('')
     mark(stage, marker)
     return stage
 

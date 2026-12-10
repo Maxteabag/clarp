@@ -221,7 +221,7 @@ pub fn synthesize_audio(_origin: &str, asked: Option<&Value>) -> bool {
 }
 
 /// The command an agent leaves a note with, named in the words of a refusal.
-pub const COMMAND: &str = "clarp-admin tell-user";
+pub const COMMAND: &str = "pod-admin tell-user";
 /// The most signs a note has.
 pub const MAX_TEXT: usize = 8000;
 /// The most signs a note's own id has.

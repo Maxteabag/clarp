@@ -3,8 +3,8 @@
 Enable local access on the computer once:
 
 ```bash
-clarp-admin network local enable
-clarp-admin network local status
+pod-admin network local enable
+pod-admin network local status
 ```
 
 The **Pair iPhone** screen also has **Allow encrypted local connections**.

@@ -356,7 +356,7 @@ pub const CATALOG: &[FeatureEntry] = &[
             event_kinds: &stories::EVENT_KINDS,
             shared_parts: &[],
             admin_command: None,
-            agent_tool: Some("clarp-story"),
+            agent_tool: Some(stories::TOOL),
         },
         shared: &[],
         build: stories::build,
@@ -560,11 +560,18 @@ impl HostFeatureRegistry {
             .find(|feature| feature.admin_command() == Some(command))
     }
 
-    /// The registered feature that answers the agent tool `tool`.
+    /// The registered feature that answers the agent tool `tool` (accepting both primary `pod-*`
+    /// and backwards-compatible `clarp-*` aliases).
     pub fn agent_tool(&self, tool: &str) -> Option<&Arc<dyn PodHostFeature>> {
-        self.features
-            .iter()
-            .find(|feature| feature.agent_tool() == Some(tool))
+        let alias = tool
+            .strip_prefix("clarp-")
+            .map(|rest| format!("pod-{rest}"))
+            .or_else(|| tool.strip_prefix("pod-").map(|rest| format!("clarp-{rest}")));
+        self.features.iter().find(|feature| {
+            feature.agent_tool().is_some_and(|registered| {
+                registered == tool || alias.as_deref() == Some(registered)
+            })
+        })
     }
 }
 

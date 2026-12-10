@@ -135,7 +135,7 @@ pub fn answer(
         Ask::NotHere { verb } => {
             let said = ToolAnswer::said(
                 NOT_HERE,
-                format!("clarp-goal {verb}: not available on this Host yet. Nothing was done."),
+                format!("pod-goal {verb}: not available on this Host yet. Nothing was done."),
             );
             return (said, None);
         }

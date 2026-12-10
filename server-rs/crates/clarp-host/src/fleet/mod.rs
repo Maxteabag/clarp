@@ -174,7 +174,7 @@ const ORACLE_INTERNAL_ROLE: &str = "oracle_internal";
 /// Focused system/personality instruction for Oracle's anonymous internal coordinator & investigator.
 const ORACLE_INTERNAL_PERSONALITY: &str = "You are Oracle's anonymous internal coordinator and \
     investigator. Read files, run tools, investigate requests directly, and coordinate or \
-    delegate to other Clarp agents using clarp-sessions and clarp-agent-communication when \
+    delegate to other Pod agents using pod-sessions and pod-agent-communication when \
     another agent owns the topic or can help. Keep answers concise and verified for voice relay; \
     never expose an internal session name.";
 

@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-/// Help text for the `clarp-story` agent tool.
-pub const USAGE: &str = "usage: clarp-story publish [--session SESSION] [--media PATH]... \
+/// Help text for the `pod-story` (alias `clarp-story`) agent tool.
+pub const USAGE: &str = "usage: pod-story publish [--session SESSION] [--media PATH]... \
 [--title TITLE] [--caption TEXT] [--thumbnail PATH] [--url LINK] [--split]\n\
-       clarp-story [PATH]... [--session SESSION] [--title TITLE] [--caption TEXT] \
+       pod-story [PATH]... [--session SESSION] [--title TITLE] [--caption TEXT] \
 [--thumbnail PATH] [--url LINK] [--split]\n\
-       clarp-story list [--session SESSION]\n\
-       clarp-story delete ARTIFACT_ID [--session SESSION]\n\n\
+       pod-story list [--session SESSION]\n\
+       pod-story delete ARTIFACT_ID [--session SESSION]\n\n\
 Video stories are capped at 90 seconds per clip. Capture or trim a short highlight clip\n\
 up front instead of publishing a full video. Pass --split to split a longer video into\n\
 sequential labelled 90-second parts (Part 1/N .. Part N/N), or publish full-length\n\
@@ -174,7 +174,7 @@ pub fn parse_delete(args: &[String]) -> Result<DeleteArgs, String> {
 }
 
 /// Resolves the target session from explicit `--session` or environment variables
-/// (`CLARP_SESSION`, then legacy `CLAUDE_PWA_SESSION`).
+/// (`POD_SESSION`, `CLARP_SESSION`, then legacy `CLAUDE_PWA_SESSION`).
 pub fn resolve_session(
     explicit: Option<&str>,
     env: &BTreeMap<String, String>,
@@ -182,10 +182,10 @@ pub fn resolve_session(
     if let Some(session) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
         return Ok(session.to_string());
     }
-    for key in ["CLARP_SESSION", "CLAUDE_PWA_SESSION"] {
+    for key in ["POD_SESSION", "CLARP_SESSION", "CLAUDE_PWA_SESSION"] {
         if let Some(session) = env.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
             return Ok(session.to_string());
         }
     }
-    Err("session required (pass --session or set CLARP_SESSION / CLAUDE_PWA_SESSION)".to_string())
+    Err("session required (pass --session or set POD_SESSION / CLARP_SESSION / CLAUDE_PWA_SESSION)".to_string())
 }

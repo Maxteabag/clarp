@@ -231,6 +231,10 @@ impl Shelf {
         let items = self.items().map_err(|Malformed| NotReconciled::Manifest)?;
         steps.mark("manifest");
         let mut state = InstallState::load(path, seed).map_err(NotReconciled::Disk)?;
+        state.skills_on = rules::migrate_renamed_ids(&state.skills_on, &items)
+            .map_err(|Malformed| NotReconciled::Manifest)?;
+        state.skills_off = rules::migrate_renamed_ids(&state.skills_off, &items)
+            .map_err(|Malformed| NotReconciled::Manifest)?;
         let mut found = on_path;
         state.skills =
             rules::enrolled_with(&state.skills_on, &state.skills_off, &items, &mut found)

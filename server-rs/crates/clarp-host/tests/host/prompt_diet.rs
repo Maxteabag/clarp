@@ -160,9 +160,9 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     let t1 = send_turn(&session, "Hello turn 1", false);
     assert_eq!(t1.len(), 2, "{t1:?}");
     assert_eq!(t1[0], "Hello turn 1");
-    assert!(t1[1].starts_with("<system-reminder>\nYou are running inside Clarp."));
+    assert!(t1[1].starts_with("<system-reminder>\nYou are running inside Pod."));
     assert!(t1[1].contains(&format!(
-        "This turn belongs to Clara (Clarp session {session})."
+        "This turn belongs to Clara (Pod session {session})."
     )));
     let t1_overhead = t1[1].len();
 
@@ -219,7 +219,7 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     assert_eq!(voice_blocks.len(), 2, "{voice_blocks:?}");
     assert!(voice_blocks[1].contains("<speak>"));
     assert!(voice_blocks[1].contains("Humanness:"));
-    assert!(!voice_blocks[1].contains("You are running inside Clarp."));
+    assert!(!voice_blocks[1].contains("You are running inside Pod."));
     assert!(!voice_blocks[1].contains("This turn belongs to"));
 
     // 4. Persona rename re-emits `whose` once without repeating `guidance`.
@@ -229,9 +229,9 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     );
     let renamed = send_turn(&session, "After rename", false);
     assert_eq!(renamed.len(), 2, "{renamed:?}");
-    assert!(!renamed[1].contains("You are running inside Clarp."));
+    assert!(!renamed[1].contains("You are running inside Pod."));
     assert!(renamed[1].contains(&format!(
-        "This turn belongs to Clarissa (Clarp session {session})."
+        "This turn belongs to Clarissa (Pod session {session})."
     )));
     let after_rename = send_turn(&session, "Quiet again", false);
     assert_eq!(after_rename, vec!["Quiet again"]);
@@ -241,9 +241,9 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     assert_eq!(compacting, vec!["auto-compact-marker"]);
     let post_auto = send_turn(&session, "After auto compaction", false);
     assert_eq!(post_auto.len(), 2, "{post_auto:?}");
-    assert!(post_auto[1].contains("You are running inside Clarp."));
+    assert!(post_auto[1].contains("You are running inside Pod."));
     assert!(post_auto[1].contains(&format!(
-        "This turn belongs to Clarissa (Clarp session {session})."
+        "This turn belongs to Clarissa (Pod session {session})."
     )));
     let post_auto_2 = send_turn(&session, "Settled after auto compaction", false);
     assert_eq!(post_auto_2, vec!["Settled after auto compaction"]);
@@ -257,9 +257,9 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     });
     let post_compact = send_turn(&session, "After manual compact", false);
     assert_eq!(post_compact.len(), 2, "{post_compact:?}");
-    assert!(post_compact[1].contains("You are running inside Clarp."));
+    assert!(post_compact[1].contains("You are running inside Pod."));
     assert!(post_compact[1].contains(&format!(
-        "This turn belongs to Clarissa (Clarp session {session})."
+        "This turn belongs to Clarissa (Pod session {session})."
     )));
 
     // 7. Fresh session reset re-emits guidance + whose on its first turn, then drops to 0.
@@ -274,9 +274,9 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
         .to_string();
     let fresh_t1 = send_turn(&session, "Fresh session turn 1", false);
     assert_eq!(fresh_t1.len(), 2, "{fresh_t1:?}");
-    assert!(fresh_t1[1].contains("You are running inside Clarp."));
+    assert!(fresh_t1[1].contains("You are running inside Pod."));
     assert!(fresh_t1[1].contains(&format!(
-        "This turn belongs to Clarissa (Clarp session {session})."
+        "This turn belongs to Clarissa (Pod session {session})."
     )));
     let fresh_t2 = send_turn(&session, "Fresh session turn 2", false);
     assert_eq!(fresh_t2, vec!["Fresh session turn 2"]);
@@ -290,9 +290,9 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     assert_eq!(restored["ok"], true, "{restored}");
     let restored_t1 = send_turn(&session, "Restored turn 1", false);
     assert_eq!(restored_t1.len(), 2, "{restored_t1:?}");
-    assert!(restored_t1[1].contains("You are running inside Clarp."));
+    assert!(restored_t1[1].contains("You are running inside Pod."));
     assert!(restored_t1[1].contains(&format!(
-        "This turn belongs to Clarissa (Clarp session {session})."
+        "This turn belongs to Clarissa (Pod session {session})."
     )));
     let restored_t2 = send_turn(&session, "Restored turn 2", false);
     assert_eq!(restored_t2, vec!["Restored turn 2"]);
@@ -328,9 +328,9 @@ fn codex_multi_turn_diet_suppresses_voice_mode_wrapper_on_primed_plain_turns() {
 
     // Turn 1 includes [voice-mode] wrapper with guidance + whose.
     let p1 = send_turn(&session, "Codex turn 1");
-    assert!(p1.starts_with("[voice-mode] You are running inside Clarp."));
+    assert!(p1.starts_with("[voice-mode] You are running inside Pod."));
     assert!(p1.contains(&format!(
-        "This turn belongs to Rex (Clarp session {session})."
+        "This turn belongs to Rex (Pod session {session})."
     )));
     assert!(p1.ends_with("\n\n--- user message ---\nCodex turn 1"));
 
@@ -346,7 +346,7 @@ fn codex_multi_turn_diet_suppresses_voice_mode_wrapper_on_primed_plain_turns() {
     );
     let p3 = send_turn(&session, "Codex turn 3");
     assert!(p3.starts_with("[voice-mode] This turn belongs to Reginald"));
-    assert!(!p3.contains("You are running inside Clarp."));
+    assert!(!p3.contains("You are running inside Pod."));
     assert!(p3.ends_with("\n\n--- user message ---\nCodex turn 3"));
 
     // Turn 4 returns to raw unwrapped message.

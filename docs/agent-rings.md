@@ -27,7 +27,7 @@ live, two-way and hands-free.
 
 | Rule | Refusal |
 |---|---|
-| The owner can turn rings off (`clarp-admin call rings off`, `POST /calls/ring/settings {"enabled": false}`). On by default. | 403 `agent calls are turned off` |
+| The owner can turn rings off (`pod-admin call rings off`, `POST /calls/ring/settings {"enabled": false}`). On by default. | 403 `agent calls are turned off` |
 | An agent proven by its turn (`X-Clarp-Turn`) rings only as itself. The owner's own tools (no turn proof) name the agent. | 403 `an agent can only ring as itself` |
 | Janitors, archived and deleted agents cannot ring. | 403 `this agent cannot call` |
 | A muted agent cannot ring. | 403 `this agent is muted` |
@@ -106,12 +106,12 @@ follow-up, not part of this feature.
 ## For agents
 
 ```bash
-clarp-admin call ring --reason "Possible water leak at pump 01" \
+pod-admin call ring --reason "Possible water leak at pump 01" \
   --say "Camera 2 shows a possible water leak at pump 01. Shall I find an available field worker?" --wait
-clarp-admin call ring --agent rk-sander --oracle --context-file /abs/event.json --reason … --say …
-clarp-admin call ring-status [RING_ID]
-clarp-admin call ring-cancel RING_ID
-clarp-admin call rings on|off|status      # the owner's switch
+pod-admin call ring --agent rk-sander --oracle --context-file /abs/event.json --reason … --say …
+pod-admin call ring-status [RING_ID]
+pod-admin call ring-cancel RING_ID
+pod-admin call rings on|off|status      # the owner's switch
 ```
 
 `--wait` returns when the call is answered, declined or missed. When it is
@@ -224,7 +224,7 @@ A ring may ask the phone to let the user speak first:
   value other than `say`, `listen_first` included, is the existing 400
   `live_mode_invalid` and nothing is stored. `opening_line` stays required
   and is still voiced at ring time: it is the line a phone that cannot listen
-  first plays. `clarp-admin call ring --listen-first` sends it; without the
+  first plays. `pod-admin call ring --listen-first` sends it; without the
   flag the request is unchanged.
 - `POST /calls/ring/answer` takes `opening_mode: "listen_first"` from a phone
   that can. On a listen_first ring it is an ACK only: the call starts, nothing
@@ -355,7 +355,7 @@ under 3 s, both deliberately not built before the demo:
   line, and return it in the answer as `ack_audio_url`. The phone plays it
   once, right after the user's first utterance in an answered-ring call;
   the real reply follows through the normal queue. It hides the wait but
-  does not shorten it. Make it an opt-in per ring (`clarp-admin call ring
+  does not shorten it. Make it an opt-in per ring (`pod-admin call ring
   --ack "Et øyeblikk."`), off by default. Build it only after a yes from
   the owner or Koko: the owner has banned fillers elsewhere.
 - **Warm provider process for the call.** Keep the agent's provider process

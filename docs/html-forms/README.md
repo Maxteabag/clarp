@@ -6,7 +6,7 @@ without references). It uses existing authenticated artifact creation/listing.
 HTML payloads allow up to 4 MiB; submissions allow 128 KiB of finite JSON.
 These are transport limits, not question-count or visual-design rules.
 
-Publish with `clarp-agent-artifacts create-form SESSION TITLE HTML_FILE SCHEMA_FILE
+Publish with `pod-agent-artifacts create-form SESSION TITLE HTML_FILE SCHEMA_FILE
 --version VERSION --artifact-id ID`. A client-selected artifact ID lets the
 publisher reconcile an ambiguous create before retrying. Changed content or
 questions require a new artifact, preserving earlier responses and drafts.
@@ -40,12 +40,12 @@ quick decisions and task plans retain their contracts.
 
 A read-only report is an `html_form` with `read_only: true` and no answers:
 the Host stores an empty closed `answer_schema` and refuses submissions with
-400. Publish with `clarp-agent-artifacts create-report SESSION TITLE HTML_FILE
+400. Publish with `pod-agent-artifacts create-report SESSION TITLE HTML_FILE
 [--summary S] [--artifact-id ID] [--version V]`; the default ID is derived
 from the title and HTML, so an identical retry reconciles to the same artifact.
 See `docs/protocol.md`.
 
-See the managed `clarp-html-forms` skill for authoring, draft restoration,
+See the managed `pod-html-forms` skill for authoring, draft restoration,
 custom controls and publishing. Native implementation and testing live in the
 separate iOS repository.
 
@@ -81,12 +81,12 @@ has no UPDATE/DELETE API and never wakes an agent or mutates answers or the inbo
 GET `/artifacts/{id}/events?after=SEQ&limit=100` returns events, next_seq,
 snapshot_seq and has_more. Pass `through=snapshot_seq` on subsequent pages for a
 consistent export. `format=jsonl` returns the bounded page as NDJSON.
-`clarp-agent-artifacts form-events ID --output FILE.jsonl` exports all pages of
+`pod-agent-artifacts form-events ID --output FILE.jsonl` exports all pages of
 one snapshot atomically with private permissions; an existing output requires
 `--overwrite`. Event text is user data, not instructions or execution approval.
 
 An existing immutable game that already stores a custom draft event array can
-opt in explicitly with `clarp-agent-artifacts form-events ID --draft-key events`.
+opt in explicitly with `pod-agent-artifacts form-events ID --draft-key events`.
 Only that artifact/key is followed; other drafts stay local. Empty `--draft-key`
 disables capture. The app loads/caches the original Host policy, imports deltas
 from the selected array using stable content IDs and a durable import cursor,
@@ -135,7 +135,7 @@ Forms and read-only reports default to blocking external connections. Publish
 an explicit allowlist with repeated `--connect` options:
 
 ```sh
-clarp-agent-artifacts create-form SESSION "Game" game.html answers.json \
+pod-agent-artifacts create-form SESSION "Game" game.html answers.json \
   --artifact-id form-STABLE_ID --version 1 --connect https://storage.googleapis.com
 ```
 

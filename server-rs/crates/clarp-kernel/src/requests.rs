@@ -80,7 +80,7 @@ pub fn request_text(request_id: &str, requester: &Who<'_>, text: &str) -> String
     format!(
         "[Request {request_id} from {persona} ({session}). Your answers in your own chat do not \
          reach {persona}. When you have the result, or are blocked (for example waiting for an \
-         approval), say so with: clarp-admin reply --request {request_id} --from <your session> \
+         approval), say so with: pod-admin reply --request {request_id} --from <your session> \
          --kind result|blocked|progress --text '...'. No acknowledgement is needed.]\n\n{text}"
     )
 }

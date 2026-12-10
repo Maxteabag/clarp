@@ -29,8 +29,8 @@ pub const EVENT_KINDS: EventKinds = EventKinds {
     artifact_types: &["story"],
 };
 
-/// The agent tool this feature answers.
-pub const TOOL: &str = "clarp-story";
+/// The agent tool this feature answers (primary `pod-story`; `clarp-story` is accepted as an alias).
+pub const TOOL: &str = "pod-story";
 
 /// Builds the feature; the registry calls it only when the `stories` module is enabled.
 pub fn build(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {

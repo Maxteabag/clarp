@@ -254,6 +254,6 @@ pub(crate) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
     }
     .await;
     result.unwrap_or_else(|(_, why)| {
-        ToolAnswer::said(1, format!("clarp-admin controller-action {cmd}: {why}"))
+        ToolAnswer::said(1, format!("pod-admin controller-action {cmd}: {why}"))
     })
 }

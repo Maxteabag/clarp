@@ -154,7 +154,7 @@ Their content shape belongs to the agent; only name, format, revision, reason
 and timestamp are standardized. Every version is retained. A checkpoint can
 write several documents, criteria evidence and a continuation in one transaction;
 a stale plan or document revision aborts all changes. Wake context includes the
-current document index, not a frozen replay of earlier notes. `clarp-goal read`
+current document index, not a frozen replay of earlier notes. `pod-goal read`
 and the native document reader retrieve current or historical versions.
 
 The database remains authoritative. Exports are explicitly versioned working

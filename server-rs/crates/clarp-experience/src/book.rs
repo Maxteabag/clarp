@@ -184,7 +184,7 @@ impl Book {
                         row.untold = false;
                         row.last_told = Some(now);
                         let text = format!(
-                            "Experience watch: {} still open for {} at {}. {} (clarp-admin experience --open)",
+                            "Experience watch: {} still open for {} at {}. {} (pod-admin experience --open)",
                             row.kind,
                             row.subject_label(),
                             format_clock(now),
@@ -245,7 +245,7 @@ impl Book {
             };
             refresh_subject(&mut row);
             let text = format!(
-                "Experience watch: {} opened for {} at {}. {} (clarp-admin experience --open)",
+                "Experience watch: {} opened for {} at {}. {} (pod-admin experience --open)",
                 row.kind,
                 row.subject_label(),
                 format_clock(now),
@@ -324,7 +324,7 @@ impl Book {
             notice: Notice::Summary(day),
             to: settings.front_desk.clone(),
             text: format!(
-                "Experience watch, last 24 h through {}: {opened} opened, {cleared} cleared, {open} still open{detail}. clarp-admin experience --since 24h",
+                "Experience watch, last 24 h through {}: {opened} opened, {cleared} cleared, {open} still open{detail}. pod-admin experience --since 24h",
                 format_clock(now),
             ),
             attempts: 0,

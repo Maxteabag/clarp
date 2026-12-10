@@ -389,7 +389,7 @@ mod tests {
         );
         let expected = vectors["brief"].as_str().unwrap().replace(
             "python3 scripts/leader_decision.py",
-            "clarp-admin leader-decision",
+            "pod-admin leader-decision",
         );
         assert_eq!(brief.trim(), expected.trim());
         assert_eq!(

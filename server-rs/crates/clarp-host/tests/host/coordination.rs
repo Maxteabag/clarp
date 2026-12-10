@@ -623,7 +623,7 @@ fn lose_the_first_tool_answer(host: &Host) -> (String, std::thread::JoinHandle<V
 /// order, the note asked again (the same note, nobody told again) and with other words
 /// (refused); the user is told of it at once, whatever turn wrote it, and a muted agent's note
 /// pages nobody. A note is always the user's row, and the turn's summary counts its notes.
-/// `clarp-admin tell-user`, an agent's own tool on this Host, leaves one the same way.
+/// `pod-admin tell-user`, an agent's own tool on this Host, leaves one the same way.
 #[test]
 fn a_turn_another_agent_began_is_for_the_agents_and_an_agent_leaves_its_user_a_note_from_it() {
     let place = Place::new("coordination");
@@ -747,7 +747,7 @@ fn a_turn_another_agent_began_is_for_the_agents_and_an_agent_leaves_its_user_a_n
         note(&[], green.clone()),
         (
             403,
-            json!({ "error": "clarp-admin tell-user works only from a turn of oak: this call \
+            json!({ "error": "pod-admin tell-user works only from a turn of oak: this call \
                               carries no turn of an agent" })
         )
     );
@@ -755,7 +755,7 @@ fn a_turn_another_agent_began_is_for_the_agents_and_an_agent_leaves_its_user_a_n
         note(&ivy_turn, green.clone()),
         (
             403,
-            json!({ "error": "this turn belongs to ivy, not to oak; run clarp-admin tell-user \
+            json!({ "error": "this turn belongs to ivy, not to oak; run pod-admin tell-user \
                               --from ivy" })
         )
     );
@@ -778,7 +778,7 @@ fn a_turn_another_agent_began_is_for_the_agents_and_an_agent_leaves_its_user_a_n
         (
             json!({ "session": "oak", "text": "  " }),
             400,
-            "a note needs words: clarp-admin tell-user --from oak --text '...'".to_string(),
+            "a note needs words: pod-admin tell-user --from oak --text '...'".to_string(),
         ),
         (
             json!({ "session": "oak", "text": "x".repeat(8001) }),
@@ -950,7 +950,7 @@ fn a_turn_another_agent_began_is_for_the_agents_and_an_agent_leaves_its_user_a_n
         refused["stderr"]
             .as_str()
             .unwrap()
-            .starts_with("clarp-admin tell-user: the Host refused it (HTTP 403): "),
+            .starts_with("pod-admin tell-user: the Host refused it (HTTP 403): "),
         "{refused}"
     );
     wait_for("the user to be told of the tool's note", || {
@@ -991,7 +991,7 @@ fn a_turn_another_agent_began_is_for_the_agents_and_an_agent_leaves_its_user_a_n
         ),
         (
             409,
-            json!({ "error": "clarp-admin tell-user works only inside a running turn of oak; \
+            json!({ "error": "pod-admin tell-user works only inside a running turn of oak; \
                               this call is not in one" })
         )
     );

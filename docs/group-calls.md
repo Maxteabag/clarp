@@ -19,7 +19,7 @@ Nadia", "call Omar instead").
   steers routing. The phone decides what to play.
 - **Nothing on the Host guesses from words to manage the call.** A participant
   changes only through an explicit request: the app's buttons, or an agent
-  running `clarp-admin call …` with its own judgement (skill `clarp-calls`).
+  running `pod-admin call …` with its own judgement (skill `pod-calls`).
   Addressing a participant by name ("Mike, …") is Car Mode's ordinary routing,
   and it never adds anyone to the call or takes them off hold.
 - **Reuse Car Mode.** A call utterance is an ordinary hands-free `/send`. The
@@ -77,7 +77,7 @@ kept for history.
 ## Endpoints
 
 Full-device authentication, as for `/oracle/connect`. The administrator token
-(`clarp-admin`, run by agents) acts on the one live call; with several live
+(`pod-admin`, run by agents) acts on the one live call; with several live
 calls it must name `call_id` or `principal`. Every body may carry `call_id`;
 without it the request applies to the caller's live call. Agents are named by
 session id, persona name, or a spoken approximation of either (see "Names").
@@ -302,7 +302,7 @@ badge or mark unread, and are never spoken. Examples: "Group call: Mike joined
 
 ## Names
 
-`clarp-admin call` and every endpoint resolve a name in this order:
+`pod-admin call` and every endpoint resolve a name in this order:
 
 1. an exact session id or persona (case-insensitive) among contacts that can
    join a call (as `oracle_contact.resolve_visible`);
@@ -320,10 +320,10 @@ ambiguous agent` with `candidates` (persona and session), so the agent can ask
 ## CLI and skill
 
 ```bash
-clarp-admin call status                    # the live call as JSON
-clarp-admin call start AGENT [AGENT …]
-clarp-admin call add|remove|hold|resume|switch|transfer AGENT
-clarp-admin call end
+pod-admin call status                    # the live call as JSON
+pod-admin call start AGENT [AGENT …]
+pod-admin call add|remove|hold|resume|switch|transfer AGENT
+pod-admin call end
 # any of them: --call gcl_…  --principal device_…
 ```
 

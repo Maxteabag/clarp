@@ -169,7 +169,7 @@ fn admin_prompt_retries_idempotently_across_lost_reply_and_warns_when_unanswered
     assert!(stderr.contains("may yet land"), "{stderr}");
     assert!(
         stderr.contains(&format!(
-            "clarp-admin search \"maybe landed\" --session {session}"
+            "pod-admin search \"maybe landed\" --session {session}"
         )),
         "{stderr}"
     );
@@ -264,34 +264,39 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     let bad: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(bad["ok"], false, "{bad}");
 
-    // 4. `backup restore`, `skills repair-links`, `update`, `rollback`
+    // 4. `backup restore`, `skills repair-links`, `update`, `rollback` (both `pod-admin` and `clarp-admin`)
     let (exit, _stdout, stderr) = run(&[
-        "clarp-admin",
+        "pod-admin",
         "backup",
         "restore",
         backup_dir.to_str().unwrap(),
     ]);
-    assert_eq!(exit, 2);
-    assert!(stderr.contains("offline"), "{stderr}");
-
-    let (exit, stdout, stderr) = run(&["clarp-admin", "skills", "repair-links"]);
-    assert_eq!(exit, 0, "{stderr}");
-    let repaired: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(repaired["ok"], true, "{repaired}");
-
-    let (exit, _stdout, stderr) = run(&["clarp-admin", "update"]);
-    assert_eq!(exit, 69);
-    assert!(stderr.contains("install-host"), "{stderr}");
+    assert_eq!(exit, 1, "{stderr}");
     assert!(
-        !stderr.contains("not available on this Host yet"),
-        "{stderr}"
+        stderr.contains("pod-admin backup restore:"),
+        "expected offline restore verification refusal: {stderr}"
     );
 
-    let (exit, _stdout, stderr) = run(&["clarp-admin", "rollback"]);
-    assert_eq!(exit, 69);
-    assert!(stderr.contains("install-host --rollback"), "{stderr}");
-    assert!(
-        !stderr.contains("not available on this Host yet"),
-        "{stderr}"
-    );
+    for admin in ["pod-admin", "clarp-admin"] {
+        let (exit, stdout, stderr) = run(&[admin, "skills", "repair-links"]);
+        assert_eq!(exit, 0, "{admin}: {stderr}");
+        let repaired: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(repaired["ok"], true, "{admin}: {repaired}");
+
+        let (exit, _stdout, stderr) = run(&[admin, "update"]);
+        assert_eq!(exit, 69, "{admin}: {stderr}");
+        assert!(stderr.contains("install-host"), "{admin}: {stderr}");
+        assert!(
+            !stderr.contains("not available on this Host yet"),
+            "{admin}: {stderr}"
+        );
+
+        let (exit, _stdout, stderr) = run(&[admin, "rollback"]);
+        assert_eq!(exit, 69, "{admin}: {stderr}");
+        assert!(stderr.contains("install-host --rollback"), "{admin}: {stderr}");
+        assert!(
+            !stderr.contains("not available on this Host yet"),
+            "{admin}: {stderr}"
+        );
+    }
 }

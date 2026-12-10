@@ -2,7 +2,7 @@
 
 Status: proposed 2026-09-26. Decision owner: project owner. The minimum data model,
 creation with `--parent`, the helper lifecycle and the snapshot fields are
-implemented (schema v93, Host contract 11); `clarp-sub-agent start
+implemented (schema v93, Host contract 11); `pod-sub-agent start
 --clarp-agent` creates helpers. The app rendering below is still to do.
 
 ## The question
@@ -27,7 +27,7 @@ first-class Clarp agent that reports to it?
   source is only logged. Of 8 juniors so far, one has a traceable parent, and
   5 were left to be soft-deleted by hand. They sit as equal peers in the chat
   list.
-- **Reporting back already works.** `clarp-admin prompt --from` makes an
+- **Reporting back already works.** `pod-admin prompt --from` makes an
   agent-origin message, and `agent_conversations.py` builds the parent–helper
   pair chat from it.
 - **Grouping already exists for teams.** iOS (`AgentTeam.overviewRows`) walks
@@ -60,7 +60,7 @@ caller, and cleanup when done.
 ## Minimum data model
 
 - `agents.parent_agent_id TEXT NULL`: the creator. Set on create and fork,
-  with `clarp-admin agent create --parent "$CLARP_SESSION"`.
+  with `pod-admin agent create --parent "$CLARP_SESSION"`.
 - `agents.role TEXT NOT NULL DEFAULT 'agent'`: `agent`, `helper` (and later
   `janitor`, replacing `is_janitor`).
 - `agents.helper_state`: `running`, `reported`, `done`, `failed`,
@@ -95,7 +95,7 @@ Two words, used the same way in the snapshot, the apps and the skills
   (`background_jobs.count`). `GET /background-jobs/<job_id>` shows its
   timeline, progress, owner and log tail.
 
-`clarp-sub-agent start --clarp-agent` still registers a watcher job of kind
+`pod-sub-agent start --clarp-agent` still registers a watcher job of kind
 `sub-agent` whose detail is the helper's session. That job only mirrors the
 helper, so it is not counted as a process; counting both made three helpers
 read as "6 sub-agents running". The counts are the badge; the parent's
@@ -103,7 +103,7 @@ read as "6 sub-agents running". The counts are the badge; the parent's
 running tests", "3 working, 1 waiting", a process's progress line or title).
 A job whose worker PID has exited fails at
 once (`worker_vanished`), and the owning session can close its own job with
-`clarp-agent-bg SESSION job-cancel HANDLE` even when the worker is gone.
+`pod-agent-bg SESSION job-cancel HANDLE` even when the worker is gone.
 
 ## Keeping the working labels honest
 
@@ -140,7 +140,7 @@ It changes nothing; see
 
 ## Until then
 
-- The `clarp-sub-agents` skill without `--clarp-agent` runs a detached
+- The `pod-sub-agents` skill without `--clarp-agent` runs a detached
   worker as its own systemd unit and registers it as a background job of
   kind `worker`, with its streamed log registered for inspection. Any agent
   with a running helper or an active process shows as `background`. The

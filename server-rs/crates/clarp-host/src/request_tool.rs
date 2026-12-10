@@ -1,7 +1,7 @@
-//! `clarp-admin request` and `clarp-admin reply`: a request between agents that comes back.
+//! `pod-admin request` and `pod-admin reply`: a request between agents that comes back.
 //!
 //! The words and the names are in [`clarp_kernel::requests`]. Here is what the two commands
-//! do, which is what the Python tool does (`bin/clarp-admin.py`, `cmd_request` and
+//! do, which is what the Python tool does (`bin/pod-admin.py`, `cmd_request` and
 //! `cmd_reply`, over `server/lib/peer_requests.py`): the same checks in the same order, the
 //! same refusals, the same exit codes. A request is a message; the asker's goal waits for
 //! its result as a dependency; a reply is that dependency's result, or a message.
@@ -29,7 +29,7 @@ const LOOK_BACK: usize = 2_000;
 
 /// What argparse says of a command line it cannot read, and exits 2 with.
 fn usage(command: &str, why: &str) -> ToolAnswer {
-    ToolAnswer::said(2, format!("clarp-admin {command}: error: {why}"))
+    ToolAnswer::said(2, format!("pod-admin {command}: error: {why}"))
 }
 
 fn who(member: &Member) -> Who<'_> {
@@ -159,7 +159,7 @@ async fn wait_on(
     let persona = &recipient.record.persona;
     let read = format!(
         "When woken by request {request_id} to {persona}: read the dependency result \
-         (clarp-goal get {plan_id}); it is their answer, or the deadline."
+         (pod-goal get {plan_id}); it is their answer, or the deadline."
     );
     // What the goal said it would do next stays; an older note of this kind goes.
     let mut next: Vec<String> = text(&point["next_work"])
@@ -254,7 +254,7 @@ pub(crate) async fn settle_failed_waits(app: &App) {
     }
 }
 
-/// `clarp-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.
+/// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.
 pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAnswer {
     let valued = ["--to", "--from", "--text", "--goal", "--deadline"];
     let parsed = match parse(args, &valued, &[], &[]) {
@@ -323,7 +323,7 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
     let (requester, recipient, turn) = match prepared.await {
         Ok(found) => found,
         Err(why) => {
-            return ToolAnswer::said(4, format!("clarp-admin request: {why}; nothing was sent"));
+            return ToolAnswer::said(4, format!("pod-admin request: {why}; nothing was sent"));
         }
     };
     let message = SendRequest {
@@ -362,7 +362,7 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
             return ToolAnswer::said(
                 1,
                 format!(
-                    "clarp-admin request: request {request_id} was refused (HTTP {status}); {then}"
+                    "pod-admin request: request {request_id} was refused (HTTP {status}); {then}"
                 ),
             );
         }
@@ -375,7 +375,7 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
             return ToolAnswer::said(
                 5,
                 format!(
-                    "clarp-admin request: delivery of request {request_id} is uncertain ({}); it \
+                    "pod-admin request: delivery of request {request_id} is uncertain ({}); it \
                      may have arrived. {kept}",
                     failed.message()
                 ),
@@ -395,7 +395,7 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
         stderr: if goal.is_some() {
             String::new()
         } else {
-            "clarp-admin request: no goal waits on it; the result arrives as a message, and \
+            "pod-admin request: no goal waits on it; the result arrives as a message, and \
              nothing wakes you if none comes\n"
                 .to_string()
         },
@@ -611,7 +611,7 @@ async fn plan_reply(
     Ok((requester, Way::Message(Box::new(message_to_asker))))
 }
 
-/// `clarp-admin reply --request ID --from ME --kind result|blocked|progress --text TEXT`.
+/// `pod-admin reply --request ID --from ME --kind result|blocked|progress --text TEXT`.
 pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswer {
     let valued = ["--request", "--from", "--kind", "--text"];
     let parsed = match parse(args, &valued, &[], &[]) {
@@ -641,7 +641,7 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
     let refused = |why: String| {
         ToolAnswer::said(
             4,
-            format!("clarp-admin reply: {why}; nothing was delivered"),
+            format!("pod-admin reply: {why}; nothing was delivered"),
         )
     };
     let mut as_a_message = false;
@@ -717,7 +717,7 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
                     return ToolAnswer::said(
                         4,
                         format!(
-                            "clarp-admin reply: the Host refused the reply (HTTP {}); nothing \
+                            "pod-admin reply: the Host refused the reply (HTTP {}); nothing \
                              was delivered",
                             refusal.status().as_u16()
                         ),
@@ -727,7 +727,7 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
                     return ToolAnswer::said(
                         5,
                         format!(
-                            "clarp-admin reply: delivery is uncertain ({}); send the same reply \
+                            "pod-admin reply: delivery is uncertain ({}); send the same reply \
                              again later (it is deduplicated)",
                             failed.message()
                         ),
@@ -742,6 +742,6 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
     }
     ToolAnswer::said(
         1,
-        "clarp-admin reply: the requester's goal kept changing; try again",
+        "pod-admin reply: the requester's goal kept changing; try again",
     )
 }

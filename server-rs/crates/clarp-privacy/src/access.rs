@@ -131,7 +131,7 @@ pub fn read_with(helper: &AgentPrivacy<'_>, maker: &AgentPrivacy<'_>) -> bool {
 pub fn refusal_words(persona: &str) -> String {
     format!(
         "{persona} is bound to a model provider of its own, and its words are not read by \
-         other agents. Its owner can let an agent read it: clarp-admin agent provider \
+         other agents. Its owner can let an agent read it: pod-admin agent provider \
          --session <its session> --reader <the agent>."
     )
 }
@@ -161,12 +161,12 @@ pub fn withheld_update(sender: &AgentPrivacy<'_>, reader: &AgentPrivacy<'_>) -> 
 /// Whether a verb of an agent tool reads what an agent wrote (goals, artifacts, stories).
 pub fn reads_about(tool: &str, verb: &str) -> bool {
     match tool {
-        "clarp-goal" | "clarp-agent-tasks" => true,
-        "clarp-agent-artifacts" => matches!(
+        "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks" => true,
+        "pod-agent-artifacts" | "clarp-agent-artifacts" => matches!(
             verb,
             "list" | "wait" | "form-events" | "report-history" | "attention"
         ),
-        "clarp-story" => matches!(verb, "list" | "delete"),
+        "pod-story" | "clarp-story" => matches!(verb, "list" | "delete"),
         _ => false,
     }
 }

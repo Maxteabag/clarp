@@ -69,7 +69,7 @@ pub fn acquire_host_lock(data_dir: &Path) -> Result<HostDataLock, String> {
                 Err(format!(
                     "data directory {} is locked by a running Host{holder} ({errno}). \
                      Stop clarp-host.service first (e.g. `systemctl --user stop clarp-host.service`), \
-                     then re-run `clarp-admin backup restore <dir>`.",
+                     then re-run `pod-admin backup restore <dir>`.",
                     data_dir.display()
                 ))
             }
@@ -413,13 +413,13 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Offline CLI entrypoint for `clarp-admin backup restore [--data DIR] [--json] <dir>`.
+/// Offline CLI entrypoint for `pod-admin backup restore [--data DIR] [--json] <dir>`.
 /// Runs directly in the invoking `clarp-host tool` process without requiring a running Host.
 pub fn offline_restore_cli(args: &[String]) -> ToolOutcome {
     if args.iter().any(|arg| matches!(arg.as_str(), "-h" | "--help")) {
         return ToolOutcome {
             exit: 0,
-            stdout: "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n".into(),
+            stdout: "usage: pod-admin backup restore [-h] [--data DIR] [--json] path\n".into(),
             stderr: String::new(),
         };
     }
@@ -430,8 +430,8 @@ pub fn offline_restore_cli(args: &[String]) -> ToolOutcome {
                 exit: 2,
                 stdout: String::new(),
                 stderr: format!(
-                    "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n\
-                     clarp-admin backup restore: error: {why}\n"
+                    "usage: pod-admin backup restore [-h] [--data DIR] [--json] path\n\
+                     pod-admin backup restore: error: {why}\n"
                 ),
             };
         }
@@ -440,8 +440,8 @@ pub fn offline_restore_cli(args: &[String]) -> ToolOutcome {
         return ToolOutcome {
             exit: 2,
             stdout: String::new(),
-            stderr: "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n\
-                     clarp-admin backup restore: error: the following arguments are required: path\n"
+            stderr: "usage: pod-admin backup restore [-h] [--data DIR] [--json] path\n\
+                     pod-admin backup restore: error: the following arguments are required: path\n"
                 .into(),
         };
     };
@@ -467,7 +467,7 @@ pub fn offline_restore_cli(args: &[String]) -> ToolOutcome {
         Err(why) => ToolOutcome {
             exit: 1,
             stdout: String::new(),
-            stderr: format!("clarp-admin backup restore: {why}\n"),
+            stderr: format!("pod-admin backup restore: {why}\n"),
         },
     }
 }

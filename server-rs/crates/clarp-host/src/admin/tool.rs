@@ -68,7 +68,8 @@ pub(super) fn installed_host(env: impl Fn(&'static str) -> Option<OsString>) -> 
         .map(PathBuf::from)
         .and_then(read)
         .or_else(|| {
-            named("CLARP_CONFIG_DIR")
+            named("POD_CONFIG_DIR")
+                .or_else(|| named("CLARP_CONFIG_DIR"))
                 .map(|dir| PathBuf::from(dir).join("config.toml"))
                 .and_then(read)
         })
@@ -114,7 +115,7 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
     };
     // Offline backup restore must run while clarp-host is stopped, so handle it locally
     // before attempting any HTTP connection to a running Host.
-    if name == "clarp-admin"
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
         && argv.first().map(String::as_str) == Some("backup")
         && argv.get(1).map(String::as_str) == Some("restore")
     {
@@ -122,7 +123,8 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
     }
     // Job monitors stop their workers on exit 1. Only a valid Host answer may name
     // a terminal or superseded job. A failure to get that answer leaves it unknown.
-    let job_active = name == "clarp-agent-bg" && argv.get(1).is_some_and(|arg| arg == "job-active");
+    let job_active = matches!(name.as_str(), "pod-agent-bg" | "clarp-agent-bg")
+        && argv.get(1).is_some_and(|arg| arg == "job-active");
     let wait_limit = wait_ends(&name, &argv);
     let unavailable = |why: String| ToolOutcome {
         exit: if job_active { 2 } else { 69 },
@@ -130,14 +132,17 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         stderr: format!("{why}\n"),
     };
     let (address, token) = match (
-        std::env::var(crate::TOOL_ADDR_ENV),
+        std::env::var("POD_HOST_ADDR")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var(crate::TOOL_ADDR_ENV).ok()),
         installed_host(std::env::var_os),
     ) {
-        (Ok(address), _) => (address, token.to_string()),
+        (Some(address), _) => (address, token.to_string()),
         // The token the caller has, when it has one; else the one in the file.
-        (Err(_), Some((address, kept))) if token.is_empty() => (address, kept),
-        (Err(_), Some((address, _))) => (address, token.to_string()),
-        (Err(_), None) => {
+        (None, Some((address, kept))) if token.is_empty() => (address, kept),
+        (None, Some((address, _))) => (address, token.to_string()),
+        (None, None) => {
             return unavailable(format!(
                 "{name}: this agent's Host is not known ({} is not set, and no file of an \
                  installed Rust Host names one). Nothing was done.",
@@ -148,7 +153,9 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
     let token = token.as_str();
     // What the Host may need to know of where the tool was called. Never a token.
     let mut env: std::collections::BTreeMap<String, String> = std::env::vars()
-        .filter(|(key, _)| key.starts_with("CLARP_") || key.starts_with("CLAUDE_PWA_"))
+        .filter(|(key, _)| {
+            key.starts_with("POD_") || key.starts_with("CLARP_") || key.starts_with("CLAUDE_PWA_")
+        })
         .filter(|(key, _)| !key.ends_with("_TOKEN"))
         .collect();
     // A turn of a Codex lane is told who it is in a file its lane rewrites at each turn: its
@@ -168,7 +175,7 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(0));
     // Only peers list uses the agent tool route. The owner's add/remove command still
     // checks its authority locally before any remote pairing request.
-    if name == "clarp-admin"
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
         && argv.first().is_some_and(|arg| arg == "peers")
         && !matches!(argv.as_slice(), [_, action] if action == "list")
     {
@@ -182,17 +189,20 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             Err(why) => ToolOutcome {
                 exit: 2,
                 stdout: String::new(),
-                stderr: format!("clarp-admin peers: {why}\n"),
+                stderr: format!("{name} peers: {why}\n"),
             },
         };
     }
-    let tell_user = name == "clarp-admin" && argv.first().is_some_and(|arg| arg == "tell-user");
+    let tell_user = matches!(name.as_str(), "pod-admin" | "clarp-admin")
+        && argv.first().is_some_and(|arg| arg == "tell-user");
     let write_tool = is_write_tool(&name, &argv);
     // Read the capability in the invoking tool's process. The server never
     // opens an arbitrary path supplied by an HTTP tool caller.
     let mut credential = String::new();
-    if matches!(name.as_str(), "clarp-goal" | "clarp-agent-tasks")
-        && argv.first().is_some_and(|s| s == "bookkeeping")
+    if matches!(
+        name.as_str(),
+        "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks"
+    ) && argv.first().is_some_and(|s| s == "bookkeeping")
         && match argv.get(1).map(String::as_str) {
             Some("observe") => {
                 argv.len() == 3
@@ -399,7 +409,7 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
     let first = argv.first().map(String::as_str).unwrap_or("");
     let second = argv.get(1).map(String::as_str).unwrap_or("");
     match name {
-        "clarp-admin" => match first {
+        "pod-admin" | "clarp-admin" => match first {
             "sessions" | "search" | "paths" | "doctor" | "client-log" | "location" | "update"
             | "rollback" => false,
             "peers" => second != "list",
@@ -410,11 +420,11 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
             "agent" => !matches!(second, "" | "list" | "show" | "status" | "info" | "get"),
             _ => true,
         },
-        "clarp-agent-bg" => !matches!(
+        "pod-agent-bg" | "clarp-agent-bg" => !matches!(
             second,
             "" | "job-active" | "job-cancelled" | "list" | "status"
         ),
-        "clarp-goal" | "clarp-agent-tasks" => {
+        "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks" => {
             if first == "bookkeeping" {
                 second != "observe"
             } else {
@@ -432,8 +442,10 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
                 )
             }
         }
-        "clarp-agent-artifacts" => !matches!(first, "list" | "get" | "show" | "revisions" | "wait"),
-        "clarp-story" => !matches!(first, "list" | "get" | "show"),
+        "pod-agent-artifacts" | "clarp-agent-artifacts" => {
+            !matches!(first, "list" | "get" | "show" | "revisions" | "wait")
+        }
+        "pod-story" | "clarp-story" => !matches!(first, "list" | "get" | "show"),
         _ => false,
     }
 }
@@ -479,9 +491,10 @@ pub(super) fn unanswered_write_hint(name: &str, argv: &[String]) -> String {
     let target = flag_value(argv, "--to")
         .or_else(|| flag_value(argv, "--session"))
         .or_else(|| {
-            (name == "clarp-admin" && argv.first().is_some_and(|arg| arg == "tell-user"))
-                .then(|| flag_value(argv, "--from"))
-                .flatten()
+            (matches!(name, "pod-admin" | "clarp-admin")
+                && argv.first().is_some_and(|arg| arg == "tell-user"))
+            .then(|| flag_value(argv, "--from"))
+            .flatten()
         });
     let words = flag_value(argv, "--text")
         .or_else(|| flag_value(argv, "--message"))
@@ -490,12 +503,12 @@ pub(super) fn unanswered_write_hint(name: &str, argv: &[String]) -> String {
         Some(session) => {
             let snippet = words.as_deref().unwrap_or("<words>");
             format!(
-                "; the write may yet land — read it back with `clarp-admin search \"{snippet}\" \
+                "; the write may yet land — read it back with `pod-admin search \"{snippet}\" \
                  --session {session}` before sending again"
             )
         }
         None => "; the write may yet land — read it back (for example with \
-                 `clarp-admin search \"<words>\" --session <target>`) before sending again"
+                 `pod-admin search \"<words>\" --session <target>`) before sending again"
             .to_string(),
     }
 }
@@ -510,7 +523,10 @@ pub(super) fn from_stdin(
     mut argv: Vec<String>,
     read: impl FnOnce() -> std::io::Result<String>,
 ) -> Result<Vec<String>, String> {
-    if !matches!(name, "clarp-goal" | "clarp-agent-tasks") {
+    if !matches!(
+        name,
+        "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks"
+    ) {
         return Ok(argv);
     }
     let mut dashes = argv.iter().enumerate().filter(|(_, arg)| *arg == "-");
@@ -534,7 +550,9 @@ pub(super) const RESTART_GRACE: Duration = Duration::from_secs(120);
 /// call, which is never asked again: a ring, for one, lives in the Host's memory, and asked
 /// again after a restart it would be refused as a call already made, or placed once more.
 pub(super) fn wait_ends(name: &str, argv: &[String]) -> Option<Duration> {
-    if name != "clarp-agent-artifacts" || argv.first().is_none_or(|arg| arg != "wait") {
+    if !matches!(name, "pod-agent-artifacts" | "clarp-agent-artifacts")
+        || argv.first().is_none_or(|arg| arg != "wait")
+    {
         return None;
     }
     let mut seconds = 600;

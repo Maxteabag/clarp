@@ -35,7 +35,7 @@ pub use links::{
 pub use manifest::{
     Malformed, active_with, chosen_after, default_enabled, enabled, enabled_with, enrolled,
     enrolled_with, entry, first_off, first_on, gated_by_requirements, manifest, manifest_noting,
-    requirements, skill_id,
+    migrate_renamed_ids, requirements, resolve_skill_id, skill_id,
 };
 pub use status::{Facts, Refusal, asked, change, changed, health, row, row_with};
 pub use text::py_str;

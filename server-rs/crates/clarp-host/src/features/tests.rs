@@ -137,7 +137,9 @@ fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest
     assert_eq!(registry.manifest(), config.modules.manifest());
     assert!(registry.admin_command("intention").is_some());
     assert!(registry.admin_command("leader-decision").is_some());
+    assert!(registry.agent_tool("pod-story").is_some());
     assert!(registry.agent_tool("clarp-story").is_some());
+    assert!(registry.agent_tool("pod-admin").is_none());
     assert!(registry.agent_tool("clarp-admin").is_none());
     assert!(registry.service::<clarp_teams::Desk>().is_some());
     assert!(config.data_dir.join("teams.db").is_file());
@@ -179,6 +181,7 @@ fn disabled_dashboards_teams_and_stories_are_never_registered_and_open_nothing()
     assert_eq!(registry.manifest(), config.modules.manifest());
     assert!(registry.service::<clarp_teams::Desk>().is_none());
     assert!(registry.admin_command("leader-decision").is_none());
+    assert!(registry.agent_tool("pod-story").is_none());
     assert!(registry.agent_tool("clarp-story").is_none());
     assert!(!registry.advertises("teams"));
     assert!(

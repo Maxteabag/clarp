@@ -281,7 +281,7 @@ impl GoalBook {
              yielding. Never self-approve pending permissions.\n\n\
              Goal: {plan_id} (plan revision {revision}).\n\
              Before acting, read the authoritative outcome, complete limits, criteria and \
-             checkpoint: clarp-goal get {quoted}\n\
+             checkpoint: pod-goal get {quoted}\n\
              The following previews are provisional context; they do not replace the full \
              goal.\n\
              Outcome: {outcome}\n\
@@ -291,7 +291,7 @@ impl GoalBook {
              Provisional next work: {next_work}\n\
              Continuation: {reason}\n\
              Dependency result: {result}\n\
-             Working documents (name, revision; retrieve with clarp-goal read): {index}{more}",
+             Working documents (name, revision; retrieve with pod-goal read): {index}{more}",
             plan_id = plan.plan_id,
             revision = plan.revision,
             quoted = shell_quote(&plan.plan_id),

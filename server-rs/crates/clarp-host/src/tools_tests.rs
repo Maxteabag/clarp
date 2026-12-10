@@ -38,14 +38,24 @@ fn a_conversation_fork_may_not_start_jobs_or_agents() {
     let refused = |tool: &str, argv: &[&str]| fenced(&call(tool, argv, true));
     for (tool, argv) in [
         (
+            "pod-agent-bg",
+            &["hazel", "job-upsert", "j1", "build", "Build"][..],
+        ),
+        (
             "clarp-agent-bg",
             &["hazel", "job-upsert", "j1", "build", "Build"][..],
+        ),
+        (
+            "pod-agent-bg",
+            &["hazel", "job-restart", "j1", "build", "Build"][..],
         ),
         (
             "clarp-agent-bg",
             &["hazel", "job-restart", "j1", "build", "Build"][..],
         ),
+        ("pod-admin", &["agent", "create", "--name", "x"][..]),
         ("clarp-admin", &["agent", "create", "--name", "x"][..]),
+        ("pod-admin", &["agent", "fork", "--task", "x"][..]),
         ("clarp-admin", &["agent", "fork", "--task", "x"][..]),
     ] {
         let exit = refused(tool, argv).map(|answer| answer.exit);
@@ -60,8 +70,11 @@ fn a_conversation_fork_may_not_start_jobs_or_agents() {
         );
     }
     for (tool, argv) in [
+        ("pod-admin", &["prompt", "--to", "x", "--text", "y"][..]),
         ("clarp-admin", &["prompt", "--to", "x", "--text", "y"][..]),
+        ("pod-admin", &["tell-user", "--text", "y"][..]),
         ("clarp-admin", &["tell-user", "--text", "y"][..]),
+        ("pod-agent-bg", &["hazel", "list"][..]),
         ("clarp-agent-bg", &["hazel", "list"][..]),
     ] {
         assert!(

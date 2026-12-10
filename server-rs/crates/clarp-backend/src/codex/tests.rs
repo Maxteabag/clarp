@@ -103,8 +103,8 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
         ..spec()
     });
     let prompt = String::from_utf8(headed.stdin).unwrap();
-    assert!(prompt.starts_with("[voice-mode] You are running inside Clarp."));
-    assert!(prompt.contains("This turn belongs to Rachel (Clarp session rachel)."));
+    assert!(prompt.starts_with("[voice-mode] You are running inside Pod."));
+    assert!(prompt.contains("This turn belongs to Rachel (Pod session rachel)."));
     assert!(prompt.contains("<speak>") && prompt.contains("Humanness: 5/10."));
     // The header of a call the turn is a part of comes after everything else the Host
     // says, before the user's words.

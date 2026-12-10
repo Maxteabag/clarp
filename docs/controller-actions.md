@@ -11,7 +11,7 @@ An action is `{id, title, type, enabled}` plus the fields of its type:
 | Type | Fields | Does |
 |---|---|---|
 | `http_post` | `url`, `body` (JSON object, up to 8 KB) | POSTs `body` to `url` with a 5 s timeout, no redirects. 2xx is success. |
-| `agent_prompt` | `session`, `text` | Sends `text` to that Clarp agent, like `clarp-admin prompt`. |
+| `agent_prompt` | `session`, `text` | Sends `text` to that Clarp agent, like `pod-admin prompt`. |
 
 `url` must be allow-listed: loopback (`http://127.0.0.1`, `http://localhost`,
 `http://[::1]`) always is; anything else needs a prefix under
@@ -61,17 +61,17 @@ Every change to the registry sends the ephemeral SSE event
 `controller-actions-updated {revision}`; clients refetch when it is newer.
 Every definition change and run is audited (last 500 rows).
 
-## clarp-admin
+## pod-admin
 
 ```bash
-clarp-admin controller-action add rk-demo-leak --title "Demo leak" \
+pod-admin controller-action add rk-demo-leak --title "Demo leak" \
   --http-post http://127.0.0.1:8765/api/scenario \
   --body '{"feed":"demo-cam-02","clip":"leak"}'
-clarp-admin controller-action add ask-koko --title "Ask Koko" --agent koko-5850 --text "Status?"
-clarp-admin controller-action map --button secondary --gesture swipe-up --action rk-demo-leak
-clarp-admin controller-action unmap --button secondary --gesture swipe-up
-clarp-admin controller-action update rk-demo-leak --disable
-clarp-admin controller-action list | run <id> | remove <id> | audit
+pod-admin controller-action add ask-koko --title "Ask Koko" --agent koko-5850 --text "Status?"
+pod-admin controller-action map --button secondary --gesture swipe-up --action rk-demo-leak
+pod-admin controller-action unmap --button secondary --gesture swipe-up
+pod-admin controller-action update rk-demo-leak --disable
+pod-admin controller-action list | run <id> | remove <id> | audit
 ```
 
 The leak-watch demo's two actions (`rk-demo-leak`, `rk-demo-reset`, both

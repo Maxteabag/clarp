@@ -164,7 +164,7 @@ fn nobody_is_told_nothing_and_a_name_is_told_with_how_it_speaks() {
             .starts_with("You are Mike. Personality: ")
     );
     assert_eq!(whose("Zed", " "), "");
-    assert!(whose("", "zed-1").starts_with("This turn belongs to Clarp session zed-1. "));
+    assert!(whose("", "zed-1").starts_with("This turn belongs to Pod session zed-1. "));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn turn_never_injects_intention_note() {
         with_intention.at_head("mike"),
     ] {
         assert!(!rendered.contains("[Intention captured:"), "{rendered}");
-        assert!(!rendered.contains("clarp-admin intention"), "{rendered}");
+        assert!(!rendered.contains("pod-admin intention"), "{rendered}");
     }
 
     let in_voice_call = Turn {
@@ -301,8 +301,8 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
     };
     let t1_beside = turn1.beside("mike-1234");
     let t1_head = turn1.at_head("mike-1234");
-    assert!(t1_beside.starts_with("You are running inside Clarp."));
-    assert!(t1_beside.contains("This turn belongs to Mike (Clarp session mike-1234)."));
+    assert!(t1_beside.starts_with("You are running inside Pod."));
+    assert!(t1_beside.contains("This turn belongs to Mike (Pod session mike-1234)."));
     assert_eq!(t1_beside, t1_head);
 
     // Primed plain text turn: zero repeated guidance or whose, zero wrapper.
@@ -335,9 +335,9 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
         ..Turn::default()
     };
     let renamed_beside = renamed.beside("mike-1234");
-    assert!(!renamed_beside.contains("You are running inside Clarp."));
+    assert!(!renamed_beside.contains("You are running inside Pod."));
     assert!(
-        renamed_beside.starts_with("This turn belongs to Michael (Clarp session mike-1234).")
+        renamed_beside.starts_with("This turn belongs to Michael (Pod session mike-1234).")
     );
 
     // Primed voice turn emits voice directives cleanly without repeated guidance/whose.
@@ -349,12 +349,12 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
         ..Turn::default()
     };
     let voice_beside = voice.beside("mike-1234");
-    assert!(!voice_beside.contains("You are running inside Clarp."));
+    assert!(!voice_beside.contains("You are running inside Pod."));
     assert!(!voice_beside.contains("This turn belongs to"));
     assert!(voice_beside.starts_with("This turn arrived via the user's phone over voice."));
     assert!(voice_beside.contains("<speak>"));
     let voice_head = voice.at_head("mike-1234");
-    assert!(!voice_head.contains("You are running inside Clarp."));
+    assert!(!voice_head.contains("You are running inside Pod."));
     assert!(!voice_head.contains("This turn belongs to"));
     assert!(voice_head.starts_with("This reply is read aloud over text-to-speech:"));
 
@@ -388,6 +388,6 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
     let ack_text = with_ack.beside("mike-1234");
     assert!(!ack_text.starts_with('\n'));
     assert!(ack_text.contains(
-        "Otherwise, before any other tool, use `clarp-admin tell-user --from mike-1234"
+        "Otherwise, before any other tool, use `pod-admin tell-user --from mike-1234"
     ));
 }

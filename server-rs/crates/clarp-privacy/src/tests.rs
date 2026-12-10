@@ -231,9 +231,15 @@ fn withheld_messages_updates_and_tool_verb_classification() {
     assert!(withheld_message(&secret, &stranger).unwrap().contains("Vault sent you a message"));
     assert!(withheld_message(&stranger, &secret).is_none());
     assert!(withheld_update(&secret, &stranger).unwrap().contains("words withheld"));
-    assert!(reads_about("clarp-goal", "status"));
-    assert!(reads_about("clarp-agent-artifacts", "list"));
-    assert!(!reads_about("clarp-agent-artifacts", "publish"));
-    assert!(reads_about("clarp-story", "delete"));
-    assert!(!reads_about("clarp-story", "publish"));
+    for tool in ["pod-goal", "clarp-goal", "pod-agent-tasks", "clarp-agent-tasks"] {
+        assert!(reads_about(tool, "status"));
+    }
+    for tool in ["pod-agent-artifacts", "clarp-agent-artifacts"] {
+        assert!(reads_about(tool, "list"));
+        assert!(!reads_about(tool, "publish"));
+    }
+    for tool in ["pod-story", "clarp-story"] {
+        assert!(reads_about(tool, "delete"));
+        assert!(!reads_about(tool, "publish"));
+    }
 }

@@ -19,7 +19,7 @@ use crate::tools::{ToolAnswer, ToolCall};
 
 const PROMPT_TIMER: &str = "--scheduled-prompt";
 
-/// `clarp-admin prompt`: a message to an agent of this Host, from an agent (`--from`) or
+/// `pod-admin prompt`: a message to an agent of this Host, from an agent (`--from`) or
 /// from something that runs by itself (`--origin`).
 pub(crate) async fn prompt(
     app: &App,
@@ -72,7 +72,7 @@ pub(crate) async fn prompt(
                     return ToolAnswer::said(
                         4,
                         format!(
-                            "clarp-admin prompt: this turn belongs to {own}, not the sender {}; use --from {own}; nothing was sent",
+                            "pod-admin prompt: this turn belongs to {own}, not the sender {}; use --from {own}; nothing was sent",
                             sender.record.session
                         ),
                     );
@@ -80,7 +80,7 @@ pub(crate) async fn prompt(
                 Err(why) => {
                     return ToolAnswer::said(
                         4,
-                        format!("clarp-admin prompt: {}; nothing was sent", why.message()),
+                        format!("pod-admin prompt: {}; nothing was sent", why.message()),
                     );
                 }
                 _ => {}
@@ -96,7 +96,7 @@ pub(crate) async fn prompt(
             Err(why) => {
                 return ToolAnswer::said(
                     4,
-                    format!("clarp-admin prompt: {}; nothing was sent", why.message()),
+                    format!("pod-admin prompt: {}; nothing was sent", why.message()),
                 );
             }
         };
@@ -142,7 +142,12 @@ pub(crate) async fn prompt(
         };
         // The delayed prompt is sent by this Host's own tool, which finds the Host by the file
         // its installer wrote.
-        let executable = share_dir().join("tools/clarp-admin");
+        let pod_exec = share_dir().join("tools/pod-admin");
+        let executable = if pod_exec.is_file() {
+            pod_exec
+        } else {
+            share_dir().join("tools/clarp-admin")
+        };
         // It is told this Host and the token of the agents' tools, as a turn is, and never
         // finds the administrator's in the installer's file (#795).
         let told = delayed_prompt_env(app);
@@ -157,7 +162,7 @@ pub(crate) async fn prompt(
                     .is_ok_and(|file| file.is_file())
                 {
                     return Err(
-                        "could not schedule prompt: this Host's clarp-admin tool is missing".into(),
+                        "could not schedule prompt: this Host's pod-admin tool is missing".into(),
                     );
                 }
                 launch_prompt(args, &told).await
@@ -217,7 +222,7 @@ pub(crate) async fn prompt(
             return ToolAnswer::said(
                 4,
                 format!(
-                    "clarp-admin prompt: the Host refused it (HTTP 409): {}: {} Another Host \
+                    "pod-admin prompt: the Host refused it (HTTP 409): {}: {} Another Host \
                      reads none of its words.",
                     crate::bound_privacy::REFUSED,
                     crate::bound_privacy::refusal_words(&bound.record.persona)
@@ -232,16 +237,16 @@ pub(crate) async fn prompt(
             }
             Err(Failed::Unknown(name)) => ToolAnswer::said(
                 1,
-                format!("clarp-admin prompt: unknown or disabled peer: {name}"),
+                format!("pod-admin prompt: unknown or disabled peer: {name}"),
             ),
             Err(Failed::Refused { status, detail }) => ToolAnswer::said(
                 4,
-                format!("clarp-admin prompt: the Host refused it (HTTP {status}): {detail}"),
+                format!("pod-admin prompt: the Host refused it (HTTP {status}): {detail}"),
             ),
             Err(Failed::Down(why)) => ToolAnswer::said(
                 5,
                 format!(
-                    "clarp-admin prompt: {why}. It may have arrived: do not send it again \
+                    "pod-admin prompt: {why}. It may have arrived: do not send it again \
                      without looking"
                 ),
             ),
@@ -267,12 +272,12 @@ pub(crate) async fn prompt(
     match sent {
         Ok(sent) => match serde_json::to_string_pretty(&sent) {
             Ok(shown) => ToolAnswer::printed(0, shown),
-            Err(error) => ToolAnswer::said(1, format!("clarp-admin prompt: {error}")),
+            Err(error) => ToolAnswer::said(1, format!("pod-admin prompt: {error}")),
         },
         Err(refused) if refused.status().is_client_error() => ToolAnswer::said(
             4,
             format!(
-                "clarp-admin prompt: the Host refused it (HTTP {}): {}",
+                "pod-admin prompt: the Host refused it (HTTP {}): {}",
                 refused.status().as_u16(),
                 refused.message()
             ),
@@ -280,7 +285,7 @@ pub(crate) async fn prompt(
         Err(failed) => ToolAnswer::said(
             1,
             format!(
-                "clarp-admin prompt: the Host could not do it: {}",
+                "pod-admin prompt: the Host could not do it: {}",
                 failed.message()
             ),
         ),
@@ -425,7 +430,7 @@ async fn launch_prompt(args: Vec<OsString>, told: &[(String, String)]) -> Result
     })
 }
 
-/// `clarp-admin tell-user --from SESSION --text TEXT`: a note for the user in the agent's own
+/// `pod-admin tell-user --from SESSION --text TEXT`: a note for the user in the agent's own
 /// chat, shown and notified whatever turn it is in. Only from the agent's own running turn:
 /// the Host knows it by the token the turn gave its tools.
 pub(super) async fn tell_user(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
@@ -433,8 +438,8 @@ pub(super) async fn tell_user(app: &App, call: &ToolCall, args: &[String]) -> To
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin tell-user [-h] --from FROM_SESSION --text TEXT\n\
-                 clarp-admin tell-user: error: {why}"
+                "usage: pod-admin tell-user [-h] --from FROM_SESSION --text TEXT\n\
+                 pod-admin tell-user: error: {why}"
             ),
         )
     };
@@ -466,7 +471,7 @@ pub(super) async fn tell_user(app: &App, call: &ToolCall, args: &[String]) -> To
         Err(refused) if refused.status().is_client_error() => ToolAnswer::said(
             4,
             format!(
-                "clarp-admin tell-user: the Host refused it (HTTP {}): {}",
+                "pod-admin tell-user: the Host refused it (HTTP {}): {}",
                 refused.status().as_u16(),
                 refused.message()
             ),
@@ -474,16 +479,16 @@ pub(super) async fn tell_user(app: &App, call: &ToolCall, args: &[String]) -> To
         Err(failed) => ToolAnswer::said(
             1,
             format!(
-                "clarp-admin tell-user: the Host could not do it: {}",
+                "pod-admin tell-user: the Host could not do it: {}",
                 failed.message()
             ),
         ),
     }
 }
 
-const RESUME_USAGE: &str = "usage: clarp-admin resume [-h] --session SESSION [--from FROM_SESSION]";
+const RESUME_USAGE: &str = "usage: pod-admin resume [-h] --session SESSION [--from FROM_SESSION]";
 const STOP_RESUME: &str =
-    "Use clarp-admin resume --session SESSION [--from FROM_SESSION] to resume the queue.";
+    "Use pod-admin resume --session SESSION [--from FROM_SESSION] to resume the queue.";
 
 pub(crate) fn stop_resume_help(args: &[String]) -> Option<ToolAnswer> {
     let (command, args) = args.split_first()?;
@@ -504,7 +509,7 @@ pub(crate) fn stop_resume_help(args: &[String]) -> Option<ToolAnswer> {
                 return Some(ToolAnswer::printed(
                     0,
                     format!(
-                        "usage: clarp-admin stop [-h] --session SESSION --reason REASON [--from FROM_SESSION]\n{STOP_RESUME}"
+                        "usage: pod-admin stop [-h] --session SESSION --reason REASON [--from FROM_SESSION]\n{STOP_RESUME}"
                     ),
                 ));
             }
@@ -518,7 +523,7 @@ pub(super) async fn resume(app: &App, call: &ToolCall, args: &[String]) -> ToolA
     let usage = |why| {
         ToolAnswer::said(
             2,
-            format!("{RESUME_USAGE}\nclarp-admin resume: error: {why}"),
+            format!("{RESUME_USAGE}\npod-admin resume: error: {why}"),
         )
     };
     let parsed = match parse(args, &["--session", "--from"], &[], &[]) {
@@ -557,7 +562,7 @@ pub(super) async fn resume(app: &App, call: &ToolCall, args: &[String]) -> ToolA
     }
 }
 
-/// `clarp-admin stop` and `clarp-admin repair` (`--session --reason [--from]`): an agent stops
+/// `pod-admin stop` and `pod-admin repair` (`--session --reason [--from]`): an agent stops
 /// another's turn, or gives back a turn of another that nothing runs, saying who acts (`--from`,
 /// recorded as `agent:<it>`; the user where it is not given) and why. Asked with the token of the
 /// turn the command runs in, as the Python tool asks it (`X-Clarp-Turn`), so that an agent is
@@ -568,8 +573,8 @@ pub(super) async fn control(app: &App, call: &ToolCall, command: &str, args: &[S
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin {command} [-h] --session SESSION --reason REASON \
-                 [--from FROM_SESSION]\nclarp-admin {command}: error: {why}"
+                "usage: pod-admin {command} [-h] --session SESSION --reason REASON \
+                 [--from FROM_SESSION]\npod-admin {command}: error: {why}"
             ),
         )
     };
@@ -637,7 +642,7 @@ pub(super) async fn control(app: &App, call: &ToolCall, command: &str, args: &[S
     }
 }
 
-/// `clarp-admin sessions`: the agents of this Host, by their names: what an agent reads
+/// `pod-admin sessions`: the agents of this Host, by their names: what an agent reads
 /// before it writes to another.
 pub(super) fn sessions(app: &App) -> ToolAnswer {
     let directory = app.fleet.directory();
@@ -662,7 +667,7 @@ pub(super) fn sessions(app: &App) -> ToolAnswer {
     shown(&json!(listed))
 }
 
-/// `clarp-admin model [MODEL] [--effort EFFORT] [--session SESSION]`: shows or sets an
+/// `pod-admin model [MODEL] [--effort EFFORT] [--session SESSION]`: shows or sets an
 /// agent's model and effort; with no session, those of the agent that calls. `default`
 /// clears one back to the tool's own choice. A change holds from the agent's next turn:
 /// the turn that runs the command keeps what it was started with.
@@ -673,8 +678,8 @@ pub(super) async fn model(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
             return ToolAnswer::said(
                 2,
                 format!(
-                    "usage: clarp-admin model [-h] [--effort EFFORT] [--session SESSION] [model]\n\
-                     clarp-admin model: error: {why}"
+                    "usage: pod-admin model [-h] [--effort EFFORT] [--session SESSION] [model]\n\
+                     pod-admin model: error: {why}"
                 ),
             );
         }

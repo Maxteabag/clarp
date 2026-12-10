@@ -117,7 +117,7 @@ pub fn reader_card(
             }
         ),
         "context": "Yes adds it to the agents that may read this agent's conversation, its \
-            messages and its team updates. It can be taken back with clarp-admin agent \
+            messages and its team updates. It can be taken back with pod-admin agent \
             provider --no-reader. Only your own answer counts: one given on your behalf by \
             an agent is not taken.",
     })

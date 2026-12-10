@@ -73,7 +73,7 @@ for each subject, newest first, at most 50). Earlier entries stay in
 
 | actor | may | may not |
 |---|---|---|
-| owner (existing `clarp-goal` path) | everything it could before; add, edit and retire subgoals | — |
+| owner (existing `pod-goal` path) | everything it could before; add, edit and retire subgoals | — |
 | delegate (credential) | read the principal's goals and conversation since its cursor; append observations, claims, discrepancies and unknowns with source refs; propose subgoals; update a subgoal's bookkeeping fields (`current_action`, `next_dependency`, `last_observed_at`, accumulating evidence, status `unknown` or `blocked` unless retired or done) | change outcome, criteria or limits; record criterion evidence; complete, pause, resume, cancel, block or supersede; approve; touch continuation or jobs; write any other agent's goals; message its principal or reply into its goal |
 | system (Host recovery) | as today | — |
 
@@ -95,7 +95,7 @@ from that token, not from a session name the caller types:
   on a backend that cannot carry a token (the shared Codex app-server). A caller
   whose token names someone other than the name it typed is recorded as itself.
 - The Host refuses to create or fork an agent when the creator (the turn identity
-  `clarp-admin` sends as `X-Clarp-Turn`), the named parent or the fork source is
+  `pod-admin` sends as `X-Clarp-Turn`), the named parent or the fork source is
   an active delegate or an agent it started, before anything is written.
 - `bookkeeping observe` and `record` need both the delegation credential and the
   delegate's own token.
@@ -110,7 +110,7 @@ token, so an unverified reply claiming a Codex replier cannot be told apart. A
 token stays valid after its turn exits (workers it launched need it) until
 `provider_turns` retention removes it after 7 days; a worker running longer, or a
 turn whose token failed to record, is refused while a delegation is active; a
-refused `clarp-admin reply` falls back to a plain message, so the answer reaches
+refused `pod-admin reply` falls back to a plain message, so the answer reaches
 the principal's chat but its goal keeps waiting until the deadline. An agent
 creation request that carries no turn identity is treated like the user's, the
 same HTTP limit as above.

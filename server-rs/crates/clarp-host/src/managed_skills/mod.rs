@@ -69,9 +69,15 @@ impl Shelf {
         Some(Self {
             tree,
             releases,
-            claude: var("CLARP_CLAUDE_SKILLS").unwrap_or_else(|| home().join(".claude/skills")),
-            codex: var("CLARP_CODEX_SKILLS").unwrap_or_else(|| codex_home.join("skills")),
-            agy: var("CLARP_AGY_SKILLS").unwrap_or_else(|| home().join(".gemini/config/skills")),
+            claude: var("POD_CLAUDE_SKILLS")
+                .or_else(|| var("CLARP_CLAUDE_SKILLS"))
+                .unwrap_or_else(|| home().join(".claude/skills")),
+            codex: var("POD_CODEX_SKILLS")
+                .or_else(|| var("CLARP_CODEX_SKILLS"))
+                .unwrap_or_else(|| codex_home.join("skills")),
+            agy: var("POD_AGY_SKILLS")
+                .or_else(|| var("CLARP_AGY_SKILLS"))
+                .unwrap_or_else(|| home().join(".gemini/config/skills")),
         })
     }
 
@@ -199,17 +205,20 @@ impl Shelf {
     /// The rows of `GET /managed-skills`.
     fn status(&self, on: &[String], off: &[String]) -> Result<Vec<Value>, Malformed> {
         let roots = self.read_roots();
+        let items = self.items()?;
+        let on = rules::migrate_renamed_ids(on, &items)?;
+        let off = rules::migrate_renamed_ids(off, &items)?;
         let mut rows = Vec::new();
         let mut found = on_path;
-        for item in self.items()? {
+        for item in items {
             let skill = rules::skill_id(&item)?;
             let links = roots
                 .iter()
                 .map(|root| (*root, self.link(*root, &skill)))
                 .collect();
             let requirements = rules::requirements(&item, &mut found)?;
-            let gated = rules::gated_by_requirements(&item, &skill, on, off, requirements.0);
-            let active = rules::active_with(&item, &skill, on, off, requirements.0);
+            let gated = rules::gated_by_requirements(&item, &skill, &on, &off, requirements.0);
+            let active = rules::active_with(&item, &skill, &on, &off, requirements.0);
             let facts = Facts {
                 links,
                 enabled: active,
@@ -611,8 +620,13 @@ async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Resul
     let seed = app.config.skills_chosen_before.clone();
     blocking(move || {
         let items = shelf.items().map_err(|Malformed| unavailable())?;
+        let skill = rules::resolve_skill_id(&items, &skill).map_err(|Malformed| unavailable())?;
         let item = rules::entry(&items, &skill).map_err(|Malformed| unavailable())?;
         let mut state = InstallState::load(&path, seed.as_deref()).map_err(disk_error)?;
+        state.skills_on = rules::migrate_renamed_ids(&state.skills_on, &items)
+            .map_err(|Malformed| unavailable())?;
+        state.skills_off = rules::migrate_renamed_ids(&state.skills_off, &items)
+            .map_err(|Malformed| unavailable())?;
         let roots: Vec<(Root, Link)> = shelf
             .written_roots()
             .into_iter()

@@ -469,9 +469,14 @@ async fn delete(app: &App, parsed: DeleteArgs) -> Result<Value, String> {
     ))
 }
 
-/// Answers `clarp-story`.
+/// Answers `pod-story` (and backwards-compatible alias `clarp-story`).
 pub(super) async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
-    let failed = |why: String| ToolAnswer::said(1, format!("clarp-story: {why}"));
+    let label = if call.tool.is_empty() {
+        "pod-story"
+    } else {
+        call.tool.as_str()
+    };
+    let failed = |why: String| ToolAnswer::said(1, format!("{label}: {why}"));
     let cmd = match parse_command(&call.argv) {
         Ok(cmd) => cmd,
         Err(why) => return failed(why),

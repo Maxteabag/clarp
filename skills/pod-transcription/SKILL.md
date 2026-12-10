@@ -1,0 +1,58 @@
+---
+name: pod-transcription
+description: Inspect, remove, test, select, or diagnose Pod server transcription models and custom adapters, and show or set the language and engines one agent is heard with. Use pod-transcription-model-installation for managed model recommendations and installation.
+---
+
+# Pod Transcription
+
+Use the supported model manager:
+
+```bash
+pod-admin transcription list
+pod-admin transcription use faster-whisper:small.en
+pod-admin transcription test
+```
+
+## How one agent is heard
+
+On the Rust Host (`clarp-host`), an agent's own hearing language and engines are
+shown and set with `pod-admin transcription agent`, for yourself or, with
+`--session`, for another agent of the same Host. Change another agent's hearing
+only when the owner asks for it: a wrong language garbles what he says to that
+agent, and nothing tells him why.
+
+```bash
+pod-admin transcription agent                       # show your own
+pod-admin transcription agent --language no         # one code, or up to three: no,en
+pod-admin transcription agent --session SESSION --engines elevenlabs:scribe_v2,google:chirp_3
+pod-admin transcription agent --language default --engines default   # heard like every agent
+```
+
+Engines are tried in the order given; a set of languages needs Google Chirp or
+ElevenLabs Scribe. It holds from the next clip. The Python Host has no such
+command: there the owner sets it in the app's transcription settings.
+
+For managed model recommendations and downloads, use the
+`pod-transcription-model-installation` skill.
+
+Only validated local artifacts are advertised as installed. Never download a
+model implicitly during transcription.
+
+Custom speech-to-text adapters use the same supported manager:
+
+```bash
+pod-admin transcription adapters list
+pod-admin transcription adapters validate /path/to/adapter
+pod-admin transcription adapters install /path/to/adapter
+pod-admin transcription adapters test custom.example
+pod-admin transcription use custom.example:model-id
+```
+
+Adapters are trusted executable code. Inspect their source, validate before
+installation, and test both model discovery and transcription afterward.
+Installing, replacing, selecting, or removing one requires explicit user
+authorization. Never remove the active adapter; select another model first.
+Credentials belong in adapter-owned configuration, never its manifest.
+
+Read [references/custom-adapter-protocol.md](references/custom-adapter-protocol.md)
+when authoring or diagnosing a custom adapter.

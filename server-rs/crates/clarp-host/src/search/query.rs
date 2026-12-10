@@ -126,7 +126,7 @@ pub(super) async fn find_normalized(
     ))
 }
 
-/// `clarp-admin search WORDS... [--session S] [--limit N] [--before CURSOR] [--positions]`:
+/// `pod-admin search WORDS... [--session S] [--limit N] [--before CURSOR] [--positions]`:
 /// the same search for an agent, as the reader its turn is.
 pub(crate) async fn tool(
     app: &App,
@@ -146,11 +146,11 @@ pub(crate) async fn tool(
         &names,
     ) {
         Ok(parsed) => parsed,
-        Err(why) => return ToolAnswer::said(2, format!("clarp-admin search: error: {why}")),
+        Err(why) => return ToolAnswer::said(2, format!("pod-admin search: error: {why}")),
     };
     let limit = match parsed.whole("--limit") {
         Ok(limit) => limit.map(|limit| usize::try_from(limit.max(1)).unwrap_or(1)),
-        Err(why) => return ToolAnswer::said(2, format!("clarp-admin search: error: {why}")),
+        Err(why) => return ToolAnswer::said(2, format!("pod-admin search: error: {why}")),
     };
     let reader = crate::bound_privacy::reader_of_call(app, call, owner_token)
         .await
@@ -172,6 +172,6 @@ pub(crate) async fn tool(
             answer.stdout.push('\n');
             answer
         }
-        Err(why) => ToolAnswer::said(1, format!("clarp-admin search: {}", why.message())),
+        Err(why) => ToolAnswer::said(1, format!("pod-admin search: {}", why.message())),
     }
 }

@@ -78,13 +78,13 @@ pub fn whose(persona: &str, session: &str) -> String {
         return String::new();
     }
     let who = match strip(persona) {
-        "" => format!("Clarp session {session}"),
-        persona => format!("{persona} (Clarp session {session})"),
+        "" => format!("Pod session {session}"),
+        persona => format!("{persona} (Pod session {session})"),
     };
     format!(
         "This turn belongs to {who}. That is who you are now, even where earlier conversation \
          history says otherwise: a fork or a copied conversation keeps its source's history. \
-         Clarp tools act as you; where one asks for --from, it is {session}."
+         Pod tools act as you; where one asks for --from, it is {session}."
     )
 }
 
@@ -528,7 +528,7 @@ impl Turn {
                 &mut instruction,
                 &format!(
                     "For multi-tool work, skip if already acknowledged. \
-                     Otherwise, before any other tool, use `clarp-admin tell-user --from {session} --text '...'` \
+                     Otherwise, before any other tool, use `pod-admin tell-user --from {session} --text '...'` \
                      for a 1-line ack. Answer quick questions directly."
                 ),
             );

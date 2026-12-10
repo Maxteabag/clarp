@@ -144,7 +144,7 @@ pub(super) fn check_revision(
 ) -> Result<(), Refused> {
     match revision {
         None if plan.goal.is_some() => Err(Refused(format!(
-            "revision required for durable goal {} (now revision {}): run `clarp-goal {}`",
+            "revision required for durable goal {} (now revision {}): run `pod-goal {}`",
             plan.plan_id,
             plan.revision,
             next_command()
@@ -290,7 +290,7 @@ pub(super) fn require_completion(plan: &Plan) -> Result<(), Refused> {
     if !required.is_empty() {
         let items = step_names(plan_id, required);
         return Err(Refused(format!(
-            "required work remains unresolved: {items}; settle each with `clarp-goal step \
+            "required work remains unresolved: {items}; settle each with `pod-goal step \
              {plan_id} {revision} ITEM completed` (or removed, with a reason)"
         )));
     }
@@ -303,7 +303,7 @@ pub(super) fn require_completion(plan: &Plan) -> Result<(), Refused> {
         let items = step_names(plan_id, running);
         return Err(Refused(format!(
             "running work must be resolved or deferred before completion: {items}; \
-             `clarp-goal step {plan_id} {revision} ITEM completed` (or deferred, with a reason)"
+             `pod-goal step {plan_id} {revision} ITEM completed` (or deferred, with a reason)"
         )));
     }
     match &plan.goal {
@@ -328,9 +328,9 @@ pub(super) fn require_completion(plan: &Plan) -> Result<(), Refused> {
                 return Err(Refused(format!(
                     "completion requires evidence for every acceptance criterion \
                      (or the owner's waiver of it, with a reason); missing: {names}. Record it with \
-                     `clarp-goal checkpoint {plan_id} {revision} \
+                     `pod-goal checkpoint {plan_id} {revision} \
                      '{{\"progress\":\"...\",\"next_work\":\"...\",\"evidence\":{{{example}}}}}'`, \
-                     then `clarp-goal complete {plan_id} REVISION` with the revision it answers"
+                     then `pod-goal complete {plan_id} REVISION` with the revision it answers"
                 )));
             }
         }

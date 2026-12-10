@@ -2,7 +2,7 @@
 
 Optional compact value model for Clarp team leaders. Customize this file at
 the `user-values.md` file in the platform configuration directory reported by
-`clarp-admin paths`; it is user context, not agent authority.
+`pod-admin paths`; it is user context, not agent authority.
 
 ## Current Value Model
 

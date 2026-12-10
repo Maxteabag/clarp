@@ -35,7 +35,7 @@ send("result", subtype="success", is_error=False, result="Noted.")
 fn assert_no_intention_prompt_tax(blocks: &[String]) {
     assert!(
         !blocks.iter().any(|block| {
-            block.contains("[Intention captured:") || block.contains("clarp-admin intention")
+            block.contains("[Intention captured:") || block.contains("pod-admin intention")
         }),
         "worker prompt must pay zero intention prompt tax: {blocks:?}"
     );

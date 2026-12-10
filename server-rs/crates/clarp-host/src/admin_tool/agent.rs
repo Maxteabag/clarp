@@ -1,4 +1,4 @@
-//! `clarp-admin agent`, `persona`, and `portrait` commands.
+//! `pod-admin agent`, `persona`, and `portrait` commands.
 
 use clarp_backend::SESSION_ENV;
 use clarp_kernel::python;
@@ -11,7 +11,7 @@ use crate::ids;
 use crate::roster;
 use crate::tools::{ToolAnswer, ToolCall};
 
-/// `clarp-admin agent create NAME [--parent SESSION] [--role agent|helper] [--cwd DIR]
+/// `pod-admin agent create NAME [--parent SESSION] [--role agent|helper] [--cwd DIR]
 /// [--backend B] [--model M] [--effort E] [--session S] [--voice-id V] [--test]`: makes an agent;
 /// with `--parent` and `--role helper`, a helper of that agent. This is how an agent makes
 /// another (the skill `clarp-sub-agents`).
@@ -35,12 +35,12 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin agent create [-h] [--parent PARENT] [--role {{agent,helper}}] \
+                "usage: pod-admin agent create [-h] [--parent PARENT] [--role {{agent,helper}}] \
                  [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] \
                  [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] \
                  [--codex-provider CODEX_PROVIDER] [--agy-home AGY_HOME] \
                  [--agy-provider AGY_PROVIDER] [--cloud-speech {{on,off}}] [--test] name\n\
-                 clarp-admin agent create: error: {why}"
+                 pod-admin agent create: error: {why}"
             ),
         )
     };
@@ -124,7 +124,7 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
     }
 }
 
-/// `clarp-admin agent fork [NAME] (--task TEXT | --task-file FILE | --spec FILE) [--count N]
+/// `pod-admin agent fork [NAME] (--task TEXT | --task-file FILE | --spec FILE) [--count N]
 /// [--worktree REPO:BRANCH] [--cwd DIR] [--from SESSION] [--backend B] [--model M]
 /// [--effort E]`: the agent that calls it forks itself into helpers that start from its
 /// conversation and each get a task (the skill `clarp-sub-agents`). What it asks of the Host
@@ -147,11 +147,11 @@ async fn agent_fork(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] \
+                "usage: pod-admin agent fork [-h] [--task TASK] [--task-file TASK_FILE] \
                  [--count COUNT] [--spec SPEC] [--worktree WORKTREE] [--cwd CWD] \
                  [--from FROM_SESSION] [--backend BACKEND] [--model MODEL] [--effort EFFORT] \
                  [name]\n\
-                 clarp-admin agent fork: error: {why}"
+                 pod-admin agent fork: error: {why}"
             ),
         )
     };
@@ -176,7 +176,7 @@ async fn agent_fork(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
         let file = written_from(call, path);
         std::fs::read_to_string(&file).map_err(|error| {
             stopped(format!(
-                "clarp-admin agent fork: {}: {error}",
+                "pod-admin agent fork: {}: {error}",
                 file.display()
             ))
         })
@@ -200,7 +200,7 @@ async fn agent_fork(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
             Ok(children) => children,
             Err(error) => {
                 return stopped(format!(
-                    "clarp-admin agent fork: --spec is not JSON: {error}"
+                    "pod-admin agent fork: --spec is not JSON: {error}"
                 ));
             }
         };
@@ -278,7 +278,7 @@ async fn agent_fork(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     }
 }
 
-/// `clarp-admin agent helper-state SESSION [done|failed|running] [--from SESSION]`: shows
+/// `pod-admin agent helper-state SESSION [done|failed|running] [--from SESSION]`: shows
 /// who made an agent and how its work stands, or marks a helper. `--from` names the agent
 /// that marks it, which has to be the one that made it.
 async fn agent_helper_state(app: &App, args: &[String]) -> ToolAnswer {
@@ -286,9 +286,9 @@ async fn agent_helper_state(app: &App, args: &[String]) -> ToolAnswer {
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin agent helper-state [-h] [--from FROM_SESSION] \
+                "usage: pod-admin agent helper-state [-h] [--from FROM_SESSION] \
                  session [{{done,failed,running}}]\n\
-                 clarp-admin agent helper-state: error: {why}"
+                 pod-admin agent helper-state: error: {why}"
             ),
         )
     };
@@ -318,12 +318,12 @@ async fn agent_helper_state(app: &App, args: &[String]) -> ToolAnswer {
         Ok(answer) => shown(&answer),
         Err(refused) => {
             let (status, body) = refused.answered();
-            ToolAnswer::said(1, format!("clarp-admin: HTTP {status}: {body}"))
+            ToolAnswer::said(1, format!("pod-admin: HTTP {status}: {body}"))
         }
     }
 }
 
-/// `clarp-admin agent transit --session S --backend B [--model M] [--effort E]`: moves an agent
+/// `pod-admin agent transit --session S --backend B [--model M] [--effort E]`: moves an agent
 /// to another backend with its conversation ([`crate::agent_transit`]), waits until the change
 /// is done or failed, and prints its last state; exits 1 when it failed or was refused.
 async fn agent_transit(app: &App, args: &[String]) -> ToolAnswer {
@@ -331,9 +331,9 @@ async fn agent_transit(app: &App, args: &[String]) -> ToolAnswer {
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin agent transit [-h] --session SESSION --backend BACKEND \
+                "usage: pod-admin agent transit [-h] --session SESSION --backend BACKEND \
                  [--model MODEL] [--effort EFFORT]\n\
-                 clarp-admin agent transit: error: {why}"
+                 pod-admin agent transit: error: {why}"
             ),
         )
     };
@@ -367,12 +367,12 @@ async fn agent_transit(app: &App, args: &[String]) -> ToolAnswer {
         Ok(state) => ToolAnswer::said(1, python::dumps(&state)),
         Err(refused) => {
             let (status, body) = refused.answered();
-            ToolAnswer::said(1, format!("clarp-admin: HTTP {status}: {body}"))
+            ToolAnswer::said(1, format!("pod-admin: HTTP {status}: {body}"))
         }
     }
 }
 
-/// `clarp-admin agent provider --session S [--codex-home DIR --codex-provider NAME |
+/// `pod-admin agent provider --session S [--codex-home DIR --codex-provider NAME |
 /// --agy-home DIR --agy-provider NAME | --clear] [--cloud-speech on|off|default]`: binds a
 /// Codex or `agy-acp` agent to a model provider of its own, or lets it go, and says whether its
 /// words may be spoken in the cloud ([`roster::bind`]); prints the Host's answer.
@@ -386,12 +386,12 @@ async fn agent_provider(
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin agent provider [-h] --session SESSION \
+                "usage: pod-admin agent provider [-h] --session SESSION \
                  [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] \
                  [--agy-home AGY_HOME] [--agy-provider AGY_PROVIDER] [--clear] \
                  [--cloud-speech {{on,off,default}}] [--reader READER] \
                  [--no-reader READER]\n\
-                 clarp-admin agent provider: error: {why}"
+                 pod-admin agent provider: error: {why}"
             ),
         )
     };
@@ -474,7 +474,7 @@ async fn agent_provider(
         Ok(answer) => shown(&answer),
         Err(refused) => {
             let (status, body) = refused.answered();
-            ToolAnswer::said(1, format!("clarp-admin: HTTP {status}: {body}"))
+            ToolAnswer::said(1, format!("pod-admin: HTTP {status}: {body}"))
         }
     }
 }
@@ -503,13 +503,13 @@ async fn acting_as(
         Ok(Some(member)) => Ok(Some(member)),
         Ok(None) => {
             eprintln!(
-                "clarp-host: clarp-admin {command}: unattributed invocation (no verified turn)"
+                "clarp-host: pod-admin {command}: unattributed invocation (no verified turn)"
             );
             Ok(None)
         }
         Err(why) => Err(ToolAnswer::said(
             1,
-            format!("clarp-admin {command}: {}", why.0),
+            format!("pod-admin {command}: {}", why.0),
         )),
     }
 }
@@ -526,7 +526,7 @@ fn target_agent(
     let Some(target) = directory.by_session(session.trim()).cloned() else {
         return Err(ToolAnswer::said(
             1,
-            format!("clarp-admin {command}: no such agent: {session}. Nothing was done."),
+            format!("pod-admin {command}: no such agent: {session}. Nothing was done."),
         ));
     };
     let reader = match actor {
@@ -537,29 +537,29 @@ fn target_agent(
         return Err(ToolAnswer::said(
             4,
             format!(
-                "clarp-admin {command}: {} is bound to its own provider and cannot be modified by this caller.",
+                "pod-admin {command}: {} is bound to its own provider and cannot be modified by this caller.",
                 target.record.persona
             ),
         ));
     }
     let who = actor.map_or("unattributed", |m| m.record.session.as_str());
     eprintln!(
-        "clarp-host: clarp-admin {command}: {who} acting on {}",
+        "clarp-host: pod-admin {command}: {who} acting on {}",
         target.record.session
     );
     Ok(target)
 }
 
-/// `clarp-admin persona create NAME [--voice-id V] [--personality P] [--avatar-symbol S]
+/// `pod-admin persona create NAME [--voice-id V] [--personality P] [--avatar-symbol S]
 /// [--no-picture]`: a contact is made, as `POST /personas` makes one, from an agent's own turn.
-/// Its picture comes later from a gallery (`clarp-admin portrait`), or is drawn for it unless
+/// Its picture comes later from a gallery (`pod-admin portrait`), or is drawn for it unless
 /// `--no-picture`.
 pub(super) async fn persona(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
-    const USAGE: &str = "usage: clarp-admin persona create [-h] [--voice-id VOICE_ID] \
+    const USAGE: &str = "usage: pod-admin persona create [-h] [--voice-id VOICE_ID] \
                          [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] \
                          [--no-picture] name";
     let usage =
-        |why: &str| ToolAnswer::said(2, format!("{USAGE}\nclarp-admin persona: error: {why}"));
+        |why: &str| ToolAnswer::said(2, format!("{USAGE}\npod-admin persona: error: {why}"));
     let Some((verb, rest)) = args.split_first() else {
         return usage("the following arguments are required: action");
     };
@@ -599,7 +599,7 @@ pub(super) async fn persona(app: &App, call: &ToolCall, args: &[String]) -> Tool
         Err(refused) => ToolAnswer::said(
             4,
             format!(
-                "clarp-admin persona: the Host refused it (HTTP {}): {}",
+                "pod-admin persona: the Host refused it (HTTP {}): {}",
                 refused.status().as_u16(),
                 refused.message()
             ),
@@ -607,14 +607,14 @@ pub(super) async fn persona(app: &App, call: &ToolCall, args: &[String]) -> Tool
     }
 }
 
-/// `clarp-admin portrait add --session S --asset ASSET_ID` and `portrait select --session S
+/// `pod-admin portrait add --session S --asset ASSET_ID` and `portrait select --session S
 /// --portrait PORTRAIT_ID`: an agent keeps a picture it published as a portrait, or wears one it
 /// keeps, as `POST /agent-portraits` does it; for itself or one of its own helpers only.
 pub(super) async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
-    const USAGE: &str = "usage: clarp-admin portrait {add,select} [-h] --session SESSION \
+    const USAGE: &str = "usage: pod-admin portrait {add,select} [-h] --session SESSION \
                          (--asset ASSET_ID | --portrait PORTRAIT_ID)";
     let usage =
-        |why: &str| ToolAnswer::said(2, format!("{USAGE}\nclarp-admin portrait: error: {why}"));
+        |why: &str| ToolAnswer::said(2, format!("{USAGE}\npod-admin portrait: error: {why}"));
     let Some((verb, rest)) = args.split_first() else {
         return usage("the following arguments are required: action");
     };
@@ -654,7 +654,7 @@ pub(super) async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> Too
         Err(refused) => ToolAnswer::said(
             4,
             format!(
-                "clarp-admin portrait: the Host refused it (HTTP {}): {}",
+                "pod-admin portrait: the Host refused it (HTTP {}): {}",
                 refused.status().as_u16(),
                 refused.message()
             ),
@@ -662,7 +662,7 @@ pub(super) async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> Too
     }
 }
 
-/// `clarp-admin agent archive --session S [--restore]`: an agent puts any agent away (or takes
+/// `pod-admin agent archive --session S [--restore]`: an agent puts any agent away (or takes
 /// it back), as `POST /agent-archive` does it, from its own verified turn, which says who did
 /// it: the agent keeps that as `archived_by` while it is away, and the Host's log names it.
 async fn agent_archive(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
@@ -670,8 +670,8 @@ async fn agent_archive(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswe
         ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin agent archive [-h] --session SESSION [--restore]\n\
-                 clarp-admin agent archive: error: {why}"
+                "usage: pod-admin agent archive [-h] --session SESSION [--restore]\n\
+                 pod-admin agent archive: error: {why}"
             ),
         )
     };
@@ -689,7 +689,7 @@ async fn agent_archive(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswe
     let Some(target) = app.fleet.directory().by_session(session.trim()).cloned() else {
         return ToolAnswer::said(
             1,
-            format!("clarp-admin agent archive: no such agent: {session}. Nothing was done."),
+            format!("pod-admin agent archive: no such agent: {session}. Nothing was done."),
         );
     };
     let archived = !parsed.flags.contains("--restore");
@@ -703,12 +703,12 @@ async fn agent_archive(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswe
         Ok(answer) => shown(&answer),
         Err(refused) => {
             let (status, body) = refused.answered();
-            ToolAnswer::said(1, format!("clarp-admin: HTTP {status}: {body}"))
+            ToolAnswer::said(1, format!("pod-admin: HTTP {status}: {body}"))
         }
     }
 }
 
-/// `clarp-admin agent ...`: what an agent does about other agents.
+/// `pod-admin agent ...`: what an agent does about other agents.
 pub(super) async fn agent(app: &App, call: &ToolCall, args: &[String], owner_token: bool) -> ToolAnswer {
     match args.split_first() {
         Some((command, rest)) if command == "create" => agent_create(app, call, rest).await,
@@ -722,7 +722,7 @@ pub(super) async fn agent(app: &App, call: &ToolCall, args: &[String], owner_tok
         Some((command, _)) => not_here(&format!("agent {command}")),
         None => ToolAnswer::said(
             2,
-            "usage: clarp-admin agent {archive,create,fork,helper-state,provider,transit} ...",
+            "usage: pod-admin agent {archive,create,fork,helper-state,provider,transit} ...",
         ),
     }
 }

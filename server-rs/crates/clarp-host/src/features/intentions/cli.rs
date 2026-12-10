@@ -1,4 +1,4 @@
-//! `clarp-admin intention ...`: the Intentions feature's command for agents and operators.
+//! `pod-admin intention ...`: the Intentions feature's command for agents and operators.
 
 use clarp_intentions::model::{
     IntentionEvidence, MergeIntentionsRequest, PromoteIntentionRequest, UpsertIntentionRequest,
@@ -20,7 +20,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
     let Some((cmd, rest)) = args.split_first() else {
         return ToolAnswer::said(
             2,
-            "usage: clarp-admin intention {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...",
+            "usage: pod-admin intention {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...",
         );
     };
 
@@ -46,7 +46,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let parsed = match parse(rest, &["--status", "--owner"], &[], &[]) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention list: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention list: {why}"));
                 }
             };
             let mut payload = build_intentions_payload(app);
@@ -68,16 +68,16 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let parsed = match parse(rest, &[], &[], &["id"]) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention get: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention get: {why}"));
                 }
             };
             let id = parsed.positional.first().map_or("", String::as_str).trim();
             if !valid_id(id) {
-                return ToolAnswer::said(2, "clarp-admin intention get: invalid intention id");
+                return ToolAnswer::said(2, "pod-admin intention get: invalid intention id");
             }
             match find_intention_view(app, id) {
                 Some(view) => print_json(&json!(view)),
-                None => ToolAnswer::said(1, format!("clarp-admin intention get: {id} not found")),
+                None => ToolAnswer::said(1, format!("pod-admin intention get: {id} not found")),
             }
         }
         "triage" => {
@@ -96,12 +96,12 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             ) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention triage: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention triage: {why}"));
                 }
             };
             let id = parsed.positional.first().map_or("", String::as_str).trim();
             if !valid_id(id) {
-                return ToolAnswer::said(2, "clarp-admin intention triage: invalid intention id");
+                return ToolAnswer::said(2, "pod-admin intention triage: invalid intention id");
             }
             let req = UpsertIntentionRequest {
                 title: parsed.option("--title").map(str::to_string),
@@ -126,7 +126,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                 },
                 Err(why) => ToolAnswer::said(
                     1,
-                    format!("clarp-admin intention triage: {}", why.message()),
+                    format!("pod-admin intention triage: {}", why.message()),
                 ),
             }
         }
@@ -150,18 +150,18 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             ) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention checkpoint: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention checkpoint: {why}"));
                 }
             };
             let id = parsed.positional.first().map_or("", String::as_str).trim();
             if !valid_id(id) {
                 return ToolAnswer::said(
                     2,
-                    "clarp-admin intention checkpoint: invalid intention id",
+                    "pod-admin intention checkpoint: invalid intention id",
                 );
             }
             let Some(text) = parsed.option("--text").filter(|s| !s.trim().is_empty()) else {
-                return ToolAnswer::said(2, "clarp-admin intention checkpoint: --text is required");
+                return ToolAnswer::said(2, "pod-admin intention checkpoint: --text is required");
             };
             let completed_steps = match parsed.option("--completed") {
                 Some(raw) => match raw.trim().parse::<usize>() {
@@ -169,7 +169,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     Err(_) => {
                         return ToolAnswer::said(
                             2,
-                            "clarp-admin intention checkpoint: --completed must be a non-negative integer",
+                            "pod-admin intention checkpoint: --completed must be a non-negative integer",
                         );
                     }
                 },
@@ -181,7 +181,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     Err(_) => {
                         return ToolAnswer::said(
                             2,
-                            "clarp-admin intention checkpoint: --total must be a non-negative integer",
+                            "pod-admin intention checkpoint: --total must be a non-negative integer",
                         );
                     }
                 },
@@ -193,7 +193,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     Err(_) => {
                         return ToolAnswer::said(
                             2,
-                            "clarp-admin intention checkpoint: --progress must be a number",
+                            "pod-admin intention checkpoint: --progress must be a number",
                         );
                     }
                 },
@@ -254,7 +254,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                 },
                 Err(why) => ToolAnswer::said(
                     1,
-                    format!("clarp-admin intention checkpoint: {}", why.message()),
+                    format!("pod-admin intention checkpoint: {}", why.message()),
                 ),
             }
         }
@@ -273,12 +273,12 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             ) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention complete: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention complete: {why}"));
                 }
             };
             let id = parsed.positional.first().map_or("", String::as_str).trim();
             if !valid_id(id) {
-                return ToolAnswer::said(2, "clarp-admin intention complete: invalid intention id");
+                return ToolAnswer::said(2, "pod-admin intention complete: invalid intention id");
             }
             let append_evidence = match (
                 parsed.option("--evidence-label"),
@@ -316,7 +316,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                 },
                 Err(why) => ToolAnswer::said(
                     1,
-                    format!("clarp-admin intention complete: {}", why.message()),
+                    format!("pod-admin intention complete: {}", why.message()),
                 ),
             }
         }
@@ -324,14 +324,14 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let parsed = match parse(rest, &["--source", "--target", "--note"], &[], &[]) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention merge: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention merge: {why}"));
                 }
             };
             let Some(source_id) = parsed.option("--source") else {
-                return ToolAnswer::said(2, "clarp-admin intention merge: --source is required");
+                return ToolAnswer::said(2, "pod-admin intention merge: --source is required");
             };
             let Some(target_id) = parsed.option("--target") else {
-                return ToolAnswer::said(2, "clarp-admin intention merge: --target is required");
+                return ToolAnswer::said(2, "pod-admin intention merge: --target is required");
             };
             let req = MergeIntentionsRequest {
                 source_id: source_id.to_string(),
@@ -351,7 +351,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                     None => ToolAnswer::said(1, "merged intention could not be reloaded"),
                 },
                 Err(why) => {
-                    ToolAnswer::said(1, format!("clarp-admin intention merge: {}", why.message()))
+                    ToolAnswer::said(1, format!("pod-admin intention merge: {}", why.message()))
                 }
             }
         }
@@ -364,7 +364,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             ) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention promote: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention promote: {why}"));
                 }
             };
             let projected_id = parsed.positional.first().map_or("", String::as_str).trim();
@@ -410,7 +410,7 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
                 },
                 Err(why) => ToolAnswer::said(
                     1,
-                    format!("clarp-admin intention promote: {}", why.message()),
+                    format!("pod-admin intention promote: {}", why.message()),
                 ),
             }
         }
@@ -418,14 +418,14 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             let parsed = match parse(rest, &[], &[], &["id"]) {
                 Ok(p) => p,
                 Err(why) => {
-                    return ToolAnswer::said(2, format!("clarp-admin intention {cmd}: {why}"));
+                    return ToolAnswer::said(2, format!("pod-admin intention {cmd}: {why}"));
                 }
             };
             let id = parsed.positional.first().map_or("", String::as_str).trim();
             if !valid_id(id) {
                 return ToolAnswer::said(
                     2,
-                    format!("clarp-admin intention {cmd}: invalid intention id"),
+                    format!("pod-admin intention {cmd}: invalid intention id"),
                 );
             }
             let deleted = {
@@ -438,14 +438,14 @@ pub(super) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnsw
             match deleted {
                 Ok(removed_id) => print_json(&json!({ "ok": true, "id": removed_id })),
                 Err(why) => {
-                    ToolAnswer::said(1, format!("clarp-admin intention {cmd}: {}", why.message()))
+                    ToolAnswer::said(1, format!("pod-admin intention {cmd}: {}", why.message()))
                 }
             }
         }
         other => ToolAnswer::said(
             2,
             format!(
-                "clarp-admin intention: unknown command '{other}' (choose from list, get, triage, checkpoint, complete, merge, promote, delete, dismiss)"
+                "pod-admin intention: unknown command '{other}' (choose from list, get, triage, checkpoint, complete, merge, promote, delete, dismiss)"
             ),
         ),
     }

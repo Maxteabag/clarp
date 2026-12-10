@@ -25,7 +25,7 @@ STOPPED = {"ok": True, "terminated": 1, "queue_paused": True, "goals_paused": 0,
 
 def load():
     spec = importlib.util.spec_from_file_location(
-        "sub_agent_stop_under_test", SKILLS / "clarp-sub-agents/scripts/sub_agent.py")
+        "sub_agent_stop_under_test", SKILLS / "pod-sub-agents/scripts/sub_agent.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -102,7 +102,7 @@ def test_a_helper_stop_says_why_when_no_reason_is_given(tmp_path, monkeypatch):
     sub_agent, calls = setup(tmp_path, monkeypatch)
     assert sub_agent.main(["stop", "r1"]) == 0
     stop = stops(calls)[0]
-    assert stop[stop.index("--reason") + 1] == "stopped by its parent (clarp-sub-agent stop r1)"
+    assert stop[stop.index("--reason") + 1] == "stopped by its parent (pod-sub-agent stop r1)"
 
 
 def test_an_answer_that_does_not_say_the_queue_is_held_keeps_the_watcher(tmp_path, monkeypatch,

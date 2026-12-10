@@ -1,4 +1,4 @@
-//! `clarp-admin transcription agent [--session SESSION] [--language CODES] [--engines
+//! `pod-admin transcription agent [--session SESSION] [--language CODES] [--engines
 //! ENGINES]`: shows or sets how one agent is heard, its own language (one code, or up to
 //! three the speaker moves between) and its own engines in the order they are tried (issue
 //! 764). With no session, the agent that calls. `default` takes the agent's own setting away,
@@ -6,7 +6,7 @@
 //!
 //! The change is the one an app makes with `POST /transcription-providers`, through the same
 //! rules and the same words of refusal; an agent may set another agent's hearing as it may set
-//! its model (`clarp-admin model --session`). The entry is kept under the agent's session, and
+//! its model (`pod-admin model --session`). The entry is kept under the agent's session, and
 //! the Host keeps it under the agent's id beside it.
 
 use axum::body::Bytes;
@@ -21,9 +21,9 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::tools::{ToolAnswer, ToolCall};
 
-pub(crate) const USAGE: &str = "usage: clarp-admin transcription agent [-h] [--session SESSION] \
+pub(crate) const USAGE: &str = "usage: pod-admin transcription agent [-h] [--session SESSION] \
      [--language LANGUAGE] [--engines ENGINES]";
-const DISCOVER_USAGE: &str = "usage: clarp-admin transcription discover [-h] [--json]";
+const DISCOVER_USAGE: &str = "usage: pod-admin transcription discover [-h] [--json]";
 
 pub(crate) async fn discover(app: &App, args: &[String]) -> ToolAnswer {
     let parsed = match parse(args, &[], &["--json"], &[]) {
@@ -31,7 +31,7 @@ pub(crate) async fn discover(app: &App, args: &[String]) -> ToolAnswer {
         Err(why) => {
             return ToolAnswer::said(
                 2,
-                format!("{DISCOVER_USAGE}\nclarp-admin transcription discover: error: {why}"),
+                format!("{DISCOVER_USAGE}\npod-admin transcription discover: error: {why}"),
             );
         }
     };
@@ -39,7 +39,7 @@ pub(crate) async fn discover(app: &App, args: &[String]) -> ToolAnswer {
         return ToolAnswer::said(
             2,
             format!(
-                "{DISCOVER_USAGE}\nclarp-admin transcription discover: error: unrecognized arguments: {extra}"
+                "{DISCOVER_USAGE}\npod-admin transcription discover: error: unrecognized arguments: {extra}"
             ),
         );
     }
@@ -47,7 +47,7 @@ pub(crate) async fn discover(app: &App, args: &[String]) -> ToolAnswer {
     if parsed.flags.contains("--json") {
         return match serde_json::to_string_pretty(&report) {
             Ok(text) => ToolAnswer::printed(0, text),
-            Err(error) => ToolAnswer::said(1, format!("clarp-admin transcription discover: {error}")),
+            Err(error) => ToolAnswer::said(1, format!("pod-admin transcription discover: {error}")),
         };
     }
     ToolAnswer::printed(0, format_discovery_report(&report))
@@ -127,7 +127,7 @@ pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
         Err(why) => {
             return ToolAnswer::said(
                 2,
-                format!("{USAGE}\nclarp-admin transcription agent: error: {why}"),
+                format!("{USAGE}\npod-admin transcription agent: error: {why}"),
             );
         }
     };
@@ -171,7 +171,7 @@ pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
     }
     match serde_json::to_string_pretty(&shown) {
         Ok(text) => ToolAnswer::printed(0, text),
-        Err(error) => ToolAnswer::said(1, format!("clarp-admin transcription: {error}")),
+        Err(error) => ToolAnswer::said(1, format!("pod-admin transcription: {error}")),
     }
 }
 

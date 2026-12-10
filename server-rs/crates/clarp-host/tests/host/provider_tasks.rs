@@ -363,7 +363,7 @@ pathlib.Path(__file__).with_name('hook-reply').write_text(json.dumps(reply))
     // No user service manager is needed for this local launch.
     program(&bin.join("systemctl"), "#!/bin/sh\nexit 1\n");
     let launcher = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../skills/clarp-background-jobs/scripts/run_detached_job.sh");
+        .join("../../../skills/pod-background-jobs/scripts/run_detached_job.sh");
     let run = |id: &str, key: &str| {
         place.command(&launcher)
             .args(["--goal",id,&keeper,key,"fixture","Fixture command"])

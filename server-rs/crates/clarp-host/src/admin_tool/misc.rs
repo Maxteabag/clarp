@@ -1,4 +1,4 @@
-//! `clarp-admin location`, `calendar`, `bookkeeping`, `voice`, `client-log`, and `paths`.
+//! `pod-admin location`, `calendar`, `bookkeeping`, `voice`, `client-log`, and `paths`.
 
 use std::path::Path;
 
@@ -11,10 +11,10 @@ use crate::artifact_tool::parse;
 use crate::edge::App;
 use crate::tools::ToolAnswer;
 
-/// How long `clarp-admin location` waits between two looks for a place that was asked for.
+/// How long `pod-admin location` waits between two looks for a place that was asked for.
 const LOOKED_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// `clarp-admin location --session SESSION [--max-age SECONDS] [--timeout SECONDS]`: where
+/// `pod-admin location --session SESSION [--max-age SECONDS] [--timeout SECONDS]`: where
 /// the agent's user is. The last place the phone said is given when it is no older than
 /// `--max-age` (300); else the phone is asked, and the tool waits up to `--timeout` (35)
 /// for a place said since. Printed as the Python tool prints it.
@@ -41,7 +41,7 @@ pub(super) async fn location(app: &App, args: &[String]) -> ToolAnswer {
     };
     let session = parsed.option("--session").unwrap_or_default();
     let unavailable =
-        |why: Unavailable| ToolAnswer::said(1, format!("clarp-admin location: {}", why.0));
+        |why: Unavailable| ToolAnswer::said(1, format!("pod-admin location: {}", why.0));
     let told = |place: &Value| {
         ToolAnswer::printed(0, serde_json::to_string_pretty(place).unwrap_or_default())
     };
@@ -68,7 +68,7 @@ pub(super) async fn location(app: &App, args: &[String]) -> ToolAnswer {
     ToolAnswer::said(1, "location was not shared before timeout")
 }
 
-/// `clarp-admin calendar --session SESSION --title TITLE --start START --end END ...`: an
+/// `pod-admin calendar --session SESSION --title TITLE --start START --end END ...`: an
 /// agent asks for an event in its user's calendar. What the Host answers is printed as the
 /// Python tool prints it; what it refuses is said in a line, with exit 1.
 pub(super) fn calendar(app: &App, args: &[String]) -> ToolAnswer {
@@ -109,7 +109,7 @@ pub(super) fn calendar(app: &App, args: &[String]) -> ToolAnswer {
         "all_day": parsed.flags.contains("--all-day"),
     });
     let Some(asked) = asked.as_object() else {
-        return ToolAnswer::said(1, "clarp-admin calendar: the request could not be written");
+        return ToolAnswer::said(1, "pod-admin calendar: the request could not be written");
     };
     match crate::calendar::request(app, asked) {
         Ok(answered) => ToolAnswer::printed(
@@ -118,12 +118,12 @@ pub(super) fn calendar(app: &App, args: &[String]) -> ToolAnswer {
         ),
         Err(why) => ToolAnswer::said(
             1,
-            format!("clarp-admin calendar: HTTP Error 400: Bad Request ({why})"),
+            format!("pod-admin calendar: HTTP Error 400: Bad Request ({why})"),
         ),
     }
 }
 
-/// Answers `clarp-admin`.
+/// Answers `pod-admin`.
 pub(super) async fn bookkeeping(app: &App, args: &[String]) -> ToolAnswer {
     use crate::fleet::delegations::Request;
     let Some((action, args)) = args.split_first() else {
@@ -168,7 +168,7 @@ pub(super) async fn bookkeeping(app: &App, args: &[String]) -> ToolAnswer {
         Err(e) => ToolAnswer::said(
             if e.status().is_client_error() { 4 } else { 5 },
             format!(
-                "clarp-admin bookkeeping: HTTP {}: {}",
+                "pod-admin bookkeeping: HTTP {}: {}",
                 e.status().as_u16(),
                 json!({"error":e.message()})
             ),
@@ -180,7 +180,7 @@ pub(super) async fn voice_migrate(app: &App, args: &[String]) -> ToolAnswer {
     let Some((action, args)) = args.split_first() else {
         return ToolAnswer::said(
             2,
-            "usage: clarp-admin voice migrate [--apply DIGEST] [--json]",
+            "usage: pod-admin voice migrate [--apply DIGEST] [--json]",
         );
     };
     if action != "migrate" {
@@ -255,7 +255,7 @@ pub(super) fn paths(data: &Path) -> ToolAnswer {
     }))
 }
 
-/// `clarp-admin url [--qr] [--json]`: prints the Host's reachable (or local) URL.
+/// `pod-admin url [--qr] [--json]`: prints the Host's reachable (or local) URL.
 pub(super) fn url(app: &App, args: &[String]) -> ToolAnswer {
     const LINE: &str = "[--qr] [--json]";
     let parsed = match parse(args, &[], &["--qr", "--json"], &[]) {

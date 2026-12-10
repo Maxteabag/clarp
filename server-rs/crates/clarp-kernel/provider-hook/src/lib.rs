@@ -2,28 +2,28 @@
 use serde_json::{Value, json};
 
 pub const TURN_CONTEXT: &str = concat!(
-    "Clarp: this background command belongs to the current turn. Clarp runs one ",
+    "Pod: this background command belongs to the current turn. Pod runs one ",
     "Claude process per turn, and when your reply ends, that process exits and ",
     "this task stops with it: you will not be notified when it finishes. ",
     "A process you detach with setsid can outlive the turn and a Host restart; ",
     "nothing reports its result to you. When the result must reach you, launch the work ",
-    "only with the clarp-background-jobs skill's run_detached_job.sh --goal ",
+    "only with the pod-background-jobs skill's run_detached_job.sh --goal ",
     "<your goal> (\"Completion that must wake you\"): it exits 0 only once the ",
     "job, its worker and your goal's wake are stored, and starts nothing ",
     "otherwise. Wakes follow the goal: if it or your queue is paused, or wakes ",
     "are disabled on this Host, tell the user you will not be woken."
 );
 
-/// What a background Bash call is told in a turn of a Claude process Clarp keeps between turns
+/// What a background Bash call is told in a turn of a Claude process Pod keeps between turns
 /// (the owner's `claude_chat_lane`): the process does not exit when the reply ends.
 pub const LANE_TURN_CONTEXT: &str = concat!(
-    "Clarp: this background command belongs to the current turn. Clarp keeps this ",
+    "Pod: this background command belongs to the current turn. Pod keeps this ",
     "Claude process between turns, so the task may run on after your reply ends, but ",
-    "it stops whenever Clarp ends the process (after an idle while, a change of model, ",
+    "it stops whenever Pod ends the process (after an idle while, a change of model, ",
     "login or settings, a compaction, or a restart), and you will not be notified when it ",
     "finishes. A process you detach with setsid can outlive the process and a Host ",
     "restart; nothing reports its result to you. When the result must reach you, launch ",
-    "the work only with the clarp-background-jobs skill's run_detached_job.sh --goal ",
+    "the work only with the pod-background-jobs skill's run_detached_job.sh --goal ",
     "<your goal> (\"Completion that must wake you\"): it exits 0 only once the ",
     "job, its worker and your goal's wake are stored, and starts nothing ",
     "otherwise. Wakes follow the goal: if it or your queue is paused, or wakes ",

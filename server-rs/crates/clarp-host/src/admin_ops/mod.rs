@@ -1,4 +1,4 @@
-//! Operational `clarp-admin` verbs on the Rust Host (issue 911):
+//! Operational `pod-admin` verbs on the Rust Host (issue 911):
 //! `doctor`, `backup create|verify|restore`, `skills repair-links`, `update`, and `rollback`.
 
 mod backup;
@@ -21,7 +21,7 @@ use crate::tools::ToolAnswer;
 
 pub use restore::{HOST_LOCK_FILE, HostDataLock, acquire_host_lock, offline_restore_cli};
 
-/// `clarp-admin doctor [--json]`: health read covering version, data folder and free disk,
+/// `pod-admin doctor [--json]`: health read covering version, data folder and free disk,
 /// open file descriptors, push configuration, connection relays, live lanes, and broken agents.
 pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let parsed = match parse(args, &[], &["--json"], &[]) {
@@ -30,7 +30,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
             return ToolAnswer::said(
                 2,
                 format!(
-                    "usage: clarp-admin doctor [-h] [--json]\nclarp-admin doctor: error: {why}"
+                    "usage: pod-admin doctor [-h] [--json]\npod-admin doctor: error: {why}"
                 ),
             );
         }
@@ -325,12 +325,12 @@ fn same_directory(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// `clarp-admin backup create|verify|restore`: consistent backups, verification, and offline restore.
+/// `pod-admin backup create|verify|restore`: consistent backups, verification, and offline restore.
 pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
     let Some((action, rest)) = args.split_first() else {
         return ToolAnswer::said(
             2,
-            "usage: clarp-admin backup [-h] {create,verify,restore} ...",
+            "usage: pod-admin backup [-h] {create,verify,restore} ...",
         );
     };
     match action.as_str() {
@@ -338,7 +338,7 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
             if !owner_token {
                 return ToolAnswer::said(
                     1,
-                    "clarp-admin backup create: requires the Host's administrator token",
+                    "pod-admin backup create: requires the Host's administrator token",
                 );
             }
             let parsed = match parse(rest, &["--out"], &["--db-only"], &["[path]"]) {
@@ -347,8 +347,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     return ToolAnswer::said(
                         2,
                         format!(
-                            "usage: clarp-admin backup create [-h] [--db-only] [path]\n\
-                             clarp-admin backup create: error: {why}"
+                            "usage: pod-admin backup create [-h] [--db-only] [path]\n\
+                             pod-admin backup create: error: {why}"
                         ),
                     );
                 }
@@ -376,15 +376,15 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     0,
                     serde_json::to_string_pretty(&summary).unwrap_or_else(|_| summary.to_string()),
                 ),
-                Ok(Err(why)) => ToolAnswer::said(1, format!("clarp-admin backup create: {why}")),
-                Err(why) => ToolAnswer::said(1, format!("clarp-admin backup create: {why}")),
+                Ok(Err(why)) => ToolAnswer::said(1, format!("pod-admin backup create: {why}")),
+                Err(why) => ToolAnswer::said(1, format!("pod-admin backup create: {why}")),
             }
         }
         "verify" => {
             if !owner_token {
                 return ToolAnswer::said(
                     1,
-                    "clarp-admin backup verify: requires the Host's administrator token",
+                    "pod-admin backup verify: requires the Host's administrator token",
                 );
             }
             let parsed = match parse(rest, &[], &[], &["path"]) {
@@ -393,8 +393,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     return ToolAnswer::said(
                         2,
                         format!(
-                            "usage: clarp-admin backup verify [-h] path\n\
-                             clarp-admin backup verify: error: {why}"
+                            "usage: pod-admin backup verify [-h] path\n\
+                             pod-admin backup verify: error: {why}"
                         ),
                     );
                 }
@@ -402,8 +402,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
             let Some(src) = parsed.positional.first().map(PathBuf::from) else {
                 return ToolAnswer::said(
                     2,
-                    "usage: clarp-admin backup verify [-h] path\n\
-                     clarp-admin backup verify: error: the following arguments are required: path",
+                    "usage: pod-admin backup verify [-h] path\n\
+                     pod-admin backup verify: error: the following arguments are required: path",
                 );
             };
             let verified = tokio::task::spawn_blocking(move || backup::verify_backup(&src)).await;
@@ -416,15 +416,15 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                             .unwrap_or_else(|_| summary.to_string()),
                     )
                 }
-                Ok(Err(why)) => ToolAnswer::said(1, format!("clarp-admin backup verify: {why}")),
-                Err(why) => ToolAnswer::said(1, format!("clarp-admin backup verify: {why}")),
+                Ok(Err(why)) => ToolAnswer::said(1, format!("pod-admin backup verify: {why}")),
+                Err(why) => ToolAnswer::said(1, format!("pod-admin backup verify: {why}")),
             }
         }
         "restore" => {
             if !owner_token {
                 return ToolAnswer::said(
                     1,
-                    "clarp-admin backup restore: requires the Host's administrator token",
+                    "pod-admin backup restore: requires the Host's administrator token",
                 );
             }
             let parsed = match parse(rest, &["--data"], &["--json"], &["path"]) {
@@ -433,8 +433,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     return ToolAnswer::said(
                         2,
                         format!(
-                            "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n\
-                             clarp-admin backup restore: error: {why}"
+                            "usage: pod-admin backup restore [-h] [--data DIR] [--json] path\n\
+                             pod-admin backup restore: error: {why}"
                         ),
                     );
                 }
@@ -442,8 +442,8 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
             let Some(src) = parsed.positional.first().map(PathBuf::from) else {
                 return ToolAnswer::said(
                     2,
-                    "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n\
-                     clarp-admin backup restore: error: the following arguments are required: path",
+                    "usage: pod-admin backup restore [-h] [--data DIR] [--json] path\n\
+                     pod-admin backup restore: error: the following arguments are required: path",
                 );
             };
             let target_dir = parsed
@@ -454,10 +454,10 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                 return ToolAnswer::said(
                     1,
                     format!(
-                        "clarp-admin backup restore: cannot restore into live data directory {} \
+                        "pod-admin backup restore: cannot restore into live data directory {} \
                          while clarp-host is running. Stop clarp-host.service first (e.g. \
                          `systemctl --user stop clarp-host.service`), then run \
-                         `clarp-admin backup restore {}`.",
+                         `pod-admin backup restore {}`.",
                         app.config.data_dir.display(),
                         src.display()
                     ),
@@ -479,36 +479,36 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     };
                     ToolAnswer::printed(0, body)
                 }
-                Ok(Err(why)) => ToolAnswer::said(1, format!("clarp-admin backup restore: {why}")),
-                Err(why) => ToolAnswer::said(1, format!("clarp-admin backup restore: {why}")),
+                Ok(Err(why)) => ToolAnswer::said(1, format!("pod-admin backup restore: {why}")),
+                Err(why) => ToolAnswer::said(1, format!("pod-admin backup restore: {why}")),
             }
         }
         other => ToolAnswer::said(
             2,
             format!(
-                "usage: clarp-admin backup [-h] {{create,verify,restore}} ...\n\
-                 clarp-admin backup: error: invalid choice: '{other}'"
+                "usage: pod-admin backup [-h] {{create,verify,restore}} ...\n\
+                 pod-admin backup: error: invalid choice: '{other}'"
             ),
         ),
     }
 }
 
-/// `clarp-admin skills repair-links`: reconciles managed skill symlinks on this Host.
+/// `pod-admin skills repair-links`: reconciles managed skill symlinks on this Host.
 pub(crate) async fn skills(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
     match args.split_first() {
         Some((action, rest)) if action == "repair-links" => {
             if !owner_token {
                 return ToolAnswer::said(
                     1,
-                    "clarp-admin skills repair-links: requires the Host's administrator token",
+                    "pod-admin skills repair-links: requires the Host's administrator token",
                 );
             }
             if let Err(why) = parse(rest, &[], &[], &[]) {
                 return ToolAnswer::said(
                     2,
                     format!(
-                        "usage: clarp-admin skills repair-links [-h]\n\
-                         clarp-admin skills repair-links: error: {why}"
+                        "usage: pod-admin skills repair-links [-h]\n\
+                         pod-admin skills repair-links: error: {why}"
                     ),
                 );
             }
@@ -537,35 +537,35 @@ pub(crate) async fn skills(app: &App, args: &[String], owner_token: bool) -> Too
                         serde_json::to_string_pretty(&out).unwrap_or_else(|_| out.to_string()),
                     )
                 }
-                Err(why) => ToolAnswer::said(1, format!("clarp-admin skills repair-links: {why}")),
+                Err(why) => ToolAnswer::said(1, format!("pod-admin skills repair-links: {why}")),
             }
         }
         Some((action, _)) => ToolAnswer::said(
             2,
             format!(
-                "clarp-admin skills {action}: only `clarp-admin skills repair-links` is supported \
+                "pod-admin skills {action}: only `pod-admin skills repair-links` is supported \
                  on this Host (release skills are managed automatically from the installed release)."
             ),
         ),
-        None => ToolAnswer::said(2, "usage: clarp-admin skills [-h] repair-links"),
+        None => ToolAnswer::said(2, "usage: pod-admin skills [-h] repair-links"),
     }
 }
 
-/// `clarp-admin update`: points callers at the Pod Host release installer.
+/// `pod-admin update`: points callers at the Pod Host release installer.
 pub(crate) fn update() -> ToolAnswer {
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "clarp-admin update: Pod Host does not self-update from inside the running process. \
+        "pod-admin update: Pod Host does not self-update from inside the running process. \
          Install a new release with `curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash` \
          or `server-rs/tools/install-host`.",
     )
 }
 
-/// `clarp-admin rollback`: points callers at `install-host --rollback`.
+/// `pod-admin rollback`: points callers at `install-host --rollback`.
 pub(crate) fn rollback() -> ToolAnswer {
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "clarp-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
+        "pod-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
          (or `server-rs/tools/install-host --rollback` from a source checkout).",
     )
 }

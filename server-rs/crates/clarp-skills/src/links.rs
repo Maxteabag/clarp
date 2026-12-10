@@ -87,10 +87,11 @@ pub fn link_state(at: At<'_>, source: &str, releases: &[&str], name: &str) -> Li
     }
 }
 
-/// Returns true if an entry is a Clarp-managed release symlink (including stale, renamed, or
-/// dangling `clarp-*` symlinks pointing into any configured release root or `clarp-host/releases`).
+/// Returns true if an entry is a Host-managed release symlink (including stale, renamed, or
+/// dangling `clarp-*` or `pod-*` symlinks pointing into any configured release root or
+/// `clarp-host/releases` / `clarp/releases`).
 pub fn is_clarp_release_link(name: &str, at: At<'_>, releases: &[&str]) -> bool {
-    if !name.starts_with("clarp-") {
+    if !name.starts_with("clarp-") && !name.starts_with("pod-") {
         return false;
     }
     let At::Link(resolved) = at else {
@@ -114,7 +115,7 @@ pub fn is_clarp_release_link(name: &str, at: At<'_>, releases: &[&str]) -> bool 
         .filter(|part| !part.is_empty())
         .collect();
     parts.len() >= 5
-        && parts[parts.len() - 5] == "clarp-host"
+        && matches!(parts[parts.len() - 5], "clarp-host" | "clarp")
         && parts[parts.len() - 4] == "releases"
         && parts[parts.len() - 2] == "skills"
 }

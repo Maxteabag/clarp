@@ -40,7 +40,7 @@ impl View {
             session
         };
         format!(
-            "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them; text you write in between, and your tool work, does not. To tell them something mid-turn, run `clarp-admin tell-user --from {session} --text '...'`."
+            "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them; text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`."
         )
     }
 }

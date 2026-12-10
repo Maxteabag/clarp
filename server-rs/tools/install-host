@@ -1175,25 +1175,47 @@ mv -f "$share/bin/.pod-host.new" "$share/bin/pod-host"
 mark_ends='# The mark of another Host'"'"'s hand-over ends here: what this tool starts may call a tool again.
 unset CLARP_WRAPPER_HANDOVER'
 tools=0
-# The Rust dispatcher answers these. Other generated tools are refusal stubs.
-rust_tools=(clarp-agent-bg clarp-admin clarp-goal clarp-agent-tasks clarp-agent-artifacts clarp-story)
-for tool in $( { printf '%s\n' "${rust_tools[@]}"; ls "$python_share"/bin 2>/dev/null | grep '^clarp-' || true; } | sort -u); do
-    case "$tool" in clarp-sub-agent|clarp-media-publish|clarp-status-fork) continue ;; esac
-    cat > "$share/tools/.$tool.new" <<EOF
+# Primary suffixes installed in $share/tools/ as `pod-<suffix>` with silent `clarp-<suffix>` aliases.
+# Never install a bare `pod` binary (collides with CocoaPods on macOS).
+primary_suffixes=(
+    admin goal sub-agent agent-artifacts agent-bg agent-tasks
+    media-publish story memory status-fork adopt tui
+    message-watch podcast-history github-workflow-artifact
+)
+# The Rust dispatcher answers these directly; the remaining generated tools are refusal stubs
+# unless backed by a bundled skill script below.
+rust_suffixes=(agent-bg admin goal agent-tasks agent-artifacts story)
+stub_suffixes=(memory tui podcast-history github-workflow-artifact)
+rust_tools=()
+_link_clarp_alias() {
+    local suffix="$1"
+    rm -f "$share/tools/.clarp-$suffix.new"
+    ln -s "pod-$suffix" "$share/tools/.clarp-$suffix.new"
+    mv -f "$share/tools/.clarp-$suffix.new" "$share/tools/clarp-$suffix"
+}
+for suffix in $( {
+    printf '%s\n' "${rust_suffixes[@]}" "${stub_suffixes[@]}"
+    ls "$python_share"/bin 2>/dev/null | sed -n 's/^clarp-//p' || true
+} | sort -u); do
+    case "$suffix" in sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
+    cat > "$share/tools/.pod-$suffix.new" <<EOF
 #!/bin/sh
-# Written by install-host: one of an agent's own tools on the Rust Host.
+# Written by install-host: one of an agent's own tools on the Pod Host.
 $mark_ends
-exec "$share/bin/clarp-host" tool $tool "\$@"
+exec "$share/bin/clarp-host" tool pod-$suffix "\$@"
 EOF
-    chmod 755 "$share/tools/.$tool.new"
-    mv -f "$share/tools/.$tool.new" "$share/tools/$tool"
+    chmod 755 "$share/tools/.pod-$suffix.new"
+    mv -f "$share/tools/.pod-$suffix.new" "$share/tools/pod-$suffix"
+    _link_clarp_alias "$suffix"
+    rust_tools+=("pod-$suffix" "clarp-$suffix")
     tools=$((tools + 1))
 done
-# One tool is a program of its own: clarp-sub-agent, with which an agent starts helpers and
-# workers that outlive its turn. It asks no Host anything itself: it calls clarp-admin and
-# clarp-agent-bg, which are this Host's above, and systemd. It is the repository's own program
-# (skills/clarp-sub-agents), copied here, so that a Python Host's copy is never the one run.
-sub_agent="$here/../skills/clarp-sub-agents/scripts/sub_agent.py"
+# One tool is a program of its own: pod-sub-agent (alias clarp-sub-agent), with which an agent
+# starts helpers and workers that outlive its turn. It asks no Host anything itself: it calls
+# pod-admin and pod-agent-bg, which are this Host's above, and systemd. It is the repository's
+# own program (skills/pod-sub-agents), copied here, so that a Python Host's copy is never run.
+sub_agent="$here/../skills/pod-sub-agents/scripts/sub_agent.py"
+[ -f "$sub_agent" ] || sub_agent="$here/../skills/clarp-sub-agents/scripts/sub_agent.py"
 mkdir -p "$share/libexec" "$share/data/sub-agents"
 # The path a turn's commands run with begins with this Host's tools. A login shell runs its
 # user's profile first, and a profile may put another directory in front: one that holds a
@@ -1221,51 +1243,52 @@ unset _clarp_tools _clarp_rest
 FIRST
 mv -f "$share/libexec/.tools-first.sh.new" "$share/libexec/tools-first.sh"
 if [ -f "$sub_agent" ]; then
-    rust_tools+=(clarp-sub-agent)
+    rust_tools+=(pod-sub-agent clarp-sub-agent)
     install -m 644 "$sub_agent" "$share/libexec/.sub_agent.py.new"
     mv -f "$share/libexec/.sub_agent.py.new" "$share/libexec/sub_agent.py"
-    cat > "$share/tools/.clarp-sub-agent.new" <<EOF
+    cat > "$share/tools/.pod-sub-agent.new" <<EOF
 #!/bin/sh
-# Written by install-host: the program an agent on the Rust Host starts helpers with.
+# Written by install-host: the program an agent on the Pod Host starts helpers with.
 # What it keeps of its helpers is this Host's own, apart from a Python Host's on the same machine.
 $mark_ends
 # A conversation fork answers its user and relays; helpers are its agent's own session's to start.
-if [ -n "\${CLARP_FORK:-}" ]; then
+if [ -n "\${POD_FORK:-\${CLARP_FORK:-}}" ]; then
     case "\${1:-}" in start|fork)
-        echo "clarp-sub-agent: a conversation fork may not start helpers. Nothing was done." >&2
+        echo "pod-sub-agent: a conversation fork may not start helpers. Nothing was done." >&2
         exit 77 ;;
     esac
 fi
-CLARP_SUB_AGENT_DIR="\${CLARP_SUB_AGENT_DIR:-$share/data/sub-agents}"; export CLARP_SUB_AGENT_DIR
+CLARP_SUB_AGENT_DIR="\${POD_SUB_AGENT_DIR:-\${CLARP_SUB_AGENT_DIR:-$share/data/sub-agents}}"; export CLARP_SUB_AGENT_DIR
 exec python3 "$share/libexec/sub_agent.py" "\$@"
 EOF
 else
     # Installed without the repository beside it: the name is taken, and says so.
-    cat > "$share/tools/.clarp-sub-agent.new" <<EOF
+    cat > "$share/tools/.pod-sub-agent.new" <<EOF
 #!/bin/sh
-# Written by install-host: one of an agent's own tools on the Rust Host.
+# Written by install-host: one of an agent's own tools on the Pod Host.
 $mark_ends
-exec "$share/bin/clarp-host" tool clarp-sub-agent "\$@"
+exec "$share/bin/clarp-host" tool pod-sub-agent "\$@"
 EOF
 fi
-chmod 755 "$share/tools/.clarp-sub-agent.new"
-mv -f "$share/tools/.clarp-sub-agent.new" "$share/tools/clarp-sub-agent"
+chmod 755 "$share/tools/.pod-sub-agent.new"
+mv -f "$share/tools/.pod-sub-agent.new" "$share/tools/pod-sub-agent"
+_link_clarp_alias sub-agent
 tools=$((tools + 1))
-# Another is a program of its own as well: clarp-media-publish, with which an agent publishes
-# an image or a file for its user. It reads the file and sends its bytes to the Host, which a
-# pipe of words cannot carry. It is the repository's own program (scripts/), the one the skills
-# were written against. A turn tells it where its Host is and gives it the token of the agent's
-# tools, which opens the door for tools and nothing else; a worker an agent left running finds
-# its Host in the file written below. Called from anywhere else, it still speaks to this Host
-# only: the name is never an action on another Host.
+# Another is a program of its own as well: pod-media-publish (alias clarp-media-publish), with
+# which an agent publishes an image or a file for its user. It reads the file and sends its bytes
+# to the Host, which a pipe of words cannot carry. It is the repository's own program (scripts/),
+# the one the skills were written against. A turn tells it where its Host is and gives it the
+# token of the agent's tools, which opens the door for tools and nothing else; a worker an agent
+# left running finds its Host in the file written below. Called from anywhere else, it still
+# speaks to this Host only: the name is never an action on another Host.
 media_publish="$here/../scripts/clarp-media-publish.py"
 if [ -f "$media_publish" ]; then
-    rust_tools+=(clarp-media-publish)
+    rust_tools+=(pod-media-publish clarp-media-publish)
     install -m 644 "$media_publish" "$share/libexec/.clarp-media-publish.py.new"
     mv -f "$share/libexec/.clarp-media-publish.py.new" "$share/libexec/clarp-media-publish.py"
-    cat > "$share/tools/.clarp-media-publish.new" <<EOF
+    cat > "$share/tools/.pod-media-publish.new" <<EOF
 #!/bin/sh
-# Written by install-host: the program an agent on the Rust Host publishes an image or a file with.
+# Written by install-host: the program an agent on the Pod Host publishes an image or a file with.
 $mark_ends
 if [ -n "\${CLARP_HOST_ADDR:-}" ] && [ -n "\${CLARP_TOOL_TOKEN:-}" ]; then
     CLAUDE_PWA_BASE_URL="http://\$CLARP_HOST_ADDR/tools"; CLAUDE_PWA_TOKEN="\$CLARP_TOOL_TOKEN"
@@ -1280,23 +1303,17 @@ fi
 exec python3 "$share/libexec/clarp-media-publish.py" "\$@"
 EOF
 else
-    cat > "$share/tools/.clarp-media-publish.new" <<EOF
+    cat > "$share/tools/.pod-media-publish.new" <<EOF
 #!/bin/sh
-# Written by install-host: one of an agent's own tools on the Rust Host.
+# Written by install-host: one of an agent's own tools on the Pod Host.
 $mark_ends
-exec "$share/bin/clarp-host" tool clarp-media-publish "\$@"
+exec "$share/bin/clarp-host" tool pod-media-publish "\$@"
 EOF
 fi
-chmod 755 "$share/tools/.clarp-media-publish.new"
-mv -f "$share/tools/.clarp-media-publish.new" "$share/tools/clarp-media-publish"
+chmod 755 "$share/tools/.pod-media-publish.new"
+mv -f "$share/tools/.pod-media-publish.new" "$share/tools/pod-media-publish"
+_link_clarp_alias media-publish
 tools=$((tools + 1))
-# Sibling pod-* aliases pointing to their clarp-* counterparts in $share/tools/.
-# Never install a bare `pod` binary (collides with CocoaPods on macOS).
-for alias_suffix in admin goal agent-bg agent-tasks agent-artifacts story sub-agent media-publish; do
-    rm -f "$share/tools/.pod-$alias_suffix.new"
-    ln -s "clarp-$alias_suffix" "$share/tools/.pod-$alias_suffix.new"
-    mv -f "$share/tools/.pod-$alias_suffix.new" "$share/tools/pod-$alias_suffix"
-done
 # The battle test's own program (docs/battle-test.md), so that a run of a week does not depend
 # on the checkout it was installed from.
 install -m 755 "$here/tools/soak" "$share/libexec/.soak.new"
@@ -1334,22 +1351,51 @@ if [ -f "$skills_from/manifest.json" ]; then
     python_chosen="$(dirname "$python_config")/install.json"
     [ -f "$python_chosen" ] && skills="$skills --skills-chosen-before $python_chosen"
 
-    status_fork="$release/skills/clarp-status-fork/scripts/status_fork.py"
-    if [ -f "$status_fork" ]; then
-        cat > "$share/tools/.clarp-status-fork.new" <<EOF
+    _install_skill_script_tool() {
+        local suffix="$1" rel_script="$2" legacy_script="$3" comment="$4"
+        local target="$release/skills/$rel_script"
+        [ -f "$target" ] || target="$release/skills/$legacy_script"
+        if [ -f "$target" ]; then
+            cat > "$share/tools/.pod-$suffix.new" <<EOF
 #!/bin/sh
-# Written by install-host: run this release's status-fork skill.
+# Written by install-host: $comment
 $mark_ends
 if [ -z "\${CLARP_HOST_ADDR:-}" ]; then
     export CLAUDE_PWA_CONFIG="$own_config"
 fi
-exec python3 "$status_fork" "\$@"
+exec python3 "$target" "\$@"
 EOF
-        chmod 755 "$share/tools/.clarp-status-fork.new"
-        mv -f "$share/tools/.clarp-status-fork.new" "$share/tools/clarp-status-fork"
-        rust_tools+=(clarp-status-fork)
+        else
+            cat > "$share/tools/.pod-$suffix.new" <<EOF
+#!/bin/sh
+# Written by install-host: one of an agent's own tools on the Pod Host.
+$mark_ends
+exec "$share/bin/clarp-host" tool pod-$suffix "\$@"
+EOF
+        fi
+        chmod 755 "$share/tools/.pod-$suffix.new"
+        mv -f "$share/tools/.pod-$suffix.new" "$share/tools/pod-$suffix"
+        _link_clarp_alias "$suffix"
+        rust_tools+=("pod-$suffix" "clarp-$suffix")
         tools=$((tools + 1))
-    fi
+    }
+    _install_skill_script_tool status-fork "pod-status-fork/scripts/status_fork.py" "clarp-status-fork/scripts/status_fork.py" "run this release's status-fork skill."
+    _install_skill_script_tool adopt "pod-adopt/scripts/adopt_session.py" "clarp-adopt/scripts/adopt_session.py" "run this release's adopt skill."
+    _install_skill_script_tool message-watch "pod-message-watch/scripts/watch_messages.py" "clarp-message-watch/scripts/watch_messages.py" "run this release's message-watch skill."
+else
+    for suffix in status-fork adopt message-watch; do
+        cat > "$share/tools/.pod-$suffix.new" <<EOF
+#!/bin/sh
+# Written by install-host: one of an agent's own tools on the Pod Host.
+$mark_ends
+exec "$share/bin/clarp-host" tool pod-$suffix "\$@"
+EOF
+        chmod 755 "$share/tools/.pod-$suffix.new"
+        mv -f "$share/tools/.pod-$suffix.new" "$share/tools/pod-$suffix"
+        _link_clarp_alias "$suffix"
+        rust_tools+=("pod-$suffix" "clarp-$suffix")
+        tools=$((tools + 1))
+    done
 fi
 
 # The administrator's token: made once, kept. The Host reads it from its environment.
@@ -1698,12 +1744,12 @@ PYTHON
     done
 fi
 
-# Install ~/.local/bin/clarp-admin and ~/.local/bin/pod-admin on fresh installs (and keep
-# Clarp-managed wrappers updated) so `clarp-admin pair create` and `pod-admin pair create`
-# work right out of the box without clobbering any unrelated binary.
+# Install primary ~/.local/bin/pod-* CLI wrappers and silent backwards-compatible clarp-*
+# aliases on fresh installs (and keep managed wrappers updated) without clobbering any
+# unrelated user binary. Never install a bare `pod` binary (collides with CocoaPods on macOS).
 if [ "$is_macos" = 1 ] || ! python_runs; then
     mkdir -p "$HOME/.local/bin"
-    python3 - "$HOME/.local/bin" "$share/tools" "$own_config" <<'PYTHON'
+    python3 - "$HOME/.local/bin" "$share/tools" "$own_config" "${primary_suffixes[@]}" <<'PYTHON'
 from pathlib import Path
 import os
 import shlex
@@ -1713,52 +1759,58 @@ import tempfile
 bin_dir = Path(sys.argv[1])
 tools_dir = Path(sys.argv[2])
 config = shlex.quote(sys.argv[3])
+suffixes = sys.argv[4:]
 
-for name in ("clarp-admin", "pod-admin"):
-    target = tools_dir / name
-    path = bin_dir / name
-    if not target.is_file() or not os.access(target, os.X_OK):
-        continue
-
-    should_write = False
+def can_manage(path: Path, target: Path) -> bool:
     if not path.exists() and not path.is_symlink():
-        should_write = True
-    elif path.is_symlink():
+        return True
+    if path.is_symlink():
         try:
-            if path.resolve() == target.resolve():
-                should_write = True
+            resolved = path.resolve()
+            if resolved == target.resolve() or resolved.parent == tools_dir.resolve():
+                return True
         except OSError:
             pass
-    elif path.is_file():
+        return False
+    if path.is_file():
         try:
             with path.open("rb") as old:
                 old.readline()
                 second = old.readline().rstrip(b"\n")
                 if second in (
                     b"# managed-by-clarp",
+                    b"# managed-by-pod",
                     b"# Written by install-host: user CLI wrapper for clarp-admin.",
                 ):
-                    should_write = True
+                    return True
         except OSError:
             pass
+    return False
 
-    if not should_write:
-        print(
-            f"install-host: leaving existing non-Clarp {path} untouched; run {target} directly if needed",
-            file=sys.stderr,
-        )
-        continue
+for suffix in suffixes:
+    for prefix, fallback_prefix in (("pod", "clarp"), ("clarp", "pod")):
+        name = f"{prefix}-{suffix}"
+        fallback_name = f"{fallback_prefix}-{suffix}"
+        target = tools_dir / name
+        path = bin_dir / name
+        if not target.is_file() or not os.access(target, os.X_OK):
+            continue
 
-    wrong_host = shlex.quote(f"{name}: this turn belongs to another Clarp Host")
-    handover_fallback = ""
-    if name == "pod-admin":
+        if not can_manage(path, target):
+            print(
+                f"install-host: leaving existing non-Pod {path} untouched; run {target} directly if needed",
+                file=sys.stderr,
+            )
+            continue
+
+        wrong_host = shlex.quote(f"{name}: this turn belongs to another Pod Host")
         handover_fallback = (
-            '                if [ ! -f "$tool" ] || [ ! -x "$tool" ]; then\n'
-            '                    tool="$CLARP_SHARE_DIR/tools/clarp-admin"\n'
-            '                fi\n'
+            f'                if [ ! -f "$tool" ] || [ ! -x "$tool" ]; then\n'
+            f'                    tool="$CLARP_SHARE_DIR/tools/{fallback_name}"\n'
+            f'                fi\n'
         )
-    with tempfile.NamedTemporaryFile(mode="w", dir=bin_dir, prefix=f".{name}.", delete=False) as temporary:
-        temporary.write(f"""#!/bin/sh
+        with tempfile.NamedTemporaryFile(mode="w", dir=bin_dir, prefix=f".{name}.", delete=False) as temporary:
+            temporary.write(f"""#!/bin/sh
 # managed-by-clarp
 if [ -n "${{CLARP_HOST_ADDR:-}}" ]; then
     if [ "${{CLARP_WRAPPER_HANDOVER+x}}" != x ]; then
@@ -1780,12 +1832,12 @@ fi
 export CLAUDE_PWA_CONFIG={config}
 exec {shlex.quote(str(target))} "$@"
 """)
-    replacement = Path(temporary.name)
-    try:
-        replacement.chmod(0o755)
-        replacement.replace(path)
-    finally:
-        replacement.unlink(missing_ok=True)
+        replacement = Path(temporary.name)
+        try:
+            replacement.chmod(0o755)
+            replacement.replace(path)
+        finally:
+            replacement.unlink(missing_ok=True)
 PYTHON
 fi
 
@@ -1909,10 +1961,10 @@ EOF
         echo "not started: launchctl bootstrap gui/$(id -u) $launchd_plist starts it"
     fi
     echo "to pair a phone:"
-    echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && clarp-admin pair create"
-    echo "    (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
-    echo "  Same Wi-Fi (LAN):        clarp-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
-    echo "  Relay:                   clarp-admin pair create --relay"
+    echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && pod-admin pair create"
+    echo "    (or: pod-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
+    echo "  Same Wi-Fi (LAN):        pod-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
+    echo "  Relay:                   pod-admin pair create --relay"
     exit 0
 fi
 [ "$files_only" = 1 ] && { echo "files only: systemd was not asked"; exit 0; }
@@ -1957,7 +2009,7 @@ else
     echo "not started: systemctl --user enable --now clarp-host.socket clarp-host.service starts it"
 fi
 echo "to pair a phone:"
-echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && clarp-admin pair create"
-echo "    (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
-echo "  Same Wi-Fi (LAN):        clarp-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
-echo "  Relay:                   clarp-admin pair create --relay"
+echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && pod-admin pair create"
+echo "    (or: pod-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
+echo "  Same Wi-Fi (LAN):        pod-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
+echo "  Relay:                   pod-admin pair create --relay"

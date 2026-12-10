@@ -4,15 +4,16 @@
 use super::*;
 
 /// Runs the goal tool as `tool` does, with `piped` on its standard input.
-fn goal_piped(
+fn goal_piped_as(
     host: &Host,
     dir: &std::path::Path,
+    tool_name: &str,
     args: &[&str],
     piped: &str,
 ) -> (i32, String, String) {
     let mut child = sealed_command(dir, env!("CARGO_BIN_EXE_clarp-host"))
         .arg("tool")
-        .arg("clarp-goal")
+        .arg(tool_name)
         .args(args)
         .current_dir(dir)
         .env("CLARP_HOST_ADDR", &host.address)
@@ -63,9 +64,11 @@ fn a_checkpoint_past_what_one_argument_holds_is_piped_to_the_goal_tool_whole() {
     let next_work = "n".repeat(250 * 1024);
     let body = json!({"progress": "long", "next_work": next_work}).to_string();
     assert!(body.len() > 200 * 1024);
-    let (code, out, err) = goal_piped(
+    // Test both primary `pod-goal` and backwards-compatible `clarp-goal` stdin handling.
+    let (code, out, err) = goal_piped_as(
         &host,
         &place.root,
+        "pod-goal",
         &["checkpoint", &plan, &revision, "-"],
         &format!("{body}\n"),
     );
@@ -76,9 +79,30 @@ fn a_checkpoint_past_what_one_argument_holds_is_piped_to_the_goal_tool_whole() {
     assert_eq!(kept["goal"]["checkpoint"]["next_work"], json!(next_work));
     assert_eq!(kept["goal"]["checkpoint"]["progress"], "long");
 
+    // Legacy `clarp-goal` alias still reads stdin the same way.
+    let rev2 = kept["revision"].as_i64().unwrap().to_string();
+    let body2 = json!({"progress": "long-alias", "next_work": "verify"}).to_string();
+    let (code, out, err) = goal_piped_as(
+        &host,
+        &place.root,
+        "clarp-goal",
+        &["checkpoint", &plan, &rev2, "-"],
+        &format!("{body2}\n"),
+    );
+    assert_eq!(code, 0, "{err}");
+    let printed2: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(printed2["revision"], kept["revision"].as_i64().unwrap() + 1);
+    let kept = goal(&host, &place.root, &["get", &plan]);
+
     // Two dashes are refused in the tool, and nothing reaches the Host.
     let now = kept["revision"].as_i64().unwrap().to_string();
-    let (code, _, err) = goal_piped(&host, &place.root, &["act", &plan, &now, "-", "-"], "{}");
+    let (code, _, err) = goal_piped_as(
+        &host,
+        &place.root,
+        "pod-goal",
+        &["act", &plan, &now, "-", "-"],
+        "{}",
+    );
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("only one argument may be -"), "{err}");
     assert_eq!(

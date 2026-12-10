@@ -666,12 +666,9 @@ fn main() -> ExitCode {
         // administrator calls a tool by hand. The administrator's token put in CLARP_HOST_TOKEN
         // on purpose is the owner's mode, and is said so (`OWNER_MODE_HEADER`); the one a
         // tool finds in the installer's file is not.
-        let tools = std::env::var(clarp_host::TOOL_TOKEN_ENV)
-            .ok()
-            .filter(|token| !token.is_empty());
-        let owners = std::env::var("CLARP_HOST_TOKEN")
-            .ok()
-            .filter(|token| !token.is_empty());
+        let env_nonempty = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let tools = env_nonempty("POD_TOOL_TOKEN").or_else(|| env_nonempty(clarp_host::TOOL_TOKEN_ENV));
+        let owners = env_nonempty("POD_HOST_TOKEN").or_else(|| env_nonempty("CLARP_HOST_TOKEN"));
         let owner_mode = tools.is_none() && owners.is_some();
         let token = tools.or(owners).unwrap_or_default();
         let outcome = clarp_host::admin::tool(args, &token, owner_mode);
