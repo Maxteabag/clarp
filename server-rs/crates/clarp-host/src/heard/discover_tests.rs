@@ -214,3 +214,38 @@ async fn discovery_http_json_endpoint_serves_ranked_report() {
     );
     assert_eq!(parsed.ready_count, 2);
 }
+
+#[test]
+fn detects_google_gemini_transcribe_from_yaml_and_never_leaks_key() {
+    let root = TempRoot::new("gemini-yaml");
+    let ctx = empty_ctx(&root);
+    let home = ctx.home_dir.clone().unwrap();
+    let cfg_dir = home.join(".config/gemini-api");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(
+        cfg_dir.join("config.yaml"),
+        "api_key: \"AIza-SUPER-SECRET-GEMINI-KEY\"\n",
+    )
+    .unwrap();
+
+    let report = discover_from_context(&ctx);
+    let gemini = report
+        .providers
+        .iter()
+        .find(|p| p.id == "google-gemini-transcribe")
+        .unwrap();
+    assert!(gemini.detected);
+    assert!(gemini.ready);
+    assert_eq!(gemini.tier, ReadinessTier::CloudConfigured);
+    assert_eq!(
+        gemini.clarp_engine_id.as_deref(),
+        Some("google:gemini-transcribe-1")
+    );
+    assert!(
+        gemini
+            .source_hints
+            .contains(&"config:~/.config/gemini-api/config.yaml".to_string())
+    );
+    let serialized = serde_json::to_string(&report).unwrap();
+    assert!(!serialized.contains("AIza-SUPER-SECRET-GEMINI-KEY"));
+}

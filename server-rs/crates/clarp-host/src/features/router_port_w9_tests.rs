@@ -416,6 +416,17 @@ async fn heard_settings_port_router_covers_providers_capabilities_guidance_budge
     assert_eq!(status, StatusCode::OK);
     assert_eq!(noop["ok"], true);
 
+    // POST /transcription-settings accepts live_streaming toggle through the same settings port.
+    let (status, live_set) = send(
+        &router,
+        Method::POST,
+        "/transcription-settings",
+        Some(r#"{"live_streaming":false}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(live_set["ok"], true);
+
     // POST /transcription-guidance updates glossary and returns ok:true.
     let (status, updated_g) = send(
         &router,

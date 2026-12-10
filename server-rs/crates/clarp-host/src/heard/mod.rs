@@ -25,6 +25,7 @@ pub(crate) mod guidance;
 pub(crate) mod hearing;
 pub(crate) mod install;
 pub(crate) mod inventory;
+pub(crate) mod live;
 mod managed;
 mod port;
 mod routes;
@@ -86,6 +87,9 @@ pub struct Ears {
     /// Google's Chirp, which is there when the owner's file names a project and his
     /// account's file can be read.
     chirp: Arc<dyn Listener>,
+    /// Gemini Transcribe 1 batch listeners (verbatim and smart), available when a Gemini API key is configured.
+    gemini_transcribe: Arc<dyn Listener>,
+    gemini_transcribe_smart: Arc<dyn Listener>,
     /// Where keys are read: the owner's own file, then this Host's environment.
     keys: OwnerFile,
     /// The engine that hears a clip nobody named one for, unless the owner set another
@@ -101,8 +105,9 @@ pub struct Ears {
 
 /// The names a client gives the engines over the network that this Host has.
 use clarp_heard::{
-    CARTESIA_INK_2, CARTESIA_INK_WHISPER, CHIRP, ENGINE_KEY, LONG_FORM_MODEL_KEY,
-    LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, TURN_TAKING_KEY,
+    CARTESIA_INK_2, CARTESIA_INK_WHISPER, CHIRP, ENGINE_KEY, GEMINI_TRANSCRIBE,
+    GEMINI_TRANSCRIBE_LIVE, GEMINI_TRANSCRIBE_SMART, LIVE_STREAMING_KEY, LIVE_STREAMING_PATH,
+    LONG_FORM_MODEL_KEY, LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, TURN_TAKING_KEY,
 };
 
 /// An engine that was chosen for a clip.
@@ -125,7 +130,7 @@ impl Ears {
         self.own.as_ref().is_some_and(|(engine, _)| engine.ready())
     }
     fn available(&self) -> bool {
-        self.own.is_some() || PROVIDERS.iter().any(|p| self.has(p.id))
+        self.own.is_some() || self.has_gemini() || PROVIDERS.iter().any(|p| self.has(p.id))
     }
 
     /// The engines this Host was configured with. The Host's own Whisper worker starts
@@ -208,6 +213,17 @@ impl Ears {
                 &config.chirp_decoder,
             ))
         };
+        let gemini_listener = |mode| -> Arc<dyn Listener> {
+            let owner = keys.clone();
+            let mut engine = clarp_speech::gemini_transcribe::GeminiTranscribe::new(
+                mode,
+                Box::new(move || owner.key("gemini")),
+            );
+            if !config.chirp_decoder.is_empty() {
+                engine = engine.decoded_by(vec![config.chirp_decoder.clone()]);
+            }
+            Arc::new(engine)
+        };
         Ok(Self {
             own,
             inventory,
@@ -222,6 +238,8 @@ impl Ears {
             ink: ink("ink-2"),
             ink_whisper: ink("ink-whisper"),
             chirp: Arc::new(chirp),
+            gemini_transcribe: gemini_listener(clarp_speech::gemini_transcribe::Mode::Verbatim),
+            gemini_transcribe_smart: gemini_listener(clarp_speech::gemini_transcribe::Mode::Smart),
             keys,
             engine: config.transcription_engine.clone(),
             language: config.speech_language.clone(),
@@ -248,6 +266,45 @@ impl Ears {
     fn own_id(&self) -> Option<String> {
         let (_, model) = self.own.as_ref()?;
         Some(format!("{OWN_PROVIDER}:{model}"))
+    }
+
+    /// Whether a Gemini API key is configured for Gemini Transcribe 1 and Live streaming.
+    pub(crate) fn has_gemini(&self) -> bool {
+        self.keys.key("gemini").is_some()
+    }
+
+    /// Whether Gemini Live streaming transcription is enabled on this Host.
+    pub(crate) fn live_streaming_enabled(&self, directory: &Directory) -> bool {
+        clarp_heard::resolve_live_streaming(
+            directory.setting(LIVE_STREAMING_KEY),
+            self.has_gemini(),
+        )
+    }
+
+    /// Combines active Host agent names, user glossary, and any extra vocabulary terms into a
+    /// deduplicated list capped at 1,000 terms for Gemini Transcribe `customVocabulary`.
+    pub(crate) fn gemini_custom_vocabulary(
+        directory: &Directory,
+        extra_payload: &str,
+    ) -> Vec<String> {
+        let mut combined = String::new();
+        for name in guidance::active_names(directory) {
+            combined.push_str(&name);
+            combined.push('\n');
+        }
+        if let Some(glossary) =
+            directory.setting(clarp_kernel::vocabulary::guidance::GLOSSARY_KEY)
+        {
+            let clean = clarp_kernel::vocabulary::guidance::clean(glossary);
+            if !clean.is_empty() {
+                combined.push_str(&clean);
+                combined.push('\n');
+            }
+        }
+        if !extra_payload.is_empty() {
+            combined.push_str(extra_payload);
+        }
+        clarp_speech::gemini_transcribe::parse_custom_vocabulary(&combined)
     }
 
     /// Whether a provider's engines can be used on this Host: it is built here and has
@@ -371,11 +428,23 @@ impl Ears {
             CARTESIA_INK_2 => &self.ink,
             CARTESIA_INK_WHISPER => &self.ink_whisper,
             CHIRP => &self.chirp,
+            GEMINI_TRANSCRIBE => &self.gemini_transcribe,
+            GEMINI_TRANSCRIBE_SMART => &self.gemini_transcribe_smart,
             // An engine the contract lists and this Host does not have.
             _ => return Err(engine_failure(Failure::UnknownModel, model)),
         };
-        if !self.has(provider.id) {
-            let no_key = format!("{} API key is not configured", provider.id);
+        let available = if clarp_heard::is_gemini_transcribe_model(model) {
+            self.has_gemini()
+        } else {
+            self.has(provider.id)
+        };
+        if !available {
+            let label = if clarp_heard::is_gemini_transcribe_model(model) {
+                "gemini"
+            } else {
+                provider.id
+            };
+            let no_key = format!("{label} API key is not configured");
             return Err(engine_failure(Failure::Failed, no_key));
         }
         Ok(Chosen {

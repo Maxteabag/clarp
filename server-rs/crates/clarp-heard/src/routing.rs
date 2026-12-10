@@ -6,8 +6,16 @@ use serde_json::{Map, Value, json};
 pub const SCRIBE: &str = "elevenlabs:scribe_v2";
 pub const NOVA: &str = "deepgram:nova-3";
 pub const CHIRP: &str = "google:chirp_3";
+pub const GEMINI_TRANSCRIBE: &str = "google:gemini-transcribe-1";
+pub const GEMINI_TRANSCRIBE_SMART: &str = "google:gemini-transcribe-1-smart";
+pub const GEMINI_TRANSCRIBE_LIVE: &str = "google:gemini-transcribe-live-1";
 pub const CARTESIA_INK_2: &str = "cartesia:ink-2";
 pub const CARTESIA_INK_WHISPER: &str = "cartesia:ink-whisper";
+
+/// Returns `true` when `model` is one of the Gemini Transcribe 1 batch engine IDs.
+pub fn is_gemini_transcribe_model(model: &str) -> bool {
+    matches!(model, GEMINI_TRANSCRIBE | GEMINI_TRANSCRIBE_SMART)
+}
 
 /// Request header naming the target chat session for a recording.
 pub const NAMED_CHAT: &str = "x-transcription-session";

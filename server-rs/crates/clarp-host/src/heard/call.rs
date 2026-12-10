@@ -144,12 +144,19 @@ pub(super) async fn hear(
             .and_then(|v| v.as_deref())
             .unwrap_or(language);
         let later = &steps[i + 1..];
+        let gemini_vocab;
+        let effective_listen_for = if clarp_heard::is_gemini_transcribe_model(model) {
+            gemini_vocab = Ears::gemini_custom_vocabulary(&directory, listen_for).join(", ");
+            gemini_vocab.as_str()
+        } else {
+            listen_for
+        };
         let result = app
             .ears
             .try_hearing(
                 model,
                 lang,
-                listen_for,
+                effective_listen_for,
                 clip,
                 &mut observed,
                 rules::has_runnable_step(later, &contacted),

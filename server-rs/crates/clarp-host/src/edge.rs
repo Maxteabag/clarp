@@ -98,7 +98,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 241;
+pub const HOST_CONTRACT: u64 = 242;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -724,6 +724,8 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("turn_helper_cost", 240),
     // Read-only conversation forks across Claude, Codex, OpenCode/DeepSeek, and Grok (issue 891).
     ("multi_backend_conversation_forks", 241),
+    ("transcription_gemini", 242),
+    ("live_transcription", 242),
     ("teams", 1),
 ];
 

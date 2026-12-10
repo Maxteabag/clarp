@@ -37,6 +37,17 @@ pub fn budget_for(provider: &str, model: &str) -> Budget {
         base.capacity = 0;
         base.max_term_chars = None;
     }
+    if key == "google"
+        && matches!(
+            base.model.trim().to_ascii_lowercase().as_str(),
+            "gemini-transcribe-1" | "gemini-transcribe-1-smart" | "gemini-transcribe-live-1"
+        )
+    {
+        base.unit = "terms".to_string();
+        base.capacity = 1000;
+        base.max_term_chars = None;
+        base.supports_prose = false;
+    }
     base
 }
 

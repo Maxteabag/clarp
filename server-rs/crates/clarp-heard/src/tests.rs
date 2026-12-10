@@ -245,4 +245,18 @@ fn kept_job_record_and_wire_builders_preserve_shape() {
     assert_eq!(caps["available"], false);
     assert_eq!(caps["adapters"], json!([]));
     assert_eq!(caps["custom_adapters_supported"], json!(false));
+
+    assert!(is_gemini_transcribe_model(GEMINI_TRANSCRIBE));
+    assert!(is_gemini_transcribe_model(GEMINI_TRANSCRIBE_SMART));
+    assert!(!is_gemini_transcribe_model(CHIRP));
+    assert_eq!(validate_live_streaming(Some(&json!(true))).unwrap(), Some(true));
+    assert_eq!(validate_live_streaming(Some(&json!(false))).unwrap(), Some(false));
+    assert_eq!(
+        validate_live_streaming(Some(&json!("yes"))).unwrap_err(),
+        "live_streaming must be boolean"
+    );
+    assert!(resolve_live_streaming(None, true));
+    assert!(!resolve_live_streaming(None, false));
+    assert!(!resolve_live_streaming(Some("false"), true));
+    assert!(resolve_live_streaming(Some("true"), true));
 }

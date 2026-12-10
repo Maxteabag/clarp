@@ -5,7 +5,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use clarp_kernel::heard;
 use futures_util::future::BoxFuture;
@@ -124,4 +124,5 @@ pub fn settings_routes_for<P: HeardSettingsPort>() -> Router<P> {
             "/transcription-providers",
             get(providers_for::<P>).post(set_providers_for::<P>),
         )
+        .route("/transcription-settings", post(set_providers_for::<P>))
 }

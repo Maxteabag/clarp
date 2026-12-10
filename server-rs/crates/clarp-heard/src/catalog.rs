@@ -441,6 +441,23 @@ pub const TOP_25_STT_SERVICES: &[SttServiceSpec] = &[
         ..BASE_SPEC
     },
     SttServiceSpec {
+        id: "google-gemini-transcribe",
+        name: "Google Gemini Transcribe 1",
+        protocol: IntegrationProtocol::ClarpNative,
+        default_model: "gemini-transcribe-1",
+        alternate_models: &["gemini-transcribe-1-smart", "gemini-transcribe-live-1"],
+        clarp_engine_id: Some("google:gemini-transcribe-1"),
+        default_endpoint: Some(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent",
+        ),
+        env_vars: &["GEMINI_API_KEY"],
+        owner_config_section: Some("gemini"),
+        owner_config_key: Some("api_key"),
+        config_paths: &["~/.config/gemini-api/config.yaml"],
+        tie_break_priority: 96,
+        ..BASE_SPEC
+    },
+    SttServiceSpec {
         id: "google-chirp",
         name: "Google Chirp 3",
         protocol: IntegrationProtocol::ClarpNative,

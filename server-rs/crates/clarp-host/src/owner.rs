@@ -388,6 +388,44 @@ pub fn cartesia_model(file: &Table) -> String {
     text_at(file, &["cartesia", "model"]).unwrap_or_else(|| "sonic-3.5".to_string())
 }
 
+/// Reads `api_key` from `<home>/.config/gemini-api/config.yaml` when present.
+/// Simple line parser that never logs or leaks key material.
+pub(crate) fn gemini_api_config_key(home: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(home.join(".config/gemini-api/config.yaml")).ok()?;
+    parse_gemini_yaml_api_key(&text)
+}
+
+fn parse_gemini_yaml_api_key(yaml: &str) -> Option<String> {
+    for raw_line in yaml.lines() {
+        if raw_line.starts_with([' ', '\t']) {
+            continue;
+        }
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, rest)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim() != "api_key" {
+            continue;
+        }
+        let val = rest.trim();
+        let unquoted = if let Some(inner) = val.strip_prefix('"') {
+            inner.split('"').next().unwrap_or("")
+        } else if let Some(inner) = val.strip_prefix('\'') {
+            inner.split('\'').next().unwrap_or("")
+        } else {
+            val.split('#').next().unwrap_or("").trim()
+        };
+        let cleaned = unquoted.trim();
+        if !cleaned.is_empty() && !matches!(cleaned, "null" | "~") {
+            return Some(cleaned.to_string());
+        }
+    }
+    None
+}
+
 impl OwnerFile {
     pub fn new(path: Option<PathBuf>) -> Self {
         Self { path }
@@ -503,19 +541,28 @@ impl OwnerFile {
             // The voice of a ring held as a live voice call.
             "openai" => (&["openai", "api_key"], "OPENAI_API_KEY"),
             "anthropic" => (&["anthropic", "api_key"], "ANTHROPIC_API_KEY"),
-            "gemini" => (&["gemini_tts", "api_key"], "GEMINI_API_KEY"),
+            "gemini" => (&["gemini", "api_key"], "GEMINI_API_KEY"),
             // Google's other door has a key of its own.
             "vertex" => (&["gemini_tts", "vertex_api_key"], "GOOGLE_VERTEX_API_KEY"),
             _ => return None,
         };
-        if provider == "gemini"
-            && let Some(raw) = file
-                .and_then(|f| f.get("gemini_tts"))
-                .and_then(|t| t.get("api_key"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-        {
-            return Some(raw.trim().to_owned()).filter(|s| !s.is_empty());
+        if provider == "gemini" {
+            if let Some(key) = file.and_then(|f| text_at(f, &["gemini", "api_key"])) {
+                return Some(key);
+            }
+            if let Some(key) = file.and_then(|f| text_at(f, &["gemini_tts", "api_key"])) {
+                return Some(key);
+            }
+            if let Some(key) = std::env::var(variable)
+                .ok()
+                .map(|key| key.trim().to_string())
+                .filter(|key| !key.is_empty())
+            {
+                return Some(key);
+            }
+            return std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .and_then(|home| gemini_api_config_key(&home));
         }
         let written = file.and_then(|file| text_at(file, path));
         let own = || std::env::var(variable).ok();

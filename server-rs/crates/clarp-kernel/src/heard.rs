@@ -345,12 +345,37 @@ pub const PROVIDERS: [Provider; 4] = [
     },
 ];
 
+/// Gemini Transcribe 1 batch models authenticated via a Gemini API key rather than Google ADC.
+pub const GEMINI_TRANSCRIBE_MODELS: [CloudModel; 2] = [
+    CloudModel {
+        id: "google:gemini-transcribe-1",
+        model: "gemini-transcribe-1",
+        name: "Gemini Transcribe 1",
+        biasing: "keyterms",
+        capacity: 1000,
+        max_term_chars: None,
+    },
+    CloudModel {
+        id: "google:gemini-transcribe-1-smart",
+        model: "gemini-transcribe-1-smart",
+        name: "Gemini Transcribe 1 Smart",
+        biasing: "keyterms",
+        capacity: 1000,
+        max_term_chars: None,
+    },
+];
+
 /// The engine of a cloud provider with this name, when the contract knows it.
 pub fn cloud_model(id: &str) -> Option<(&'static Provider, &'static CloudModel)> {
-    PROVIDERS.iter().find_map(|provider| {
+    if let Some(found) = PROVIDERS.iter().find_map(|provider| {
         let model = provider.models.iter().find(|model| model.id == id)?;
         Some((provider, model))
-    })
+    }) {
+        return Some(found);
+    }
+    let model = GEMINI_TRANSCRIBE_MODELS.iter().find(|m| m.id == id)?;
+    let google = PROVIDERS.iter().find(|p| p.id == "google")?;
+    Some((google, model))
 }
 
 /// What the Host's own engines are called by a client: the library that runs them.

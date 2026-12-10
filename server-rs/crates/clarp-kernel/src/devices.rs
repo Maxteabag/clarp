@@ -532,7 +532,7 @@ const LIMITED_GETS: &[&str] = &[
     "/transcription-guidance",
     "/transcription-capabilities",
     "/transcription-providers",
-    "/transcription-audio",
+    "/transcription-audio", "/transcribe/live",
     "/controller-actions",
     "/controller-narration",
 ];

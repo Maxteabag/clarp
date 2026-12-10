@@ -182,6 +182,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/terminal/{*named}", OwnerOnly(Segment(1))),
     ("/tool-explanations/settings", NoWords),
     ("/tool-explanations/stats", NoWords),
+    ("/transcribe/live", OwnerOnly(Query)),
     ("/transcription-audio", OwnerOnly(Nobody)),
     ("/transcription-capabilities", NoWords),
     ("/transcription-guidance", NoWords),

@@ -248,3 +248,45 @@ fn the_sessions_that_answer_in_the_owners_place_are_read_as_the_python_host_read
     }
     assert_eq!(files.len(), 9);
 }
+
+#[test]
+fn gemini_key_reads_toml_sections_and_gemini_api_yaml_fallback() {
+    let with_gemini: Table = "[gemini]\napi_key = \"gem-main\"\n[gemini_tts]\napi_key = \"gem-tts\"\n"
+        .parse()
+        .unwrap();
+    assert_eq!(
+        OwnerFile::key_from(Some(&with_gemini), "gemini").as_deref(),
+        Some("gem-main")
+    );
+    let only_tts: Table = "[gemini_tts]\napi_key = \"gem-tts\"\n".parse().unwrap();
+    assert_eq!(
+        OwnerFile::key_from(Some(&only_tts), "gemini").as_deref(),
+        Some("gem-tts")
+    );
+
+    let dir = std::env::temp_dir().join(format!("clarp-gemini-yaml-{}", std::process::id()));
+    let cfg_dir = dir.join(".config/gemini-api");
+    std::fs::create_dir_all(&cfg_dir).unwrap();
+    let cfg_path = cfg_dir.join("config.yaml");
+
+    std::fs::write(
+        &cfg_path,
+        "# comment\nno_keyring: \"true\"\napi_key: \"AIza-quoted-key\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        gemini_api_config_key(&dir).as_deref(),
+        Some("AIza-quoted-key")
+    );
+
+    std::fs::write(&cfg_path, "api_key: 'AIza-single' # trailing\n").unwrap();
+    assert_eq!(gemini_api_config_key(&dir).as_deref(), Some("AIza-single"));
+
+    std::fs::write(&cfg_path, "api_key: AIza-plain # inline comment\n").unwrap();
+    assert_eq!(gemini_api_config_key(&dir).as_deref(), Some("AIza-plain"));
+
+    std::fs::write(&cfg_path, "nested:\n  api_key: ignored\napi_key: null\n").unwrap();
+    assert_eq!(gemini_api_config_key(&dir), None);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

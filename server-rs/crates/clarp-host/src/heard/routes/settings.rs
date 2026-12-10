@@ -19,6 +19,18 @@ fn cloud_models(ears: &Ears) -> Vec<Value> {
             }));
         }
     }
+    let gemini_available = ears.has_gemini();
+    for model in &heard::GEMINI_TRANSCRIBE_MODELS {
+        rows.push(json!({
+            "id": model.id, "name": model.name, "provider": "google",
+            "model": model.model, "weight": "cloud", "available": gemini_available,
+            "credential": "GEMINI_API_KEY", "turn_detection": "native",
+            "biasing": model.biasing,
+            "accepts_language_set": true,
+            "budget": { "unit": "terms", "capacity": model.capacity,
+                        "max_term_chars": model.max_term_chars },
+        }));
+    }
     rows
 }
 
@@ -71,13 +83,24 @@ pub(in crate::heard) async fn capabilities_value(app: &App) -> Result<Value, Api
     models.extend(cloud_models(ears).into_iter().filter(usable));
     let directory = app.fleet.directory();
     let catalog = install::catalog(&app.fleet, heard::inventory::catalog(&registered)).await?;
-    Ok(clarp_heard::build_capabilities_wire(
+    let mut caps = clarp_heard::build_capabilities_wire(
         &ears.own_id().unwrap_or_default(),
         &ears.default_engine(&directory),
         turn_taking(&directory),
         models,
         json!(catalog),
-    ))
+    );
+    let live_supported = ears.has_gemini();
+    let live_enabled = ears.live_streaming_enabled(&directory);
+    caps["live_streaming_supported"] = json!(live_supported);
+    caps["live_streaming_engine"] = if live_supported {
+        json!(GEMINI_TRANSCRIBE_LIVE)
+    } else {
+        Value::Null
+    };
+    caps["live_streaming_enabled"] = json!(live_enabled);
+    caps["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
+    Ok(caps)
 }
 
 /// How the end of a turn of speech is found, as the owner set it: on the phone (`native`),
@@ -118,10 +141,15 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
     let listed: Vec<Value> = PROVIDERS
         .iter()
         .map(|provider| {
+            let available = if provider.id == "google" {
+                ears.has("google") || ears.has_gemini()
+            } else {
+                ears.has(provider.id)
+            };
             json!({
                 "id": provider.id, "name": provider.name, "kind": "cloud",
                 "credential": provider.credential, "turn_detection": provider.turn_detection,
-                "available": ears.has(provider.id),
+                "available": available,
             })
         })
         .collect();
@@ -129,7 +157,9 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
     let call = call::policy(app, &directory);
     let (finds, usable) = finds_turns(ears, &engine);
     let call_engines = call.engines.join(",");
-    clarp_heard::build_providers_status_wire(
+    let live_supported = ears.has_gemini();
+    let live_enabled = ears.live_streaming_enabled(&directory);
+    let mut status = clarp_heard::build_providers_status_wire(
         &engine,
         &languages::selected(directory.setting(languages::LANGUAGE_KEY), &ears.language),
         languages::languages(directory.setting(languages::AGENT_LANGUAGES_KEY)),
@@ -145,7 +175,17 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
         usable,
         listed,
         models,
-    )
+    );
+    status["live_streaming"] = json!(live_enabled);
+    status["live_streaming_supported"] = json!(live_supported);
+    status["live_streaming_enabled"] = json!(live_enabled);
+    status["live_streaming_engine"] = if live_supported {
+        json!(GEMINI_TRANSCRIBE_LIVE)
+    } else {
+        Value::Null
+    };
+    status["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
+    status
 }
 
 /// `POST /transcription-providers`: the owner changes the settings of speech in from an
@@ -195,6 +235,11 @@ pub(in crate::heard) async fn set_providers_map(
     .map_err(|why| bad(&why))?;
     if let Some(value) = clarp_heard::validate_retain_audio(named("retain_audio")).map_err(bad)? {
         settings.push((clarp_heard::RETAIN_AUDIO_KEY.into(), value.to_string()));
+    }
+    if let Some(value) =
+        clarp_heard::validate_live_streaming(named("live_streaming")).map_err(bad)?
+    {
+        settings.push((LIVE_STREAMING_KEY.into(), value.to_string()));
     }
     if let Some(model) =
         clarp_heard::validate_long_form_model(named("long_form_model"), unknown)

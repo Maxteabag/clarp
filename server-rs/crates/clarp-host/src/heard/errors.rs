@@ -197,6 +197,9 @@ fn missing_credential_detail(raw: &str, lower: &str) -> String {
     } else if lower.contains("cartesia") {
         "Cartesia API key is not configured (set CARTESIA_API_KEY in ~/.config/clarp-host/env or [cartesia] api_key in config.toml)."
             .to_owned()
+    } else if lower.contains("gemini") {
+        "Gemini API key is not configured (set GEMINI_API_KEY in ~/.config/clarp-host/env, [gemini] api_key in config.toml, or ~/.config/gemini-api/config.yaml)."
+            .to_owned()
     } else if lower.contains("google") {
         "Google Chirp STT credentials are not configured (set GOOGLE_APPLICATION_CREDENTIALS and [google_stt] project in ~/.config/clarp-host/config.toml)."
             .to_owned()

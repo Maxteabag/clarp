@@ -434,9 +434,16 @@ async fn chat_attempt(
         .settings()
         .allows("transcript")
         .then(std::time::Instant::now);
+    let gemini_vocab;
+    let effective_listen_for = if clarp_heard::is_gemini_transcribe_model(model) {
+        gemini_vocab = Ears::gemini_custom_vocabulary(&app.fleet.directory(), listen_for).join(", ");
+        gemini_vocab.as_str()
+    } else {
+        listen_for
+    };
     let mut observed = Observation::default();
     let result = ears
-        .try_hearing(model, language, listen_for, clip, &mut observed, more)
+        .try_hearing(model, language, effective_listen_for, clip, &mut observed, more)
         .await;
     app.capture.transcription(
         app.clock.now_ms(),
@@ -463,7 +470,13 @@ async fn hear_language_set(
     clip: (&axum::body::Bytes, &str),
 ) -> Result<(Heard, Option<Value>), Told> {
     let codes: Vec<&str> = language.split(',').collect();
-    let selected = language_set::selected(plan.selected, |provider| ears.has(provider));
+    let selected = language_set::selected(plan.selected, |provider| {
+        if clarp_heard::is_gemini_transcribe_model(plan.selected) {
+            ears.has_gemini()
+        } else {
+            ears.has(provider)
+        }
+    });
     let own = match plan.own {
         None => language_set::Own::Off,
         Some(id) if id.ends_with(':') => language_set::Own::Unavailable,
@@ -548,6 +561,10 @@ use settings::spoken_to;
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/transcribe", post(transcribe))
+        .route(
+            "/transcribe/live",
+            axum::routing::get(super::live::transcribe_live),
+        )
         .route(
             "/transcription/discover",
             axum::routing::get(super::discover::discover_route),

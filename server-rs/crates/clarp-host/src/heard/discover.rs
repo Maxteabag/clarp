@@ -164,6 +164,22 @@ fn probe_owner_config(ctx: &ProbeContext, spec: &SttServiceSpec, out: &mut Vec<P
         }
         return;
     }
+    if spec.id == "google-gemini-transcribe" {
+        if owner::text_at(table, &["gemini", "api_key"]).is_some() {
+            out.push(ProbeSignal::present(
+                spec.id,
+                SignalKind::CloudApiKeyPresent,
+                "owner_config:[gemini].api_key",
+            ));
+        } else if owner::text_at(table, &["gemini_tts", "api_key"]).is_some() {
+            out.push(ProbeSignal::present(
+                spec.id,
+                SignalKind::CloudApiKeyPresent,
+                "owner_config:[gemini_tts].api_key",
+            ));
+        }
+        return;
+    }
     let (Some(section), Some(key)) = (spec.owner_config_section, spec.owner_config_key) else {
         return;
     };
@@ -267,6 +283,23 @@ fn probe_model_paths(ctx: &ProbeContext, spec: &SttServiceSpec, out: &mut Vec<Pr
 
 fn probe_config_paths(ctx: &ProbeContext, spec: &SttServiceSpec, out: &mut Vec<ProbeSignal>) {
     for &raw_path in spec.config_paths {
+        if spec.id == "google-gemini-transcribe"
+            && raw_path == "~/.config/gemini-api/config.yaml"
+        {
+            if ctx
+                .home_dir
+                .as_deref()
+                .and_then(owner::gemini_api_config_key)
+                .is_some()
+            {
+                out.push(ProbeSignal::present(
+                    spec.id,
+                    SignalKind::CloudApiKeyPresent,
+                    format!("config:{raw_path}"),
+                ));
+            }
+            continue;
+        }
         let Some(path) = ctx.expand_home(raw_path) else {
             continue;
         };

@@ -17,6 +17,7 @@ pub mod chirp;
 pub mod deepgram_voice;
 pub mod eleven_voice;
 pub mod gemini;
+pub mod gemini_transcribe;
 pub mod google_voice;
 pub mod list_line;
 pub mod listen;

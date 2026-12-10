@@ -13,6 +13,8 @@ pub const LONG_FORM_MODEL_KEY: &str = "transcription.long_form_model";
 pub const LONG_FORM_THRESHOLD_KEY: &str = "transcription.long_form_threshold_sec";
 /// Fleet settings key for retaining diagnostic transcription audio clips.
 pub const RETAIN_AUDIO_KEY: &str = "transcription.retain_audio";
+/// Fleet settings key for enabling Gemini Live streaming transcription.
+pub const LIVE_STREAMING_KEY: &str = "transcription.live_streaming";
 
 /// Default long-form threshold when unset or invalid (30 seconds).
 pub const DEFAULT_LONG_FORM_THRESHOLD_SEC: i64 = 30;
@@ -22,6 +24,8 @@ pub const LONG_FORM_MIN_SEC: i64 = 1;
 pub const LONG_FORM_MAX_SEC: i64 = 3600;
 /// WebSocket path advertised for streaming STT.
 pub const STREAM_PATH: &str = "/stt/stream";
+/// WebSocket path advertised for Gemini Live streaming transcription.
+pub const LIVE_STREAMING_PATH: &str = "/transcribe/live";
 
 /// Resolves the Host's default transcription engine from stored settings or startup fallback.
 pub fn resolve_default_engine(setting: Option<&str>, startup_fallback: &str) -> String {
@@ -125,6 +129,27 @@ pub fn validate_retain_audio(value: Option<&Value>) -> Result<Option<bool>, &'st
         Some(Value::Bool(flag)) => Ok(Some(*flag)),
         Some(_) => Err("retain_audio must be boolean"),
     }
+}
+
+/// Validates an optional `live_streaming` boolean field.
+pub fn validate_live_streaming(value: Option<&Value>) -> Result<Option<bool>, &'static str> {
+    match value {
+        None => Ok(None),
+        Some(Value::Bool(flag)) => Ok(Some(*flag)),
+        Some(_) => Err("live_streaming must be boolean"),
+    }
+}
+
+/// Resolves whether live streaming transcription is enabled.
+/// Defaults to `true` when `supported` is `true` and the setting is unset.
+pub fn resolve_live_streaming(setting: Option<&str>, supported: bool) -> bool {
+    if !supported {
+        return false;
+    }
+    !matches!(
+        setting.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("false" | "0" | "no" | "off")
+    )
 }
 
 /// Validates an optional `long_form_model` string field.
