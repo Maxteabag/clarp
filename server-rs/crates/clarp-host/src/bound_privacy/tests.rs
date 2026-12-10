@@ -442,12 +442,19 @@ fn declared_reads() -> Vec<(String, String)> {
     let mut found = Vec::new();
     while let Some(path) = files.pop() {
         if path.is_dir() {
+            if path.file_name().and_then(|n| n.to_str()) == Some("tests") {
+                continue;
+            }
             for entry in std::fs::read_dir(&path).unwrap() {
                 files.push(entry.unwrap().path());
             }
             continue;
         }
         if path.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if file_name == "tests.rs" || file_name.ends_with("_tests.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
