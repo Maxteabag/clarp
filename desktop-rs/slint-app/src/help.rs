@@ -328,6 +328,8 @@ mod tests {
         assert!(has(&card, "O", "Open") && has(&card, "Esc", "Leave the cards"), "{:?}", items(&card));
         let classic = help("pane", false, false, &none);
         assert!(has(&classic, "F / Ctrl+L", "Open a link") && has(&classic, "Ctrl+T", "New tab"), "{:?}", items(&classic));
+        assert!(has(&classic, "Ctrl+. / Ctrl+C", "Stop the agent"), "{:?}", items(&classic));
+        assert!(!items(&classic).iter().any(|(k, l)| k.contains("Esc") && l.to_ascii_lowercase().contains("stop")), "{:?}", items(&classic));
         // Where an agent's jobs are, from the chat and the explorer.
         assert!(has(&chat, "Space j", "Jobs and helpers"), "{:?}", items(&chat));
         assert!(has(&classic, "Ctrl+Shift+P", "Jobs and helpers"), "{:?}", items(&classic));

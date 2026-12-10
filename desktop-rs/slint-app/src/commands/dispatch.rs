@@ -192,14 +192,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             app.focus_composer();
         }
         "escape" => {
-            let state = app.engine.borrow().roster().find(&selected).map(|a| a.latest_state.clone()).unwrap_or_default();
-            let context = context(app, window);
-            // One thing per press: in the composer Escape only leaves it; a
-            // working agent stops from the conversation (or Ctrl+.). Not in
-            // vim mode, where Escape is pressed out of habit (Space x stops).
-            if context != "composer" && !vim_on(app) && matches!(state.as_str(), "thinking" | "tool" | "compacting") {
-                app.stop_session(&selected);
-            } else if context == "search" {
+            // Escape never stops a running agent (explicit Ctrl+. / Ctrl+C /
+            // Space x / Stop button stop an agent). It only leaves search or
+            // returns focus to the conversation transcript.
+            if context(app, window) == "search" {
                 focus_sidebar(app, window);
             } else {
                 // From the list or the composer, the conversation keeps the

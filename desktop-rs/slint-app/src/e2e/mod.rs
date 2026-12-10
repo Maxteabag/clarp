@@ -806,11 +806,22 @@ fn composer_check(out: String) {
             headless::press(Key::Escape);
             true
         })),
+        ("escape-never-stops", Box::new(|_, _window, elapsed| {
+            if elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            check(
+                posts("/stop").is_empty() && report().transcript_focused,
+                "Escape in the conversation never stops a working agent",
+            );
+            headless::press_with(&[Key::Control], ".");
+            true
+        })),
         ("stopped", Box::new(|_, _window, _| {
             if posts("/stop").is_empty() {
                 return false;
             }
-            check(report().transcript_focused, "a second Escape, in the conversation, stops the working agent");
+            check(report().transcript_focused, "explicit Ctrl+. stops the working agent");
             // Back to the composer for the idle Escape below.
             headless::press("i");
             let now = chrono::Utc::now().timestamp_millis();

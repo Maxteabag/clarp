@@ -506,3 +506,19 @@ fn remove_then_readd_default_restores_clean_overrides() {
     assert!(restored.is_empty(), "re-adding a removed default should tidy overrides back to empty");
     assert_eq!(action_for("pane", "Ctrl+M", &restored, all()), Some("mute"));
 }
+
+#[test]
+fn escape_never_stops_an_agent_in_any_state() {
+    let none = Overrides::new();
+    for state in STATES {
+        assert_ne!(action_for(state, "Escape", &none, all()), Some("stop-agent"), "{state}: Escape must never map to stop-agent");
+        for binding in resolve(state, &none, Some(all())) {
+            if binding.action == "escape" || binding.keys.iter().any(|k| k == "Escape") {
+                assert!(!binding.label.to_ascii_lowercase().contains("stop"), "{state}: Escape binding must not be labeled Stop ({:?})", binding.label);
+            }
+        }
+    }
+    for state in ["pane", "composer", "sidebar"] {
+        assert_eq!(action_for(state, "Ctrl+.", &none, all()), Some("stop-agent"), "{state}: explicit Ctrl+. still stops an agent");
+    }
+}
