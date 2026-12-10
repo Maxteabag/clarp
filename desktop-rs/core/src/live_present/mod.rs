@@ -150,7 +150,16 @@ impl Presented {
         // The prompt carries the turn's id: whatever its time, the turn
         // goes after it.
         let from = rows.iter().position(|r| r.role == "user" && !self.turn_id.is_empty() && r.trace_id == self.turn_id).map_or(0, |i| i + 1);
-        rows.iter().skip(from).position(|r| self.pushes(r) && written(r).is_some_and(|ms| ms > started)).map_or(rows.len(), |i| from + i)
+        rows.iter()
+            .skip(from)
+            .position(|r| {
+                // A send from this client not yet returned by /log carries the
+                // local clock, not a Host time; it was sent after this turn
+                // began, so the turn stays above it until read into it.
+                (r.sent_here && !r.pending && !self.own_rows.contains(&r.id))
+                    || (self.pushes(r) && written(r).is_some_and(|ms| ms > started))
+            })
+            .map_or(rows.len(), |i| from + i)
     }
 
     /// Where each entry goes among the chat's rows, in entry order: at the
@@ -204,11 +213,13 @@ impl Presented {
         rows.iter().rposition(|r| read.contains(r.id.as_str())).map(|i| i + 1)
     }
 
-    /// A row that pushes the turn's place: not its own and sent. The turn's
-    /// own answer that no item stands for (a backend whose live items carry no
-    /// final message) pushes it too: the work goes above its answer.
+    /// A row that pushes the turn's place: not its own and filed by the Host.
+    /// The turn's own answer that no item stands for (a backend whose live
+    /// items carry no final message) pushes it too: the work goes above its
+    /// answer. Local unfiled sends (`pending` or `sent_here`) carry the client
+    /// clock and never push entries by timestamp comparison.
     fn pushes(&self, row: &Message) -> bool {
-        if row.pending || self.own_rows.contains(&row.id) {
+        if row.pending || row.sent_here || self.own_rows.contains(&row.id) {
             return false;
         }
         let traced = !self.turn_id.is_empty() && row.trace_id == self.turn_id;

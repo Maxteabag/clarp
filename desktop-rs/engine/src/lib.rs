@@ -356,6 +356,11 @@ impl CachedPresentation {
     }
 }
 
+pub(crate) struct PendingSend {
+    pub(crate) client_id: String,
+    pub(crate) body: Value,
+}
+
 pub struct Engine {
     base_url: String,
     token: String,
@@ -460,6 +465,11 @@ pub struct Engine {
     /// client id are still unanswered. Outlives the delivery timer: a late
     /// answer still belongs to the chat that sent it, never the selection.
     send_owners: HashMap<String, (String, u32)>,
+    /// Active POST /send per session (at most one in flight per session so
+    /// back-to-back sends reach the Host and confirm in FIFO send order).
+    send_in_flight: HashMap<String, String>,
+    /// Queued POST /send payloads waiting for a session's active POST to settle.
+    pending_sends: HashMap<String, VecDeque<PendingSend>>,
     delivery_counter: u64,
     sending: bool,
     /// In-flight `/message-tool-details` requests: tag → (session, message).
@@ -681,6 +691,8 @@ impl Engine {
             panes: workspace::Panes::new(workspace_store),
             deliveries: HashMap::new(),
             send_owners: HashMap::new(),
+            send_in_flight: HashMap::new(),
+            pending_sends: HashMap::new(),
             delivery_counter: 0,
             sending: false,
 

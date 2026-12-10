@@ -240,6 +240,7 @@ impl Engine {
                 self.send_while_working_send_answer(&session, object);
                 self.with_conversation(&session, |c| c.confirm_delivery(client_id));
                 self.request_delta(&session);
+                self.finish_send_in_flight(&session, client_id);
             }
         }
         // select: and other acknowledgements need no action.
@@ -348,8 +349,9 @@ impl Engine {
                 // agent'): the bubble says it, so Resend is not pressed blindly.
                 let reason = if status > 0 { message } else { "" };
                 self.with_conversation(&session, |c| c.mark_delivery_failed_because(client_id, reason));
+                self.finish_send_in_flight(&session, client_id);
             }
-            if self.deliveries.is_empty() {
+            if !self.has_active_sends() {
                 self.set_sending(false);
             }
         }

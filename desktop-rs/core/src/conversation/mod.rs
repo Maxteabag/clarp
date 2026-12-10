@@ -243,6 +243,20 @@ impl Conversation {
         self.messages[row] = message;
     }
 
+    fn move_row(&mut self, from: usize, to: usize) {
+        if from == to {
+            return;
+        }
+        self.version += 1;
+        if is_durable(&self.messages[from]) {
+            self.durable_version += 1;
+        }
+        self.ops.push(Op::Move { from, to });
+        let row = self.messages.remove(from);
+        self.messages.insert(to, row);
+        self.rebuild_index();
+    }
+
     fn reset(&mut self, rows: Vec<Message>) {
         self.version += 1;
         self.durable_version += 1;

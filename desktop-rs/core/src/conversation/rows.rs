@@ -55,6 +55,7 @@ impl Conversation {
                 if previous.revision > incoming.revision && incoming.revision != 0 {
                     continue;
                 }
+                let first_host_revision = previous.revision == 0 && incoming.revision > 0;
                 // This client's own send keeps its pending/failed flags: a sync
                 // updates the content, the /send answer confirms it.
                 let mut incoming = incoming;
@@ -70,6 +71,9 @@ impl Conversation {
                 }
                 let roles = changed_roles(previous, &incoming);
                 self.update(existing, incoming, roles);
+                if first_host_revision {
+                    self.reconcile_first_host_revision_order(existing);
+                }
                 continue;
             }
             let at = self.insertion_row(&incoming);
@@ -124,6 +128,32 @@ impl Conversation {
         self.messages.len()
     }
 
+    /// When a local optimistic row (`revision == 0`) first receives its Host
+    /// revision, reconcile it with any Host rows it drifted past while unfiled
+    /// (e.g., a later user message inserted above a pending send or returned by
+    /// a replacement before this row arrived). Already-filed Host rows keep
+    /// their place even when their revision later rises.
+    fn reconcile_first_host_revision_order(&mut self, existing: usize) {
+        let rev = self.messages[existing].revision;
+        if rev <= 0 {
+            return;
+        }
+        if let Some(target) = self.messages[..existing]
+            .iter()
+            .position(|c| c.revision > rev && !written_after(&self.messages[existing], c))
+        {
+            self.move_row(existing, target);
+            return;
+        }
+        if self.messages[existing].role == "user"
+            && let Some(offset) = self.messages[existing + 1..]
+                .iter()
+                .rposition(|c| c.role == "user" && c.revision > 0 && c.revision < rev && !written_after(c, &self.messages[existing]))
+        {
+            self.move_row(existing, existing + 1 + offset);
+        }
+    }
+
     /// A tail load of the same chat is the Host's order for its newest rows.
     /// Rows that drifted from it (a cached chat restored out of order) go
     /// back: the tail's rows take the Host's order in the places they hold,
@@ -147,9 +177,16 @@ impl Conversation {
             .collect();
         // Precompute timestamps once per row instead of re-parsing inside O(M*N) scans.
         let row_ms: Vec<Option<i64>> = self.messages.iter().map(|m| crate::time_format::epoch_ms(&m.timestamp)).collect();
+        // Local sends not yet returned by the Host (pending, or confirmed 2xx
+        // while steered into a running turn) carry the desktop's local clock,
+        // not a Host time: they stay in send order instead of being sorted by
+        // timestamp against Host rows. Authoritative tail rows are never
+        // transient even if their /send confirmation is still in flight.
         let transient = |i: usize| {
             let m = &self.messages[i];
-            m.pending || m.activity || m.kind == "live"
+            let local_unfiled = !in_tail.contains(m.id.as_str())
+                && (m.pending || (m.sent_here && !m.delivery_failed));
+            local_unfiled || m.activity || m.kind == "live"
         };
         let movable = |i: usize| !in_tail.contains(self.messages[i].id.as_str()) && !transient(i) && row_ms[i].is_some();
         let mut kept: Vec<usize> = Vec::with_capacity(ordered.len());

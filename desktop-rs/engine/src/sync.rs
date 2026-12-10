@@ -190,6 +190,12 @@ impl Engine {
         for session in std::mem::take(&mut self.log_in_flight) {
             self.with_conversation(&session, |c| c.set_loading(false));
         }
+        self.send_in_flight.clear();
+        for (session, queued) in std::mem::take(&mut self.pending_sends) {
+            for pending in queued {
+                self.with_conversation(&session, |c| c.mark_delivery_failed(&pending.client_id));
+            }
+        }
         for (client, (session, _)) in std::mem::take(&mut self.deliveries) {
             self.with_conversation(&session, |c| c.mark_delivery_failed(&client));
         }

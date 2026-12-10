@@ -8,7 +8,7 @@ use clarp_core::json::{self, Object};
 use serde_json::{Value, json};
 
 use crate::{
-    Change, DELIVERY_TIMEOUT, Engine, MAX_INACTIVE_CONVERSATIONS, Message,
+    Change, DELIVERY_TIMEOUT, Engine, MAX_INACTIVE_CONVERSATIONS, Message, PendingSend,
     TRANSCRIPT_SAVE_BUSY_RETRY, TRANSCRIPT_SAVE_COOLDOWN, viewport,
 };
 
@@ -154,6 +154,8 @@ impl Engine {
         protected.extend(self.cache_save_due.iter().cloned());
         protected.extend(self.deliveries.values().map(|(s, _)| s.clone()));
         protected.extend(self.send_owners.values().map(|(s, _)| s.clone()));
+        protected.extend(self.send_in_flight.keys().cloned());
+        protected.extend(self.pending_sends.keys().cloned());
         protected.extend(self.tool_detail_requests.values().map(|(s, _)| s.clone()));
         for (session, conversation) in &self.conversations {
             if conversation.rows().iter().any(|m| m.pending || m.delivery_failed) {
@@ -427,6 +429,8 @@ impl Engine {
     }
 
     /// POST /send for a row already shown, and wait for its answer.
+    /// Serialized per session so rapid back-to-back sends reach the Host and
+    /// confirm in exact FIFO send order.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, trace: &str, transcription: &str, hands_free: bool) {
         let trimmed = text;
@@ -447,6 +451,19 @@ impl Engine {
         }
         // Your own words stop the voice that was speaking.
         self.changes.push(Change::Silence);
+        if self.send_in_flight.contains_key(session) {
+            self.pending_sends
+                .entry(session.to_owned())
+                .or_default()
+                .push_back(PendingSend { client_id, body });
+            return;
+        }
+        self.dispatch_send(session, client_id, body);
+    }
+
+    fn dispatch_send(&mut self, session: &str, client_id: String, body: Value) {
+        self.set_sending(true);
+        self.send_in_flight.insert(session.to_owned(), client_id.clone());
         self.api.post_json(&format!("send:{client_id}"), "/send", body, None);
         self.send_owners.entry(client_id.clone()).or_insert_with(|| (session.to_owned(), 0)).1 += 1;
         self.delivery_counter += 1;
@@ -455,11 +472,32 @@ impl Engine {
         self.after(DELIVERY_TIMEOUT, Message::DeliveryDue { client_id, token });
     }
 
+    pub(crate) fn has_active_sends(&self) -> bool {
+        !self.deliveries.is_empty() || self.pending_sends.values().any(|q| !q.is_empty())
+    }
+
+    /// Marks `client_id` no longer occupying `session`'s active POST /send slot
+    /// and dispatches the next queued send for that session, if any.
+    pub(crate) fn finish_send_in_flight(&mut self, session: &str, client_id: &str) {
+        if self.send_in_flight.get(session).map(String::as_str) != Some(client_id) {
+            return;
+        }
+        self.send_in_flight.remove(session);
+        let next = self.pending_sends.get_mut(session).and_then(|q| q.pop_front());
+        if self.pending_sends.get(session).is_some_and(|q| q.is_empty()) {
+            self.pending_sends.remove(session);
+        }
+        if let Some(next) = next {
+            self.dispatch_send(session, next.client_id, next.body);
+        }
+    }
+
     pub(crate) fn delivery_timed_out(&mut self, client_id: &str, token: u64) {
         let Some((session, _)) = self.deliveries.get(client_id).filter(|(_, t)| *t == token).cloned() else { return };
         self.deliveries.remove(client_id);
         self.with_conversation(&session, |c| c.mark_delivery_failed(client_id));
-        if self.deliveries.is_empty() {
+        self.finish_send_in_flight(&session, client_id);
+        if !self.has_active_sends() {
             self.set_sending(false);
         }
     }
@@ -477,7 +515,7 @@ impl Engine {
 
     pub(crate) fn delivery_confirmed(&mut self, client_id: &str) {
         self.deliveries.remove(client_id);
-        if self.deliveries.is_empty() {
+        if !self.has_active_sends() {
             self.set_sending(false);
         }
     }

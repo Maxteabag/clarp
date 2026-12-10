@@ -522,3 +522,59 @@ fn a_send_the_hosts_stop_withdrew_shows_as_stopped_after_the_hint() {
     d.until("the row shows the Stop", |e| e.conversation("rachel").unwrap().rows().iter()
         .any(|r| r.id == id && r.send_state == "stopped"));
 }
+
+#[test]
+fn rapid_back_to_back_sends_serialize_fifo_per_session_and_survive_a_failure() {
+    let host = Host::start("fifo-send");
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
+
+    // Send two messages back-to-back without waiting for the first POST /send.
+    d.engine.send("First follow-up");
+    d.engine.send("Second follow-up");
+    assert!(d.engine.sending());
+    d.until("both confirmed", |e| {
+        !e.sending()
+            && e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "First follow-up" && !r.pending && !r.delivery_failed)
+            && e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "Second follow-up" && !r.pending && !r.delivery_failed)
+    });
+
+    let sends = host.requests("POST", "/send");
+    let sent_texts: Vec<&str> = sends
+        .iter()
+        .filter_map(|r| r["body"]["text"].as_str())
+        .collect();
+    assert_eq!(sent_texts, ["First follow-up", "Second follow-up"], "POST /send order must be FIFO");
+    let user_rows: Vec<String> = d
+        .engine
+        .conversation("rachel")
+        .unwrap()
+        .rows()
+        .iter()
+        .filter(|r| r.role == "user" && (r.text == "First follow-up" || r.text == "Second follow-up"))
+        .map(|r| r.text.clone())
+        .collect();
+    assert_eq!(user_rows, ["First follow-up", "Second follow-up"], "transcript user rows must stay in send order");
+
+    // If the first of two rapid sends fails with HTTP 500, the queued second
+    // send still dispatches and confirms cleanly, and sending() clears.
+    host.control("/__control/fail", json!({"path": "/send", "status": 500, "count": 1}));
+    d.engine.send("Will fail");
+    d.engine.send("Follows failure");
+    d.until("first failed and second confirmed", |e| {
+        !e.sending()
+            && e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "Will fail" && r.delivery_failed)
+            && e.conversation("rachel").unwrap().rows().iter().any(|r| r.text == "Follows failure" && !r.pending && !r.delivery_failed)
+    });
+    let after_rows: Vec<String> = d
+        .engine
+        .conversation("rachel")
+        .unwrap()
+        .rows()
+        .iter()
+        .filter(|r| r.role == "user" && (r.text == "Will fail" || r.text == "Follows failure"))
+        .map(|r| r.text.clone())
+        .collect();
+    assert_eq!(after_rows, ["Will fail", "Follows failure"]);
+}
