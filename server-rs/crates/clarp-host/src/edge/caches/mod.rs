@@ -225,7 +225,7 @@ pub(in crate::edge) fn cached_snapshot_response(
         .header(header::CACHE_CONTROL, crate::tagged::KEEP)
         .body(axum::body::Body::from(body))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-    if let Ok(value) = HeaderValue::from_str(&format!("W/\"{etag}\"")) {
+    if let Some(value) = crate::tagged::weak_etag_header(etag) {
         response.headers_mut().insert(header::ETAG, value);
     }
     response.extensions_mut().insert(exact_digest);

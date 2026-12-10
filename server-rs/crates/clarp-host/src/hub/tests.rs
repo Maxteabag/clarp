@@ -493,3 +493,63 @@ fn module_filter_combines_host_config_and_query_and_never_excludes_core() {
     assert!(!host_filter.allows(Some(Module::Intentions)));
     assert!(host_filter.allows(None));
 }
+
+#[test]
+fn published_and_shown_share_single_sse_frame_allocation_with_exact_wire_parity() {
+    let hub = Hub::new(1_700_000_000_000);
+    let (_, mut live) = hub.subscribe(None);
+    let mut watched = hub.watch();
+
+    // Publish an object event and verify zero-copy SharedStr + byte-for-byte SSE frame parity.
+    let id = hub.publish(
+        json!({"type": "agent-ring", "ring_id": "ring-42", "session": "alpha"}),
+        1_700_000_000_001,
+    );
+    let published = live.try_recv().unwrap();
+    assert_eq!(published.id, id);
+    assert!(published.is_ring);
+    assert_eq!(published.ring_id.as_deref(), Some("ring-42"));
+    assert!(
+        published.json.shares_allocation_with(&published.sse_frame),
+        "Published.json must be a zero-copy slice into Published.sse_frame"
+    );
+    let expected_frame = format_sse_frame(published.json.as_str(), &published.id_str);
+    assert_eq!(published.sse_frame, expected_frame);
+    let parsed: Value = serde_json::from_str(&published.json).unwrap();
+    assert_eq!(parsed["event_id"], id);
+    assert_eq!(parsed["ring_id"], "ring-42");
+
+    // Empty object edge case: must NOT emit leading comma before event_id.
+    let empty_id = hub.publish(json!({}), 1_700_000_000_002);
+    let empty_pub = live.try_recv().unwrap();
+    assert_eq!(empty_pub.json.as_str(), format!("{{\"event_id\":{empty_id}}}"));
+    assert!(empty_pub.json.shares_allocation_with(&empty_pub.sse_frame));
+
+    // Shown live delta shares single allocation between whole and whole_frame.
+    hub.show(
+        json!({
+            "type": "live",
+            "agent_id": "a1",
+            "session": "s1",
+            "ops": [{"op": "text", "delta": "hello"}]
+        }),
+        1_700_000_000_003,
+        None,
+    );
+    let shown = watched.try_recv().unwrap();
+    assert!(
+        shown.whole.shares_allocation_with(&shown.whole_frame),
+        "Shown.whole must be a zero-copy slice into Shown.whole_frame"
+    );
+    assert_eq!(
+        shown.whole_frame,
+        format_sse_frame(shown.whole.as_str(), "")
+    );
+
+    // Farewell is pre-framed once and shared across subscribers.
+    hub.close_streams_with(&json!({"type": "host-updating"}));
+    let f1 = hub.farewell_frame().unwrap();
+    let f2 = hub.farewell_frame().unwrap();
+    assert_eq!(f1, Bytes::from_static(b"data: {\"type\":\"host-updating\"}\n\n"));
+    assert_eq!(f1.as_ptr(), f2.as_ptr(), "farewell Bytes must be shared without copying");
+}

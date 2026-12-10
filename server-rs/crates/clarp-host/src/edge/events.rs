@@ -137,7 +137,7 @@ pub(super) async fn with_rows(
     let read = || {
         rows_of(
             app.clone(),
-            Arc::clone(&published.json),
+            published.json.clone(),
             Arc::clone(&published.id_str),
             options,
         )
@@ -150,7 +150,7 @@ pub(super) async fn with_rows(
 
 pub(super) async fn rows_of(
     app: App,
-    json: Arc<str>,
+    json: crate::hub::SharedStr,
     id_str: Arc<str>,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
@@ -174,10 +174,9 @@ pub(super) async fn rows_of(
         .as_str()
         .map(str::to_string);
     crate::carried::carry(&mut event, answer, options.coordination).then(|| {
-        let json = event.to_string();
-        let sse_frame = crate::hub::format_sse_frame(&json, &id_str);
+        let (json, sse_frame) = crate::hub::frame_value_with_id(&event, &id_str);
         crate::carried::Carried {
-            json: Arc::from(json),
+            json,
             sse_frame,
             session,
             visibility,
@@ -190,7 +189,7 @@ pub(super) fn numbered(published: &Published) -> axum::body::Bytes {
 }
 
 pub(super) fn unnumbered(event: &Value) -> axum::body::Bytes {
-    crate::hub::format_sse_frame(&event.to_string(), "")
+    crate::hub::format_sse_value_frame(event)
 }
 
 pub(super) const AGENT_ROSTER_FRAME: &[u8] = b"data: {\"type\":\"agent-roster\"}\n\n";
@@ -211,13 +210,9 @@ where
 }
 
 /// Whether an event is one this client is not to be told: a ring it may not be told of.
-/// Checked via pre-extracted metadata so non-ring events cost a single branch.
+/// Checked via pre-extracted metadata (`is_ring` + `ring_id`) with zero JSON re-parsing.
 pub(super) async fn not_for(app: &App, published: &Published, principal: &str) -> bool {
     if !published.is_ring {
-        return false;
-    }
-    let event: Value = serde_json::from_str(&published.json).unwrap_or(Value::Null);
-    if event["type"] != "agent-ring" {
         return false;
     }
     if principal.is_empty() {
@@ -227,7 +222,7 @@ pub(super) async fn not_for(app: &App, published: &Published, principal: &str) -
     // recovered them (issue 935): a ring that comes first waits for them, and the stream behind
     // it, so that it is neither shown to the wrong reader, lost, nor told out of order.
     app.start.calls_recovered().await;
-    let ring_id = event["ring_id"].as_str().unwrap_or("");
+    let ring_id = published.ring_id.as_deref().unwrap_or("");
     !app.calls.shows(app, ring_id, principal).await
 }
 
@@ -248,10 +243,7 @@ pub(super) async fn events(
             () = app.hub.event_numbers_ready() => false,
         };
     let frames = if stopped {
-        let farewell = app
-            .hub
-            .farewell()
-            .map(|said| Ok(crate::hub::format_sse_frame(&said, "")));
+        let farewell = app.hub.farewell_frame().map(Ok);
         Either::Left(stream::iter(farewell))
     } else {
         Either::Right(event_frames(app, principal, caller, headers, query))
@@ -495,17 +487,33 @@ pub(super) fn event_frames(
                             // send's receipt goes on as well.
                             if let Some(previews) = previews.as_mut() {
                                 let followed = watched.as_ref().map(|(wanted, _, _)| wanted);
-                                let fate = crate::chat_previews::fate_meta(
+                                let fate = crate::chat_previews::fate_meta_refs(
                                     published.preview.as_ref(),
-                                    |chat| previews.full(followed, chat),
+                                    |session, agent_id| {
+                                        previews.full_refs(followed, session, agent_id)
+                                    },
                                 );
                                 match fate {
-                                    crate::chat_previews::Fate::Send => {}
-                                    crate::chat_previews::Fate::SendAndPreview(chat) => {
-                                        previews.changed(chat, tokio::time::Instant::now());
+                                    crate::chat_previews::FateRef::Send => {}
+                                    crate::chat_previews::FateRef::SendAndPreview {
+                                        session,
+                                        agent_id,
+                                    } => {
+                                        previews.changed_refs(
+                                            session,
+                                            agent_id,
+                                            tokio::time::Instant::now(),
+                                        );
                                     }
-                                    crate::chat_previews::Fate::Preview(chat) => {
-                                        previews.changed(chat, tokio::time::Instant::now());
+                                    crate::chat_previews::FateRef::Preview {
+                                        session,
+                                        agent_id,
+                                    } => {
+                                        previews.changed_refs(
+                                            session,
+                                            agent_id,
+                                            tokio::time::Instant::now(),
+                                        );
                                         continue;
                                     }
                                 }
@@ -543,13 +551,17 @@ pub(super) fn event_frames(
                                 // A chat it previews is sent its turn ops alone; its status
                                 // goes into its preview.
                                 Some(previews) => {
-                                    let chat = crate::chat_previews::Chat {
-                                        session: shown.session.clone(),
-                                        agent_id: shown.agent_id.clone(),
-                                    };
-                                    let whole = previews.full(wanted, &chat);
+                                    let whole = previews.full_refs(
+                                        wanted,
+                                        &shown.session,
+                                        &shown.agent_id,
+                                    );
                                     if !whole {
-                                        previews.changed(chat, tokio::time::Instant::now());
+                                        previews.changed_refs(
+                                            &shown.session,
+                                            &shown.agent_id,
+                                            tokio::time::Instant::now(),
+                                        );
                                     }
                                     shown.for_previews_frame(whole)
                                 }
@@ -596,7 +608,7 @@ pub(super) fn event_frames(
                         // feature `agent_availability`), and then the stream ends.
                         Ok(Heard::Closing) => {
                             closing = None;
-                            crate::hub::format_sse_frame(&app.hub.farewell()?, "")
+                            app.hub.farewell_frame()?
                         }
                         // From here on it follows what it was told, and says so.
                         Ok(Heard::Changed(true)) => {
@@ -670,10 +682,10 @@ pub(super) fn replayed(
 ) -> bool {
     previews.is_none_or(|previews| {
         !matches!(
-            crate::chat_previews::fate_meta(published.preview.as_ref(), |chat| {
-                previews.full(followed, chat)
+            crate::chat_previews::fate_meta_refs(published.preview.as_ref(), |session, agent_id| {
+                previews.full_refs(followed, session, agent_id)
             }),
-            crate::chat_previews::Fate::Preview(_)
+            crate::chat_previews::FateRef::Preview { .. }
         )
     })
 }

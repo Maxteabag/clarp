@@ -48,17 +48,87 @@ pub struct PreviewMeta {
     pub agent_id: String,
 }
 
-/// An event as it was sent: its number, its JSON, and its pre-framed SSE wire bytes, written
-/// once for every connected subscriber.
+/// Zero-copy UTF-8 string view backed by a shared [`Bytes`] allocation.
+///
+/// Slicing `json` directly out of a pre-framed SSE `Bytes` buffer lets a published or live
+/// event keep both its JSON payload and its wire SSE frame in a single heap allocation.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SharedStr(Bytes);
+
+impl SharedStr {
+    pub fn from_utf8_bytes(bytes: Bytes) -> Self {
+        debug_assert!(std::str::from_utf8(&bytes).is_ok());
+        Self(bytes)
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap_or("")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shares_allocation_with(&self, frame: &Bytes) -> bool {
+        if self.0.is_empty() {
+            return true;
+        }
+        let start = frame.as_ptr() as usize;
+        let end = start + frame.len();
+        let slice_start = self.0.as_ptr() as usize;
+        let slice_end = slice_start + self.0.len();
+        slice_start >= start && slice_end <= end
+    }
+}
+
+impl std::ops::Deref for SharedStr {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for SharedStr {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl std::fmt::Display for SharedStr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::fmt::Debug for SharedStr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl From<&str> for SharedStr {
+    fn from(value: &str) -> Self {
+        Self(Bytes::copy_from_slice(value.as_bytes()))
+    }
+}
+
+impl From<String> for SharedStr {
+    fn from(value: String) -> Self {
+        Self(Bytes::from(value.into_bytes()))
+    }
+}
+
+/// An event as it was sent: its number, its JSON (zero-copy slice of `sse_frame`), and its
+/// pre-framed SSE wire bytes, written once for every connected subscriber.
 #[derive(Debug)]
 pub struct Published {
     pub id: u64,
     pub id_str: Arc<str>,
     pub at_ms: i64,
-    pub json: Arc<str>,
+    pub json: SharedStr,
     pub sse_frame: Bytes,
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
+    /// Pre-extracted `ring_id` when `is_ring` is true, avoiding per-subscriber JSON re-parsing.
+    pub ring_id: Option<Arc<str>>,
     pub has_rows_from: bool,
     /// Optional product module owning this event, or `None` for core events that always stream.
     pub module: Option<Module>,
@@ -186,9 +256,20 @@ pub(crate) fn format_sse_frame(data: &str, id: &str) -> Bytes {
     Bytes::from(buf)
 }
 
-fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool, Option<Module>) {
+fn extract_meta(
+    event: &Value,
+) -> (
+    Option<PreviewMeta>,
+    bool,
+    Option<Arc<str>>,
+    bool,
+    Option<Module>,
+) {
     let kind = event["type"].as_str().unwrap_or("");
     let is_ring = kind == "agent-ring";
+    let ring_id = is_ring
+        .then(|| event["ring_id"].as_str().map(Arc::from))
+        .flatten();
     let has_rows_from = event.get("rows_from").is_some();
     let module = event_module(event);
     let preview_kind = match kind {
@@ -203,23 +284,56 @@ fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool, Option<Modul
         session: event["session"].as_str().unwrap_or_default().to_owned(),
         agent_id: event["agent_id"].as_str().unwrap_or_default().to_owned(),
     });
-    (preview, is_ring, has_rows_from, module)
+    (preview, is_ring, ring_id, has_rows_from, module)
+}
+
+/// Serializes `value` once directly into a single-allocation SSE frame (`data: <json>\n[id: ...\n]\n`)
+/// and returns both a zero-copy [`SharedStr`] over the JSON payload and the framed [`Bytes`].
+pub(crate) fn frame_value_with_id(value: &Value, id_str: &str) -> (SharedStr, Bytes) {
+    let id_extra = if id_str.is_empty() {
+        0
+    } else {
+        4 + id_str.len() + 1
+    };
+    let mut buf = Vec::with_capacity(256 + id_extra);
+    buf.extend_from_slice(b"data: ");
+    if serde_json::to_writer(&mut buf, value).is_err() {
+        let frame = format_sse_frame("null", id_str);
+        return (SharedStr::from("null"), frame);
+    }
+    let json_end = buf.len();
+    if buf[6..json_end].iter().any(|&b| b == b'\n' || b == b'\r') {
+        let raw_json = Bytes::copy_from_slice(&buf[6..json_end]);
+        let shared = SharedStr::from_utf8_bytes(raw_json);
+        let frame = format_sse_frame(shared.as_str(), id_str);
+        return (shared, frame);
+    }
+    buf.push(b'\n');
+    if !id_str.is_empty() {
+        buf.extend_from_slice(b"id: ");
+        buf.extend_from_slice(id_str.as_bytes());
+        buf.push(b'\n');
+    }
+    buf.push(b'\n');
+    let frame = Bytes::from(buf);
+    let json = SharedStr::from_utf8_bytes(frame.slice(6..json_end));
+    (json, frame)
 }
 
 impl Published {
     pub fn from_value(id: u64, at_ms: i64, event: &Value) -> Self {
-        let (preview, is_ring, has_rows_from, module) = extract_meta(event);
+        let (preview, is_ring, ring_id, has_rows_from, module) = extract_meta(event);
         let id_str = format_id_str(id);
-        let json = event.to_string();
-        let sse_frame = format_sse_frame(&json, &id_str);
+        let (json, sse_frame) = frame_value_with_id(event, &id_str);
         Self {
             id,
             id_str,
             at_ms,
-            json: Arc::from(json),
+            json,
             sse_frame,
             preview,
             is_ring,
+            ring_id,
             has_rows_from,
             module,
         }
@@ -257,18 +371,8 @@ fn frame_json(frame: &Bytes) -> &str {
 }
 
 /// Serializes a JSON value directly into a single-allocation SSE frame (`data: <json>\n\n`).
-fn format_sse_value_frame(value: &Value) -> Bytes {
-    let mut buf = Vec::with_capacity(256);
-    buf.extend_from_slice(b"data: ");
-    if serde_json::to_writer(&mut buf, value).is_err() {
-        return Bytes::from_static(b"data: null\n\n");
-    }
-    if buf[6..].iter().any(|&b| b == b'\n' || b == b'\r') {
-        let json = std::str::from_utf8(&buf[6..]).unwrap_or("null");
-        return format_sse_frame(json, "");
-    }
-    buf.extend_from_slice(b"\n\n");
-    Bytes::from(buf)
+pub(crate) fn format_sse_value_frame(value: &Value) -> Bytes {
+    frame_value_with_id(value, "").1
 }
 
 /// What an agent's turn shows right now, as it is sent to those who asked to be shown
@@ -278,8 +382,9 @@ fn format_sse_value_frame(value: &Value) -> Bytes {
 pub struct Shown {
     pub session: String,
     pub agent_id: String,
-    /// The event whole, for a connection that follows this agent (and `explain.rs`).
-    pub whole: String,
+    /// The event whole (zero-copy slice of `whole_frame`), for a connection that follows this
+    /// agent (and `explain.rs`).
+    pub whole: SharedStr,
     /// The event whole, pre-framed for SSE, for a connection that follows this agent.
     pub whole_frame: Bytes,
     /// The same with only what a list of agents shows of it: the status line and the turn.
@@ -365,8 +470,8 @@ pub struct Hub {
     /// Host that follows at once rather than when this process is gone (issue 880).
     closing: watch::Sender<bool>,
     /// What every event stream is sent as its last frame when the Host stops (`host-updating`,
-    /// feature `agent_availability`).
-    farewell: Mutex<Option<Arc<str>>>,
+    /// feature `agent_availability`), pre-framed once for all subscribers.
+    farewell: Mutex<Option<Bytes>>,
     /// When this run of the Host started.
     started_ms: i64,
     /// The agents whose status or queue moved since availability was last looked at, and the
@@ -580,12 +685,12 @@ impl Hub {
     /// The Host is stopping, with what every event stream is sent before it ends.
     pub fn close_streams_with(&self, farewell: &Value) {
         *self.farewell.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(Arc::from(farewell.to_string()));
+            Some(format_sse_value_frame(farewell));
         self.close_streams();
     }
 
-    /// What an event stream is sent as its last frame, when the Host said one.
-    pub(crate) fn farewell(&self) -> Option<Arc<str>> {
+    /// What an event stream is sent as its last pre-framed SSE bytes, when the Host said one.
+    pub(crate) fn farewell_frame(&self) -> Option<Bytes> {
         self.farewell
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -712,16 +817,22 @@ impl Hub {
         {
             crate::roster_fields::add_to(&mut event, roster);
         }
-        let (preview, is_ring, has_rows_from, module) = extract_meta(&event);
+        let (preview, is_ring, ring_id, has_rows_from, module) = extract_meta(&event);
         let is_object = if let Some(fields) = event.as_object_mut() {
             fields.remove("event_id");
             true
         } else {
             false
         };
-        // Serialize the event body outside the hub lock; only the numeric `event_id` field is
-        // spliced in once the sequence number is allocated under the lock.
-        let mut json = event.to_string();
+        // Serialize the event body once outside the hub lock directly into a single SSE buffer
+        // (`data: <json>`). Under the lock we splice `"event_id":<id>}` in-place and append the
+        // SSE trailer (`\nid: <id>\n\n`), then share one `Bytes` buffer between `sse_frame` and
+        // `json` with zero extra allocations or memcpys.
+        let mut buf = Vec::with_capacity(288);
+        buf.extend_from_slice(b"data: ");
+        if serde_json::to_writer(&mut buf, &event).is_err() {
+            buf.extend_from_slice(b"null");
+        }
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         let id = recent.next_id;
         let pending = recent.reservation_pending;
@@ -729,24 +840,41 @@ impl Hub {
             reserved.cover(id);
         }
         recent.next_id += 1;
-        if is_object && json.ends_with('}') {
-            use std::fmt::Write as _;
-            json.pop();
-            if json.len() > 1 {
-                json.push(',');
+        if is_object && buf.last() == Some(&b'}') {
+            use std::io::Write as _;
+            buf.pop();
+            if buf.len() > 7 {
+                buf.push(b',');
             }
-            let _ = write!(json, "\"event_id\":{id}}}");
+            let _ = write!(buf, "\"event_id\":{id}}}");
         }
+        let json_end = buf.len();
         let id_str = format_id_str(id);
-        let sse_frame = format_sse_frame(&json, &id_str);
+        let (json, sse_frame) = if buf[6..json_end].iter().any(|&b| b == b'\n' || b == b'\r') {
+            let shared = SharedStr::from_utf8_bytes(Bytes::copy_from_slice(&buf[6..json_end]));
+            let frame = format_sse_frame(shared.as_str(), &id_str);
+            (shared, frame)
+        } else {
+            buf.push(b'\n');
+            if !id_str.is_empty() {
+                buf.extend_from_slice(b"id: ");
+                buf.extend_from_slice(id_str.as_bytes());
+                buf.push(b'\n');
+            }
+            buf.push(b'\n');
+            let frame = Bytes::from(buf);
+            let shared = SharedStr::from_utf8_bytes(frame.slice(6..json_end));
+            (shared, frame)
+        };
         let published = Arc::new(Published {
             id,
             id_str,
             at_ms: now_ms,
-            json: Arc::from(json),
+            json,
             sse_frame,
             preview,
             is_ring,
+            ring_id,
             has_rows_from,
             module,
         });
@@ -807,8 +935,7 @@ impl Hub {
             return;
         }
         event["server_now_ms"] = json!(now_ms);
-        let whole = event.to_string();
-        let whole_frame = format_sse_frame(&whole, "");
+        let (whole, whole_frame) = frame_value_with_id(&event, "");
         let (total_ops, status_or_turn_count, turn_count) =
             event["ops"]
                 .as_array()

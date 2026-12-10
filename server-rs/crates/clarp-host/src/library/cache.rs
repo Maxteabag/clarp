@@ -490,7 +490,7 @@ pub(crate) fn cached_library_response(
         .body(axum::body::Body::from(body))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
     if let Some(tag) = etag
-        && let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\""))
+        && let Some(value) = crate::tagged::weak_etag_header(tag)
     {
         response.headers_mut().insert(header::ETAG, value);
     }

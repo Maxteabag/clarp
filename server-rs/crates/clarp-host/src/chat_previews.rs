@@ -66,17 +66,6 @@ pub struct Chat {
     pub agent_id: String,
 }
 
-impl Chat {
-    /// The name a stream keeps it under: its id, which a rename does not change.
-    fn key(&self) -> &str {
-        if self.agent_id.is_empty() {
-            &self.session
-        } else {
-            &self.agent_id
-        }
-    }
-}
-
 /// The fields of an event a stream judges it by.
 #[derive(Deserialize)]
 struct About {
@@ -98,26 +87,61 @@ const FOLDED: [&str; 3] = [
     "\"agent-state\"",
 ];
 
-/// Fast path using pre-extracted event metadata on [`crate::hub::Published`], avoiding
-/// per-client JSON re-parsing on SSE fan-out.
-pub fn fate_meta(meta: Option<&crate::hub::PreviewMeta>, full: impl Fn(&Chat) -> bool) -> Fate {
+/// Zero-allocation fate classification for hot SSE preview fan-out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FateRef<'a> {
+    Send,
+    SendAndPreview { session: &'a str, agent_id: &'a str },
+    Preview { session: &'a str, agent_id: &'a str },
+}
+
+/// Zero-allocation fast path using pre-extracted event metadata on [`crate::hub::Published`].
+/// Avoids cloning `session`/`agent_id` strings on every SSE fan-out event per subscriber.
+pub fn fate_meta_refs<'a>(
+    meta: Option<&'a crate::hub::PreviewMeta>,
+    full: impl Fn(&str, &str) -> bool,
+) -> FateRef<'a> {
     let Some(meta) = meta else {
-        return Fate::Send;
+        return FateRef::Send;
     };
     if meta.session.is_empty() && meta.agent_id.is_empty() {
-        return Fate::Send;
+        return FateRef::Send;
     }
-    let chat = Chat {
-        session: meta.session.clone(),
-        agent_id: meta.agent_id.clone(),
-    };
-    if full(&chat) {
-        return Fate::Send;
+    if full(&meta.session, &meta.agent_id) {
+        return FateRef::Send;
     }
     if meta.kind == crate::hub::PreviewKind::AgentState && meta.has_client_msg_id {
-        return Fate::SendAndPreview(chat);
+        return FateRef::SendAndPreview {
+            session: &meta.session,
+            agent_id: &meta.agent_id,
+        };
     }
-    Fate::Preview(chat)
+    FateRef::Preview {
+        session: &meta.session,
+        agent_id: &meta.agent_id,
+    }
+}
+
+/// Fast path using pre-extracted event metadata on [`crate::hub::Published`], avoiding
+/// per-client JSON re-parsing on SSE fan-out.
+#[cfg(test)]
+pub fn fate_meta(meta: Option<&crate::hub::PreviewMeta>, full: impl Fn(&Chat) -> bool) -> Fate {
+    match fate_meta_refs(meta, |session, agent_id| {
+        full(&Chat {
+            session: session.to_owned(),
+            agent_id: agent_id.to_owned(),
+        })
+    }) {
+        FateRef::Send => Fate::Send,
+        FateRef::SendAndPreview { session, agent_id } => Fate::SendAndPreview(Chat {
+            session: session.to_owned(),
+            agent_id: agent_id.to_owned(),
+        }),
+        FateRef::Preview { session, agent_id } => Fate::Preview(Chat {
+            session: session.to_owned(),
+            agent_id: agent_id.to_owned(),
+        }),
+    }
 }
 
 /// What becomes of a numbered event on a stream that shows previews, by whose it is: `full`
@@ -186,13 +210,29 @@ impl Previews {
     }
 
     /// Whether a chat is shown whole: followed (`live`) and on screen.
+    #[cfg(test)]
     pub fn full(&self, live: Option<&HashSet<String>>, chat: &Chat) -> bool {
-        shown_whole(live, &self.visible, chat)
+        self.full_refs(live, &chat.session, &chat.agent_id)
     }
 
-    /// The chat changed: its preview is due a moment from now, or [`EVERY`] after its last one.
-    pub fn changed(&mut self, chat: Chat, now: Instant) {
-        let key_str = chat.key();
+    /// Allocation-free check for whether `(session, agent_id)` is shown whole.
+    pub fn full_refs(
+        &self,
+        live: Option<&HashSet<String>>,
+        session: &str,
+        agent_id: &str,
+    ) -> bool {
+        shown_whole_refs(live, &self.visible, session, agent_id)
+    }
+
+    /// Allocation-free fast path for [`Self::changed`]: returns immediately when the chat is
+    /// already pending without cloning `session` or `agent_id`.
+    pub fn changed_refs(&mut self, session: &str, agent_id: &str, now: Instant) {
+        let key_str = if agent_id.is_empty() {
+            session
+        } else {
+            agent_id
+        };
         if self.pending.contains_key(key_str) {
             return;
         }
@@ -207,7 +247,22 @@ impl Previews {
         } else {
             self.earliest_due = Some(self.earliest_due.map_or(due, |prev| prev.min(due)));
         }
-        self.pending.insert(key, (chat, due));
+        self.pending.insert(
+            key,
+            (
+                Chat {
+                    session: session.to_owned(),
+                    agent_id: agent_id.to_owned(),
+                },
+                due,
+            ),
+        );
+    }
+
+    /// The chat changed: its preview is due a moment from now, or [`EVERY`] after its last one.
+    #[cfg(test)]
+    pub fn changed(&mut self, chat: Chat, now: Instant) {
+        self.changed_refs(&chat.session, &chat.agent_id, now);
     }
 
     /// When the next preview is due.
@@ -337,8 +392,16 @@ impl Previews {
 
 /// Whether a chat is shown whole: followed and on screen.
 fn shown_whole(live: Option<&HashSet<String>>, visible: &HashSet<String>, chat: &Chat) -> bool {
-    live.is_some_and(|live| named(live, &chat.session, &chat.agent_id))
-        && named(visible, &chat.session, &chat.agent_id)
+    shown_whole_refs(live, visible, &chat.session, &chat.agent_id)
+}
+
+fn shown_whole_refs(
+    live: Option<&HashSet<String>>,
+    visible: &HashSet<String>,
+    session: &str,
+    agent_id: &str,
+) -> bool {
+    live.is_some_and(|live| named(live, session, agent_id)) && named(visible, session, agent_id)
 }
 
 #[cfg(test)]
@@ -525,5 +588,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(after["fields"], fields("tool", 1, "hi"));
+    }
+
+    #[test]
+    fn fate_meta_refs_matches_fate_meta_and_avoids_duplicate_pending_work() {
+        let meta = crate::hub::PreviewMeta {
+            kind: crate::hub::PreviewKind::AgentState,
+            has_client_msg_id: true,
+            session: "rachel".into(),
+            agent_id: "id-rachel".into(),
+        };
+        assert_eq!(
+            fate_meta_refs(Some(&meta), |s, _| s == "open"),
+            FateRef::SendAndPreview {
+                session: "rachel",
+                agent_id: "id-rachel",
+            }
+        );
+        assert_eq!(
+            fate_meta_refs(Some(&meta), |s, _| s == "rachel"),
+            FateRef::Send
+        );
+        let mut previews = Previews::new(HashSet::new());
+        let start = Instant::now();
+        previews.changed_refs("rachel", "id-rachel", start);
+        previews.changed_refs("rachel", "id-rachel", start + Duration::from_millis(50));
+        assert_eq!(previews.next_due(), Some(start + SETTLE));
+        assert_eq!(previews.pending.len(), 1);
     }
 }

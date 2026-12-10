@@ -51,7 +51,7 @@ pub fn dispatched(
         "session": record.session,
         "kind": "thinking",
         "client_msg_id": live.client_id,
-        "trace_id": live.trace_id.clone().unwrap_or_default(),
+        "trace_id": live.trace_id.as_deref().unwrap_or(""),
         "queue_started": live.from_queue,
         "queue_remaining": waiting,
         "audience": coordination::USER,

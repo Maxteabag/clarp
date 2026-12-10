@@ -49,7 +49,7 @@ impl Default for Options {
 /// under (with `rows_coordination=auto`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Carried {
-    pub json: Arc<str>,
+    pub json: crate::hub::SharedStr,
     pub sse_frame: axum::body::Bytes,
     /// The chat the event is of.
     pub session: String,
@@ -233,7 +233,7 @@ mod tests {
 
     fn carried(json: &str) -> Option<Carried> {
         Some(Carried {
-            json: Arc::from(json),
+            json: crate::hub::SharedStr::from(json),
             sse_frame: crate::hub::format_sse_frame(json, ""),
             session: "s".into(),
             visibility: Some("show".into()),

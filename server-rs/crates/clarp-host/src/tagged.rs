@@ -113,7 +113,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
     if let Some(exact) = exact_digest {
         parts.extensions.insert(exact);
     }
-    if let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\"")) {
+    if let Some(value) = weak_etag_header(&tag) {
         parts.headers.insert(header::ETAG, value);
         parts
             .headers
@@ -262,11 +262,27 @@ pub(crate) fn matches(held: &str, tag: &str) -> bool {
     })
 }
 
+/// Formats a weak ETag header (`W/"<tag>"`) using a stack buffer when the tag fits (all 32-hex
+/// Host digests fit comfortably), avoiding an intermediate `String` allocation on hot cache hits.
+pub(crate) fn weak_etag_header(tag: &str) -> Option<HeaderValue> {
+    let bytes = tag.as_bytes();
+    if bytes.len() <= 92 {
+        let mut buf = [0u8; 96];
+        buf[0] = b'W';
+        buf[1] = b'/';
+        buf[2] = b'"';
+        buf[3..3 + bytes.len()].copy_from_slice(bytes);
+        buf[3 + bytes.len()] = b'"';
+        return HeaderValue::from_bytes(&buf[..4 + bytes.len()]).ok();
+    }
+    HeaderValue::from_str(&format!("W/\"{tag}\"")).ok()
+}
+
 /// A 304: the tag, the headers that say how the answer may be kept, and no body.
 pub(crate) fn not_modified(tag: &str) -> Response {
     let mut response = StatusCode::NOT_MODIFIED.into_response();
     let kept = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\"")) {
+    if let Some(value) = weak_etag_header(tag) {
         kept.insert(header::ETAG, value);
     }
     kept.insert(header::CACHE_CONTROL, HeaderValue::from_static(KEEP));
