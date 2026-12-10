@@ -1,15 +1,16 @@
-//! The skills kept installed for the tools, held to the Python Host's own functions
-//! (`server-rs/tools/managed-skills-vectors.py`, run in stand-in homes and release trees).
+//! Managed skills domain verified against reference parity vectors.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::collections::HashMap;
 
-use clarp_kernel::managed_skills::{
-    self as skills, Act, At, Facts, Link, Malformed, Refusal, Root,
-};
+use clarp_skills::{self as skills, Act, At, Facts, Link, Malformed, Refusal, Root};
 use serde_json::{Value, json};
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!("fixtures/managed-skills-vectors.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../../clarp-kernel/tests/fixtures/managed-skills-vectors.json"
+    ))
+    .unwrap()
 }
 
 fn root(name: &str) -> Root {
@@ -43,8 +44,6 @@ fn texts(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A lookup of programs that answers what the reference's `shutil.which` answered, and fails
-/// the test when asked for a program the reference never looked up.
 fn which(found: &Value) -> impl FnMut(&str) -> bool + '_ {
     move |name: &str| {
         found
@@ -83,34 +82,31 @@ fn a_link_in_a_tools_folder_reads_as_the_reference_reads_it() {
 
 #[test]
 fn a_link_into_another_hosts_releases_is_outdated_where_that_tree_is_named() {
-    // The Rust Host's difference (the lead's ruling of 20 Nov 2026): the Python Host's
-    // releases are Clarp's own, so a link it left reads outdated, not foreign.
-    let python = "/R/python-share/releases";
+    let prior = "/R/prior-share/releases";
     let own = "/R/rust-share/releases";
     let source = "/R/rust-share/releases/r2/skills/s";
-    let left = At::Link("/R/python-share/releases/r0/skills/s");
+    let left = At::Link("/R/prior-share/releases/r0/skills/s");
     assert_eq!(
-        skills::link_state(left, source, &[own, python], "s"),
+        skills::link_state(left, source, &[own, prior], "s"),
         Link::Outdated
     );
     assert_eq!(
         skills::link_state(left, source, &[own], "s"),
         Link::Modified
     );
-    let other_name = At::Link("/R/python-share/releases/r0/skills/t");
+    let other_name = At::Link("/R/prior-share/releases/r0/skills/t");
     assert_eq!(
-        skills::link_state(other_name, source, &[own, python], "s"),
+        skills::link_state(other_name, source, &[own, prior], "s"),
         Link::Modified
     );
-    let deeper = At::Link("/R/python-share/releases/r0/skills/s/x");
+    let deeper = At::Link("/R/prior-share/releases/r0/skills/s/x");
     assert_eq!(
-        skills::link_state(deeper, source, &[own, python], "s"),
+        skills::link_state(deeper, source, &[own, prior], "s"),
         Link::Modified
     );
-    // A folder whose name begins with the releases folder's is not it.
-    let beside = At::Link("/R/python-share/releases-x/skills/s");
+    let beside = At::Link("/R/prior-share/releases-x/skills/s");
     assert_eq!(
-        skills::link_state(beside, source, &[own, python], "s"),
+        skills::link_state(beside, source, &[own, prior], "s"),
         Link::Modified
     );
 }
@@ -231,7 +227,6 @@ fn every_row_of_the_status_is_the_references_row() {
             };
             let row = skills::row(item, &facts);
             assert_eq!(row, *expected, "{item}");
-            // The fields keep the reference's order: the entry's own, then what was found.
             let keys: Vec<&String> = row.as_object().unwrap().keys().collect();
             let told: Vec<&String> = expected.as_object().unwrap().keys().collect();
             assert_eq!(keys, told);
@@ -294,7 +289,6 @@ fn a_change_does_in_each_folder_what_the_reference_does() {
                     case["result"][1],
                     "{case}"
                 );
-                // Each folder ends as the act on the folder it is (a shared one by its first).
                 for (name, after) in case["after"].as_object().unwrap() {
                     let here = &offered
                         .iter()
@@ -349,7 +343,6 @@ fn a_change_is_asked_as_the_reference_reads_its_body() {
         }
     }
     assert_eq!((taken, refused), (9, 16));
-    // How the two routes answer a refusal and a failure of the disk.
     assert_eq!(routes["failures"][0][1][0], 409);
     assert_eq!(routes["failures"][1][1][0], 500);
     assert_eq!(

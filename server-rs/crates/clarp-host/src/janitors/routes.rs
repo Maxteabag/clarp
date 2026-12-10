@@ -1,24 +1,68 @@
+//! HTTP router for `/janitors*`, `/janitor-policy`, `/janitor-triggers*`, and `/janitor-runs/*`,
+//! inverted behind [`JanitorsPort`] for zero-disk mock-port testing.
+
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::{Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use clarp_kernel::janitors::book::{Asked, Config, World};
+use clarp_kernel::janitors::book::Asked;
 use clarp_kernel::janitors::{self as rules, Refused, runs, schedule};
 use clarp_kernel::python;
+use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
-use super::{Around, OWN_TOOL, keep};
 use crate::agent::Unavailable;
 use crate::edge::App;
-use crate::fleet::{JanitorSeed, NotMade};
 
-/// One request of the janitors' own routes, asked inside the Host: for the agents' tool,
-/// which does what the Python tool does by asking what it asks. Answers the status and the
-/// body.
+/// Narrow SOLID port inverting the Janitors HTTP router from concrete Host fleet, books, and
+/// model catalogues so routes can be tested in-memory with zero disk I/O.
+pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
+    fn now_ms(&self) -> i64;
+    fn list_janitors(&self) -> BoxFuture<'_, Result<Vec<Value>, Unavailable>>;
+    fn get_janitor(
+        &self,
+        key: String,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
+    fn effective_model_chain(&self, key: String) -> BoxFuture<'_, Result<Option<Value>, Unavailable>>;
+    fn list_runs(
+        &self,
+        key: String,
+        limit: i64,
+    ) -> BoxFuture<'_, Result<Result<Vec<Value>, Refused>, Unavailable>>;
+    fn create_janitor(&self, asked: Asked) -> BoxFuture<'_, Response>;
+    fn change_janitor(
+        &self,
+        key: String,
+        action: String,
+        asked: Asked,
+    ) -> BoxFuture<'_, Response>;
+    fn remove_janitor(
+        &self,
+        key: String,
+        seen: Value,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
+    fn read_run_context(
+        &self,
+        run_id: String,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
+    fn report_run_activity(
+        &self,
+        run_id: String,
+        activity: String,
+        summary: String,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
+    fn get_policy(&self) -> BoxFuture<'_, Result<Value, Unavailable>>;
+    fn set_policy(
+        &self,
+        body: Asked,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
+}
+
+/// One request of the janitors' own routes, asked inside the Host: for the agents' tool.
 pub(crate) async fn asked(
     app: &App,
     method: Method,
@@ -39,86 +83,80 @@ pub(crate) async fn asked(
     (status, body)
 }
 
-/// A janitor as it goes out: with both sides of its scope named, also where what is kept
-/// names none (the janitors of the Host's own watch every agent).
+/// A janitor as it goes out: with both sides of its scope named.
 pub(super) fn as_sent(janitor: Value) -> Value {
     clarp_janitors::normalize_scope(janitor)
 }
 
-fn refusal(refused: &Refused) -> Response {
+pub(super) fn refusal(refused: &Refused) -> Response {
     let status = StatusCode::from_u16(refused.status).unwrap_or(StatusCode::BAD_REQUEST);
     (status, Json(refused.told())).into_response()
 }
 
-/// What the Python Host answers where it was given something it cannot read.
-fn bad(why: &str) -> Response {
+pub(super) fn bad(why: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "error": why }))).into_response()
 }
 
-fn no_route(what: &str) -> Response {
+pub(super) fn no_route(what: &str) -> Response {
     let why = json!({ "error": format!("Janitor {what} not found") });
     (StatusCode::NOT_FOUND, Json(why)).into_response()
 }
 
-fn unavailable(why: &Unavailable) -> Response {
+pub(super) fn unavailable(why: &Unavailable) -> Response {
     let why = json!({ "error": why.0 });
     (StatusCode::SERVICE_UNAVAILABLE, Json(why)).into_response()
 }
 
-/// A body as the Python Host reads one: nothing is an empty object, and what is no object
-/// is nothing.
 fn object(body: &Bytes) -> Option<Asked> {
     clarp_janitors::parse_json_object(body)
 }
 
-/// The revision an app says it saw, as the Python Host reads it (`janitor_http._revision`):
-/// a whole number above nothing, also written as a text.
 pub(super) fn revision(said: Option<&Value>) -> Result<Value, &'static str> {
     clarp_janitors::parse_revision_with(said, python::int)
 }
 
-/// Tells the apps to read the janitors again.
 pub(crate) fn changed(app: &App) {
     let told = json!({ "type": "agent-roster", "kind": "janitor-changed" });
     app.hub.publish(told, app.clock.now_ms());
 }
 
+pub(super) fn fields(asked: &Asked, keys: &[&str]) -> Asked {
+    clarp_janitors::pick_fields(asked, keys)
+}
+
+/// Whether a janitor can be given another tool now.
+pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
+    let directory = app.fleet.directory();
+    let Some(member) = directory.janitor(key) else {
+        return false;
+    };
+    let status = &member.agent.view().status;
+    clarp_janitors::can_change_tool(
+        status.backend_session.is_some(),
+        status.live.is_some(),
+        !status.waiting.is_empty(),
+    )
+}
+
 /// `GET /janitors`: the janitors of this Host, and what a Host offers.
-async fn list(State(app): State<App>) -> Response {
-    let listed = app.janitors.read(&app, |book, world, now_ms| {
-        let shown = book.listed(world).into_iter();
-        let shown = shown.filter_map(|id| book.shown(&id, world, now_ms).ok());
-        shown.map(as_sent).collect::<Vec<Value>>()
-    });
-    match listed.await {
-        Ok(mut janitors) => {
-            for janitor in &mut janitors {
-                crate::label_checker::show_cadence(&app, janitor).await;
-            }
-            Json(json!({
-                "janitors": janitors,
-                "templates": rules::templates(),
-                "triggers": rules::triggers(),
-                // A scheduled task runs here; turning any other job on is refused in words.
-                "runtime_available": true,
-                "providers": [],
-            }))
-            .into_response()
-        }
+async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
+    match port.list_janitors().await {
+        Ok(janitors) => Json(json!({
+            "janitors": janitors,
+            "templates": rules::templates(),
+            "triggers": rules::triggers(),
+            "runtime_available": true,
+            "providers": [],
+        }))
+        .into_response(),
         Err(why) => unavailable(&why),
     }
 }
 
 /// `GET /janitors/<session>`.
-async fn one(State(app): State<App>, Path(key): Path<String>) -> Response {
-    let shown = app
-        .janitors
-        .read(&app, |book, world, now_ms| book.shown(&key, world, now_ms));
-    match shown.await {
-        Ok(Ok(mut janitor)) => {
-            crate::label_checker::show_cadence(&app, &mut janitor).await;
-            Json(json!({ "janitor": as_sent(janitor) })).into_response()
-        }
+async fn one<P: JanitorsPort>(State(port): State<P>, Path(key): Path<String>) -> Response {
+    match port.get_janitor(key).await {
+        Ok(Ok(janitor)) => Json(json!({ "janitor": as_sent(janitor) })).into_response(),
         Ok(Err(refused)) => refusal(&refused),
         Err(why) => unavailable(&why),
     }
@@ -129,7 +167,6 @@ struct Runs {
     limit: Option<String>,
 }
 
-/// A count an address carries, as Python's `int()` reads it; `Err` in its words.
 fn count(said: Option<&str>, otherwise: i128) -> Result<i128, String> {
     match said {
         None => Ok(otherwise),
@@ -140,31 +177,20 @@ fn count(said: Option<&str>, otherwise: i128) -> Result<i128, String> {
     }
 }
 
-/// `GET /janitors/<session>/runs?limit=N`: what a janitor did, the newest run first.
-async fn more(
-    State(app): State<App>,
+/// `GET /janitors/<session>/runs?limit=N` or `/effective-model-chain`.
+async fn more<P: JanitorsPort>(
+    State(port): State<P>,
     Path((key, what)): Path<(String, String)>,
     Query(query): Query<Runs>,
 ) -> Response {
     if what == "effective-model-chain" {
-        return match app
-            .janitors
-            .read(&app, |book, world, _| {
-                let agent = world.agent(&key)?;
-                let config = book.configs.get(&agent.agent_id)?;
-                Some(book.model_policy.effective(&key, &agent, config))
-            })
-            .await
-        {
+        return match port.effective_model_chain(key).await {
             Ok(Some(chain)) => Json(chain).into_response(),
             Ok(None) => refusal(&Refused::new(404, "not_found", "Janitor unavailable")),
             Err(why) => unavailable(&why),
         };
     }
-    let shown = app
-        .janitors
-        .read(&app, |book, world, now_ms| book.shown(&key, world, now_ms));
-    match shown.await {
+    match port.get_janitor(key.clone()).await {
         Ok(Ok(_)) => {}
         Ok(Err(refused)) => return refusal(&refused),
         Err(why) => return unavailable(&why),
@@ -176,15 +202,8 @@ async fn more(
         Ok(limit) => clarp_janitors::clamp_runs_limit(limit, runs::RUNS_SHOWN),
         Err(why) => return bad(&why),
     };
-    let read = app
-        .janitors
-        .read(&app, |book, world, _| book.runs_of(&key, limit, world));
-    match read.await {
-        Ok(Ok(mut runs)) => {
-            // A run of the Goal keeper says what it did with each goal.
-            crate::keeper::with_receipts(&app, &mut runs).await;
-            Json(json!({ "runs": runs })).into_response()
-        }
+    match port.list_runs(key, limit).await {
+        Ok(Ok(runs)) => Json(json!({ "runs": runs })).into_response(),
         Ok(Err(refused)) => refusal(&refused),
         Err(why) => unavailable(&why),
     }
@@ -202,9 +221,8 @@ struct Preview {
     count: Option<String>,
 }
 
-/// `GET /janitor-triggers/preview?cron=&timezone=&count=`: when a schedule would run next,
-/// without keeping it.
-async fn preview(State(app): State<App>, Query(query): Query<Preview>) -> Response {
+/// `GET /janitor-triggers/preview?cron=&timezone=&count=`.
+async fn preview<P: JanitorsPort>(State(port): State<P>, Query(query): Query<Preview>) -> Response {
     let (expression, zone) = (
         query.cron.unwrap_or_default(),
         query.timezone.unwrap_or_default(),
@@ -213,236 +231,30 @@ async fn preview(State(app): State<App>, Query(query): Query<Preview>) -> Respon
         Ok(asked) => clarp_janitors::clamp_preview_count(asked, 3),
         Err(why) => return bad(&why),
     };
-    match schedule::preview(&expression, &zone, app.clock.now_ms(), asked) {
+    match schedule::preview(&expression, &zone, port.now_ms(), asked) {
         Ok(next_runs) => Json(json!({ "next_runs": next_runs, "timezone": zone })).into_response(),
         Err(why) => bad(&why),
     }
 }
 
-/// The fields of a request that are a janitor's own to say.
-fn fields(asked: &Asked, keys: &[&str]) -> Asked {
-    clarp_janitors::pick_fields(asked, keys)
-}
-
-/// `POST /janitors`: an agent is made a janitor, paused, with the job a request names.
-async fn make(State(app): State<App>, body: Bytes) -> Response {
+/// `POST /janitors`.
+async fn make<P: JanitorsPort>(State(port): State<P>, body: Bytes) -> Response {
     let Some(asked) = object(&body) else {
         return bad("Expected a JSON object");
     };
-    let key = match asked.get("session") {
-        Some(Value::String(session)) => python::strip(session).to_string(),
-        Some(Value::Null | Value::Bool(false)) | None => String::new(),
-        Some(other) => other.to_string(),
-    };
-    // A janitor that is made as a new agent: one request however often it is sent. A session
-    // is kept for it, its agent is made as a janitor, it is given its job like any other, and
-    // what is answered is kept as the answer to the request.
-    let mut request = None;
-    let key = if key.is_empty() {
-        let request_id = asked.get("request_id").cloned().unwrap_or(Value::Null);
-        let said = Value::Object(asked.clone());
-        let begun = app.janitors.begin(&app, &request_id, &said);
-        let begun = match begun.await {
-            Ok(Ok(begun)) => begun,
-            Ok(Err(refused)) => return refusal(&refused),
-            Err(why) => return unavailable(&why),
-        };
-        if begun.completed {
-            let answered = begun.response.unwrap_or(Value::Null);
-            return Json(json!({ "janitor": as_sent(answered) })).into_response();
-        }
-        if begun.agent_id.is_none() {
-            let who = &begun.identity;
-            let seed = JanitorSeed {
-                agent_id: None,
-                session: begun.session.clone(),
-                persona: who.persona.clone(),
-                backend: who.backend.clone(),
-                cwd: who.cwd.clone(),
-                model: who.model.clone(),
-                effort: who.effort.clone(),
-            };
-            let made = match app.fleet.make_janitor(seed).await {
-                Ok(Ok(made)) => made,
-                Ok(Err(not_made)) => {
-                    let why = match not_made {
-                        NotMade::Refused(why) => why,
-                        NotMade::Occupied { session, .. } => {
-                            format!("The session {session} belongs to another agent")
-                        }
-                        NotMade::Told(told) => told.message,
-                    };
-                    return refusal(&Refused::new(409, "creation_conflict", why));
-                }
-                Err(why) => return unavailable(&why),
-            };
-            let linked = app.janitors.update(&app, |book, _, _| {
-                book.creation_made(&begun.request_id, &made.agent_id);
-            });
-            if let Err(why) = linked.await {
-                return unavailable(&why);
-            }
-        }
-        request = Some(begun.request_id.clone());
-        begun.session
-    } else {
-        key
-    };
-    let job = fields(&asked, clarp_janitors::CREATE_FIELDS);
-    let made = app.janitors.change(&app, &key, |book, world, now_ms| {
-        book.create(&key, &job, world, now_ms)
-    });
-    let janitor = match made.await {
-        Ok(Ok(janitor)) => janitor,
-        Ok(Err(refused)) => return refusal(&refused),
-        Err(why) => return unavailable(&why),
-    };
-    let janitor = match request {
-        None => janitor,
-        Some(request_id) => {
-            let finished = app.janitors.update(&app, |book, world, now_ms| {
-                book.complete_creation(&request_id, &key, world, now_ms)
-            });
-            match finished.await {
-                Ok((Ok(janitor), _)) => janitor,
-                Ok((Err(refused), _)) => return refusal(&refused),
-                Err(why) => return unavailable(&why),
-            }
-        }
-    };
-    changed(&app);
-    Json(json!({ "janitor": as_sent(janitor) })).into_response()
+    port.create_janitor(asked).await
 }
 
-/// Whether a janitor can be given another tool now: it has no conversation with the tool it
-/// has, and no turn of it runs or waits. A janitor that answers one request at a time never
-/// has either.
-pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
-    let directory = app.fleet.directory();
-    let Some(member) = directory.janitor(key) else {
-        return false;
-    };
-    let status = &member.agent.view().status;
-    clarp_janitors::can_change_tool(
-        status.backend_session.is_some(),
-        status.live.is_some(),
-        !status.waiting.is_empty(),
-    )
-}
-
-/// `POST /janitors/<session>/configure`, `/enabled`, `/reset-defaults`, `/adopt-options`.
-async fn change(
-    State(app): State<App>,
+/// `POST /janitors/<session>/<action>`.
+async fn change<P: JanitorsPort>(
+    State(port): State<P>,
     Path((key, action)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
     let Some(asked) = object(&body) else {
         return bad("Expected a JSON object");
     };
-    // The janitor has to be there before anything it is asked is read.
-    let there = app
-        .janitors
-        .read(&app, |book, world, now_ms| book.shown(&key, world, now_ms));
-    let agent = match there.await {
-        Ok(Ok(janitor)) => janitor,
-        Ok(Err(refused)) => return refusal(&refused),
-        Err(why) => return unavailable(&why),
-    };
-    let seen = match revision(asked.get("expected_revision")) {
-        Ok(seen) => seen,
-        Err(why) => return bad(why),
-    };
-    let done = match action.as_str() {
-        "configure" => {
-            let job = fields(&asked, clarp_janitors::CONFIGURE_FIELDS);
-            // A janitor is given another tool while it has no conversation with the one it
-            // has: one that has is started again to change its tool, which this Host does
-            // not do yet.
-            let another = clarp_janitors::is_backend_change_requested(&job, &agent["backend"]);
-            if another && !tool_can_change(&app, &key) {
-                return refusal(&Refused::new(
-                    400,
-                    "invalid_janitor",
-                    "Unsupported Janitor backend",
-                ));
-            }
-            let configured = app.janitors.change(&app, &key, |book, world, now_ms| {
-                book.configure(&key, &seen, &job, world, now_ms)
-            });
-            configured.await
-        }
-        "reset-defaults" => {
-            let reset = app.janitors.change(&app, &key, |book, world, now_ms| {
-                book.reset_defaults(&key, &seen, world, now_ms)
-            });
-            reset.await
-        }
-        "enabled" => {
-            let Some(Value::Bool(on)) = asked.get("enabled") else {
-                return bad("enabled must be true or false");
-            };
-            let on = *on;
-            let seats =
-                app.config.accounts == clarp_kernel::recovery::Accounts::Select && app.seats.told();
-            let job = agent["template_id"].as_str().unwrap_or_default();
-            if on && !rules::runs_here(job, seats) {
-                let why = rules::cannot_run(seats);
-                let told = Refused::new(503, "janitor_runtime_unavailable", why);
-                return refusal(&told);
-            }
-            let turned = app.janitors.change(&app, &key, |book, world, now_ms| {
-                book.set_enabled(&key, &seen, on, world, now_ms)?;
-                Ok(Vec::new())
-            });
-            turned.await
-        }
-        "release" => {
-            let successor = (
-                asked.get("successor_session"),
-                asked.get("successor_revision"),
-            );
-            let let_go = app.janitors.change(&app, &key, |book, world, now_ms| {
-                book.release(&key, &seen, successor, world, now_ms)
-            });
-            return match let_go.await {
-                Ok(Ok(janitor)) => {
-                    changed(&app);
-                    let told =
-                        json!({ "janitor": as_sent(janitor), "cancellation_pending": false });
-                    Json(told).into_response()
-                }
-                Ok(Err(refused)) => refusal(&refused),
-                Err(why) => unavailable(&why),
-            };
-        }
-        "adopt-options" => {
-            let options = asked.get("options").cloned().unwrap_or(Value::Null);
-            let adopted = app.janitors.change(&app, &key, |book, world, now_ms| {
-                book.adopt_options(&key, &seen, &options, world, now_ms)?;
-                Ok(Vec::new())
-            });
-            return match adopted.await {
-                Ok(Ok(janitor)) => {
-                    changed(&app);
-                    Json(json!({ "janitor": as_sent(janitor) })).into_response()
-                }
-                Ok(Err(refused)) => refusal(&refused),
-                Err(why) => unavailable(&why),
-            };
-        }
-        _ => return no_route("action"),
-    };
-    match done {
-        Ok(Ok(janitor)) => {
-            changed(&app);
-            // A turn that was cut off may still be ending.
-            let pending = janitor["cancellation_pending"] == true;
-            let told = json!({ "janitor": as_sent(janitor), "cancellation_pending": pending });
-            Json(told).into_response()
-        }
-        Ok(Err(refused)) => refusal(&refused),
-        Err(why) => unavailable(&why),
-    }
+    port.change_janitor(key, action, asked).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -450,10 +262,9 @@ struct Seen {
     expected_revision: Option<String>,
 }
 
-/// `DELETE /janitors/<session>?expected_revision=N`: the janitor is paused for good and its
-/// agent put away. Who it was and what it did stay.
-async fn remove(
-    State(app): State<App>,
+/// `DELETE /janitors/<session>?expected_revision=N`.
+async fn remove<P: JanitorsPort>(
+    State(port): State<P>,
     Path(key): Path<String>,
     Query(query): Query<Seen>,
 ) -> Response {
@@ -462,12 +273,8 @@ async fn remove(
         Ok(seen) => seen,
         Err(why) => return bad(why),
     };
-    let removed = app.janitors.change(&app, &key, |book, world, now_ms| {
-        book.remove(&key, &seen, world, now_ms)
-    });
-    match removed.await {
+    match port.remove_janitor(key, seen).await {
         Ok(Ok(janitor)) => {
-            changed(&app);
             let pending = janitor["cancellation_pending"] == true;
             Json(json!({ "ok": true, "cancellation_pending": pending })).into_response()
         }
@@ -476,25 +283,20 @@ async fn remove(
     }
 }
 
-/// `GET /janitor-runs/<run>/context`: what a run is given to read when its turn begins.
-async fn run_read(State(app): State<App>, Path(rest): Path<String>) -> Response {
+/// `GET /janitor-runs/<run>/context`.
+async fn run_read<P: JanitorsPort>(State(port): State<P>, Path(rest): Path<String>) -> Response {
     let Some(clarp_janitors::RunRouteTarget::Context(run_id)) =
         clarp_janitors::parse_run_route(&rest)
     else {
         return no_route("route");
     };
-    let read = app
-        .janitors
-        .read(&app, |book, world, _| book.context(run_id, world));
-    match read.await {
+    match port.read_run_context(run_id.to_owned()).await {
         Ok(Ok(context)) => Json(context).into_response(),
         Ok(Err(refused)) => refusal(&refused),
         Err(why) => unavailable(&why),
     }
 }
 
-/// What a request says under a key, as the Python Host makes a text of it (`str(x or "")`):
-/// nothing, no, zero and what is empty are no text.
 fn text_of(asked: &Asked, key: &str) -> String {
     match asked.get(key) {
         Some(Value::String(text)) => text.clone(),
@@ -506,9 +308,12 @@ fn text_of(asked: &Asked, key: &str) -> String {
     }
 }
 
-/// `POST /janitor-runs/<run>/activity`: what a run says of itself before it ends:
-/// `worked`, `idle` or `failed`, and one line.
-async fn run_said(State(app): State<App>, Path(rest): Path<String>, body: Bytes) -> Response {
+/// `POST /janitor-runs/<run>/activity`.
+async fn run_said<P: JanitorsPort>(
+    State(port): State<P>,
+    Path(rest): Path<String>,
+    body: Bytes,
+) -> Response {
     let Some(asked) = object(&body) else {
         return bad("Expected a JSON object");
     };
@@ -518,173 +323,28 @@ async fn run_said(State(app): State<App>, Path(rest): Path<String>, body: Bytes)
         return no_route("route");
     };
     let (activity, summary) = (text_of(&asked, "activity"), text_of(&asked, "summary"));
-    let said = app.janitors.update(&app, |book, world, _| {
-        book.report(run_id, &activity, &summary, world)
-    });
-    match said.await {
-        Ok((Ok(activity), _)) => {
-            changed(&app);
-            Json(json!({ "activity": activity })).into_response()
-        }
-        Ok((Err(refused), _)) => refusal(&refused),
+    match port
+        .report_run_activity(run_id.to_owned(), activity, summary)
+        .await
+    {
+        Ok(Ok(activity)) => Json(json!({ "activity": activity })).into_response(),
+        Ok(Err(refused)) => refusal(&refused),
         Err(why) => unavailable(&why),
     }
 }
 
-/// The janitors a Host installs for itself, each once: an agent of its own for each job,
-/// under the id and the session name it has on every Host, paused. Run when the Host
-/// starts; what is installed already is left as its owner set it.
-pub async fn install(app: &App) -> Result<(), Unavailable> {
-    let mut held = app.janitors.held(app).await?;
-    let Some(book) = held.as_mut() else {
-        return Ok(());
-    };
-    if rules::roles()
-        .iter()
-        .all(|role| book.builtins.values().any(|installed| installed == role))
-    {
-        return Ok(());
-    }
-    let before = book.clone();
-    let now_ms = app.clock.now_ms();
-    for role in rules::roles() {
-        if book.builtins.values().any(|installed| installed == role) {
-            continue;
-        }
-        let Ok(job) = rules::template(role) else {
-            continue;
-        };
-        let Some(agent_id) = rules::own_id(role) else {
-            continue;
-        };
-        // The tool its job recommends, where this Host has it; the model and the effort
-        // that go with that tool, and none with another.
-        let recommended = job["recommended_backend"].as_str().unwrap_or(OWN_TOOL);
-        let has = clarp_backend::by_id(recommended).is_some();
-        let backend = clarp_janitors::resolve_builtin_backend(recommended, has);
-        let word = |key: &str| {
-            job[key]
-                .as_str()
-                .filter(|_| has)
-                .unwrap_or_default()
-                .to_string()
-        };
-        // A way to run that this Host's tools have not (shut off from everything) is left out.
-        let (wanted, plain) = clarp_janitors::builtin_execution_candidates(job, backend);
-        let execution = rules::execution(role, Some(&wanted), backend)
-            .or_else(|_| rules::execution(role, Some(&plain), backend));
-        let Ok(execution) = execution else {
-            continue;
-        };
-        let directory = app.fleet.directory();
-        let name_taken = directory.anyone(&format!("clarp-{role}")).is_some();
-        let session = clarp_janitors::builtin_session_name(role, agent_id, name_taken);
-        let seed = JanitorSeed {
-            agent_id: Some(agent_id.to_string()),
-            session,
-            persona: job["name"].as_str().unwrap_or(role).to_string(),
-            backend: backend.to_string(),
-            cwd: String::new(),
-            model: word("recommended_model"),
-            effort: word("recommended_effort"),
-        };
-        // An id or a session another member has: this one is not installed, and the Host
-        // starts without it.
-        let Ok(made) = app.fleet.make_janitor(seed).await? else {
-            continue;
-        };
-        let asked = clarp_janitors::builtin_attachment_seeds(role, job);
-        let mut world = Around::new(app);
-        let mut keeping = Installing { world: &mut world };
-        let Ok(taken) = rules::attachment_values(&json!(asked), &made.agent_id, role, &mut keeping)
-        else {
-            continue;
-        };
-        let options = clarp_janitors::builtin_default_options(role, job);
-        let config = Config {
-            template_id: role.clone(),
-            revision: 1,
-            generation: 1,
-            execution,
-            options,
-            created_at: now_ms,
-            updated_at: now_ms,
-            ..Config::default()
-        };
-        book.install(role, &made.agent_id, config, taken);
-    }
-    if *book != before {
-        keep(app, Some(&before), book, Default::default()).await?;
-    }
-    Ok(())
-}
-
-/// Whoever keeps attachments while the Host's own janitors are installed: no attachment is
-/// anybody's yet.
-struct Installing<'a, 'b> {
-    world: &'a mut Around<'b>,
-}
-
-impl rules::Kept for Installing<'_, '_> {
-    fn attachment_free(&self, _attachment_id: &str, _agent_id: &str) -> bool {
-        true
-    }
-
-    fn zone(&self, name: &str) -> bool {
-        self.world.zone(name)
-    }
-
-    fn draw(&mut self) -> String {
-        self.world.draw()
-    }
-}
-
-/// The job each janitor has, by the agent's id: for whoever shows a janitor's row.
-pub async fn jobs(app: &App) -> std::collections::BTreeMap<String, String> {
-    let jobs = app.janitors.read(app, |book, _, _| {
-        let all = book.configs.iter();
-        all.map(|(id, config)| (id.clone(), config.template_id.clone()))
-            .collect()
-    });
-    jobs.await.unwrap_or_default()
-}
-
-async fn policy(State(app): State<App>) -> Response {
-    match app
-        .janitors
-        .read(&app, |book, _, _| json!(book.model_policy))
-        .await
-    {
+async fn policy<P: JanitorsPort>(State(port): State<P>) -> Response {
+    match port.get_policy().await {
         Ok(value) => Json(value).into_response(),
         Err(why) => unavailable(&why),
     }
 }
 
-async fn set_policy(State(app): State<App>, body: Bytes) -> Response {
+async fn set_policy<P: JanitorsPort>(State(port): State<P>, body: Bytes) -> Response {
     let Some(body) = object(&body) else {
         return bad("Expected a JSON object");
     };
-    let configuration = body.get("configuration").unwrap_or(&Value::Null);
-    // A policy that names Antigravity can be saved before any client has opened its picker.
-    if clarp_janitors::policy_mentions_provider(
-        configuration,
-        clarp_backend::agy_acp::ID,
-        clarp_backend::canonical_id,
-    ) {
-        app.models.found_once(app.clock.now_ms()).await;
-    }
-    let result = app
-        .janitors
-        .with(&app, |book, world, _| {
-            book.model_policy.configure(
-                configuration,
-                body.get("expected_revision").unwrap_or(&Value::Null),
-                world,
-                &book.configs,
-            )
-        })
-        .await;
-    match result {
+    match port.set_policy(body).await {
         Ok(Ok(value)) => Json(value).into_response(),
         Ok(Err(why)) if why.code.is_empty() => bad(&why.message),
         Ok(Err(why)) => refusal(&why),
@@ -692,14 +352,23 @@ async fn set_policy(State(app): State<App>, body: Bytes) -> Response {
     }
 }
 
-pub fn routes() -> Router<App> {
+pub(crate) fn routes_for<P: JanitorsPort>() -> Router<P> {
     Router::new()
-        .route("/janitor-policy", get(policy).post(set_policy))
-        .route("/janitors", get(list).post(make))
-        .route("/janitors/{session}", get(one).delete(remove))
-        .route("/janitors/{session}/{action}", get(more).post(change))
+        .route("/janitor-policy", get(policy::<P>).post(set_policy::<P>))
+        .route("/janitors", get(list::<P>).post(make::<P>))
+        .route("/janitors/{session}", get(one::<P>).delete(remove::<P>))
+        .route(
+            "/janitors/{session}/{action}",
+            get(more::<P>).post(change::<P>),
+        )
         .route("/janitor-triggers", get(triggers))
-        .route("/janitor-triggers/preview", get(preview))
-        .route("/janitor-runs/{*rest}", get(run_read).post(run_said))
+        .route("/janitor-triggers/preview", get(preview::<P>))
+        .route(
+            "/janitor-runs/{*rest}",
+            get(run_read::<P>).post(run_said::<P>),
+        )
 }
 
+pub fn routes() -> Router<App> {
+    routes_for::<App>()
+}

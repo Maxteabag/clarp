@@ -28,6 +28,8 @@ STANDALONE_CRATES=(
     clarp-dashboards
     clarp-intentions
     clarp-teams
+    clarp-schedules
+    clarp-skills
 )
 
 usage() {
@@ -54,6 +56,8 @@ Standalone feature crates:
   dashboards    (clarp-dashboards)
   intentions    (clarp-intentions)
   teams         (clarp-teams)
+  schedules     (clarp-schedules)
+  skills        (clarp-skills)
 EOF
 }
 

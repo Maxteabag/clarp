@@ -323,8 +323,10 @@ dependencies = [
  "clarp-org",
  "clarp-ports",
  "clarp-protocol",
+ "clarp-schedules",
  "clarp-sealed",
  "clarp-shim",
+ "clarp-skills",
  "clarp-speech",
  "clarp-spool",
  "clarp-store-files",
@@ -390,6 +392,7 @@ dependencies = [
  "clarp-codec",
  "clarp-ports",
  "clarp-provider-hook",
+ "clarp-schedules",
  "clarp-speech",
  "clarp-spool",
  "clarp-store-mem",
@@ -453,6 +456,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-schedules"
+version = "0.0.1"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-sealed"
 version = "0.0.1"
 
@@ -472,6 +484,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "clarp-skills"
+version = "0.0.1"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,8 +1,8 @@
 //! The skills this Host keeps installed for its agents' tools (`GET` and `POST
 //! /managed-skills`), and the links it puts in place beside its start.
 //!
-//! The rules are the kernel's (`clarp_kernel::managed_skills`); this module finds what is on
-//! the disk, asks the kernel, and does what it says. Managed skills are enabled whenever
+//! The pure rules live in [`clarp_skills`]; this module inspects the disk, asks the domain
+//! crate, and applies the planned symlink operations. Managed skills are enabled whenever
 //! `--skills <dir>` is configured and exists (unless `--accounts follow` defers to another
 //! Host on the machine). Anywhere else it reads no tool's folder, answers the list empty,
 //! refuses every change in one sentence and writes nothing, at a request or at its start.
@@ -11,7 +11,7 @@ mod reconcile;
 
 pub use reconcile::{at_start, keeps, routes};
 pub(crate) use reconcile::repair_links;
-use reconcile::{Steps, settled};
+use reconcile::Steps;
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -25,8 +25,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use clarp_kernel::managed_skills::{self as rules, Act, At, Facts, Link, Malformed, Root};
 use clarp_kernel::recovery::Accounts;
+use clarp_skills::{self as rules, Act, At, Facts, Link, Malformed, Root, settled_releases};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -503,9 +503,58 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
 }
 
+/// Access mode reported by a [`ManagedSkillsPort`] before attempting to toggle a skill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SkillsAccess {
+    KeptElsewhere,
+    NotShipped,
+    Managed,
+}
+
+/// Narrow SOLID port inverting `/managed-skills` from concrete filesystem shelf and install
+/// record persistence so routes can be tested in-memory with zero disk I/O.
+pub(crate) trait ManagedSkillsPort: Clone + Send + Sync + 'static {
+    fn list_skills(&self) -> futures_util::future::BoxFuture<'_, Result<Vec<Value>, ApiError>>;
+    fn skills_access(&self) -> SkillsAccess;
+    fn toggle_skill(
+        &self,
+        skill: String,
+        enabled: bool,
+    ) -> futures_util::future::BoxFuture<'_, Result<Value, ApiError>>;
+}
+
+impl ManagedSkillsPort for App {
+    fn list_skills(&self) -> futures_util::future::BoxFuture<'_, Result<Vec<Value>, ApiError>> {
+        Box::pin(async move { status(self).await })
+    }
+
+    fn skills_access(&self) -> SkillsAccess {
+        if self.config.accounts == Accounts::Follow {
+            SkillsAccess::KeptElsewhere
+        } else if Shelf::of(&self.config).is_some() {
+            SkillsAccess::Managed
+        } else {
+            SkillsAccess::NotShipped
+        }
+    }
+
+    fn toggle_skill(
+        &self,
+        skill: String,
+        enabled: bool,
+    ) -> futures_util::future::BoxFuture<'_, Result<Value, ApiError>> {
+        Box::pin(async move {
+            let Some(shelf) = Shelf::of(&self.config) else {
+                return Err(ApiError::new(StatusCode::CONFLICT, rules::NOT_SHIPPED_WHY));
+            };
+            changed(self, shelf, skill, enabled).await
+        })
+    }
+}
+
 /// `GET /managed-skills`: the full status where this Host keeps the tools, else none.
-async fn list(State(app): State<App>) -> Result<Json<Value>, ApiError> {
-    status(&app)
+async fn list<P: ManagedSkillsPort>(State(port): State<P>) -> Result<Json<Value>, ApiError> {
+    port.list_skills()
         .await
         .map(|rows| Json(json!({ "skills": rows })))
 }
@@ -527,13 +576,16 @@ pub(crate) async fn status(app: &App) -> Result<Vec<Value>, ApiError> {
 }
 
 /// `POST /managed-skills`: a skill switched on or off, where this Host keeps the tools.
-async fn change(State(app): State<App>, body: Bytes) -> Response {
-    if app.config.accounts == Accounts::Follow {
-        return refused(rules::KEPT_ELSEWHERE, rules::KEPT_ELSEWHERE_WHY);
+async fn change<P: ManagedSkillsPort>(State(port): State<P>, body: Bytes) -> Response {
+    match port.skills_access() {
+        SkillsAccess::KeptElsewhere => {
+            return refused(rules::KEPT_ELSEWHERE, rules::KEPT_ELSEWHERE_WHY);
+        }
+        SkillsAccess::NotShipped => {
+            return refused(rules::NOT_SHIPPED, rules::NOT_SHIPPED_WHY);
+        }
+        SkillsAccess::Managed => {}
     }
-    let Some(shelf) = Shelf::of(&app.config) else {
-        return refused(rules::NOT_SHIPPED, rules::NOT_SHIPPED_WHY);
-    };
     let asked: Option<Value> = if body.is_empty() {
         Some(json!({}))
     } else {
@@ -543,10 +595,14 @@ async fn change(State(app): State<App>, body: Bytes) -> Response {
         Ok(asked) => asked,
         Err(why) => return ApiError::new(StatusCode::BAD_REQUEST, why).into_response(),
     };
-    match changed(&app, shelf, skill, enabled).await {
+    match port.toggle_skill(skill, enabled).await {
         Ok(told) => Json(json!({ "ok": true, "skill": told })).into_response(),
         Err(error) => error.into_response(),
     }
+}
+
+pub(crate) fn routes_for<P: ManagedSkillsPort>() -> Router<P> {
+    Router::new().route("/managed-skills", get(list::<P>).post(change::<P>))
 }
 
 async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Result<Value, ApiError> {
@@ -588,7 +644,7 @@ async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Resul
         let unflushed = shelf.flush_folders(&written);
         let (after, unlisted) = shelf.linked_releases(&written);
         let whole = unlisted.is_empty() && unflushed.is_empty();
-        state.linked_releases = settled(state.linked_releases.as_deref(), after, whole);
+        state.linked_releases = settled_releases(state.linked_releases.as_deref(), after, whole);
         match state.keep(&path) {
             Ok(()) => {}
             // Not put in place: the record read is the one before the change, which names

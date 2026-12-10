@@ -1,13 +1,10 @@
 //! Schedules at the Host's edge: a prompt an agent is sent at times a cron expression names.
 //!
-//! The rules are in [`clarp_kernel::schedules`]. Here is where they are asked: by an app's
+//! The pure rules live in [`clarp_schedules`]. Here is where they are asked: by an app's
 //! screen and an agent's own tool (`clarp-admin schedule`), one request at a time; where the
 //! schedules are kept (with the fleet, whole); and the runner that looks for what is due,
 //! moves each schedule on first and then sends its prompt to its agent, as something the
 //! Host sends by itself: nobody is waited for, and nothing is said aloud.
-//!
-//! The routes answer as the Python Host's do (`server/lib/routes/schedules.py`): the same
-//! statuses, bodies and words.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -18,9 +15,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use clarp_kernel::python;
-use clarp_kernel::schedules::{Change, Made, Schedule, Schedules};
 use clarp_protocol::requests::SendRequest;
+use clarp_schedules::{Made, Schedule, Schedules, request};
 use serde_json::{Value, json};
 
 use crate::agent::Unavailable;
@@ -109,11 +105,7 @@ impl Desk {
             ));
         };
         let now = app.clock.now_ms();
-        let any_due = schedules
-            .rows()
-            .iter()
-            .any(|row| row.enabled && row.next_run_at.is_some_and(|at| at <= now));
-        if !any_due {
+        if !schedules.has_due(now) {
             return Ok(Vec::new());
         }
         let mut next = schedules.clone();
@@ -201,7 +193,9 @@ impl Desk {
 /// schedules are created, updated, or toggled.
 pub fn run(app: &App) {
     let app = app.clone();
-    let every = Duration::from_millis(app.config.schedules_checked_every_ms.max(50));
+    let every = Duration::from_millis(request::clamp_poll_interval_ms(
+        app.config.schedules_checked_every_ms,
+    ));
     tokio::spawn(async move {
         let desk = app.schedules.clone();
         loop {
@@ -220,42 +214,94 @@ pub fn run(app: &App) {
     });
 }
 
-// ---- the routes ----------------------------------------------------------------------------
+// ---- SOLID HTTP router port ----------------------------------------------------------------
+
+/// Narrow SOLID port inverting `/agent-schedules*` and `/schedules/*` from concrete Host
+/// storage so routes can be tested in-memory with zero disk I/O.
+pub(crate) trait SchedulesPort: Clone + Send + Sync + 'static {
+    fn list_schedules(
+        &self,
+        session: String,
+        agent_id: String,
+    ) -> futures_util::future::BoxFuture<'_, Result<Value, Unavailable>>;
+
+    fn create_schedule(
+        &self,
+        input: request::CreateInput,
+    ) -> futures_util::future::BoxFuture<'_, Result<Result<Value, String>, Unavailable>>;
+
+    fn update_schedule(
+        &self,
+        schedule_id: String,
+        patch: request::PatchInput,
+    ) -> futures_util::future::BoxFuture<'_, Result<Result<Option<Value>, String>, Unavailable>>;
+
+    fn delete_schedule(
+        &self,
+        schedule_id: String,
+    ) -> futures_util::future::BoxFuture<'_, Result<bool, Unavailable>>;
+}
+
+impl SchedulesPort for App {
+    fn list_schedules(
+        &self,
+        session: String,
+        agent_id: String,
+    ) -> futures_util::future::BoxFuture<'_, Result<Value, Unavailable>> {
+        Box::pin(async move {
+            let desk = self.schedules.clone();
+            desk.ask(self, |schedules, _| {
+                json!({ "schedules": schedules.list(&session, &agent_id) })
+            })
+            .await
+        })
+    }
+
+    fn create_schedule(
+        &self,
+        input: request::CreateInput,
+    ) -> futures_util::future::BoxFuture<'_, Result<Result<Value, String>, Unavailable>> {
+        Box::pin(async move {
+            let desk = self.schedules.clone();
+            desk.create(
+                self,
+                (&input.session, &input.name, &input.cron, &input.prompt),
+                input.enabled,
+            )
+            .await
+        })
+    }
+
+    fn update_schedule(
+        &self,
+        schedule_id: String,
+        patch: request::PatchInput,
+    ) -> futures_util::future::BoxFuture<'_, Result<Result<Option<Value>, String>, Unavailable>> {
+        Box::pin(async move {
+            let desk = self.schedules.clone();
+            let change = patch.as_change();
+            desk.ask(self, |schedules, now| {
+                let done = schedules.update(&schedule_id, &change, now);
+                done.map(|schedule| schedule.map(|schedule| json!(schedule)))
+            })
+            .await
+        })
+    }
+
+    fn delete_schedule(
+        &self,
+        schedule_id: String,
+    ) -> futures_util::future::BoxFuture<'_, Result<bool, Unavailable>> {
+        Box::pin(async move {
+            let desk = self.schedules.clone();
+            desk.ask(self, |schedules, _| schedules.delete(&schedule_id))
+                .await
+        })
+    }
+}
 
 fn refuse(status: StatusCode, why: &str) -> Response {
     ApiError::new(status, why).into_response()
-}
-
-/// What a request says: an object, or nothing at all, which is an empty one.
-fn said(bytes: &Bytes) -> Option<Value> {
-    let said = if bytes.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_slice(bytes).unwrap_or(Value::Null)
-    };
-    said.is_object().then_some(said)
-}
-
-/// A field as the text the Python Host makes of it (`str(value or "").strip()`).
-fn text(said: &Value, key: &str) -> String {
-    let text = match &said[key] {
-        Value::String(text) => text.clone(),
-        Value::Number(number) => number.to_string(),
-        _ => String::new(),
-    };
-    python::strip(&text).to_string()
-}
-
-/// Whether a value counts as yes, as Python takes any value for one.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(yes) => *yes,
-        Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(list) => !list.is_empty(),
-        Value::Object(fields) => !fields.is_empty(),
-    }
 }
 
 fn answered<T>(asked: Result<T, Unavailable>, shown: impl FnOnce(T) -> Response) -> Response {
@@ -266,46 +312,27 @@ fn answered<T>(asked: Result<T, Unavailable>, shown: impl FnOnce(T) -> Response)
 }
 
 /// `GET /agent-schedules?session=&agent_id=`: the schedules of one agent, or all of them.
-async fn list(State(app): State<App>, Query(asked): Query<HashMap<String, String>>) -> Response {
-    let named = |key: &str| {
-        let given = asked.get(key).map_or("", String::as_str);
-        python::strip(given).to_string()
-    };
-    let (session, agent_id) = (named("session"), named("agent_id"));
-    let desk = app.schedules.clone();
-    let listed = desk.ask(
-        &app,
-        |schedules, _| json!({ "schedules": schedules.list(&session, &agent_id) }),
+async fn list<P: SchedulesPort>(
+    State(port): State<P>,
+    Query(asked): Query<HashMap<String, String>>,
+) -> Response {
+    let (session, agent_id) = request::normalize_list_filter(
+        asked.get("session").map(String::as_str),
+        asked.get("agent_id").map(String::as_str),
     );
-    answered(listed.await, |listed| Json(listed).into_response())
+    answered(port.list_schedules(session, agent_id).await, |listed| {
+        Json(listed).into_response()
+    })
 }
 
 /// `POST /agent-schedules` with `{session, name, cron_expression, prompt, enabled}`: a
 /// schedule is made.
-async fn create(State(app): State<App>, bytes: Bytes) -> Response {
-    let Some(said) = said(&bytes) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad json");
+async fn create<P: SchedulesPort>(State(port): State<P>, bytes: Bytes) -> Response {
+    let input = match request::parse_create(&bytes) {
+        Ok(input) => input,
+        Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
-    let cron = match text(&said, "cron_expression") {
-        none if none.is_empty() => text(&said, "cron"),
-        given => given,
-    };
-    let (session, name, prompt) = (
-        text(&said, "session"),
-        text(&said, "name"),
-        text(&said, "prompt"),
-    );
-    if [&session, &name, &cron, &prompt]
-        .iter()
-        .any(|given| given.is_empty())
-    {
-        let why = "session, name, cron_expression, and prompt are required";
-        return refuse(StatusCode::BAD_REQUEST, why);
-    }
-    let enabled = said.get("enabled").is_none_or(truthy);
-    let desk = app.schedules.clone();
-    let made = desk.create(&app, (&session, &name, &cron, &prompt), enabled);
-    answered(made.await, |made| match made {
+    answered(port.create_schedule(input).await, |made| match made {
         Ok(schedule) => {
             let made = json!({ "ok": true, "schedule": schedule });
             (StatusCode::CREATED, Json(made)).into_response()
@@ -316,30 +343,25 @@ async fn create(State(app): State<App>, bytes: Bytes) -> Response {
 
 /// `POST /agent-schedules/toggle` with `{schedule_id, enabled}`: a schedule is turned off
 /// or on.
-async fn toggle(State(app): State<App>, bytes: Bytes) -> Response {
-    let Some(said) = said(&bytes) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad json");
+async fn toggle<P: SchedulesPort>(State(port): State<P>, bytes: Bytes) -> Response {
+    let input = match request::parse_toggle(&bytes) {
+        Ok(input) => input,
+        Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
-    let schedule_id = text(&said, "schedule_id");
-    let (false, Some(enabled)) = (schedule_id.is_empty(), said["enabled"].as_bool()) else {
-        let why = "schedule_id and enabled boolean required";
-        return refuse(StatusCode::BAD_REQUEST, why);
+    let patch = request::PatchInput {
+        enabled: Some(input.enabled),
+        ..request::PatchInput::default()
     };
-    let change = Change {
-        enabled: Some(enabled),
-        ..Change::default()
-    };
-    changed(&app, &schedule_id, &change).await
+    changed(&port, input.schedule_id, patch).await
 }
 
 /// A schedule is changed, and shown as it is now.
-async fn changed(app: &App, schedule_id: &str, change: &Change<'_>) -> Response {
-    let desk = app.schedules.clone();
-    let done = desk.ask(app, |schedules, now| {
-        let done = schedules.update(schedule_id, change, now);
-        done.map(|schedule| schedule.map(|schedule| json!(schedule)))
-    });
-    answered(done.await, |done| match done {
+async fn changed<P: SchedulesPort>(
+    port: &P,
+    schedule_id: String,
+    patch: request::PatchInput,
+) -> Response {
+    answered(port.update_schedule(schedule_id, patch).await, |done| match done {
         Ok(Some(schedule)) => Json(json!({ "ok": true, "schedule": schedule })).into_response(),
         Ok(None) => refuse(StatusCode::NOT_FOUND, "schedule not found"),
         Err(why) => refuse(StatusCode::BAD_REQUEST, &why),
@@ -348,32 +370,23 @@ async fn changed(app: &App, schedule_id: &str, change: &Change<'_>) -> Response 
 
 /// `POST /agent-schedules/delete` with `{schedule_id}`: a schedule is removed; the answer
 /// says whether there was one.
-async fn remove(State(app): State<App>, bytes: Bytes) -> Response {
-    let Some(said) = said(&bytes) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad json");
+async fn remove<P: SchedulesPort>(State(port): State<P>, bytes: Bytes) -> Response {
+    let schedule_id = match request::parse_delete_id(&bytes) {
+        Ok(id) => id,
+        Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
-    let schedule_id = text(&said, "schedule_id");
-    if schedule_id.is_empty() {
-        return refuse(StatusCode::BAD_REQUEST, "schedule_id required");
-    }
-    let desk = app.schedules.clone();
-    let removed = desk.ask(&app, |schedules, _| schedules.delete(&schedule_id));
-    answered(removed.await, |removed| {
+    answered(port.delete_schedule(schedule_id).await, |removed| {
         Json(json!({ "ok": removed })).into_response()
     })
 }
 
-/// The id a path names: what follows `/schedules/`, without slashes around it.
-fn named(path: &str) -> &str {
-    path.trim_matches('/')
-}
-
 /// `DELETE /schedules/<id>`: a schedule is removed.
-async fn remove_named(State(app): State<App>, Path(schedule_id): Path<String>) -> Response {
-    let schedule_id = named(&schedule_id).to_string();
-    let desk = app.schedules.clone();
-    let removed = desk.ask(&app, |schedules, _| schedules.delete(&schedule_id));
-    answered(removed.await, |removed| {
+async fn remove_named<P: SchedulesPort>(
+    State(port): State<P>,
+    Path(schedule_id): Path<String>,
+) -> Response {
+    let schedule_id = request::normalize_path_id(&schedule_id).to_string();
+    answered(port.delete_schedule(schedule_id).await, |removed| {
         if removed {
             Json(json!({ "ok": true })).into_response()
         } else {
@@ -384,35 +397,31 @@ async fn remove_named(State(app): State<App>, Path(schedule_id): Path<String>) -
 
 /// `PATCH /schedules/<id>` with any of `{enabled, name, cron_expression, prompt}`: a
 /// schedule is changed. What is given empty is left as it is.
-async fn change_named(
-    State(app): State<App>,
+async fn change_named<P: SchedulesPort>(
+    State(port): State<P>,
     Path(schedule_id): Path<String>,
     bytes: Bytes,
 ) -> Response {
-    let Some(said) = said(&bytes) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad json");
+    let patch = match request::parse_patch(&bytes) {
+        Ok(patch) => patch,
+        Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
-    let given = |key: &str| truthy(&said[key]).then(|| text(&said, key));
-    let (name, prompt) = (given("name"), given("prompt"));
-    let cron = given("cron_expression").or_else(|| given("cron"));
-    let change = Change {
-        enabled: said["enabled"].as_bool(),
-        name: name.as_deref(),
-        cron: cron.as_deref(),
-        prompt: prompt.as_deref(),
-    };
-    changed(&app, named(&schedule_id), &change).await
+    changed(&port, request::normalize_path_id(&schedule_id).to_string(), patch).await
+}
+
+pub(crate) fn routes_for<P: SchedulesPort>() -> Router<P> {
+    Router::new()
+        .route("/agent-schedules", get(list::<P>).post(create::<P>))
+        .route("/agent-schedules/toggle", post(toggle::<P>))
+        .route("/agent-schedules/delete", post(remove::<P>))
+        .route(
+            "/schedules/{*schedule_id}",
+            delete(remove_named::<P>).patch(change_named::<P>),
+        )
 }
 
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/agent-schedules", get(list).post(create))
-        .route("/agent-schedules/toggle", post(toggle))
-        .route("/agent-schedules/delete", post(remove))
-        .route(
-            "/schedules/{*schedule_id}",
-            delete(remove_named).patch(change_named),
-        )
+    routes_for::<App>()
 }
 
 #[cfg(test)]

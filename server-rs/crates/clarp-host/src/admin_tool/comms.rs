@@ -441,7 +441,7 @@ pub(super) async fn schedule(app: &App, args: &[String]) -> ToolAnswer {
                 return ToolAnswer::said(1, "Must specify --enable or --disable");
             }
             let schedule_id = parsed.positional[0].clone();
-            let change = clarp_kernel::schedules::Change {
+            let change = clarp_schedules::Change {
                 enabled: Some(on),
                 ..Default::default()
             };

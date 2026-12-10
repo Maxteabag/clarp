@@ -278,7 +278,7 @@ impl Shelf {
         steps.mark("folders");
         let (after, unlisted) = self.linked_releases(&roots);
         let whole = unlisted.is_empty() && unflushed.is_empty();
-        state.linked_releases = settled(state.linked_releases.as_deref(), after, whole);
+        state.linked_releases = settled_releases(state.linked_releases.as_deref(), after, whole);
         done.failed.extend(unlisted);
         done.failed.extend(unflushed);
         done.releases = state.linked_releases.as_ref().map_or(0, Vec::len);
@@ -391,23 +391,11 @@ impl Shelf {
     }
 }
 
-/// What the record names once the links have moved: exactly the releases they lead into where
-/// every folder could be listed, else every release it named before as well (still none, as
-/// not known, where it named none).
-pub(super) fn settled(before: Option<&[String]>, after: Vec<String>, whole: bool) -> Option<Vec<String>> {
-    if whole {
-        return Some(after);
-    }
-    let mut all: BTreeSet<String> = before?.iter().cloned().collect();
-    all.extend(after);
-    Some(all.into_iter().collect())
-}
-
 /// Whether this Host keeps the machine's tools' skills: what lists `managed_skills`.
 pub fn keeps(config: &Config) -> bool {
     config.accounts != Accounts::Follow && config.skills.as_deref().is_some_and(Path::is_dir)
 }
 
 pub fn routes() -> Router<App> {
-    Router::new().route("/managed-skills", get(list).post(change))
+    routes_for::<App>()
 }

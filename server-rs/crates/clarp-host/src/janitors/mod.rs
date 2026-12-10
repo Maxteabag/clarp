@@ -535,12 +535,16 @@ impl Desk {
 }
 
 
+mod port;
 mod routes;
 mod runner;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use routes::{asked, changed, tool_can_change};
-pub use routes::{install, jobs, routes};
+#[cfg(test)]
+pub(crate) use routes::{JanitorsPort, routes_for};
+pub use port::{install, jobs};
+pub use routes::routes;
 pub use runner::run;
 use runner::{not_amended, take_back};
