@@ -70,17 +70,14 @@ impl Actor {
                 return Ok(Stepped::Done);
             }
             out.damaged_lines += read.damaged.len();
-            if read.records.iter().any(|record| record.is_final())
-                && self.recover_transit_checkpoint(now_ms)?
-            {
+            let has_final = read.records.iter().any(|record| record.is_final());
+            if has_final && self.recover_transit_checkpoint(now_ms)? {
                 out.changed.status = true;
                 return Ok(Stepped::Done);
             }
             // Once the terminal record is in this read, a takeover marker cannot arrive
             // between the recovery check and ordinary settlement.
-            if read.records.iter().any(|record| record.is_final())
-                && let Some(recovered) = self.recover_takeover(now_ms)?
-            {
+            if has_final && let Some(recovered) = self.recover_takeover(now_ms)? {
                 out.actions.extend(recovered.actions);
                 out.changed.conversation = true;
                 out.changed.status = true;
@@ -91,7 +88,6 @@ impl Actor {
                 return Ok(Stepped::Done);
             };
 
-            let model = live.launch_model.clone().unwrap_or_default();
             let accounts = self.profile.accounts;
             let already_refused = self.recorder.agent().refused_live_binding();
             let mut batch = self.recorder.batch();
@@ -232,7 +228,7 @@ impl Actor {
                                 origin: &live.origin,
                                 kind: failures::NOT_STARTED,
                                 reason: error,
-                                model: &model,
+                                model: live.launch_model.as_deref().unwrap_or(""),
                                 trace_id: live.trace_id.clone(),
                                 resets: None,
                             })
@@ -501,7 +497,7 @@ impl Actor {
                                     origin: &live.origin,
                                     kind: failures::classify_error(reason),
                                     reason,
-                                    model: &model,
+                                    model: live.launch_model.as_deref().unwrap_or(""),
                                     trace_id: live.trace_id.clone(),
                                     resets: live.reset_to_wait_for(t).map(|at_ms| {
                                         failures::Resets {
@@ -652,17 +648,23 @@ impl Actor {
                     };
                     // A part of a row is no row: the row it is a part of stays the last.
                     if piece.part_of().is_none() {
-                        if let Some(separate) = live.steering.separate.as_mut() {
-                            separate.closes = piece.id().to_string();
-                        } else {
-                            live.last_row = piece.id().to_string();
-                        }
+                        let target = match live.steering.separate.as_mut() {
+                            Some(separate) => &mut separate.closes,
+                            None => &mut live.last_row,
+                        };
+                        target.clear();
+                        target.push_str(piece.id());
                     }
                     // A call that is a row by itself and is written again keeps the time of
                     // its first writing.
                     let at = match &piece {
                         Entry::Tool(call) if call.reply.is_none() => {
-                            *live.first_written.entry(call.id.clone()).or_insert(t)
+                            if let Some(&first) = live.first_written.get(&call.id) {
+                                first
+                            } else {
+                                live.first_written.insert(call.id.clone(), t);
+                                t
+                            }
                         }
                         _ => t,
                     };

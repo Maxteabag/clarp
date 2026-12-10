@@ -178,24 +178,37 @@ pub(super) fn waiting_for(live: &LiveStatus, backend: &str) -> Option<String> {
     waiting_for_network(live).or_else(|| waiting_for_account(live, backend))
 }
 
+/// Zero-allocation predicate: whether a live turn currently waits for an account.
+fn is_waiting_for_account(live: &LiveStatus) -> bool {
+    live.held_for_an_account
+        || live
+            .parked
+            .as_ref()
+            .is_some_and(|parked| parked.wait.is_for_an_account())
+}
+
 /// What a `limited` turn waits for, as a word an app can key on rather than read the words
 /// (`waits_for`): `"network"` (this machine's network is gone) or `"quota"` (an account with
 /// usage left, or one that serves its model). The words say the same for a person; only a quota
 /// wait is a usage limit. Absent where the turn is not limited, and on Hosts from before issue
 /// 834: such an app treats `limited` as before. Hosts of contracts 188 to 193 also said
 /// `"machine"`, for a start held for the machine's pressure; none is held for it from 194.
-pub(crate) fn waits_for(live: &LiveStatus, backend: &str) -> Option<&'static str> {
-    if waiting_for_network(live).is_some() {
+pub(crate) fn waits_for(live: &LiveStatus, _backend: &str) -> Option<&'static str> {
+    if live.waits_for_the_network {
         Some("network")
+    } else if is_waiting_for_account(live) {
+        Some("quota")
     } else {
-        waiting_for_account(live, backend).map(|_| "quota")
+        None
     }
 }
 
 /// What a live turn that waits for an account says it waits for: when it waits for one.
 fn waiting_for_account(live: &LiveStatus, backend: &str) -> Option<String> {
+    if !is_waiting_for_account(live) {
+        return None;
+    }
     let parked = live.parked.as_ref();
-    let waits = parked.is_some_and(|parked| parked.wait.is_for_an_account());
     // A turn that could not begin because the account is out waits for one just the same.
     // One that waits for its model while other turns work says which (or "this model",
     // where it runs on the tool's own choice): the Python Host's two wordings.
@@ -212,8 +225,10 @@ fn waiting_for_account(live: &LiveStatus, backend: &str) -> Option<String> {
             said_at_ms: parked.since_ms,
         })
     });
-    (waits || live.held_for_an_account)
-        .then(|| failures::with_reset(&failures::account_wait_message(backend, model), resets))
+    Some(failures::with_reset(
+        &failures::account_wait_message(backend, model),
+        resets,
+    ))
 }
 
 /// What the user is told of a turn that failed: its kind, and the Python Host's words for it
@@ -330,26 +345,23 @@ pub fn state(
             Value::Object(note.unwrap_or_default())
         }
         // Between two attempts: the turn is as busy as before, and reconnects.
-        (Some(live), _) if reconnecting(live).is_some() => {
-            let (next, after_ms, of) = reconnecting(live).unwrap_or_default();
-            json!({
-                "action": "reconnecting",
-                "after_ms": after_ms,
-                "dispatch": backend,
-                "of": of,
-                "origin": live.origin.name(),
-                "reconnect": next,
-                "summary": retry_said(live),
-            })
-        }
+        (Some(live), _) if let Some((next, after_ms, of)) = reconnecting(live) => json!({
+            "action": "reconnecting",
+            "after_ms": after_ms,
+            "dispatch": backend,
+            "of": of,
+            "origin": live.origin.name(),
+            "reconnect": next,
+            "summary": retry_said(live),
+        }),
         // It waits for an account, or for the network: it keeps its place, and says what it
         // waits for.
-        (Some(live), _) if waiting_for(live, backend).is_some() => json!({
+        (Some(live), _) if let Some(message) = waiting_for(live, backend) => json!({
             "account_recovery": "waiting",
             "dispatch": backend,
-            "message": waiting_for(live, backend).unwrap_or_default(),
+            "message": message,
             "origin": live.origin.name(),
-            "trace_id": live.trace_id.clone().unwrap_or_default(),
+            "trace_id": live.trace_id.as_deref().unwrap_or(""),
             "waits_for": waits_for(live, backend),
         }),
         // It writes its answer: thinking still, by its state, and in the phase of answering.
@@ -357,14 +369,14 @@ pub fn state(
             "dispatch": backend,
             "origin": live.origin.name(),
             "phase": RESPONDING,
-            "trace_id": live.trace_id.clone().unwrap_or_default(),
+            "trace_id": live.trace_id.as_deref().unwrap_or(""),
         }),
         (Some(live), _) => json!({
             "backend_session_id": session_name(record, status),
             "dispatch": backend,
             "origin": live.origin.name(),
             "source": "pwa",
-            "trace_id": live.trace_id.clone().unwrap_or_default(),
+            "trace_id": live.trace_id.as_deref().unwrap_or(""),
         }),
         (None, Some(last)) if last.outcome == Outcome::Completed => {
             let mut detail = json!({
@@ -374,7 +386,7 @@ pub fn state(
             });
             let end = ended.filter(|end| end.turn == last.id.0);
             if let Some(end) = end {
-                detail["trace_id"] = json!(end.trace_id.clone().unwrap_or_default());
+                detail["trace_id"] = json!(end.trace_id.as_deref().unwrap_or(""));
                 if let (Some(tokens_in), Some(tokens_out)) = (end.tokens_in, end.tokens_out) {
                     detail["tokens_in"] = json!(tokens_in);
                     detail["tokens_out"] = json!(tokens_out);

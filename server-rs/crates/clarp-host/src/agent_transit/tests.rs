@@ -11,11 +11,14 @@ use super::*;
 #[test]
 fn a_tool_says_its_version_among_other_words() {
     assert_eq!(
-        version_in("2.1.321 (Claude Code)").as_deref(),
+        clarp_transit::version_in("2.1.321 (Claude Code)").as_deref(),
         Some("2.1.321")
     );
-    assert_eq!(version_in("codex-cli 0.167.1").as_deref(), Some("0.167.1"));
-    assert_eq!(version_in("unknown"), None);
+    assert_eq!(
+        clarp_transit::version_in("codex-cli 0.167.1").as_deref(),
+        Some("0.167.1")
+    );
+    assert_eq!(clarp_transit::version_in("unknown"), None);
 }
 
 #[test]
@@ -134,11 +137,11 @@ fn a_tool_that_cannot_be_moved_to_says_why() {
 
 #[test]
 fn a_change_is_found_by_the_request_that_began_it_and_runs_once() {
-    let mut book = Book::default();
+    let mut book = TransitBook::new();
     let state = json!({"transit_id": "t-1", "agent_id": "a-1", "phase": "reading"});
     book.begin(Some(("a-1".into(), "r-1".into())), state);
-    assert_eq!(book.asked[&("a-1".to_string(), "r-1".to_string())], "t-1");
-    assert_eq!(book.running["a-1"], "t-1");
+    assert_eq!(book.find_request("a-1", "r-1"), Some("t-1"));
+    assert!(book.is_running("a-1"));
     // Far more finished ones than are kept: the one that runs stays.
     for at in 0..(KEPT + 10) {
         let id = format!("old-{at}");
@@ -146,10 +149,10 @@ fn a_change_is_found_by_the_request_that_began_it_and_runs_once() {
             None,
             json!({"transit_id": id, "agent_id": format!("b-{at}")}),
         );
-        book.running.remove(&format!("b-{at}"));
+        book.mark_finished(&format!("b-{at}"));
     }
-    assert!(book.states.contains_key("t-1"));
-    assert!(book.states.len() <= KEPT + 1);
+    assert!(book.state_of("t-1").is_some());
+    assert!(book.len() <= KEPT + 1);
 }
 
 #[test]

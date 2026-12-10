@@ -24,6 +24,7 @@ pub(crate) mod hearing;
 pub(crate) mod install;
 pub(crate) mod inventory;
 mod managed;
+mod port;
 mod routes;
 mod staging;
 mod variants;
@@ -32,10 +33,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use axum::extract::{Path, Request, State};
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::post;
 use axum::{Json, Router};
 use clarp_kernel::heard::{self, Failure, OWN_PROVIDER, PROVIDERS, engine_order, language_set};
 use clarp_kernel::languages;
@@ -97,16 +98,10 @@ pub struct Ears {
 }
 
 /// The names a client gives the engines over the network that this Host has.
-const SCRIBE: &str = "elevenlabs:scribe_v2";
-const NOVA: &str = "deepgram:nova-3";
-const CHIRP: &str = "google:chirp_3";
-
-/// Where the owner's choice of the engine that hears by default is kept, and how a turn of
-/// speech is found to end (the Python Host's keys).
-const ENGINE_KEY: &str = "transcription.engine";
-const TURN_TAKING_KEY: &str = "transcription.turn_taking";
-const LONG_FORM_MODEL_KEY: &str = "transcription.long_form_model";
-const LONG_FORM_THRESHOLD_KEY: &str = "transcription.long_form_threshold_sec";
+use clarp_heard::{
+    CARTESIA_INK_2, CARTESIA_INK_WHISPER, CHIRP, ENGINE_KEY, LONG_FORM_MODEL_KEY,
+    LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, TURN_TAKING_KEY,
+};
 
 /// An engine that was chosen for a clip.
 struct Chosen {
@@ -331,9 +326,7 @@ impl Ears {
     /// The engine that hears a clip nobody named one for: what the owner set from an app,
     /// else what this Host was started with.
     pub(crate) fn default_engine(&self, directory: &Directory) -> String {
-        let set = directory.setting(ENGINE_KEY).map(str::trim);
-        let set = set.filter(|engine| !engine.is_empty());
-        set.unwrap_or(&self.engine).to_string()
+        clarp_heard::resolve_default_engine(directory.setting(ENGINE_KEY), &self.engine)
     }
 
     async fn long_model<'a>(
@@ -396,9 +389,7 @@ impl Ears {
             return Err(AttemptError::Disabled);
         }
         let own_id = self.own_id();
-        let is_own =
-            matches!(model, "" | "local" | "server-default") || own_id.as_deref() == Some(model);
-        if is_own {
+        if clarp_heard::is_own_engine_alias(model, own_id.as_deref()) {
             let Some((engine, _)) = &self.own else {
                 return Err(AttemptError::Disabled);
             };
@@ -417,8 +408,8 @@ impl Ears {
         let engine = match model {
             SCRIBE => &self.scribe,
             NOVA => &self.nova,
-            "cartesia:ink-2" => &self.ink,
-            "cartesia:ink-whisper" => &self.ink_whisper,
+            CARTESIA_INK_2 => &self.ink,
+            CARTESIA_INK_WHISPER => &self.ink_whisper,
             CHIRP => &self.chirp,
             // An engine the contract lists and this Host does not have.
             _ => return Err(engine_failure(Failure::UnknownModel, model)),
@@ -543,10 +534,7 @@ impl Ears {
         let Ok(kept) = serde_json::from_str::<Value>(&text) else {
             return Ok(None); // half written by a Host that was cut off: as good as not there
         };
-        if kept["fingerprint"].as_str() != Some(fingerprint) {
-            return Err(heard::REUSED_ID);
-        }
-        Ok(Some(kept["answer"].clone()))
+        clarp_heard::match_kept_job_record(&kept, fingerprint).map_err(|_| heard::REUSED_ID)
     }
 
     /// Keeps the answer to a job, whole or not at all.
@@ -554,7 +542,7 @@ impl Ears {
         std::fs::create_dir_all(&self.kept)?;
         let file = self.file_of(job);
         let being_written = file.with_extension(format!("{}.part", ids::hex(4)));
-        let kept = json!({ "fingerprint": fingerprint, "answer": answer });
+        let kept = clarp_heard::build_kept_job_record(fingerprint, answer);
         std::fs::write(&being_written, kept.to_string())?;
         std::fs::rename(&being_written, &file)
     }
@@ -586,6 +574,7 @@ impl Ears {
 /// says why under `error`, as every refusal of the Host does.
 type Told = (StatusCode, Value);
 
+pub use port::{HeardSettingsPort, settings_routes_for};
 use routes::{long_form_threshold, refuse, set_providers};
 pub use routes::routes;
 pub(crate) use routes::{CLOUD_EARS_OFF, hears_locally_only};

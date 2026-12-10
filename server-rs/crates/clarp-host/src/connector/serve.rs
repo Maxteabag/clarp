@@ -114,10 +114,10 @@ pub(super) async fn serve_with_keepalive(
                     Some(Ok(Message::Close(close))) => {
                         // The socket says why it goes; it is gone with the next reading.
                         received = Some(match close {
-                            Some(close) => {
-                                let reason = close.reason.as_str().chars().take(120).collect();
-                                (u16::from(close.code), reason)
-                            }
+                            Some(close) => (
+                                u16::from(close.code),
+                                clarp_connector::extract_close_reason(close.reason.as_str()),
+                            ),
                             None => (1005, String::new()),
                         });
                         continue;
@@ -269,11 +269,7 @@ pub(super) async fn serve_with_keepalive(
 
 /// A header's value as the text Python reads it as: every byte one sign.
 fn text_of(value: &HeaderValue) -> String {
-    value
-        .as_bytes()
-        .iter()
-        .map(|byte| char::from(*byte))
-        .collect()
+    clarp_connector::latin1_header_text(value.as_bytes())
 }
 
 /// The answer of the Host's own router to what a frame asked. `None`: it is no request the
@@ -299,8 +295,7 @@ async fn asked(
     let method = Method::from_bytes(meta.method.as_str()?.as_bytes()).ok()?;
     let uri: Uri = meta.path.parse().ok()?;
     let handed = rules::handed_on(&meta.headers, local, body.len(), meta.passthrough)?;
-    let empty_post =
-        body.is_empty() && matches!(method, Method::POST | Method::PUT | Method::PATCH);
+    let empty_post = clarp_connector::is_empty_body_mutation(method.as_str(), body.len());
     let mut request = Request::new(Body::from(body));
     if empty_post {
         request.headers_mut().insert(
@@ -315,11 +310,8 @@ async fn asked(
     *request.uri_mut() = uri;
     for (name, value) in handed {
         let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
-        let bytes: Option<Vec<u8>> = value
-            .chars()
-            .map(|sign| u8::try_from(u32::from(sign)).ok())
-            .collect();
-        let value = HeaderValue::from_bytes(&bytes?).ok()?;
+        let bytes = clarp_connector::latin1_header_bytes(&value)?;
+        let value = HeaderValue::from_bytes(&bytes).ok()?;
         request.headers_mut().append(name, value);
     }
     // No socket's address goes with the request: it came from elsewhere, whoever sent it.
@@ -427,17 +419,15 @@ pub(super) async fn conversation(
         // route's code and the connector's own word.
         let mut code = crate::line::ENDED_WELL;
         while let Some(told) = carrier.told.recv().await {
-            let (kind, said) = match told {
-                Told::Text(text) => (1u8, text.into_bytes()),
-                Told::Bytes(bytes) => (0u8, bytes),
+            let (is_text, said) = match told {
+                Told::Text(text) => (true, text.into_bytes()),
+                Told::Bytes(bytes) => (false, bytes),
                 Told::Close(with, _) => {
                     code = with;
                     break;
                 }
             };
-            let mut message = Vec::with_capacity(1 + said.len());
-            message.push(kind);
-            message.extend_from_slice(&said);
+            let message = clarp_connector::encode_ws_frame_payload(is_text, &said);
             let message = rules::frame(rules::WS_MSG, sid, &message);
             if say.send(frame(message)).await.is_err() {
                 return;
@@ -452,17 +442,5 @@ pub(super) async fn conversation(
         let _ = say.send(frame(failed)).await;
     }
     let _ = say.send(Said::Done { sid, serial }).await;
-}
-
-// ---- what the apps ask of the relay ----------------------------------------------------------
-
-/// `GET /network/relay`: whether the relay is used, how the connection stands, and the
-/// address a phone is paired with through it.
-async fn status(State(app): State<App>) -> Json<Value> {
-    Json(app.connector.status())
-}
-
-pub fn routes() -> Router<App> {
-    Router::new().route("/network/relay", get(status))
 }
 

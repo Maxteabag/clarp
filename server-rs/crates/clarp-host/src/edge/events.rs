@@ -159,8 +159,9 @@ pub(super) async fn rows_of(
         return None;
     }
     let from = event["rows_from"].as_u64().filter(|from| *from > 0)?;
+    let session = event["session"].as_str()?.to_string();
     let query = LogQuery {
-        session: event["session"].as_str()?.to_string(),
+        session: session.clone(),
         limit: Some(crate::carried::ROWS_MAX),
         after_revision: Some(from),
         include_automated: Some(if options.automated { "1" } else { "0" }.to_string()),
@@ -168,7 +169,6 @@ pub(super) async fn rows_of(
         coordination: options.coordination.then(|| "auto".to_string()),
         ..LogQuery::default()
     };
-    let session = event["session"].as_str()?.to_string();
     let answer = log_answer(&app, query).await.ok()?;
     let visibility = answer["coordination"]["visibility"]
         .as_str()
@@ -384,7 +384,7 @@ pub(super) fn event_frames(
             watched,
             closing,
             last,
-            HashMap::new(),
+            HashMap::<String, String>::new(),
             changing,
             previews,
         ),
@@ -536,9 +536,17 @@ pub(super) fn event_frames(
                                 let Some(visibility) = &carried.visibility else {
                                     return true;
                                 };
-                                let before: Option<String> =
+                                if let Some(existing) = read_under.get_mut(&carried.session) {
+                                    if existing == visibility {
+                                        true
+                                    } else {
+                                        existing.clone_from(visibility);
+                                        false
+                                    }
+                                } else {
                                     read_under.insert(carried.session.clone(), visibility.clone());
-                                before.is_none_or(|before| before == *visibility)
+                                    true
+                                }
                             });
                             match carried {
                                 Some(carried) => carried.sse_frame,
@@ -654,10 +662,16 @@ pub(super) fn event_frames(
                             changing = None;
                             continue;
                         }
-                        Err(_) => axum::body::Bytes::from(format!(
-                            "event: heartbeat\ndata: {{\"type\":\"heartbeat\",\"ts\":{}}}\n\n",
-                            clock.now_ms()
-                        )),
+                        Err(_) => {
+                            use std::io::Write as _;
+                            let mut buf = Vec::with_capacity(64);
+                            let _ = write!(
+                                buf,
+                                "event: heartbeat\ndata: {{\"type\":\"heartbeat\",\"ts\":{}}}\n\n",
+                                clock.now_ms()
+                            );
+                            axum::body::Bytes::from(buf)
+                        }
                     };
                     return Some((
                         Ok(event),

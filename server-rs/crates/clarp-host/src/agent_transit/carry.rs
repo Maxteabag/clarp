@@ -8,19 +8,7 @@ use super::{Change, Changed, Refused};
 
 /// The row every app shows when the change is done.
 pub(super) fn done_row(backend: &str, model: &str, omitted: usize, summarized: bool) -> String {
-    let turns = match omitted {
-        1 => "its oldest turn".to_string(),
-        _ => format!("its oldest {omitted} turns"),
-    };
-    match (omitted, summarized) {
-        (0, _) => format!("Now on {backend} · {model}. The conversation came along."),
-        (_, true) => format!(
-            "Now on {backend} · {model}. The conversation came along, {turns} as a summary."
-        ),
-        (_, false) => {
-            format!("Now on {backend} · {model}. The conversation came along, except {turns}.")
-        }
-    }
+    clarp_transit::done_row(backend, model, omitted, summarized)
 }
 
 /// How many signs of the conversation `backend` is given at most on `model`: about 60% of
@@ -35,17 +23,14 @@ pub fn budget_of(backend: &str, model: &str) -> usize {
             codex_window(&config, model)
         })
         .flatten();
-    let budget = configured.map_or_else(
-        || transit::budget(backend, model),
-        transit::budget_of_tokens,
-    );
     let on_its_command_line = transit::writer(backend).is_none()
         && clarp_backend::by_id(backend).is_some_and(|tool| tool.message_most().is_some());
-    if on_its_command_line {
-        budget.min(clarp_kernel::told::CARRIED_MOST)
-    } else {
-        budget
-    }
+    clarp_transit::effective_carry_budget(
+        configured,
+        transit::budget(backend, model),
+        on_its_command_line,
+        clarp_kernel::told::CARRIED_MOST,
+    )
 }
 
 /// Carries the agent's conversation into `change.backend` and records, in the agent's log,
@@ -170,7 +155,7 @@ pub(super) fn carry_with(
             .summary
             .as_ref()
             .filter(|_| fitted.summarized)
-            .map(|summary| summary.by.word()),
+            .map(|summary| summary.by.word().to_string()),
     };
     change.progress.tell("switching");
     let (backend, model) = &change.shown_as;
@@ -220,7 +205,7 @@ fn in_the_same_store(
     change.progress.tell("registering");
     change.progress.tell("switching");
     let (backend, model) = &change.shown_as;
-    let row = format!("Now on {backend} · {model}. The same conversation goes on.");
+    let row = clarp_transit::same_store_done_row(backend, model);
     match actor.change_tool(
         &change.backend,
         clarp_kernel::agent::ToolSelection {

@@ -275,6 +275,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-connector"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-dashboards"
 version = "0.0.1"
 dependencies = [
@@ -308,6 +316,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-heard"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-host"
 version = "0.0.1"
 dependencies = [
@@ -320,10 +336,12 @@ dependencies = [
  "clarp-calls",
  "clarp-child",
  "clarp-codec",
+ "clarp-connector",
  "clarp-dashboards",
  "clarp-experience",
  "clarp-feature-sdk",
  "clarp-goals-domain",
+ "clarp-heard",
  "clarp-hygiene",
  "clarp-intentions",
  "clarp-janitors",
@@ -348,6 +366,7 @@ dependencies = [
  "clarp-store-sqlite",
  "clarp-stories",
  "clarp-teams",
+ "clarp-transit",
  "clarp-vocabulary",
  "clarp-voice",
  "flate2",
@@ -616,6 +635,14 @@ dependencies = [
 name = "clarp-tool-args"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "clarp-transit"
+version = "0.0.1"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

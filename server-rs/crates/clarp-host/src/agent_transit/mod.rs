@@ -24,19 +24,13 @@
 //! (`agent::Worker::open`). What the Host knows of changes is kept in memory: a Host started
 //! again has forgotten the finished ones.
 
-use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use axum::Json;
-use axum::Router;
-use axum::body::Bytes;
-use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use clarp_backend::transit;
 use clarp_kernel::roster as rules;
+pub use clarp_transit::{Changed, KEPT, Refused, TARGETS, TransitBook, TransitRecord};
 use serde_json::{Value, json};
 
 use crate::edge::{self, ApiError, App};
@@ -45,19 +39,18 @@ use crate::hub::Hub;
 use crate::roster::{Fields, Refusal};
 
 mod carry;
+mod port;
 mod runner;
 #[cfg(test)]
 mod tests;
 
 pub use carry::budget_of;
 pub(crate) use carry::carry;
+pub use port::routes;
+#[cfg(test)]
+pub(crate) use port::{TransitPort, routes_for};
 pub(crate) use runner::summarize_for_session_compaction;
 use runner::{Goal, Shown, fail, run};
-/// The tools an agent can be moved to: those that keep a conversation of their own.
-pub const TARGETS: [&str; 6] = ["claude", "codex", "agy-acp", "grok", "opencode", "muse"];
-
-/// How many changes the Host remembers, the finished ones forgotten first.
-const KEPT: usize = 256;
 
 /// Tells how a change goes: a phase, as it is reached.
 #[derive(Clone)]
@@ -99,155 +92,48 @@ pub struct Change {
     pub progress: Progress,
 }
 
-/// What came of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Changed {
-    /// The new tool's own session, when one was written.
-    pub backend_session: Option<String>,
-    pub carried: usize,
-    pub user: usize,
-    pub assistant: usize,
-    /// What was said that was read and not carried as it was, the oldest, beyond the budget.
-    pub omitted: usize,
-    /// Who summarized what was not carried as it was (`agent` or `model`), where it was.
-    pub summary: Option<&'static str>,
-}
-
-/// Why it did not happen. Nothing changed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refused {
-    /// A turn runs, or messages wait.
-    Busy {
-        live: bool,
-        waiting: usize,
-    },
-    Failed {
-        stage: &'static str,
-        why: String,
-    },
-}
-
-
 // ---- what the Host knows of changes ---------------------------------------------------------
 
-#[derive(Default)]
-struct Book {
-    /// Each change's state as the apps are told it, by its id.
-    states: HashMap<String, Value>,
-    /// The ids in the order the changes began.
-    order: VecDeque<String>,
-    /// A change by the agent and the request that began it.
-    asked: HashMap<(String, String), String>,
-    /// The change that runs now, by the agent's id.
-    running: HashMap<String, String>,
-}
+static BOOK: LazyLock<Mutex<TransitBook>> = LazyLock::new(|| Mutex::new(TransitBook::new()));
 
-static BOOK: LazyLock<Mutex<Book>> = LazyLock::new(|| Mutex::new(Book::default()));
-
-fn book() -> std::sync::MutexGuard<'static, Book> {
+fn book() -> std::sync::MutexGuard<'static, TransitBook> {
     BOOK.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Book {
-    fn begin(&mut self, request: Option<(String, String)>, state: Value) {
-        let id = state["transit_id"].as_str().unwrap_or_default().to_string();
-        let agent = state["agent_id"].as_str().unwrap_or_default().to_string();
-        self.running.insert(agent, id.clone());
-        if let Some(request) = request {
-            self.asked.insert(request, id.clone());
-        }
-        self.states.insert(id.clone(), state);
-        self.order.push_back(id);
-        // The oldest finished are forgotten first; one that runs never is.
-        let mut kept = self.order.len();
-        let mut at = 0;
-        while kept > KEPT && at < self.order.len() {
-            let old = self.order[at].clone();
-            let finished = !self.running.values().any(|running| *running == old);
-            if finished {
-                self.order.remove(at);
-                self.states.remove(&old);
-                self.asked.retain(|_, id| *id != old);
-                kept -= 1;
-            } else {
-                at += 1;
-            }
-        }
-    }
 }
 
 /// The change of this agent that runs now, as its roster row carries it, or null.
 pub fn has_running() -> bool {
-    !book().running.is_empty()
+    book().has_running()
 }
 
 pub fn running_of(agent_id: &str) -> Value {
-    let book = book();
-    book.running
-        .get(agent_id)
-        .and_then(|id| book.states.get(id))
-        .map_or(Value::Null, |state| {
-            json!({
-                "transit_id": state["transit_id"],
-                "phase": state["phase"],
-                "backend": state["backend"],
-                "model": state["model"],
-            })
-        })
+    book().running_of(agent_id)
 }
 
 /// Only an actual backend switch fences the mailbox.
 pub(crate) fn holds_mailbox(agent_id: &str) -> bool {
-    let book = book();
-    book.running
-        .get(agent_id)
-        .and_then(|id| book.states.get(id))
-        .is_some_and(|state| state["backend"] != state["previous_backend"])
+    book().holds_mailbox(agent_id)
 }
 
 /// A change's state, as `GET /agent-transit` answers it.
-fn state_of(id: &str) -> Option<Value> {
-    book().states.get(id).cloned()
+pub(crate) fn state_of(id: &str) -> Option<Value> {
+    book().state_of(id)
 }
 
 /// Moves a change to `phase` and tells the apps. A finished change no longer runs.
 fn reach(hub: &Hub, now_ms: i64, id: &str, phase: &str, more: &[(&str, Value)]) {
-    let told = {
-        let mut book = book();
-        let Some(state) = book.states.get_mut(id) else {
-            return;
-        };
-        state["phase"] = json!(phase);
-        for (key, value) in more {
-            state[*key] = value.clone();
-        }
-        let mut told = state.clone();
-        told["type"] = json!("agent-transit");
-        let agent = state["agent_id"].as_str().unwrap_or_default().to_string();
-        let session = state["session"].clone();
-        if matches!(phase, "done" | "failed") {
-            book.running.remove(&agent);
-        }
-        (told, session)
+    let Some((told, session)) = book().reach(id, phase, more) else {
+        return;
     };
-    hub.publish(told.0, now_ms);
-    if matches!(phase, "done" | "failed") {
+    hub.publish(told, now_ms);
+    if clarp_transit::is_terminal_phase(phase) {
         hub.publish(
-            json!({"type": "agent-roster", "kind": "agent-transit", "session": told.1}),
+            json!({"type": "agent-roster", "kind": "agent-transit", "session": session}),
             now_ms,
         );
     }
 }
 
 // ---- what can be chosen ---------------------------------------------------------------------
-
-/// The version in what a tool says of itself: `2.1.321` of `2.1.321 (Claude Code)`, `0.167.1`
-/// of `codex-cli 0.167.1`.
-fn version_in(said: &str) -> Option<String> {
-    said.split_whitespace()
-        .find(|word| word.contains('.') && word.starts_with(|sign: char| sign.is_ascii_digit()))
-        .map(str::to_string)
-}
 
 /// A moment as the tools write it, in milliseconds.
 fn ms_of(said: &Value) -> Option<i64> {
@@ -263,49 +149,19 @@ fn ms_of(said: &Value) -> Option<i64> {
 /// model). `row` is the tool's row in that answer.
 fn judge(backend: &str, row: &mut Value, used_up: &crate::quota::UsedUp, default: Option<&str>) {
     let home = crate::config::home();
-    let (reason, until) = if !TARGETS.contains(&backend) {
-        (Some("not_supported"), None)
-    } else if row["installed"] != true || clarp_backend::by_id(backend).is_none() {
-        (Some("not_installed"), None)
-    } else if row["authenticated"] == false
-        || clarp_backend::by_id(backend)
-            .and_then(|tool| tool.login_file(&home))
-            .is_some_and(|login| !login.is_file())
-    {
-        (Some("signed_out"), None)
-    } else if let Some(used) = used_up.get(backend) {
-        (Some("usage_limit"), ms_of(&used["resets_at"]))
-    } else {
-        (None, None)
+    let tool = clarp_backend::by_id(backend);
+    let login_present = !tool
+        .as_ref()
+        .and_then(|tool| tool.login_file(&home))
+        .is_some_and(|login| !login.is_file());
+    let used = used_up.get(backend);
+    let probe = clarp_transit::ProviderProbe {
+        backend_exists: tool.is_some(),
+        login_present,
+        used_up: used.is_some(),
+        used_up_until_ms: used.and_then(|entry| ms_of(&entry["resets_at"])),
     };
-    row["available"] = json!(reason.is_none());
-    row["unavailable_reason"] = json!(reason);
-    row["until_ms"] = json!(until);
-    // What the Host could not check would be said here (`error`); nothing it checks fails so.
-    row["unavailable_detail"] = Value::Null;
-    // The tool listed which models its login runs (`cli_probe`, as Codex does): what the Host
-    // knows of it besides (a model of the bundled catalogue the login may not run) is not
-    // offered. A sighting of the one model it last ran (`cli_cache`, Claude Code's) lists
-    // nothing, and the catalogue stays.
-    let asked_the_tool = row["source"]["kind"] == "cli_probe";
-    let Some(models) = row["models"].as_array_mut() else {
-        return;
-    };
-    if asked_the_tool {
-        models.retain(|model| model["source"]["kind"] != "static_fallback");
-    }
-    let named = default.filter(|default| {
-        models
-            .iter()
-            .any(|model| model["id"].as_str() == Some(*default))
-    });
-    for (at, model) in models.iter_mut().enumerate() {
-        let is = match named {
-            Some(default) => model["id"].as_str() == Some(default),
-            None => at == 0,
-        };
-        model["default"] = json!(is);
-    }
+    clarp_transit::judge_provider_row(backend, row, &probe, default);
 }
 
 /// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to.
@@ -350,34 +206,12 @@ pub(crate) fn annotate_with(
     }
 }
 
-/// A model as a person reads it, in a tool's row: its label, else its id, else the tool's
-/// default model.
-fn model_shown(row: &Value, model: &str) -> String {
-    let models = row["models"].as_array().cloned().unwrap_or_default();
-    let found = |wanted: &dyn Fn(&Value) -> bool| {
-        models
-            .iter()
-            .find(|model| wanted(model))
-            .and_then(|model| model["label"].as_str().or(model["id"].as_str()))
-            .map(str::to_string)
-    };
-    if model.is_empty() {
-        return found(&|model| model["default"] == true).unwrap_or_else(|| "default".into());
-    }
-    found(&|row| row["id"].as_str() == Some(model)).unwrap_or_else(|| model.to_string())
-}
-
 /// A tool as a person reads it.
 fn backend_shown(row: &Value, backend: &str) -> String {
-    row["label"].as_str().map_or_else(
-        || {
-            clarp_backend::catalogue::declared(backend)["shown"]["label"]
-                .as_str()
-                .unwrap_or(backend)
-                .to_string()
-        },
-        str::to_string,
-    )
+    let fallback = clarp_backend::catalogue::declared(backend)["shown"]["label"]
+        .as_str()
+        .map(str::to_string);
+    clarp_transit::backend_shown(row, backend, fallback.as_deref())
 }
 
 // ---- the routes -----------------------------------------------------------------------------
@@ -396,11 +230,7 @@ fn bad(why: &str) -> Refusal {
 
 /// An optional text field: absent or null is `None`; anything but a text is refused.
 fn optional(asked: &Fields, key: &str) -> Result<Option<String>, Refusal> {
-    match asked.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(said)) => Ok(Some(said.trim().to_string())),
-        Some(_) => Err(bad(&format!("{key} must be string or null"))),
-    }
+    clarp_transit::optional_text_field(asked, key).map_err(|why| bad(&why))
 }
 
 /// Begins a change of an agent's backend as a request asks, and answers its id: what `POST
@@ -429,10 +259,10 @@ async fn start_for(
     let request = optional(asked, "request_id")?
         .filter(|id| !id.is_empty())
         .map(|id| (before.agent_id.clone(), id));
-    if let Some(request) = &request
-        && let Some(id) = book().asked.get(request)
+    if let Some((agent_id, request_id)) = &request
+        && let Some(id) = book().find_request(agent_id, request_id)
     {
-        return Ok(id.clone());
+        return Ok(id.to_string());
     }
     let backend = optional(asked, "backend")?
         .unwrap_or_default()
@@ -443,13 +273,8 @@ async fn start_for(
     // provider's deployments, which no catalogue lists.
     let bound = before.bound();
     if bound && backend != before.backend {
-        let message = if before.agy_bound() && !before.codex_bound() {
-            "This agent is bound to a model provider of its own and stays on agy-acp. \
-             Clear its agy_home and agy_provider first."
-        } else {
-            "This agent is bound to a model provider of its own and stays on Codex. \
-             Clear its codex_home and codex_provider first."
-        };
+        let message =
+            clarp_transit::bound_provider_conflict_message(before.agy_bound(), before.codex_bound());
         return Err(told(
             StatusCode::CONFLICT,
             json!({
@@ -465,13 +290,10 @@ async fn start_for(
     };
     // The machine's own Codex account says nothing of whether a provider of its own answers.
     if !bound && row["available"] != true {
-        let mut body = json!({"error": "backend_unavailable", "reason": row["unavailable_reason"]});
-        for key in ["until_ms", "unavailable_detail"] {
-            if !row[key].is_null() {
-                body[key] = row[key].clone();
-            }
-        }
-        return Err(told(StatusCode::BAD_REQUEST, body));
+        return Err(told(
+            StatusCode::BAD_REQUEST,
+            clarp_transit::backend_unavailable_body(&row),
+        ));
     }
     let model = optional(asked, "model")?.unwrap_or_default();
     let offered: Vec<&str> = row["models"]
@@ -521,9 +343,9 @@ async fn start_for(
         .unwrap_or(&Value::Null);
     let shown = Shown {
         backend: backend_shown(&row, &backend),
-        model: model_shown(&row, &model),
+        model: clarp_transit::model_shown(&row, &model),
         old_backend: backend_shown(old_row, &before.backend),
-        old_model: model_shown(old_row, &before.model),
+        old_model: clarp_transit::model_shown(old_row, &before.model),
     };
     let goal = Goal {
         id: crate::ids::uuid(),
@@ -531,7 +353,9 @@ async fn start_for(
         model,
         effort,
         preserve_selection: false,
-        tool_version: row["cli_version"].as_str().and_then(version_in),
+        tool_version: row["cli_version"]
+            .as_str()
+            .and_then(clarp_transit::version_in),
         shown,
     };
     begin(app, member, goal, request).await
@@ -547,21 +371,22 @@ async fn begin(
     let same_backend = before.backend == goal.backend;
     let id = goal.id.clone();
     let now = app.clock.now_ms();
-    let state = json!({
-        "agent_id": before.agent_id,
-        "session": before.session,
-        "transit_id": id,
-        "backend": goal.backend,
-        "model": goal.model,
-        "phase": if same_backend { "switching" } else { "reading" },
-        "error": null,
-        "previous_backend": before.backend,
-        "previous_model": before.model,
-        "carried": null,
-    });
+    let state = TransitRecord {
+        agent_id: before.agent_id.clone(),
+        session: before.session.clone(),
+        transit_id: id.clone(),
+        backend: goal.backend.clone(),
+        model: goal.model.clone(),
+        phase: clarp_transit::initial_phase(same_backend).to_string(),
+        error: None,
+        previous_backend: before.backend.clone(),
+        previous_model: before.model.clone(),
+        carried: None,
+    }
+    .to_state_value();
     {
         let mut book = book();
-        if book.running.contains_key(&before.agent_id) {
+        if book.is_running(&before.agent_id) {
             return Err(refused(StatusCode::CONFLICT, "transit_running"));
         }
         book.begin(request, state.clone());
@@ -661,49 +486,20 @@ async fn retire_legacy_agent(app: &App, member: Arc<crate::fleet::Member>) -> Re
 }
 
 
-async fn post(State(app): State<App>, body: Bytes) -> Response {
-    let asked = match crate::roster::object(&body) {
-        Ok(asked) => asked,
-        Err(refusal) => return refusal.into_response(),
-    };
-    match start(&app, &asked).await {
-        Ok(id) => (StatusCode::ACCEPTED, Json(json!({ "transit_id": id }))).into_response(),
-        Err(refusal) => refusal.into_response(),
-    }
-}
-
-async fn read(Query(query): Query<HashMap<String, String>>) -> Response {
-    let asked = |key: &str| query.get(key).map_or("", |said| said.trim());
-    let state = state_of(asked("transit_id")).filter(|state| {
-        let session = asked("session");
-        session.is_empty() || state["session"] == session || state["agent_id"] == session
-    });
-    match state {
-        Some(state) => Json(state).into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"error": "unknown transit"})),
-        )
-            .into_response(),
-    }
-}
-
 /// Begins a change and waits until it is done or failed: what `clarp-admin agent transit`
 /// prints. Answers the change's last state.
 pub(crate) async fn start_and_wait(app: &App, asked: &Fields) -> Result<Value, Refusal> {
     let id = start(app, asked).await?;
     for _ in 0..(10 * 60 * 5) {
         if let Some(state) = state_of(&id)
-            && matches!(state["phase"].as_str(), Some("done" | "failed"))
+            && state["phase"]
+                .as_str()
+                .is_some_and(clarp_transit::is_terminal_phase)
         {
             return Ok(state);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     Ok(state_of(&id).unwrap_or_else(|| json!({ "transit_id": id })))
-}
-
-pub fn routes() -> Router<App> {
-    Router::new().route("/agent-transit", get(read).post(post))
 }
 

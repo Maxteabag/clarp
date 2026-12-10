@@ -61,7 +61,7 @@ pub fn queue_item(message: &Waiting, directory: &Directory) -> Value {
     // A goal's wake waits as the Host's own business, not as the long prompt it is.
     let text = automated_prompt(clarp_kernel::turn::GOAL_WAKE)
         .filter(|_| is_goal_wake(message))
-        .map_or_else(|| message.text.clone(), str::to_string);
+        .unwrap_or(message.text.as_str());
     let mut item = Map::from_iter([
         ("client_msg_id".into(), json!(message.told_id)),
         ("text".into(), json!(text)),

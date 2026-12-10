@@ -36,6 +36,9 @@ STANDALONE_CRATES=(
     clarp-hygiene
     clarp-search
     clarp-experience
+    clarp-transit
+    clarp-heard
+    clarp-connector
 )
 
 usage() {
@@ -70,6 +73,9 @@ Standalone feature crates:
   hygiene       (clarp-hygiene)
   search        (clarp-search)
   experience    (clarp-experience)
+  transit       (clarp-transit)
+  heard         (clarp-heard)
+  connector     (clarp-connector)
 EOF
 }
 

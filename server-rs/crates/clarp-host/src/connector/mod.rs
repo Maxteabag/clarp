@@ -19,9 +19,10 @@
 //! whoever dialled last. Explicit `--relay-also` files let this Host take over additional
 //! former names. They are served by the same router and do not change its pairing URL.
 
+mod port;
 mod serve;
 
-pub use serve::routes;
+pub use port::{ConnectorPort, routes, routes_for};
 use serve::serve;
 #[cfg(test)]
 use serve::{Said, conversation, serve_with_keepalive};
@@ -34,14 +35,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, Uri};
 use axum::response::Response;
+#[cfg(test)]
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::Router;
+use clarp_connector::{
+    IoFailureKind, Lost, TCP_KEEPALIVE_COUNT, TCP_KEEPALIVE_IDLE_S, TCP_KEEPALIVE_INTERVAL_S,
+    WAITING_MOST,
+};
 use clarp_kernel::connector::{self as rules, Limits, Meta, Settings, Step, Table};
 use futures_util::{FutureExt, SinkExt, StreamExt};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+#[cfg(test)]
+use serde_json::Map;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
@@ -63,18 +70,8 @@ type Sink = futures_util::stream::SplitSink<Socket, Message>;
 const TAKEN_WITHIN: Duration = Duration::from_secs(rules::PONG_WITHIN_S);
 /// OS-level TCP keepalive settings applied to every outbound relay socket so intermediate NAT
 /// gateways keep state alive and half-open connections fail promptly even when idle.
-const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(20);
-const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
-const TCP_KEEPALIVE_COUNT: u32 = 3;
-/// A connected session shorter than this counts as a rapid flap; repeated consecutive flaps
-/// escalate backoff instead of spinning on 300 ms reconnects.
-const FLAP_AGE_S: f64 = 5.0;
-/// Maximum positive jitter fraction added to reconnect delays (15%) to desynchronize primary
-/// and `--relay-also` connectors after outages.
-const REDIAL_JITTER_MAX: f64 = 0.15;
-/// How many frames may wait for the socket: a stream that answers faster than the relay
-/// takes waits here.
-const WAITING_MOST: usize = 64;
+const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(TCP_KEEPALIVE_IDLE_S);
+const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(TCP_KEEPALIVE_INTERVAL_S);
 
 /// What a Host knows of its relay, and how the connection stands.
 pub struct Connector {
@@ -141,9 +138,9 @@ impl Connector {
         for file in &config.relay_also {
             let mut connector = Self::from_file(config, file);
             if let Some(settings) = &connector.settings
-                && !names.insert(settings.host_id.clone())
+                && let Err(why) = clarp_connector::validate_unique_host_id(&mut names, &settings.host_id)
             {
-                connector.invalid = Some("duplicate relay Host ID".into());
+                connector.invalid = Some(why.into());
             }
             primary.also.push(Arc::new(connector));
         }
@@ -166,8 +163,11 @@ impl Connector {
             Err(why) => (None, Some(why)),
         };
         // A Host anybody may speak to is not put where anybody can reach it.
-        if invalid.is_none() && config.auth_token.is_empty() {
-            invalid = Some("relay networking requires authentication".to_string());
+        if invalid.is_none()
+            && let Err(why) =
+                clarp_connector::validate_relay_auth_requirement(!config.auth_token.is_empty())
+        {
+            invalid = Some(why.to_string());
         }
         Self {
             enabled: true,
@@ -191,39 +191,25 @@ impl Connector {
 
     /// What an app is told of the relay (`GET /network/relay`).
     pub fn status(&self) -> Value {
-        let mut primary = self.connection_status();
-        if !self.also.is_empty() {
-            let connections: Vec<_> = std::iter::once(primary.clone())
-                .chain(self.also.iter().map(|extra| extra.connection_status()))
-                .collect();
-            primary["connections"] = json!(connections);
-        }
-        primary
+        let primary = self.connection_status();
+        let extras: Vec<Value> = self
+            .also
+            .iter()
+            .map(|extra| extra.connection_status())
+            .collect();
+        clarp_connector::compose_relay_status_wire(primary, extras)
     }
 
     fn connection_status(&self) -> Value {
-        if !self.enabled {
-            return json!({ "enabled": false, "state": "disabled" });
-        }
-        let Some(settings) = self.used() else {
-            let mut status = json!({
-                "configured": self.settings.is_some(),
-                "enabled": true,
-                "state": "invalid",
-                "error": self.invalid,
-            });
-            if let Some(settings) = &self.settings {
-                status["host_id"] = json!(settings.host_id);
-            }
-            return status;
-        };
-        let mut status = settings.status();
-        status["enabled"] = json!(true);
-        status["state"] = json!(*lock(&self.state));
-        if let Some(loss) = lock(&self.last_loss).clone() {
-            status["last_loss"] = loss;
-        }
-        status
+        clarp_connector::build_connection_status_wire(
+            self.enabled,
+            self.settings.is_some(),
+            self.settings.as_ref().map(|s| s.host_id.as_str()),
+            self.used().map(Settings::status),
+            self.invalid.as_deref(),
+            *lock(&self.state),
+            lock(&self.last_loss).clone(),
+        )
     }
 
     fn is(&self, state: &'static str) {
@@ -236,120 +222,33 @@ fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-// ---- what is known of a session that ended ---------------------------------------------------
-
-/// Why a session ended or a dial failed, in what is safe to write down: never the text of an
-/// error, which may carry the address that was dialled, and with it the key.
-#[derive(Debug, Clone, Default, PartialEq)]
-struct Lost {
-    /// What the Python connector's telemetry calls the same failure.
-    kind: &'static str,
-    /// Whether a socket that was up was closed, by either side or by neither.
-    closed: bool,
-    received: Option<(u16, String)>,
-    sent: Option<(u16, String)>,
-    http_status: Option<u16>,
-    errno: Option<i32>,
-}
-
-impl Lost {
-    /// A socket that was up is no more.
-    fn closed(received: Option<(u16, String)>, sent: Option<(u16, String)>) -> Self {
-        // A close the relay sent is answered in kind before the socket goes.
-        let sent = sent.or_else(|| received.as_ref().map(|(code, _)| (*code, String::new())));
-        let clean = matches!(received, Some((1000 | 1001, _)));
-        Self {
-            kind: if clean {
-                "ConnectionClosedOK"
-            } else {
-                "ConnectionClosedError"
-            },
-            closed: true,
-            received,
-            sent,
-            ..Self::default()
+/// Maps a `tokio_tungstenite` dial error into safe, secret-free [`Lost`] telemetry.
+fn lost_from_dial(error: &SocketError) -> Lost {
+    match error {
+        SocketError::Http(answer) => Lost::from_http_status(answer.status().as_u16()),
+        SocketError::Io(error) => {
+            use std::io::ErrorKind;
+            let kind = match error.kind() {
+                ErrorKind::ConnectionRefused => IoFailureKind::ConnectionRefused,
+                ErrorKind::ConnectionReset => IoFailureKind::ConnectionReset,
+                ErrorKind::ConnectionAborted => IoFailureKind::ConnectionAborted,
+                ErrorKind::TimedOut => IoFailureKind::TimedOut,
+                ErrorKind::InvalidData => IoFailureKind::InvalidData,
+                ErrorKind::UnexpectedEof => IoFailureKind::UnexpectedEof,
+                _ => IoFailureKind::Other,
+            };
+            Lost::from_io_error(kind, error.raw_os_error())
         }
+        SocketError::Tls(_) => Lost::of_kind("SSLError"),
+        SocketError::Url(_) => Lost::of_kind("InvalidURI"),
+        _ => Lost::of_kind("InvalidHandshake"),
     }
-
-    fn of_kind(kind: &'static str) -> Self {
-        Self {
-            kind,
-            ..Self::default()
-        }
-    }
-
-    /// A dial that failed.
-    fn dial(error: &SocketError) -> Self {
-        match error {
-            SocketError::Http(answer) => Self {
-                http_status: Some(answer.status().as_u16()),
-                ..Self::of_kind("InvalidStatus")
-            },
-            SocketError::Io(error) => {
-                use std::io::ErrorKind;
-                let kind = match (error.kind(), error.raw_os_error()) {
-                    (ErrorKind::ConnectionRefused, _) => "ConnectionRefusedError",
-                    (ErrorKind::ConnectionReset, _) => "ConnectionResetError",
-                    (ErrorKind::ConnectionAborted, _) => "ConnectionAbortedError",
-                    (ErrorKind::TimedOut, _) => "TimeoutError",
-                    // What TLS refuses comes as data that cannot be read.
-                    (ErrorKind::InvalidData | ErrorKind::UnexpectedEof, None) => "SSLError",
-                    // And a name nobody answers for comes with no number of the system's.
-                    (_, None) => "gaierror",
-                    _ => "OSError",
-                };
-                Self {
-                    errno: error.raw_os_error(),
-                    ..Self::of_kind(kind)
-                }
-            }
-            SocketError::Tls(_) => Self::of_kind("SSLError"),
-            SocketError::Url(_) => Self::of_kind("InvalidURI"),
-            _ => Self::of_kind("InvalidHandshake"),
-        }
-    }
-
-    /// The close the relay sent, as the rule of dialling again reads it.
-    fn received(&self) -> Option<(u16, &str)> {
-        let received = self.received.as_ref();
-        received.map(|(code, reason)| (*code, reason.as_str()))
-    }
-
-    /// The fields of the event, as the Python connector writes them.
-    fn detail(&self) -> Map<String, Value> {
-        let mut detail = Map::new();
-        detail.insert("error_type".to_string(), json!(self.kind));
-        if self.closed {
-            let code = |close: Option<&(u16, String)>| close.map(|close| close.0);
-            let reason = |close: Option<&(u16, String)>| close.map(|close| close.1.clone());
-            let (received, sent) = (self.received.as_ref(), self.sent.as_ref());
-            let shown = reason(received).unwrap_or_default();
-            detail.insert("code".into(), json!(code(received).unwrap_or(1006)));
-            detail.insert("reason".into(), json!(shown));
-            detail.insert("rcvd_code".into(), json!(code(received)));
-            detail.insert("rcvd_reason".into(), json!(reason(received)));
-            detail.insert("sent_code".into(), json!(code(sent)));
-            detail.insert("sent_reason".into(), json!(reason(sent)));
-            let both = received.is_some() && sent.is_some();
-            detail.insert("rcvd_then_sent".into(), json!(both.then_some(true)));
-        } else if let Some(status) = self.http_status {
-            detail.insert("http_status".into(), json!(status));
-        } else if let Some(errno) = self.errno {
-            detail.insert("errno".into(), json!(errno));
-        }
-        detail
-    }
-}
-
-/// A number the journal shows as Python shows one that may be missing.
-fn or_none(number: Option<u16>) -> String {
-    number.map_or_else(|| "None".to_string(), |number| number.to_string())
 }
 
 impl Connector {
     /// A session is up: said in the journal, with how long the Host had none.
     fn opened(&self, session: u64, downtime_ms: u128) {
-        let detail = json!({ "session": session, "downtime_ms": downtime_ms });
+        let detail = clarp_connector::build_opened_telemetry(session, downtime_ms);
         eprintln!(
             "clarp-host: relay connected (session {session}, after {downtime_ms} ms) \
              relayConnectionOpened {detail}"
@@ -359,21 +258,16 @@ impl Connector {
     /// A session was lost, or a dial failed: said in the journal with what is known of it,
     /// and kept for whoever asks how the relay stands.
     fn lost(&self, lost: &Lost, session: Option<(u64, f64)>, (requests, sockets): (usize, usize)) {
-        let mut detail = lost.detail();
-        let age = session.map(|(_, age)| (age * 10.0).round() / 10.0);
-        detail.insert("session".into(), json!(session.map(|(number, _)| number)));
-        detail.insert("session_age_s".into(), json!(age));
-        detail.insert("streams_torn_down".into(), json!(requests + sockets));
-        detail.insert("http_streams".into(), json!(requests));
-        detail.insert("ws_streams".into(), json!(sockets));
-        let detail = Value::Object(detail);
+        let (detail, age) = lost.loss_payload(session, (requests, sockets));
         let kind = lost.kind;
         match age {
             Some(age) => {
                 let received = lost.received();
-                let code = or_none(lost.closed.then(|| received.map_or(1006, |close| close.0)));
+                let code = clarp_connector::or_none(
+                    lost.closed.then(|| received.map_or(1006, |close| close.0)),
+                );
                 let reason = received.map_or("", |close| close.1);
-                let sent = or_none(lost.sent.as_ref().map(|close| close.0));
+                let sent = clarp_connector::or_none(lost.sent.as_ref().map(|close| close.0));
                 let streams = requests + sockets;
                 eprintln!(
                     "clarp-host: relay connection lost ({kind} code={code} reason='{reason}' \
@@ -436,17 +330,14 @@ fn redial_delay(
     consecutive_flaps: u32,
     jitter_unit: f64,
 ) -> Duration {
-    let damped = if session_age_s.is_some_and(|age| age < FLAP_AGE_S)
-        && consecutive_flaps >= 2
-        && base_s < rules::REDIAL_MIN_S
-    {
-        let shift = consecutive_flaps.saturating_sub(2).min(5);
-        (rules::REDIAL_MIN_S * f64::from(1u32 << shift)).min(rules::REDIAL_MAX_S)
-    } else {
-        base_s
-    };
-    let factor = 1.0 + jitter_unit.clamp(0.0, 1.0) * REDIAL_JITTER_MAX;
-    Duration::from_secs_f64((damped * factor).max(0.0))
+    Duration::from_secs_f64(clarp_connector::redial_delay_secs(
+        base_s,
+        rules::REDIAL_MIN_S,
+        rules::REDIAL_MAX_S,
+        session_age_s,
+        consecutive_flaps,
+        jitter_unit,
+    ))
 }
 
 /// Lightweight per-connector jitter sample in `[0.0, 1.0)` mixing wall-clock nanoseconds with
@@ -455,12 +346,7 @@ fn jitter_unit(host_id: &str, attempt: u64) -> f64 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325 ^ u64::from(nanos) ^ attempt.wrapping_mul(0x9e37);
-    for byte in host_id.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    f64::from(u16::try_from(hash & 0xffff).unwrap_or(0)) / 65536.0
+    clarp_connector::jitter_unit_from_nanos(host_id, attempt, nanos)
 }
 
 /// Starts the connector, where the Host uses a relay: it dials, serves what comes down the
@@ -546,7 +432,7 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
                     let age = up_since.elapsed().as_secs_f64();
                     (lost, Some((session, age)), torn)
                 }
-                Ok(Err(error)) => (Lost::dial(&error), None, (0, 0)),
+                Ok(Err(error)) => (lost_from_dial(&error), None, (0, 0)),
                 Err(_) => (Lost::of_kind("TimeoutError"), None, (0, 0)),
             };
             if primary {
@@ -555,13 +441,8 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
             without_since = Instant::now();
             connector.lost(&lost, up, torn);
             let session_age_s = up.map(|(_, age)| age);
-            match session_age_s {
-                Some(age) if age < FLAP_AGE_S => {
-                    consecutive_flaps = consecutive_flaps.saturating_add(1);
-                }
-                Some(_) => consecutive_flaps = 0,
-                None => {}
-            }
+            consecutive_flaps =
+                clarp_connector::next_consecutive_flaps(session_age_s, consecutive_flaps);
             let wait = rules::redial_after(waited, up.is_some(), lost.received());
             waited = Some(wait);
             let delay = redial_delay(

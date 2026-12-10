@@ -47,19 +47,9 @@ pub(super) fn spoken_to(
     (own.map(languages::engines).unwrap_or_default(), language)
 }
 
-/// A map of single agents as an app is told it: each name with its text.
-fn told_map(entries: Vec<(String, String)>) -> Value {
-    let fields = entries.into_iter();
-    Value::Object(
-        fields
-            .map(|(name, text)| (name, Value::String(text)))
-            .collect(),
-    )
-}
-
 /// `GET /transcription-capabilities`: which engines an app may ask for by name, and which
 /// one hears a clip nobody named one for.
-pub(super) async fn capabilities(State(app): State<App>) -> Result<Json<Value>, ApiError> {
+pub(in crate::heard) async fn capabilities_value(app: &App) -> Result<Value, ApiError> {
     let ears = &app.ears;
     let mut models = ears.inventory.models();
     let registered: Vec<_> = models
@@ -79,24 +69,21 @@ pub(super) async fn capabilities(State(app): State<App>) -> Result<Json<Value>, 
     }
     let usable = |row: &Value| row["available"] == true;
     models.extend(cloud_models(ears).into_iter().filter(usable));
-    Ok(Json(json!({
-        "available": !models.is_empty(),
-        "default_model": ears.own_id().unwrap_or_default(),
-        "engine": ears.default_engine(&app.fleet.directory()),
-        "turn_taking": turn_taking(&app.fleet.directory()),
-        "models": models,
-        "catalog": install::catalog(&app.fleet, heard::inventory::catalog(&registered)).await?,
-        "adapters": [],
-    })))
+    let directory = app.fleet.directory();
+    let catalog = install::catalog(&app.fleet, heard::inventory::catalog(&registered)).await?;
+    Ok(clarp_heard::build_capabilities_wire(
+        &ears.own_id().unwrap_or_default(),
+        &ears.default_engine(&directory),
+        turn_taking(&directory),
+        models,
+        json!(catalog),
+    ))
 }
 
 /// How the end of a turn of speech is found, as the owner set it: on the phone (`native`),
 /// unless he chose that the engine finds it on a stream (`provider`).
 fn turn_taking(directory: &Directory) -> &'static str {
-    match directory.setting(TURN_TAKING_KEY) {
-        Some("provider") => "provider",
-        _ => "native",
-    }
+    clarp_heard::resolve_turn_taking(directory.setting(TURN_TAKING_KEY))
 }
 
 /// Whether the engine that is chosen is one that finds the ends of turns itself, and
@@ -108,33 +95,23 @@ fn finds_turns(ears: &Ears, engine: &str) -> (bool, bool) {
     (finds, finds && usable)
 }
 
-/// `GET /transcription-providers`: what the settings of speech in are on this Host, and
-/// what could be chosen. Where a turn of speech ends is found on the phone itself, unless
-/// the engine that hears finds it on a stream (`listening.rs`).
-pub(super) async fn providers(State(app): State<App>) -> Json<Value> {
-    Json(status(&app))
-}
-
 /// How long a recording is before it would go to a stronger engine, as it is kept: thirty
 /// seconds unless the owner set another.
 pub(in crate::heard) fn long_form_threshold(directory: &Directory) -> i64 {
-    let kept = directory.setting(LONG_FORM_THRESHOLD_KEY);
-    kept.and_then(|s| clarp_kernel::python::int(s.trim()))
-        .unwrap_or(30)
-        .clamp(1, 3600) as i64
+    clarp_heard::clamp_long_form_threshold(directory.setting(LONG_FORM_THRESHOLD_KEY))
 }
 
-pub(super) async fn vocabulary_budgets(State(app): State<App>) -> Json<Value> {
+pub(in crate::heard) fn vocabulary_budgets_value(app: &App) -> Value {
     let directory = app.fleet.directory();
-    Json(json!({
-        "budgets": *clarp_kernel::vocabulary::BUDGETS,
-        "engine": app.ears.default_engine(&directory),
-        "models": cloud_models(&app.ears),
-    }))
+    clarp_heard::build_vocab_budgets_wire(
+        json!(*clarp_kernel::vocabulary::BUDGETS),
+        &app.ears.default_engine(&directory),
+        cloud_models(&app.ears),
+    )
 }
 
 /// The settings of speech in, as an app's screen draws them.
-fn status(app: &App) -> Value {
+pub(in crate::heard) fn status_value(app: &App) -> Value {
     let ears = &app.ears;
     let directory = app.fleet.directory();
     let models = cloud_models(ears);
@@ -151,28 +128,24 @@ fn status(app: &App) -> Value {
     let engine = ears.default_engine(&directory);
     let call = call::policy(app, &directory);
     let (finds, usable) = finds_turns(ears, &engine);
-    json!({
-        "engine": engine,
-        "language": languages::selected(directory.setting(languages::LANGUAGE_KEY), &ears.language),
-        "agent_languages": told_map(languages::languages(directory.setting(languages::AGENT_LANGUAGES_KEY))),
-        "agent_engines": told_map(languages::stored(directory.setting(languages::AGENT_ENGINES_KEY))),
-        "call_languages": call.language,
-        "call_engines": call.engines.join(","),
-        "call_policy_error": call.error,
-        "turn_taking": turn_taking(&directory),
-        "retain_audio": crate::vocabulary::audio::enabled(&directory),
-        "long_form_model":directory.setting(LONG_FORM_MODEL_KEY).unwrap_or("").trim(),
-        "long_form_threshold_sec": long_form_threshold(&directory),
-        "long_form_threshold_range": { "min": 1, "max": 3600 },
-        "stream_path": "/stt/stream",
-        "provider_turn_taking_available": usable,
-        "turn_taking_options": [
-            { "id": "native", "name": "Native (on-device VAD + Smart Turn)", "available": true },
-            { "id": "provider", "name": "Provider-owned end of turn", "available": finds },
-        ],
-        "providers": listed,
-        "models": models,
-    })
+    let call_engines = call.engines.join(",");
+    clarp_heard::build_providers_status_wire(
+        &engine,
+        &languages::selected(directory.setting(languages::LANGUAGE_KEY), &ears.language),
+        languages::languages(directory.setting(languages::AGENT_LANGUAGES_KEY)),
+        languages::stored(directory.setting(languages::AGENT_ENGINES_KEY)),
+        &call.language,
+        &call_engines,
+        &call.error,
+        turn_taking(&directory),
+        crate::vocabulary::audio::enabled(&directory),
+        directory.setting(LONG_FORM_MODEL_KEY).unwrap_or("").trim(),
+        long_form_threshold(&directory),
+        finds,
+        usable,
+        listed,
+        models,
+    )
 }
 
 /// `POST /transcription-providers`: the owner changes the settings of speech in from an
@@ -183,15 +156,16 @@ pub(in crate::heard) async fn set_providers(
     State(app): State<App>,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    let data = clarp_heard::parse_settings_body(&body)
+        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
+    set_providers_map(&app, data).await.map(Json)
+}
+
+pub(in crate::heard) async fn set_providers_map(
+    app: &App,
+    data: serde_json::Map<String, Value>,
+) -> Result<Value, ApiError> {
     let bad = |why: &str| ApiError::new(StatusCode::BAD_REQUEST, why);
-    // No body at all is an empty save.
-    let data = match body.is_empty() {
-        true => serde_json::Map::new(),
-        false => match serde_json::from_slice::<Value>(&body) {
-            Ok(Value::Object(data)) => data,
-            _ => return Err(bad("bad json")),
-        },
-    };
     let named = |key: &str| data.get(key).filter(|value| !value.is_null());
     let texts = ["engine", "turn_taking"].map(|key| data.get(key));
     if texts.iter().flatten().any(|value| !value.is_string()) {
@@ -200,69 +174,39 @@ pub(in crate::heard) async fn set_providers(
     let _save = app.ears.settings_lock.lock().await;
     let directory = app.fleet.directory();
     let mut settings: Vec<(String, String)> = Vec::new();
-    // An engine the contract lists is one that can be named, whether this Host can use it
-    // or not; a name with a colon that the contract does not list is a model of the
-    // Host's own kind, which nobody checks here.
     let unknown = |engine: &str| {
-        heard::cloud_model(engine).is_none() && (heard::is_cloud(engine) || !engine.contains(':'))
+        clarp_heard::is_unknown_setting_engine(
+            engine,
+            heard::cloud_model(engine).is_some(),
+            heard::is_cloud(engine),
+        )
     };
-    let engine = data.get("engine").and_then(Value::as_str).map(|engine| {
-        let engine = engine.trim();
-        if engine.is_empty() { "local" } else { engine }.to_string()
-    });
+    let engine = clarp_heard::validate_engine_choice(
+        data.get("engine").and_then(Value::as_str),
+        unknown,
+    )
+    .map_err(|why| bad(&why))?;
     if let Some(engine) = &engine {
-        if engine != "local" && unknown(engine) {
-            return Err(bad(&format!("unknown transcription engine: {engine}")));
-        }
         settings.push((ENGINE_KEY.to_string(), engine.clone()));
     }
-    let strategy = data
-        .get("turn_taking")
-        .and_then(Value::as_str)
-        .map(|strategy| {
-            let strategy = strategy.trim();
-            if strategy.is_empty() {
-                "native"
-            } else {
-                strategy
-            }
-            .to_string()
-        });
-    if let Some(strategy) = &strategy
-        && !matches!(strategy.as_str(), "native" | "provider")
+    let strategy = clarp_heard::validate_turn_taking(
+        data.get("turn_taking").and_then(Value::as_str),
+    )
+    .map_err(|why| bad(&why))?;
+    if let Some(value) = clarp_heard::validate_retain_audio(named("retain_audio")).map_err(bad)? {
+        settings.push((clarp_heard::RETAIN_AUDIO_KEY.into(), value.to_string()));
+    }
+    if let Some(model) =
+        clarp_heard::validate_long_form_model(named("long_form_model"), unknown)
+            .map_err(|why| bad(&why))?
     {
-        return Err(bad(&format!("unknown turn-taking strategy: {strategy}")));
+        settings.push((LONG_FORM_MODEL_KEY.to_string(), model));
     }
-    match named("retain_audio") {
-        Some(Value::Bool(value)) => {
-            settings.push(("transcription.retain_audio".into(), value.to_string()))
-        }
-        None => {}
-        Some(_) => return Err(bad("retain_audio must be boolean")),
-    }
-    match named("long_form_model") {
-        None => {}
-        Some(Value::String(model)) => {
-            let model = model.trim();
-            if !model.is_empty() && unknown(model) {
-                return Err(bad(&format!("unknown transcription engine: {model}")));
-            }
-            settings.push((LONG_FORM_MODEL_KEY.to_string(), model.to_string()));
-        }
-        Some(_) => return Err(bad("long_form_model must be a string")),
-    }
-    match named("long_form_threshold_sec") {
-        None => {}
-        Some(Value::Number(seconds)) if seconds.is_i64() || seconds.is_u64() => {
-            let Some(seconds) = seconds
-                .as_i64()
-                .filter(|seconds| (1..=3600).contains(seconds))
-            else {
-                return Err(bad("long_form_threshold_sec must be between 1 and 3600"));
-            };
-            settings.push((LONG_FORM_THRESHOLD_KEY.to_string(), seconds.to_string()));
-        }
-        Some(_) => return Err(bad("long_form_threshold_sec must be an integer")),
+    if let Some(seconds) =
+        clarp_heard::validate_long_form_threshold(named("long_form_threshold_sec"))
+            .map_err(bad)?
+    {
+        settings.push((LONG_FORM_THRESHOLD_KEY.to_string(), seconds.to_string()));
     }
     if let Some(language) = named("language") {
         let language = languages::code(language).map_err(bad)?;
@@ -300,15 +244,12 @@ pub(in crate::heard) async fn set_providers(
     // one that can.
     let now = engine.unwrap_or_else(|| app.ears.default_engine(&directory));
     let found_how = strategy.as_deref().unwrap_or(turn_taking(&directory));
-    if found_how == "provider" && !finds_turns(&app.ears, &now).0 {
-        return Err(bad(
-            "provider-owned turn taking needs an engine that detects turns",
-        ));
-    }
+    clarp_heard::validate_provider_turn_taking(found_how, finds_turns(&app.ears, &now).0)
+        .map_err(bad)?;
     if let Some(strategy) = strategy {
         settings.push((TURN_TAKING_KEY.to_string(), strategy));
     }
-    let call = call::policy(&app, &directory);
+    let call = call::policy(app, &directory);
     let (lang, models) = call
         .change(named("call_languages"), named("call_engines"), &now)
         .map_err(|why| bad(&why))?;
@@ -324,8 +265,8 @@ pub(in crate::heard) async fn set_providers(
     // Every agent's hearing may have changed: open apps re-read the agents.
     app.hub
         .publish(crate::profile::changed_for_all(), app.clock.now_ms());
-    let mut told = status(&app);
+    let mut told = status_value(app);
     told["ok"] = json!(true);
-    Ok(Json(told))
+    Ok(told)
 }
 

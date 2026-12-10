@@ -1,14 +1,14 @@
 # Rust Host Modularization Architecture
 
 **Status:** Canonical Host Reference  
-**Scope:** `server-rs/` (40-crate Cargo workspace)  
+**Scope:** `server-rs/` (43-crate Cargo workspace)  
 **Related:** [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `server-rs/REBUILD.md`, `docs/compatibility.md`
 
 ---
 
-## 1. Workspace Dependency Layers (40 Crates)
+## 1. Workspace Dependency Layers (43 Crates)
 
-`server-rs/` is organized as a 40-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-feature-sdk` owns the pure feature descriptor, event-prefix policy, registry-spec resolution, and boundary audit contracts (depending only on `clarp-protocol` + `serde`); standalone domain crates (`clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, and all Layer 3 feature crates) carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
+`server-rs/` is organized as a 43-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-feature-sdk` owns the pure feature descriptor, event-prefix policy, registry-spec resolution, and boundary audit contracts (depending only on `clarp-protocol` + `serde`); standalone domain crates (`clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`, and all Layer 3 feature crates) carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
 
 ```mermaid
 flowchart TD
@@ -60,6 +60,9 @@ flowchart TD
         hygiene["clarp-hygiene"]
         search["clarp-search"]
         experience["clarp-experience"]
+        transit["clarp-transit"]
+        heard["clarp-heard"]
+        connector["clarp-connector"]
     end
 
     subgraph L4["Layer 4: Binaries & Composition Root"]
@@ -136,6 +139,9 @@ flowchart TD
     host --> hygiene
     host --> search
     host --> experience
+    host --> transit
+    host --> heard
+    host --> connector
 ```
 
 ### Crate Inventory by Layer
@@ -180,6 +186,9 @@ flowchart TD
 | 3 | `clarp-hygiene` | `crates/clarp-hygiene` | *(none)* | Standalone storage hygiene domain: retention constants, filename classifiers (`is_heard_temp`, `is_heard_clip`, `split_sub_agent_file`, `is_upload_staging_temp`), deterministic prune planners (`plan_heard_prune`, `plan_sub_agent_prune`, `plan_upload_staging_prune`), dormant-log classification/prioritization (`classify_dormant_log`, `plan_dormant_logs`), and serializable dry-run & sweep report types (zero `clarp-host`/`axum`/`tokio`) |
 | 3 | `clarp-search` | `crates/clarp-search` | *(none)* | Standalone message search domain: HTTP query normalization & validation (`normalize_query`), FTS5 term escaping/tokenization (`fts_query`), cursor parsing, zero-alloc sentinel stripping & snippet part splitting, UTF-8 text capping, indexability/resting filters, hub signal classification, and search wire formatting (zero `clarp-host`/`axum`/`tokio`) |
 | 3 | `clarp-experience` | `crates/clarp-experience` | *(none)* | Standalone experience-watch domain: threshold & recipient routing (`ExperienceSettings`), check classifiers (queue/wait/sends, open cards, MetricKit & crash signals, scroll-flash build gating, release-hold command classification, skill health), backend turn-failure windowing, findings-book open/1h-retold-dedup/clear lifecycle, and daily/CLI summary formatting (zero `clarp-host`/`axum`/`tokio`) |
+| 3 | `clarp-transit` | `crates/clarp-transit` | *(none)* | Standalone agent backend transit domain: transit manifest/book (`TransitBook`, `TransitRecord`, idempotent request lookup, mailbox fencing, bounded eviction), carry-budget sizing & Codex context-window selection, UTF-8 summary truncation, target backend validation & availability judgment (`judge_provider_row`), and wire/copy builders (zero `clarp-host`/`axum`/`tokio`) |
+| 3 | `clarp-heard` | `crates/clarp-heard` | *(none)* | Standalone heard/ambient speech domain: transcription settings validation & clamping, local-only cloud-speech filter & routing policies (`filter_local_only_order`), per-agent hearing patch/status views, utterance/content-length/timeline framing, kept-job fingerprint checks, and capabilities/providers/budgets wire builders (zero `clarp-host`/`axum`/`tokio`) |
+| 3 | `clarp-connector` | `crates/clarp-connector` | *(none)* | Standalone relay connector domain: capability/route schemas, relay auth & duplicate Host-ID registration validation, consecutive rapid-flap damping & deterministic jittered redial delays, secret-free loss telemetry (`Lost`), WebSocket/Latin-1 header framing, and multi-identity `/network/relay` wire status builders (zero `clarp-host`/`axum`/`tokio`) |
 | 4 | `clarp-shim` | `crates/clarp-shim` | `clarp-provider-hook`, `clarp-tool-args`, `clarp-acp`, `clarp-spool` | Detached per-turn and persistent-lane child supervisor (`clarp-shim`, `clarp-hook`) so Host restarts never interrupt running turns |
 | 4 | `clarp-host` | `crates/clarp-host` | All runtime workspace crates above | Main `clarp-host` binary: HTTP/SSE/WS edge, auth & pairing, agent threads, lane management, fleet, hub, and the `PodHostFeature` composition root |
 
@@ -258,8 +267,9 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_no_module_checks` over `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_workspace_source_file_exceeds_750_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 40, 750)` across **all 40 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **750 lines**. |
-| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 21 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 21 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
+| `no_workspace_source_file_exceeds_750_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 43, 750)` across **all 43 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **750 lines**. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 24 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 24 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
+| `feature_catalog_full_parity_and_isolation` | `crates/clarp-host/src/features/tests.rs` | Verifies 1:1 parity between `clarp_protocol::modules::Module::OPTIONAL` and `CATALOG`/`CATALOG_DESCRIPTORS`, zero duplicate feature IDs or event prefixes/overlaps, and zero route-table panics when composing and mounting `all_enabled`, `minimal`, and every single-feature-enabled preset in isolation. |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Runs `clarp_feature_sdk::FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS)` (1:1 `Module::OPTIONAL` coverage, disjoint event prefix policies, unique capability/command/tool ownership) and verifies every built feature matches its static `FeatureDescriptor` and shared part keys. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
@@ -330,9 +340,9 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 
 ---
 
-## 7. Fast Isolated Feature Test Workflow (40-Crate Workspace)
+## 7. Fast Isolated Feature Test Workflow (43-Crate Workspace)
 
-Because `clarp-feature-sdk` and all 21 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
+Because `clarp-feature-sdk` and all 24 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`, `clarp-schedules`, `clarp-skills`, `clarp-quota`, `clarp-privacy`, `clarp-push`, `clarp-hygiene`, `clarp-search`, `clarp-experience`, `clarp-transit`, `clarp-heard`, `clarp-connector`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
 
 ```bash
 # Test the feature SDK or one standalone feature domain crate
@@ -355,8 +365,11 @@ server-rs/tools/test-feature push
 server-rs/tools/test-feature hygiene
 server-rs/tools/test-feature search
 server-rs/tools/test-feature experience
+server-rs/tools/test-feature transit
+server-rs/tools/test-feature heard
+server-rs/tools/test-feature connector
 
-# Test the feature SDK + all 21 standalone feature domain crates in one pass (22 crates)
+# Test the feature SDK + all 24 standalone feature domain crates in one pass (25 crates)
 server-rs/tools/test-feature --all
 
 # List supported standalone feature crates
@@ -480,3 +493,20 @@ server-rs/tools/test-feature --list
     - `PushDevicesPort` (`push.rs`) — `POST`/`DELETE /devices`, `GET /devices/push-tokens`, `POST /desktop-presence`
   - Added `crates/clarp-host/src/features/router_port_w8_tests.rs` executing all 5 real Axum routers against in-memory mock ports via `tower::ServiceExt::oneshot` with **0 disk I/O, 0 SQLite, and 0 sockets**, verifying CRUD, query/body/path validation, scope/conflict/`410 Gone`/`503` error mapping, and disabled-module `404` isolation.
 - **Workspace-Wide 750-LOC Ceiling (`no_workspace_source_file_exceeds_750_lines`):** decomposed all 52 remaining non-test `.rs` files exceeding 750 LOC across `clarp-speech`, `clarp-spool`, `clarp-shim`, `clarp-actor`, `clarp-backend`, `clarp-kernel`, and `clarp-host` (15 inline `*_tests.rs` extractions + 37 cohesive SRP submodule splits, including splitting `clarp-kernel/src/python/folds/` into 3 parts and updating `server-rs/tools/casefold-table.py`; max remaining non-test file `<= 750 LOC` across all 40 crates, preserving 100% public/`pub(crate)` APIs and `child_commands.rs` exemptions).
+
+### Host Wave 9: `clarp-transit`, `clarp-heard`, `clarp-connector`, 22 SOLID Mock-Port HTTP Routers, Registry Parity Guard & Hub/Actor Hot-Path Perf (40 → 43 Crates)
+
+- **`clarp-transit` (41st crate; deps strictly `serde` + `serde_json`, zero `clarp-host`/`axum`/`tokio`):** extracted transit target list & phase predicates (`TARGETS`, `KEPT`, `is_supported_target`, `is_terminal_phase`, `initial_phase`), bounded transit state ledger (`TransitBook`, `TransitRecord`, `Changed`, `Refused`, `CarriedWire`, `RunningTransitView`), carry-budget sizing & Codex context-window selection (`budget_of_tokens`, `CodexWindowConfig`, `codex_context_window`, `effective_carry_budget`), UTF-8 summary truncation (`truncate_summary_markdown`), provider availability judgment & display helpers (`ProviderProbe`, `judge_provider_row`, `version_in`, `model_shown`, `backend_shown`, `backend_unavailable_body`), and transit transcript copy builders (`done_row`, `same_store_done_row`, `same_backend_done_row`, `plain_reason`, `fail_row`) out of `clarp-host/src/agent_transit/`.
+- **`clarp-heard` (42nd crate; deps strictly `serde` + `serde_json`, zero `clarp-host`/`axum`/`tokio`):** extracted transcription settings constants & validation (`ENGINE_KEY`, `TURN_TAKING_KEY`, `LONG_FORM_*`, `RETAIN_AUDIO_KEY`, `resolve_default_engine`, `resolve_turn_taking`, `clamp_long_form_threshold`, `parse_settings_body`, `validate_engine_choice`, `validate_turn_taking`, `validate_retain_audio`, `validate_long_form_model`, `validate_long_form_threshold`, `validate_provider_turn_taking`), cloud-speech local-only filter & engine routing helpers (`is_own_engine_alias`, `is_unknown_setting_engine`, `filter_local_only_order`, `build_agent_hearing_entry`, `build_heard_as_view`), utterance/content-length/duration/timeline framing (`extract_utterance_id`, `parse_client_ts`, `parse_content_length`, `normalize_content_type`, `format_duration_ms`, `effective_model_label`, timeline payload builders), idempotent job record helpers, and capabilities/providers/budgets wire builders out of `clarp-host/src/heard/`.
+- **`clarp-connector` (43rd crate; deps strictly `serde` + `serde_json`, zero `clarp-host`/`axum`/`tokio`):** extracted relay capability/route schemas (`ConnectorCapabilities`, `ConnectorState`, `RELAY_NETWORK_ROUTE`), auth & duplicate Host-ID registration validation (`validate_relay_auth_requirement`, `validate_unique_host_id`), rapid-flap damping & deterministic jittered redial calculation (`next_consecutive_flaps`, `redial_delay_secs`, `jitter_unit_from_nanos`), secret-free loss telemetry (`Lost`, `IoFailureKind`, `build_opened_telemetry`, `or_none`), WebSocket & Latin-1 header framing (`encode_ws_frame_payload`, `extract_close_reason`, `is_empty_body_mutation`, `latin1_header_text`, `latin1_header_bytes`), and multi-identity `/network/relay` wire status builders (`build_connection_status_wire`, `compose_relay_status_wire`) out of `clarp-host/src/connector/`.
+- **SOLID Isolation Guard, Parity Guard & Runner (25 Isolated Crates):** bumped `no_workspace_source_file_exceeds_750_lines` floor to `>= 43` crates (all non-test files `<= 750 LOC`), expanded `standalone_feature_crates_never_depend_on_host_or_axum` to enforce all **25** standalone crates (24 zero-Tokio pure sync crates), registered `transit`, `heard`, and `connector` in `server-rs/tools/test-feature`, and added `feature_catalog_full_parity_and_isolation` verifying 1:1 `Module::OPTIONAL` ↔ `CATALOG` parity, zero duplicate IDs/event prefixes, and zero route-table panics across `all_enabled`, `minimal`, and every single-feature-enabled preset.
+- **Expanded SOLID Mock-Port HTTP Routers (19 → 22 Inverted Routers):**
+  - Inverted 3 more HTTP routers behind narrow async port traits with thin `impl ...Port for App` production adapters and generic `routes_for<P: ...Port>() -> Router<P>` builders:
+    - `TransitPort` (`agent_transit/port.rs`) — `GET`/`POST /agent-transit`
+    - `HeardSettingsPort` (`heard/port.rs`) — `GET /transcription-capabilities`, `GET`/`POST /transcription-providers`, `GET /vocab/budgets`, `GET`/`POST /transcription-guidance`, `DELETE /transcription-results/{job}`
+    - `ConnectorPort` (`connector/port.rs`) — `GET /network/relay`
+  - Added `crates/clarp-host/src/features/router_port_w9_tests.rs` executing all 3 real Axum routers against in-memory mock ports via `tower::ServiceExt::oneshot` with **0 disk I/O, 0 SQLite, and 0 sockets**, verifying status codes, wire contracts, idempotency, conflict/`404`/`503` mapping, and validation errors.
+- **Hot-Path SSE Hub, Wire Events & Actor Turn-Pump Optimizations (Zero Behavior Change):**
+  - **Hub SSE framing & O(log N) cursor slicing (`hub/frame.rs`, `hub/mod.rs`):** formatted event IDs via a zero-intermediate-heap stack buffer (`format_u64_stack`), moved SSE newline pre-scanning outside `self.recent.lock()`, switched `Hub::show` summary/turns filtering to in-place `Vec::retain` (eliminating intermediate `Value` clones), avoided repeat key `String` allocations in `availability_moved` / `waiting_for_user`, and replaced O(N) linear ring-buffer scans in `subscribe`/`resume` with O(log N) `partition_point` + exact-capacity `Vec::with_capacity`.
+  - **Per-subscriber SSE loop & wire events (`edge/events.rs`, `wire/events/{mod,queue}.rs`):** eliminated steady-state `String` clones on `read_under` visibility checks and heartbeat formatting, deduplicated `session` lookup in `rows_of`, made `wire::events::waits_for` zero-allocation, removed redundant `reconnecting`/`waiting_for`/`trace_id` evaluations and clones in `wire::events::state`, and borrowed `queue_item` text directly without extra cloning.
+  - **Actor turn-pump hot loop (`clarp-actor/src/pump/{mod,finish}.rs`):** deduplicated `read.records.iter().any(is_final)` per window, eliminated per-window `live.launch_model` `String` cloning on the non-error streaming path, reused `live.last_row` / `separate.closes` `String` capacity via `clear` + `push_str`, avoided repeat `call.id` clones in `first_written` / `counted` map lookups, and short-circuited empty `res.shown` draft scans.

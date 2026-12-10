@@ -300,8 +300,11 @@ impl Hub {
             .availability_moved
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if moved.insert(agent_id.to_owned()) && moved.len() == 1 {
-            self.availability_woken.notify_one();
+        if !moved.contains(agent_id) {
+            moved.insert(agent_id.to_owned());
+            if moved.len() == 1 {
+                self.availability_woken.notify_one();
+            }
         }
     }
 
@@ -393,6 +396,8 @@ impl Hub {
         let before = waiting.get(agent_id).copied().unwrap_or(0);
         if count == 0 {
             waiting.remove(agent_id);
+        } else if let Some(slot) = waiting.get_mut(agent_id) {
+            *slot = count;
         } else {
             waiting.insert(agent_id.to_string(), count);
         }
@@ -463,14 +468,16 @@ impl Hub {
             false
         };
         // Serialize the event body once outside the hub lock directly into a single SSE buffer
-        // (`data: <json>`). Under the lock we splice `"event_id":<id>}` in-place and append the
-        // SSE trailer (`\nid: <id>\n\n`), then share one `Bytes` buffer between `sse_frame` and
-        // `json` with zero extra allocations or memcpys.
+        // (`data: <json>`). Pre-scan for newlines outside the lock (the spliced `"event_id":<id>}`
+        // never introduces newlines), then under the lock splice `"event_id":<id>}` in-place and
+        // append the SSE trailer (`\nid: <id>\n\n`), sharing one `Bytes` buffer between
+        // `sse_frame` and `json` with zero extra allocations or memcpys.
         let mut buf = Vec::with_capacity(288);
         buf.extend_from_slice(b"data: ");
         if serde_json::to_writer(&mut buf, &event).is_err() {
             buf.extend_from_slice(b"null");
         }
+        let has_newline = buf[6..].iter().any(|&b| b == b'\n' || b == b'\r');
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         let id = recent.next_id;
         let pending = recent.reservation_pending;
@@ -478,17 +485,18 @@ impl Hub {
             reserved.cover(id);
         }
         recent.next_id += 1;
+        let id_str = format_id_str(id);
         if is_object && buf.last() == Some(&b'}') {
-            use std::io::Write as _;
             buf.pop();
             if buf.len() > 7 {
                 buf.push(b',');
             }
-            let _ = write!(buf, "\"event_id\":{id}}}");
+            buf.extend_from_slice(b"\"event_id\":");
+            buf.extend_from_slice(id_str.as_bytes());
+            buf.push(b'}');
         }
         let json_end = buf.len();
-        let id_str = format_id_str(id);
-        let (json, sse_frame) = if buf[6..json_end].iter().any(|&b| b == b'\n' || b == b'\r') {
+        let (json, sse_frame) = if has_newline {
             let shared = SharedStr::from_utf8_bytes(Bytes::copy_from_slice(&buf[6..json_end]));
             let frame = format_sse_frame(shared.as_str(), &id_str);
             (shared, frame)
@@ -598,17 +606,14 @@ impl Hub {
             // Fast path for streaming text/tool deltas: zero extra allocations or serializations.
             (None, None)
         } else {
+            // Retain matching ops in place on the owned `event` instead of cloning Values into
+            // intermediate Vecs.
             let summary_frame = if status_or_turn_count == total_ops {
                 Some(whole_frame.clone())
             } else {
-                let of_all: Vec<Value> = event["ops"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|op| matches!(op["op"].as_str(), Some("status" | "turn")))
-                    .cloned()
-                    .collect();
-                event["ops"] = Value::Array(of_all);
+                if let Some(ops) = event.get_mut("ops").and_then(Value::as_array_mut) {
+                    ops.retain(|op| matches!(op["op"].as_str(), Some("status" | "turn")));
+                }
                 Some(format_sse_value_frame(&event))
             };
             let turns_frame = if turn_count == 0 {
@@ -616,14 +621,9 @@ impl Hub {
             } else if turn_count == status_or_turn_count {
                 summary_frame.clone()
             } else {
-                let turn_ops: Vec<Value> = event["ops"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|op| op["op"] == "turn")
-                    .cloned()
-                    .collect();
-                event["ops"] = Value::Array(turn_ops);
+                if let Some(ops) = event.get_mut("ops").and_then(Value::as_array_mut) {
+                    ops.retain(|op| op["op"] == "turn");
+                }
                 Some(format_sse_value_frame(&event))
             };
             (summary_frame, turns_frame)
@@ -650,12 +650,12 @@ impl Hub {
         after: Option<u64>,
     ) -> (Vec<Arc<Published>>, broadcast::Receiver<Arc<Published>>) {
         let recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
-        let missed = recent
-            .events
-            .iter()
-            .filter(|event| after.is_none_or(|after| event.id > after))
-            .cloned()
-            .collect();
+        let start = match after {
+            Some(after) => recent.events.partition_point(|event| event.id <= after),
+            None => 0,
+        };
+        let mut missed = Vec::with_capacity(recent.events.len().saturating_sub(start));
+        missed.extend(recent.events.range(start..).cloned());
         (missed, self.live.subscribe())
     }
 
@@ -672,12 +672,9 @@ impl Hub {
                 head,
             };
         };
-        let missed: Vec<Arc<Published>> = recent
-            .events
-            .iter()
-            .filter(|event| event.id > after)
-            .cloned()
-            .collect();
+        let start = recent.events.partition_point(|event| event.id <= after);
+        let mut missed = Vec::with_capacity(recent.events.len().saturating_sub(start));
+        missed.extend(recent.events.range(start..).cloned());
         let oldest = recent
             .events
             .front()

@@ -24,9 +24,6 @@ use crate::tools::{ToolAnswer, ToolCall};
 pub(crate) const USAGE: &str = "usage: clarp-admin transcription agent [-h] [--session SESSION] \
      [--language LANGUAGE] [--engines ENGINES]";
 
-/// The word that takes an agent's own setting away.
-const DEFAULT: &str = "default";
-
 pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     let valued = ["--session", "--language", "--engines"];
     let parsed = match parse(args, &valued, &[], &[]) {
@@ -87,22 +84,13 @@ pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
 /// so (an app may have kept it there), so that nothing of its own is left.
 fn entry(app: &App, member: &Member, said: &str) -> Value {
     let record = &member.record;
-    let mut one = Map::new();
-    if said != DEFAULT {
-        one.insert(record.session.clone(), json!(said));
-        return Value::Object(one);
-    }
-    one.insert(record.session.clone(), Value::Null);
     let persona = record.persona.trim().to_lowercase();
     let directory = app.fleet.directory();
     let shared = directory.members.iter().any(|other| {
         other.record.agent_id != record.agent_id
             && other.record.persona.trim().to_lowercase() == persona
     });
-    if !persona.is_empty() && !shared {
-        one.insert(persona, Value::Null);
-    }
-    Value::Object(one)
+    clarp_heard::build_agent_hearing_entry(&record.session, &record.persona, shared, said)
 }
 
 /// How the agent is heard now: its language and engines, whether each is its own, and the
@@ -124,14 +112,12 @@ fn heard_as(app: &App, member: &Member) -> Value {
         directory.setting(languages::LANGUAGE_KEY),
         &app.ears.language,
     );
-    json!({
-        "session": record.session,
-        "agent_id": record.agent_id,
-        "language": own_language.map_or(host_language.as_str(), |own| own),
-        "own_language": own_language.is_some(),
-        "engines": own_engines.clone().unwrap_or_default(),
-        "own_engines": own_engines.is_some(),
-        "host_language": host_language,
-        "host_engine": app.ears.default_engine(&directory),
-    })
+    clarp_heard::build_heard_as_view(
+        &record.session,
+        &record.agent_id,
+        own_language,
+        own_engines,
+        &host_language,
+        &app.ears.default_engine(&directory),
+    )
 }

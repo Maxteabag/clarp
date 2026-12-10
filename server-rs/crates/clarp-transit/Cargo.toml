@@ -1,0 +1,13 @@
+[package]
+name = "clarp-transit"
+description = "Agent backend transit domain: transit manifest/book state machine, carry-budget sizing & truncation, target backend availability/validation, and wire types without any runtime or I/O"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

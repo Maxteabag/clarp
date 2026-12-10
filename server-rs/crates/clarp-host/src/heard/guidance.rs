@@ -26,16 +26,16 @@ fn payload(directory: &Directory) -> Value {
     )
 }
 
-pub(super) async fn get_guidance(State(app): State<App>) -> Json<Value> {
-    Json(payload(&app.fleet.directory()))
+pub(super) fn guidance_value(app: &App) -> Value {
+    payload(&app.fleet.directory())
 }
 
-pub(super) async fn set_guidance(
-    State(app): State<App>,
-    body: axum::body::Bytes,
-) -> Result<Json<Value>, ApiError> {
+pub(super) async fn set_guidance_map(
+    app: &App,
+    data: serde_json::Map<String, Value>,
+) -> Result<Value, ApiError> {
     let bad = |why| ApiError::new(StatusCode::BAD_REQUEST, why);
-    let data = Value::Object(crate::personas::object(&body)?);
+    let data = Value::Object(data);
     let _save = app.ears.settings_lock.lock().await;
     let directory = app.fleet.directory();
     let (enabled, glossary) = guidance::update(
@@ -52,5 +52,5 @@ pub(super) async fn set_guidance(
         .await?;
     let mut out = payload(&app.fleet.directory());
     out["ok"] = json!(true);
-    Ok(Json(out))
+    Ok(out)
 }

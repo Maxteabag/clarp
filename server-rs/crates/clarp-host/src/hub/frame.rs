@@ -157,11 +157,26 @@ pub(super) fn empty_id_str() -> Arc<str> {
     Arc::clone(EMPTY.get_or_init(|| Arc::from("")))
 }
 
+/// Formats a `u64` into a stack buffer with zero intermediate heap `String` allocation.
+pub(super) fn format_u64_stack(mut id: u64, buf: &mut [u8; 20]) -> &str {
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (id % 10) as u8;
+        id /= 10;
+        if id == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&buf[pos..]).unwrap_or("")
+}
+
 pub(super) fn format_id_str(id: u64) -> Arc<str> {
     if id == 0 {
         empty_id_str()
     } else {
-        Arc::from(id.to_string())
+        let mut stack = [0u8; 20];
+        Arc::from(format_u64_stack(id, &mut stack))
     }
 }
 

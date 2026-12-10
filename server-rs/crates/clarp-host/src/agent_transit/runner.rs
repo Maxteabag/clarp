@@ -32,18 +32,7 @@ pub(super) struct Goal {
 /// What the row every app shows says of why a change failed: a person's words, not the
 /// tool's. What the tool said stays in the event's `error` and the Host's log.
 pub(super) fn plain_reason(stage: &str, backend: &str, shown: &str) -> String {
-    match stage {
-        "translating" | "translate" | "registering" | "register" if backend == "opencode" => {
-            "the conversation couldn't be imported into OpenCode".to_string()
-        }
-        "translating" | "translate" | "registering" | "register" => {
-            format!("the conversation couldn't be written for {shown}")
-        }
-        "turn_running" => "a turn started".to_string(),
-        "messages_waiting" => "messages are waiting".to_string(),
-        "switching" => "the agent couldn't be switched".to_string(),
-        _ => "something went wrong".to_string(),
-    }
+    clarp_transit::plain_reason(stage, backend, shown)
 }
 
 pub(super) async fn fail(app: &App, member: &crate::fleet::Member, goal: &Goal, stage: &str, why: String) {
@@ -52,9 +41,11 @@ pub(super) async fn fail(app: &App, member: &crate::fleet::Member, goal: &Goal, 
         member.record.session, goal.backend
     );
     let reason = plain_reason(stage, &goal.backend, &goal.shown.backend);
-    let row = format!(
-        "Couldn't move to {}: {reason}. Still on {} · {}.",
-        goal.shown.backend, goal.shown.old_backend, goal.shown.old_model
+    let row = clarp_transit::fail_row(
+        &goal.shown.backend,
+        &reason,
+        &goal.shown.old_backend,
+        &goal.shown.old_model,
     );
     let at = app.clock.now_ms();
     let _ = member.agent.note(format!("{TRANSIT_ROW}{at}"), row).await;
@@ -78,7 +69,7 @@ pub(super) async fn run(app: &App, member: &crate::fleet::Member, before: &Agent
         match crate::roster::tune(app, &tune).await {
             Ok(_) => {
                 let at = app.clock.now_ms();
-                let row = format!("Now on {}.", goal.shown.model);
+                let row = clarp_transit::same_backend_done_row(&goal.shown.model);
                 let _ = member.agent.note(format!("{TRANSIT_ROW}{at}"), row).await;
                 reach(&app.hub, app.clock.now_ms(), &goal.id, "done", &[]);
             }
@@ -94,13 +85,16 @@ pub(super) async fn run(app: &App, member: &crate::fleet::Member, before: &Agent
         Ok(carried) => carried,
         Err((stage, why)) => return fail(app, member, &goal, stage, why).await,
     };
-    let counts = json!({
-        "turns": carried.carried,
-        "user": carried.user,
-        "assistant": carried.assistant,
-        "omitted": carried.omitted,
-        "summary": carried.summary,
-    });
+    let counts = serde_json::to_value(clarp_transit::CarriedWire::from(&carried))
+        .unwrap_or_else(|_| {
+            json!({
+                "turns": carried.carried,
+                "user": carried.user,
+                "assistant": carried.assistant,
+                "omitted": carried.omitted,
+                "summary": carried.summary,
+            })
+        });
     if let Err(why) = released {
         eprintln!(
             "clarp-host: {} could not release the Transit hold: {}",
@@ -204,27 +198,23 @@ async fn carry_at_boundary(
 /// what the Host knows of it.
 pub(super) fn codex_window(config: &toml::Table, model: &str) -> Option<usize> {
     let profile = crate::owner::text_at(config, &["profile"]);
-    let in_profile = |key: &str| {
-        let profile = profile.as_deref()?;
-        config
-            .get("profiles")?
-            .as_table()?
-            .get(profile)?
-            .as_table()?
-            .get(key)
-            .cloned()
-    };
-    let runs = profile
+    let profile_table = profile
         .as_deref()
-        .and_then(|profile| crate::owner::text_at(config, &["profiles", profile, "model"]))
-        .or_else(|| crate::owner::text_at(config, &["model"]));
-    if !model.is_empty() && runs.as_deref() != Some(model) {
-        return None;
-    }
-    let window = in_profile("model_context_window")
-        .or_else(|| config.get("model_context_window").cloned())?
-        .as_integer()?;
-    usize::try_from(window).ok().filter(|window| *window > 0)
+        .and_then(|name| config.get("profiles")?.as_table()?.get(name)?.as_table());
+    let parsed = clarp_transit::CodexWindowConfig {
+        profile: profile.clone(),
+        root_model: crate::owner::text_at(config, &["model"]),
+        root_window: config
+            .get("model_context_window")
+            .and_then(toml::Value::as_integer),
+        profile_model: profile
+            .as_deref()
+            .and_then(|name| crate::owner::text_at(config, &["profiles", name, "model"])),
+        profile_window: profile_table
+            .and_then(|tbl| tbl.get("model_context_window"))
+            .and_then(toml::Value::as_integer),
+    };
+    clarp_transit::codex_context_window(&parsed, model)
 }
 
 // ---- what stands for what does not fit ------------------------------------------------------
@@ -294,13 +284,7 @@ async fn by_a_model(app: &App, older: &[transit::Said]) -> Option<transit::Summa
 
 /// Formats a `transit::Summary` into clean markdown prose for session compaction handoffs.
 pub(crate) fn format_summary_markdown(summary: &transit::Summary) -> String {
-    let body: String = summary
-        .text
-        .trim()
-        .chars()
-        .take(transit::SUMMARY_MOST)
-        .collect();
-    body
+    clarp_transit::truncate_summary_markdown(&summary.text, transit::SUMMARY_MOST)
 }
 
 /// Summarizes a conversation transcript with the Host's configured summarizer model, returning

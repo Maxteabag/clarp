@@ -1,0 +1,13 @@
+[package]
+name = "clarp-connector"
+description = "Relay connector domain: capability/route schemas, registration & auth/relay config rules, redial flap-damping & jitter, loss telemetry, and pure wire types without any runtime or I/O"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

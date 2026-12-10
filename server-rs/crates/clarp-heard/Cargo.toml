@@ -1,0 +1,13 @@
+[package]
+name = "clarp-heard"
+description = "Heard/ambient speech domain: transcription settings validation, filter/routing policies, transcript framing, and pure wire types without any runtime or I/O"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

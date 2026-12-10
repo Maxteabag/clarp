@@ -234,7 +234,7 @@ fn what_is_known_of_a_lost_session_is_written_as_the_python_connector_writes_it(
     assert_eq!(silent.detail()["rcvd_then_sent"], json!(null));
     // A dial the relay refused, and one that never arrived.
     let refused = std::io::Error::from_raw_os_error(111);
-    let refused = Lost::dial(&SocketError::Io(refused));
+    let refused = lost_from_dial(&SocketError::Io(refused));
     assert_eq!(
         Value::Object(refused.detail()),
         json!({ "error_type": "ConnectionRefusedError", "errno": 111 })

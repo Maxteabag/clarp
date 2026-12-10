@@ -553,3 +553,84 @@ fn published_and_shown_share_single_sse_frame_allocation_with_exact_wire_parity(
     assert_eq!(f1, Bytes::from_static(b"data: {\"type\":\"host-updating\"}\n\n"));
     assert_eq!(f1.as_ptr(), f2.as_ptr(), "farewell Bytes must be shared without copying");
 }
+
+#[test]
+fn hot_path_hub_optimizations_preserve_exact_wire_and_cursor_parity() {
+    // 1. Stack decimal formatter parity across edge values.
+    assert_eq!(format_id_str(0).as_ref(), "");
+    for n in [1u64, 9, 10, 42, 1_700_000_000_000, u64::MAX] {
+        assert_eq!(format_id_str(n).as_ref(), n.to_string());
+    }
+
+    // 2. Hub::show in-place ops.retain preserves whole, summary (status+turn), and turns frames.
+    let hub = Hub::new(1_700_000_000_000);
+    let mut watched = hub.watch();
+    hub.show(
+        json!({
+            "type": "live",
+            "agent_id": "a1",
+            "session": "s1",
+            "ops": [
+                {"op": "text", "delta": "hi"},
+                {"op": "status", "phase": "thinking"},
+                {"op": "tool", "name": "read"},
+                {"op": "turn", "audience": "user"}
+            ]
+        }),
+        1_700_000_000_010,
+        None,
+    );
+    let shown = watched.try_recv().unwrap();
+    let whole: Value = serde_json::from_str(shown.whole.as_str()).unwrap();
+    assert_eq!(whole["ops"].as_array().unwrap().len(), 4);
+
+    let summary_str = shown.for_one(&HashSet::new()).unwrap();
+    let summary: Value = serde_json::from_str(summary_str).unwrap();
+    let summary_ops: Vec<&str> = summary["ops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["op"].as_str().unwrap())
+        .collect();
+    assert_eq!(summary_ops, vec!["status", "turn"]);
+
+    let turns_str = shown.for_previews(false).unwrap();
+    let turns: Value = serde_json::from_str(turns_str).unwrap();
+    let turn_ops: Vec<&str> = turns["ops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["op"].as_str().unwrap())
+        .collect();
+    assert_eq!(turn_ops, vec!["turn"]);
+
+    // 3. Binary-search subscribe/resume cursor parity.
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        ids.push(hub.publish(json!({"type": "ping", "i": i}), 1_700_000_000_100 + i));
+    }
+    let (all, _) = hub.subscribe(None);
+    assert_eq!(all.len(), 8);
+    let (after_mid, _) = hub.subscribe(Some(ids[3]));
+    let after_mid_ids: Vec<u64> = after_mid.iter().map(|e| e.id).collect();
+    assert_eq!(after_mid_ids, ids[4..]);
+    let resumed_mid = hub.resume(Some(ids[3]));
+    assert!(!resumed_mid.truncated);
+    assert_eq!(
+        resumed_mid.missed.iter().map(|e| e.id).collect::<Vec<_>>(),
+        ids[4..]
+    );
+    let resumed_head = hub.resume(Some(ids[7]));
+    assert!(!resumed_head.truncated);
+    assert!(resumed_head.missed.is_empty());
+
+    // 4. Deduplicated availability_moved & waiting_for_user updates.
+    hub.availability_moved("a1");
+    hub.availability_moved("a1");
+    hub.availability_moved("a2");
+    let moved = hub.take_availability_moved();
+    assert_eq!(moved.len(), 2);
+    assert_eq!(hub.waiting_for_user("a1", 2), 2);
+    assert_eq!(hub.waiting_for_user("a1", 3), 3);
+    assert_eq!(hub.waiting_for_user("a1", 0), 0);
+}

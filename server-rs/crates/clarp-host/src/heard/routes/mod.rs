@@ -19,13 +19,8 @@ async fn transcribe(State(app): State<App>, request: Request) -> Response {
 }
 
 /// The chat a client says a recording is for.
-const NAMED_CHAT: &str = "x-transcription-session";
-
-/// What a recording for an agent whose words stay off the cloud (`cloud_speech` off) is
-/// answered with when no engine of this Host's own can hear it: it is sent to no engine in
-/// the cloud.
-pub(crate) const CLOUD_EARS_OFF: &str = "This agent's conversation stays off cloud speech, and \
-    this Host has no speech engine of its own to hear it. Type the message instead.";
+use clarp_heard::NAMED_CHAT;
+pub(crate) use clarp_heard::CLOUD_EARS_OFF;
 
 /// Whether the agent of this session keeps its conversation off cloud speech: what is said
 /// to it is heard only by an engine of this Host's own.
@@ -38,41 +33,32 @@ pub(crate) fn hears_locally_only(directory: &crate::fleet::Directory, session: &
 async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
     let (parts, body) = request.into_parts();
     let headers = &parts.headers;
-    let uid = header_text(headers, "x-utterance-id");
-    let uid = if uid.is_empty() {
-        header_text(headers, "x-transcription-id")
-    } else {
-        uid
-    };
-    let uid = clarp_kernel::python::first(clarp_kernel::python::strip(&uid), 128);
-    let client_ts = header_text(headers, "x-client-ts")
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|t| t.is_finite())
-        .map(|t| t as i64);
+    let uid = clarp_heard::extract_utterance_id(
+        &header_text(headers, "x-utterance-id"),
+        &header_text(headers, "x-transcription-id"),
+    );
+    let client_ts = clarp_heard::parse_client_ts(&header_text(headers, "x-client-ts"));
     let corrupt = |detail: Value| {
         crate::voice_timeline::record(
             app,
             "corrupt",
-            json!({"utterance_id":uid,"client_ts":client_ts,"detail":detail}),
+            clarp_heard::build_corrupt_timeline_payload(&uid, client_ts, detail),
         )
     };
-    let length = header_text(headers, "content-length");
-    let n = if length.is_empty() {
-        Some(0)
-    } else {
-        length.parse::<i64>().ok()
+    let length = match clarp_heard::parse_content_length(
+        &header_text(headers, "content-length"),
+        heard::LARGEST_CLIP,
+    ) {
+        clarp_heard::ContentLengthOutcome::Valid(length) => length,
+        clarp_heard::ContentLengthOutcome::Invalid(clarp_heard::AudioSizeError::BadContentLength) => {
+            corrupt(json!({"reasons":["bad_content_length"]}));
+            return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
+        }
+        clarp_heard::ContentLengthOutcome::Invalid(clarp_heard::AudioSizeError::OutOfRange(n)) => {
+            corrupt(json!({"reasons":["bad_size"],"bytes":n}));
+            return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
+        }
     };
-    let Some(n) = n else {
-        corrupt(json!({"reasons":["bad_content_length"]}));
-        return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
-    };
-    if !(1..=heard::LARGEST_CLIP as i64).contains(&n) {
-        corrupt(json!({"reasons":["bad_size"],"bytes":n}));
-        return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
-    }
-    let length = n as usize;
     let audio = axum::body::to_bytes(body, length).await.map_err(|_| {
         corrupt(json!({"reasons":["upload_read_error"],"expected":length}));
         refuse(StatusCode::REQUEST_TIMEOUT, "incomplete audio upload")
@@ -85,10 +71,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         ));
     }
     let requested = header_text(headers, "x-transcription-model");
-    let content_type = match header_text(headers, "content-type") {
-        none if none.is_empty() => "audio/webm".to_string(),
-        given => given,
-    };
+    let content_type = clarp_heard::normalize_content_type(&header_text(headers, "content-type"));
     let hands_free = heard::truthy(Some(&header_text(headers, "x-hands-free")));
     let job = heard::job_id(Some(&header_text(headers, "x-transcription-id")))
         .map_err(|why| refuse(StatusCode::BAD_REQUEST, why))?;
@@ -156,8 +139,13 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
                 crate::voice_timeline::record(
                     app,
                     "retry",
-                    json!({"utterance_id":uid,"client_ts":client_ts,
-                    "trace_id":answer["trace_id"],"text":answer["text"],"detail":{"bytes":length,"content_type":content_type}}),
+                    clarp_heard::build_retry_timeline_payload(
+                        &uid,
+                        client_ts,
+                        &answer,
+                        length,
+                        &content_type,
+                    ),
                 );
                 return Ok(heard::again(answer));
             }
@@ -277,14 +265,27 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
     if !text.is_empty() && app.mouth.heard(&text).await {
         answer["herald_consumed"] = json!(true);
     }
-    let duration = (said.seconds != 0.0).then(|| (said.seconds * 10000.0).round_ties_even() / 10.0);
+    let duration = clarp_heard::format_duration_ms(said.seconds);
+    let model_label = clarp_heard::effective_model_label(
+        &requested,
+        engine_fallback.as_ref().and_then(|r| r["to"].as_str()),
+    );
     crate::voice_timeline::record(
         app,
         "transcript",
-        json!({"session":session,"trace_id":trace,"utterance_id":uid,
-        "client_ts":client_ts,"duration_ms":duration,"text":text,"detail":{"bytes":length,"content_type":content_type,
-        "hands_free":hands_free,"ends_terminal":answer["ends_terminal"],"herald_consumed":answer["herald_consumed"],
-        "model":if model_used.is_empty(){"server-default"}else{model_used}}}),
+        clarp_heard::build_transcript_timeline_payload(
+            session,
+            &trace,
+            &uid,
+            client_ts,
+            duration,
+            &text,
+            length,
+            &content_type,
+            hands_free,
+            &answer,
+            model_label,
+        ),
     );
     crate::voice_timeline::metrics(
         app,
@@ -292,7 +293,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         &content_type,
         session,
         &trace,
-        uid,
+        &uid,
         text.trim().is_empty(),
     );
     if run_id > 0 {
@@ -366,10 +367,8 @@ async fn hear_chat(
     // A recording for an agent whose conversation stays off cloud speech is heard by this
     // Host's own engine, or by none.
     if local_only {
-        order.retain(|model| !heard::is_cloud(model));
-        if order.is_empty() || own.is_none() {
-            return Err(refuse(StatusCode::CONFLICT, CLOUD_EARS_OFF));
-        }
+        clarp_heard::filter_local_only_order(&mut order, own.is_some(), heard::is_cloud)
+            .map_err(|why| refuse(StatusCode::CONFLICT, why))?;
     }
     for engine in repeats {
         eprintln!(
@@ -525,16 +524,8 @@ async fn hear_language_set(
     }
 }
 
-/// `DELETE /transcription-results/<job>`: the app has sent what was said and will not ask
-/// for this job's answer again. A job that is not kept is forgotten just the same.
-async fn forget(State(app): State<App>, Path(job): Path<String>) -> Response {
-    let job = match heard::job_id(Some(&job)) {
-        Ok(job) => job,
-        Err(why) => {
-            let (status, why) = refuse(StatusCode::BAD_REQUEST, why);
-            return (status, Json(why)).into_response();
-        }
-    };
+/// Forgets a previously persisted transcription job result once its turn completes.
+pub(in crate::heard) async fn forget_job(app: &App, job: String) {
     let ears = app.ears.clone();
     // Not in the middle of the job's own answer: after it.
     let turn = ears.turn_for(&job);
@@ -545,22 +536,18 @@ async fn forget(State(app): State<App>, Path(job): Path<String>) -> Response {
     if !job.is_empty() {
         let _ = tokio::task::spawn_blocking(move || ears.forget(&job)).await;
     }
-    Json(json!({ "ok": true })).into_response()
 }
 
 mod settings;
-pub(super) use settings::{long_form_threshold, set_providers};
-use settings::{capabilities, providers, spoken_to, vocabulary_budgets};
+pub(in crate::heard) use settings::{
+    capabilities_value, long_form_threshold, set_providers, set_providers_map, status_value,
+    vocabulary_budgets_value,
+};
+use settings::spoken_to;
 
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/transcribe", post(transcribe))
-        .route(
-            "/transcription-guidance",
-            get(guidance::get_guidance).post(guidance::set_guidance),
-        )
-        .route("/transcription-results/{job}", delete(forget))
-        .route("/transcription-capabilities", get(capabilities))
         .route(
             "/transcription-models/install",
             post(install::install_model),
@@ -569,9 +556,5 @@ pub fn routes() -> Router<App> {
             "/transcription-models/remove",
             post(inventory::remove_model),
         )
-        .route("/vocab/budgets", get(vocabulary_budgets))
-        .route(
-            "/transcription-providers",
-            get(providers).post(set_providers),
-        )
+        .merge(super::port::settings_routes_for::<App>())
 }

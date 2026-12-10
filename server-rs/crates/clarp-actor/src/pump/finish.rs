@@ -45,13 +45,15 @@ impl Actor {
                 out.changed.conversation = true;
                 out.changed.status |= !res.committed.events.is_empty();
             }
-            let base = self.recorder.last_seq() * REVISION_STEP;
-            for draft in &mut live.drafts {
-                if res.shown.contains(&draft.id) {
-                    self.unstored_changes += 1;
-                    draft.revision = base + self.unstored_changes.min(REVISION_STEP - 1);
-                    self.shown_revision = draft.revision;
-                    out.changed.conversation = true;
+            if !res.shown.is_empty() {
+                let base = self.recorder.last_seq() * REVISION_STEP;
+                for draft in &mut live.drafts {
+                    if res.shown.contains(&draft.id) {
+                        self.unstored_changes += 1;
+                        draft.revision = base + self.unstored_changes.min(REVISION_STEP - 1);
+                        self.shown_revision = draft.revision;
+                        out.changed.conversation = true;
+                    }
                 }
             }
             (live.over, live.ended_at.is_some())
@@ -163,7 +165,8 @@ pub(super) fn apply_tool_signal(
     if call.reply.is_none() && (call.status == ToolStatus::Running || !known) {
         follow(batch, live.said.work(), turn, t)?;
     }
-    if live.counted.insert(call.id.clone()) {
+    if !live.counted.contains(&call.id) {
+        live.counted.insert(call.id.clone());
         live.tool_count = live.tool_count.saturating_add(1);
         if call.status != ToolStatus::Running {
             live.came_done = live.came_done.saturating_add(1);

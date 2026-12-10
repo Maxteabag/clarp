@@ -476,7 +476,7 @@ fn the_boot_and_the_router_never_check_a_module() {
 /// at or below 750 lines so monoliths do not grow back after modularization.
 #[test]
 fn no_workspace_source_file_exceeds_750_lines() {
-    const MIN_CRATES: usize = 40;
+    const MIN_CRATES: usize = 43;
     const MAX_LINES: usize = 750;
     let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -545,6 +545,9 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-hygiene",
         "clarp-search",
         "clarp-experience",
+        "clarp-transit",
+        "clarp-heard",
+        "clarp-connector",
     ];
     const ZERO_TOKIO_FEATURES: &[&str] = &[
         "clarp-feature-sdk",
@@ -568,6 +571,9 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-hygiene",
         "clarp-search",
         "clarp-experience",
+        "clarp-transit",
+        "clarp-heard",
+        "clarp-connector",
     ];
     const FORBIDDEN: &[&str] = &["clarp-host", "axum"];
 
@@ -595,4 +601,105 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "standalone feature isolation boundary violated:\n{}",
         violations.join("\n")
     );
+}
+
+/// Comprehensive feature catalog parity and isolation guard:
+/// 1. Every optional `Module` in `clarp-protocol` maps 1:1 to a `PodHostFeature` descriptor in
+///    `CATALOG` (and `CATALOG_DESCRIPTORS`).
+/// 2. Zero duplicate feature IDs and zero duplicate or overlapping event prefixes.
+/// 3. Zero route-table panics when composing and mounting `all_enabled`, `minimal` (all optional
+///    off), and each single-feature-enabled preset.
+#[test]
+fn feature_catalog_full_parity_and_isolation() {
+    use std::collections::HashSet;
+
+    // 1. 1:1 parity between Module::OPTIONAL and CATALOG / CATALOG_DESCRIPTORS.
+    assert_eq!(CATALOG.len(), Module::OPTIONAL.len());
+    assert_eq!(CATALOG_DESCRIPTORS.len(), Module::OPTIONAL.len());
+    let mut catalog_modules: Vec<Module> = CATALOG.iter().map(|e| e.descriptor.module).collect();
+    catalog_modules.sort();
+    assert_eq!(
+        catalog_modules.as_slice(),
+        &Module::OPTIONAL,
+        "CATALOG must map 1:1 to clarp_protocol::modules::Module::OPTIONAL"
+    );
+
+    // 2. Zero duplicate feature IDs and zero duplicate/overlapping event prefixes.
+    FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS).unwrap();
+    let mut seen_ids = HashSet::new();
+    let mut seen_exact_events = HashSet::new();
+    let mut seen_prefixes = HashSet::new();
+    for entry in CATALOG {
+        let id = entry.descriptor.id();
+        assert!(seen_ids.insert(id), "duplicate feature id in CATALOG: {id}");
+        for &exact in entry.descriptor.event_kinds.exact {
+            assert!(
+                seen_exact_events.insert(exact),
+                "duplicate exact event '{exact}' declared by {id}"
+            );
+        }
+        for &prefix in entry.descriptor.event_kinds.prefixes {
+            assert!(
+                seen_prefixes.insert(prefix),
+                "duplicate event prefix '{prefix}' declared by {id}"
+            );
+        }
+    }
+    for (i, a) in CATALOG.iter().enumerate() {
+        for b in &CATALOG[i + 1..] {
+            let overlaps = a.descriptor.event_kinds.overlaps(b.descriptor.event_kinds);
+            assert!(
+                overlaps.is_empty(),
+                "event prefix overlap between {} and {}: {overlaps:?}",
+                a.descriptor.id(),
+                b.descriptor.id()
+            );
+        }
+    }
+
+    // 3. Zero route-table panics for all_enabled, minimal, and every single-feature preset.
+    let tables = MemKeyValue::new();
+
+    // all_enabled (Preset::Full)
+    let full_cfg = config_with("parity-full", ModulesConfig::full());
+    let full_reg = HostFeatureRegistry::compose(&FeatureBuild {
+        config: &full_cfg,
+        tables: &tables,
+    })
+    .unwrap();
+    assert_eq!(full_reg.features().count(), Module::OPTIONAL.len());
+    let _full_router = full_reg.routes();
+    let _ = std::fs::remove_dir_all(&full_cfg.data_dir);
+
+    // minimal (all optional off)
+    let min_cfg = config_with("parity-minimal", ModulesConfig::from_preset(Preset::Minimal));
+    let min_reg = HostFeatureRegistry::compose(&FeatureBuild {
+        config: &min_cfg,
+        tables: &tables,
+    })
+    .unwrap();
+    assert_eq!(min_reg.features().count(), 0);
+    let _min_router = min_reg.routes();
+    let _ = std::fs::remove_dir_all(&min_cfg.data_dir);
+
+    // Each single optional feature enabled in isolation on top of Preset::Minimal.
+    for module in Module::OPTIONAL {
+        let mut modules = ModulesConfig::from_preset(Preset::Minimal);
+        modules.apply_overrides(&[module.key().to_string()], &[]);
+        let single_cfg = config_with(&format!("parity-only-{}", module.key()), modules);
+        let single_reg = HostFeatureRegistry::compose(&FeatureBuild {
+            config: &single_cfg,
+            tables: &tables,
+        })
+        .unwrap();
+        assert_eq!(
+            single_reg.features().count(),
+            1,
+            "expected exactly 1 feature enabled for {}",
+            module.key()
+        );
+        assert!(single_reg.has(module.key()));
+        let _single_router = single_reg.routes();
+        let _ = std::fs::remove_dir_all(&single_cfg.data_dir);
+    }
 }
