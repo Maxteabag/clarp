@@ -17,6 +17,9 @@ STANDALONE_CRATES=(
     clarp-stories
     clarp-janitors
     clarp-oracle
+    clarp-calls
+    clarp-meetings
+    clarp-artifacts
     clarp-dashboards
     clarp-intentions
     clarp-teams
@@ -35,6 +38,9 @@ Standalone feature crates:
   stories     (clarp-stories)
   janitors    (clarp-janitors)
   oracle      (clarp-oracle)
+  calls       (clarp-calls)
+  meetings    (clarp-meetings)
+  artifacts   (clarp-artifacts)
   dashboards  (clarp-dashboards)
   intentions  (clarp-intentions)
   teams       (clarp-teams)

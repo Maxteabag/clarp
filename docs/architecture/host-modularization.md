@@ -1,14 +1,14 @@
 # Rust Host Modularization Architecture
 
 **Status:** Canonical Host Reference  
-**Scope:** `server-rs/` (24-crate Cargo workspace)  
+**Scope:** `server-rs/` (27-crate Cargo workspace)  
 **Related:** [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `server-rs/REBUILD.md`, `docs/compatibility.md`
 
 ---
 
-## 1. Workspace Dependency Layers (24 Crates)
+## 1. Workspace Dependency Layers (27 Crates)
 
-`server-rs/` is organized as a 24-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
+`server-rs/` is organized as a 27-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
 
 ```mermaid
 flowchart TD
@@ -44,6 +44,9 @@ flowchart TD
         stories["clarp-stories"]
         janitors["clarp-janitors"]
         oracle["clarp-oracle"]
+        calls["clarp-calls"]
+        meetings["clarp-meetings"]
+        artifacts["clarp-artifacts"]
     end
 
     subgraph L4["Layer 4: Binaries & Composition Root"]
@@ -102,6 +105,9 @@ flowchart TD
     host --> stories
     host --> janitors
     host --> oracle
+    host --> calls
+    host --> meetings
+    host --> artifacts
 ```
 
 ### Crate Inventory by Layer
@@ -130,6 +136,9 @@ flowchart TD
 | 3 | `clarp-stories` | `crates/clarp-stories` | *(none)* | Standalone stories domain: CLI parsing, media/90s video-cap & split plans, slide/group builders, grouping/filtering/recap policies |
 | 3 | `clarp-janitors` | `crates/clarp-janitors` | *(none)* | Standalone janitors domain: config/scope/revision rules, per-table book diffing, runner sleep-budget scheduling, run-state transitions, CLI payload builders |
 | 3 | `clarp-oracle` | `crates/clarp-oracle` | *(none)* | Standalone oracle domain: primary/status config contracts, voice-provider picker projection & language normalization, context/roster privacy policies, session query contract, ElevenLabs Realtime state machine |
+| 3 | `clarp-calls` | `crates/clarp-calls` | *(none)* | Standalone calls domain: call & ring authorization/request validation, ring availability/recents state machines, zero-alloc base64 PCM audio framing, live-tool delegation receipt policies, `clarp-admin call` CLI parsing |
+| 3 | `clarp-meetings` | `crates/clarp-meetings` | *(none)* | Standalone meetings domain: group-call roster contact resolution, deterministic turn/floor control state machine, bounded meeting history & staleness expiry, meeting request validation & event prefixes |
+| 3 | `clarp-artifacts` | `crates/clarp-artifacts` | *(none)* | Standalone artifacts domain: artifact/html-form/report/decision/render-spec models & field typing, HTTPS origin allowlist normalization, immutable report revision checks, list truncation/plan slimming serializers, `clarp-agent-artifacts` CLI parsing |
 | 4 | `clarp-shim` | `crates/clarp-shim` | `clarp-provider-hook`, `clarp-tool-args`, `clarp-acp`, `clarp-spool` | Detached per-turn and persistent-lane child supervisor (`clarp-shim`, `clarp-hook`) so Host restarts never interrupt running turns |
 | 4 | `clarp-host` | `crates/clarp-host` | All runtime workspace crates above | Main `clarp-host` binary: HTTP/SSE/WS edge, auth & pairing, agent threads, lane management, fleet, hub, and the `PodHostFeature` composition root |
 
@@ -208,8 +217,8 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/mod.rs` | Scans `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_workspace_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file across **all 24 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
-| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/mod.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in every Layer 3 standalone feature crate (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in the five pure synchronous crates). |
+| `no_workspace_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file across **all 27 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/mod.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in every Layer 3 standalone feature crate (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in the eight pure synchronous crates). |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/mod.rs` | Verifies every non-baseline `Module::ALL` variant has a `CATALOG` entry whose `id()`, `is_core()`, `capabilities()`, and `event_kinds()` match its static catalog metadata, and `every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered` asserts disjoint event ownership across all 14 entries. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
@@ -271,17 +280,20 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 
 ---
 
-## 7. Fast Isolated Feature Test Workflow (24-Crate Workspace)
+## 7. Fast Isolated Feature Test Workflow (27-Crate Workspace)
 
-Because all 6 Layer 3 feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, domain edits can be tested in seconds without recompiling `clarp-host`:
+Because all 9 Layer 3 feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, domain edits can be tested in seconds without recompiling `clarp-host`:
 
 ```bash
 # Test one standalone feature domain crate
 server-rs/tools/test-feature stories
 server-rs/tools/test-feature janitors
 server-rs/tools/test-feature oracle
+server-rs/tools/test-feature calls
+server-rs/tools/test-feature meetings
+server-rs/tools/test-feature artifacts
 
-# Test all 6 standalone feature domain crates in one pass
+# Test all 9 standalone feature domain crates in one pass
 server-rs/tools/test-feature --all
 
 # List supported standalone feature crates
@@ -296,3 +308,15 @@ server-rs/tools/test-feature --list
 - **`clarp-janitors`** (zero `clarp-host`/`axum`/`tokio`): extracted per-table book diffing, scope/revision/config normalization, built-in janitor seeding rules, policy/frozen-model helpers, runner sleep-budget scheduling, turn-end run-state classification, and `clarp-admin janitor` CLI payload builders out of `clarp-host/src/janitors/` and `clarp-host/src/admin_tool/janitor.rs`.
 - **`clarp-oracle`** (zero `clarp-host`/`axum`/`tokio`): extracted primary/status configuration contracts, voice-provider picker projection & transcription language normalization, ElevenLabs Realtime client-secret/URL builders and full deterministic session state machine, roster ranking/cloud-speech privacy redaction, call query contract validation, and handoff principal resolution out of `clarp-host/src/oracle.rs` and `clarp-host/src/oracle/`.
 - **SOLID Isolation Guard:** added `standalone_feature_crates_never_depend_on_host_or_axum` in `crates/clarp-host/src/features/mod.rs` and tightened the workspace crate count check to `>= 24`.
+
+### Host Wave 2 Domain Extractions & Hot-Path Performance (24 → 27 Crates)
+
+- **`clarp-calls`** (zero `clarp-host`/`axum`/`tokio`): extracted call & ring principal authorization, start/change/live-call request validation, ring state machine/availability/recents/wait-tracker policies, zero-allocation base64 PCM audio validation & wire framing, live-tool delegation receipt & reconciliation policies, and `clarp-admin call` CLI argument validation out of `clarp-host/src/calls/` and `clarp-host/src/admin_tool/comms.rs`.
+- **`clarp-meetings`** (zero `clarp-host`/`axum`/`tokio`): extracted group-call roster contact resolution, deterministic turn/floor control state machine (`Meeting`), bounded meeting history & staleness sweep (`PrincipalHistory`, `MeetingBook`), request validation, and event prefix classification wired into `clarp-host/src/features/meetings/mod.rs`.
+- **`clarp-artifacts`** (zero `clarp-host`/`axum`/`tokio`): extracted artifact/html-form/report/decision/render-spec domain constants & field classifiers, exact HTTPS `connect_origins` allowlist normalization/validation, immutable report revision checks, list truncation/plan slimming/streaming serializers (`SlimPayload`, `PayloadWithContent`, `ContentOmitted`), and `clarp-agent-artifacts` CLI parsing out of `clarp-host/src/library/`, `clarp-host/src/render_spec.rs`, and `clarp-host/src/artifact_tool.rs`.
+- **SOLID Isolation Guard & Runner:** expanded `standalone_feature_crates_never_depend_on_host_or_axum` to enforce all **9** standalone feature crates (8 zero-Tokio pure sync crates), tightened the workspace crate floor to `>= 27`, and added `calls`, `meetings`, and `artifacts` to `server-rs/tools/test-feature`.
+- **Hot-Path SSE & Cache Performance (Zero Behavior Change):**
+  - **Single-allocation SSE framing (`hub/mod.rs`, `carried.rs`):** `Hub::numbered`, `Published::from_value`, `Hub::show`, and `edge::events::rows_of` now serialize directly into one `Bytes` SSE frame and expose `json` / `whole` as a zero-copy `SharedStr` slice into the same allocation (cutting per-publish heap allocations from **3 → 1** and halving hub ring-buffer JSON memory).
+  - **Pre-extracted `ring_id` & pre-framed `farewell_frame` (`hub/mod.rs`, `edge/events.rs`):** eliminates per-subscriber `serde_json::from_str` on `agent-ring` fan-out and per-subscriber SSE framing on graceful shutdown.
+  - **Zero-allocation preview folding (`chat_previews.rs`, `edge/events.rs`):** `fate_meta_refs`, `Previews::full_refs`, and `Previews::changed_refs` avoid cloning `session`/`agent_id` `String`s on every streaming live delta and folded event per preview subscriber.
+  - **Stack-buffer weak `ETag` header formatting (`tagged.rs`, `edge/caches/mod.rs`, `library/cache.rs`) & `wire/events.rs`:** eliminates per-hit `format!("W/\"{tag}\"")` heap allocations on cached snapshot/hot-route/library/304 responses and avoids cloning `trace_id` on `dispatched` events.

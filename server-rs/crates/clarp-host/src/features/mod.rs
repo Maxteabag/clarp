@@ -1102,8 +1102,8 @@ mod tests {
         collect_crate_src_dirs(crates_dir, &mut src_dirs);
         src_dirs.sort();
         assert!(
-            src_dirs.len() >= 24,
-            "expected at least 24 workspace crate src/ directories under {}, found {}",
+            src_dirs.len() >= 27,
+            "expected at least 27 workspace crate src/ directories under {}, found {}",
             crates_dir.display(),
             src_dirs.len()
         );
@@ -1175,6 +1175,9 @@ mod tests {
             "clarp-stories",
             "clarp-janitors",
             "clarp-oracle",
+            "clarp-calls",
+            "clarp-meetings",
+            "clarp-artifacts",
             "clarp-dashboards",
             "clarp-intentions",
             "clarp-teams",
@@ -1183,6 +1186,9 @@ mod tests {
             "clarp-stories",
             "clarp-janitors",
             "clarp-oracle",
+            "clarp-calls",
+            "clarp-meetings",
+            "clarp-artifacts",
             "clarp-dashboards",
             "clarp-intentions",
         ];
