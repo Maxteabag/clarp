@@ -193,6 +193,7 @@ impl Place {
             library_cache: Arc::default(),
             log_cache: Arc::default(),
             tool_calls: Arc::default(),
+            org: crate::org::OrgState::new(),
         }
     }
 }
@@ -284,6 +285,7 @@ fn open_place(
             clock.clone(),
         ),
         left_out: Arc::default(),
+        org: crate::org::OrgState::new(),
     };
     let refused: Refused = Arc::default();
     let refused_read: Refused = Arc::default();

@@ -14,7 +14,8 @@ pub use crypto::{
     verify_bundle_signature, verify_bundle_skills,
 };
 pub use model::{
-    BundleFetchOutcome, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill, PolicyBundle,
+    BundleFetchOutcome, ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill,
+    PolicyBundle, RoutingPolicy,
 };
 pub use policy::{
     EffectivePolicy, ToolDecision, materialize_strict_mcp_config, write_strict_mcp_config_file,

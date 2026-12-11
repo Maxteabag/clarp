@@ -53,11 +53,16 @@ pub(super) async fn host_start(
 
 /// Who this Host is: what `GET /server-info` answers and what a pairing hands the new device.
 pub(crate) fn identity(app: &App) -> ServerInfo {
+    let bundle = app.org.bundle();
+    let effective = crate::config::EffectiveGateway::resolve(&app.config.gateway, bundle.as_ref());
     ServerInfo {
         server_id: app.server_id.clone(),
         previous_server_ids: app.previous_server_ids.clone(),
         name: app.config.name.clone(),
         deployment_mode: "native".to_string(),
+        host_mode: Some(effective.host_mode.as_str().to_string()),
+        managed_org_name: effective.managed_org_name.clone(),
+        routing_profiles: Some(effective.wire_profiles()),
         // What an installer stamped this installation with; a Host run from a build has none.
         version: app.config.deployed_version.clone(),
         image_version: Some(std::env::var("CLARP_IMAGE_VERSION").unwrap_or_default()),

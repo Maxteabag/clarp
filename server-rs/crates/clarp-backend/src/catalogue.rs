@@ -39,6 +39,16 @@ pub fn declared(tool: &str) -> Value {
     if tool == crate::agy_acp::ID {
         return acp_card(&table["agy"]);
     }
+    if tool == crate::gateway::ID {
+        return json!({
+            "shown": {
+                "label": "Pod Gateway",
+                "detail": "OpenAI-compatible routing profiles via Pod Gateway.",
+                "supports_mcp": true,
+            },
+            "efforts": [],
+        });
+    }
     table[tool].clone()
 }
 

@@ -221,10 +221,10 @@ pub struct Config {
     /// into `intentions/items.json` (`--intentions-auto-capture`, `CLARP_INTENTIONS_AUTO_CAPTURE`,
     /// or `[intentions] auto_capture = true` in `config.toml`). Defaults to `false`.
     pub intentions_auto_capture: bool,
-    /// Enabled Host product modules and optional subsystem switches (`--modules-preset`,
-    /// `CLARP_MODULES_*`, or `[modules]` in `config.toml`). Defaults to `Preset::Full` when
-    /// omitted for backward compatibility.
+    /// Enabled Host product modules and optional subsystem switches.
     pub modules: crate::modules::ModulesConfig,
+    /// Optional `[gateway]` backend & managed-mode configuration.
+    pub gateway: GatewayConfig,
     /// Optional self-hosted `pod-org-host` URL (`--org <URL>` or `POD_ORG_URL`).
     pub org_url: Option<String>,
 }
@@ -263,7 +263,9 @@ CLARP_HEARTBEATS_DISABLED=1 turns the heartbeat of every agent off.
 CLARP_INTENTIONS_AUTO_CAPTURE=1 (or [intentions] auto_capture = true in config.toml) enables the out-of-band intentions observer.
 CLARP_MODULES_PRESET=standard|minimal|full (or [modules] preset/enable/disable/search in config.toml) configures enabled Host modules.";
 
+mod gateway;
 mod paths;
+pub use gateway::{EffectiveGateway, GatewayConfig, HostMode};
 pub use paths::{directories, home, requested_working_dir, stand_in, typed_path, working_dir, name_config_dir};
 pub(crate) use paths::{CONFIG_FILE, host_config_file};
 use paths::{intentions_auto_capture_in, live_model_min_client_of, live_model_of, parse_bool_env};
@@ -589,6 +591,7 @@ impl Config {
             env_modules_search,
             &module_docs,
         )?;
+        let gateway = gateway::read_gateway_config(&module_docs)?;
         Ok(Self {
             run_dir,
             listen: listen
@@ -714,23 +717,16 @@ impl Config {
             },
             intentions_auto_capture,
             modules,
+            gateway,
             org_url: {
-                let raw = org_url_flag.or_else(|| {
-                    std::env::var("POD_ORG_URL")
-                        .ok()
-                        .filter(|v| !v.trim().is_empty())
-                });
+                let raw = org_url_flag.or_else(|| std::env::var("POD_ORG_URL").ok().filter(|v| !v.trim().is_empty()));
                 match raw {
                     None => None,
                     Some(url) => {
                         let trimmed = url.trim().trim_end_matches('/').to_string();
                         let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
-                        let safe = trimmed.starts_with("https://")
-                            || local.iter().any(|prefix| trimmed.starts_with(prefix));
-                        if !safe {
-                            return Err(format!(
-                                "--org {trimmed}: must be https:// or a loopback http:// address"
-                            ));
+                        if !trimmed.starts_with("https://") && !local.iter().any(|p| trimmed.starts_with(p)) {
+                            return Err(format!("--org {trimmed}: must be https:// or a loopback http:// address"));
                         }
                         Some(trimmed)
                     }

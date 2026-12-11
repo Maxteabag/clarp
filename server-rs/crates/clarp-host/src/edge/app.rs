@@ -124,6 +124,8 @@ pub struct App {
     pub log_cache: Arc<LogCache>,
     /// Idempotency ledger for retried `/tools/run` write invocations (issue 884).
     pub tool_calls: Arc<crate::tools::CallLedger>,
+    /// Active verified `clarp_org` policy bundle (empty in default self-hosted mode).
+    pub org: crate::org::OrgState,
 }
 
 // ---- the caches of the read routes: `edge/caches/` ----
@@ -223,6 +225,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::personas::routes())
         .merge(crate::portrait_generation::routes())
         .merge(crate::managed_skills::routes())
+        .merge(crate::loaded_skills::routes())
         .merge(crate::contacts::routes())
         .merge(crate::places::routes())
         .merge(crate::calendar::routes())

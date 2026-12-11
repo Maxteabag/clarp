@@ -727,6 +727,7 @@ fn hot_route_cache_replaces_same_slot_and_enforces_byte_budget() {
             directory_epoch: 0,
             seats_told: false,
             models_generation: 0,
+            org_revision: 0,
             usage_epoch: 0,
             kept_epoch: 0,
             stamps: Vec::new(),

@@ -9,6 +9,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::modules::{MODULE_MANIFEST_FEATURE, Module, ModulesManifest};
 
+/// Curated model routing profile exposed in `GET /server-info` when gateway/managed mode is active.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelProfile {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub default: bool,
+    #[serde(default)]
+    pub local_only: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerInfo {
     pub server_id: String,
@@ -16,6 +29,15 @@ pub struct ServerInfo {
     pub previous_server_ids: Vec<String>,
     pub name: String,
     pub deployment_mode: String,
+    /// Host operating mode: `"self_hosted"` or `"managed"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_mode: Option<String>,
+    /// Organization display name when operating in `"managed"` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_org_name: Option<String>,
+    /// Curated model routing profiles configured for the gateway backend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_profiles: Option<Vec<ModelProfile>>,
     pub version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_version: Option<String>,
@@ -35,6 +57,11 @@ pub struct ServerInfo {
 }
 
 impl ServerInfo {
+    /// Returns the effective host mode (`"self_hosted"` when omitted by older Hosts).
+    pub fn effective_host_mode(&self) -> &str {
+        self.host_mode.as_deref().unwrap_or("self_hosted")
+    }
+
     /// True when this Host advertises `module_manifest` and sent its `modules` array.
     pub fn advertises_module_manifest(&self) -> bool {
         self.capabilities.has(MODULE_MANIFEST_FEATURE) && self.modules.is_some()

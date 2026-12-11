@@ -4,18 +4,94 @@
 //! from [`clarp_org`] and adds the stateful [`OrgBundleClient`] HTTP poller (`ETag` /
 //! `If-None-Match` + monotonic revision guard).
 
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use serde_json::Value;
 
 pub use clarp_org::{
     BundleFetchOutcome, CapabilityProfile, EffectivePolicy, EgressDlpResult, InboundRoomMessage,
-    OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill, PolicyBundle, PromptShieldResult,
-    ToolDecision, TrustTier, apply_prompt_shield, canonical_bundle_payload,
-    decode_base64_flexible, encode_base64, format_attributed_turn, materialize_strict_mcp_config,
-    scrub_egress, sha256_hex, verify_bundle_signature, verify_bundle_skills,
-    write_strict_mcp_config_file,
+    ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill, PolicyBundle,
+    PromptShieldResult, RoutingPolicy, ToolDecision, TrustTier, apply_prompt_shield,
+    canonical_bundle_payload, decode_base64_flexible, encode_base64, format_attributed_turn,
+    materialize_strict_mcp_config, scrub_egress, sha256_hex, verify_bundle_signature,
+    verify_bundle_skills, write_strict_mcp_config_file,
 };
+
+/// Thread-safe holder for the Host's active verified [`PolicyBundle`].
+///
+/// Empty by default so self-hosted instances incur zero overhead and remain in `self_hosted` mode.
+#[derive(Clone, Default)]
+pub struct OrgState {
+    inner: Arc<RwLock<Option<PolicyBundle>>>,
+}
+
+impl OrgState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns a clone of the currently active verified bundle, if any.
+    pub fn bundle(&self) -> Option<PolicyBundle> {
+        self.inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns the revision of the currently active bundle (`0` when none is installed).
+    pub fn revision(&self) -> u64 {
+        self.inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map_or(0, |b| b.revision)
+    }
+
+    /// Verifies the Ed25519 signature, skill SHA-256 hashes, and monotonic revision of `raw_json`
+    /// before installing it as the active bundle.
+    pub fn install_verified(
+        &self,
+        raw_json: &Value,
+        org_public_key_b64: &str,
+    ) -> Result<PolicyBundle, OrgError> {
+        verify_bundle_signature(raw_json, org_public_key_b64)?;
+        let bundle: PolicyBundle = serde_json::from_value(raw_json.clone())
+            .map_err(|err| OrgError::InvalidPayload(err.to_string()))?;
+        verify_bundle_skills(&bundle)?;
+        let mut slot = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(prev) = slot.as_ref()
+            && bundle.revision < prev.revision
+        {
+            return Err(OrgError::RevisionRollback {
+                cached: prev.revision,
+                received: bundle.revision,
+            });
+        }
+        *slot = Some(bundle.clone());
+        Ok(bundle)
+    }
+
+    /// Replaces the active bundle with an already-verified [`PolicyBundle`] (for example returned
+    /// by [`OrgBundleClient::fetch_bundle`]).
+    pub fn set_verified(&self, bundle: PolicyBundle) {
+        *self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bundle);
+    }
+
+    /// Clears the active bundle.
+    pub fn clear(&self) {
+        *self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
 
 /// Stateful HTTP client for fetching, verifying, and caching signed `GET /v1/bundle` payloads.
 pub struct OrgBundleClient {

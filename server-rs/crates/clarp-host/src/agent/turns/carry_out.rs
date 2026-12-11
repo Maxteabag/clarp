@@ -19,6 +19,49 @@ impl Worker {
             crate::lane::mark_owners_turn(&self.setup.profile.run_dir, &self.setup.record.agent_id);
         }
         let action = match action {
+            // Native Rust `gateway` turns run directly over HTTP SSE without spawning a CLI shim.
+            Action::Stop { turn, .. } if self.setup.record.backend == clarp_backend::gateway::ID => {
+                if let Some(cancel) = self.gateway_cancels.remove(&turn) {
+                    cancel.store(true, std::sync::atomic::Ordering::Release);
+                }
+                return;
+            }
+            Action::Launch(order) if self.setup.record.backend == clarp_backend::gateway::ID => {
+                let bundle = self.setup.org.bundle();
+                let effective = crate::config::EffectiveGateway::resolve(
+                    &self.setup.gateway,
+                    bundle.as_ref(),
+                );
+                let org_url = self.setup.org_url.clone();
+                let clock = self.setup.clock.clone();
+                let tx = self.tx.clone();
+                let (turn, attempt) = (order.turn, order.attempt);
+                let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                self.gateway_cancels.insert(turn, cancel.clone());
+                let spawned = std::thread::Builder::new()
+                    .name(format!("gateway-{}", turn.0))
+                    .spawn(move || {
+                        crate::lane::gateway::run_spool_turn(
+                            &order,
+                            &effective,
+                            bundle.as_ref(),
+                            org_url.as_deref(),
+                            &clock,
+                            &cancel,
+                            &|told| tell(&tx, turn, attempt, told),
+                        );
+                    });
+                if let Err(error) = spawned {
+                    self.gateway_cancels.remove(&turn);
+                    tell(
+                        &self.tx,
+                        turn,
+                        attempt,
+                        Told::Failed(format!("could not spawn gateway thread: {error}")),
+                    );
+                }
+                return;
+            }
             // Who holds a Muse agent's session next is decided on this thread: while its lane
             // takes the session, a launch waits for the take, and a Stop ends it where it waits.
             Action::Stop { turn, .. } if self.muse_stopped_waiting(turn) => return,

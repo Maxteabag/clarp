@@ -214,6 +214,7 @@ pub struct Works {
     pub log: crate::unkept::Log,
     /// What could not be read of what the Host keeps, by its kind and key (`kept.rs`).
     pub left_out: Arc<crate::kept::LeftOut>,
+    pub org: crate::org::OrgState,
 }
 
 #[derive(Default)]

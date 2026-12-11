@@ -477,6 +477,22 @@ fn finish_told(
             }
         }
     }
+    let bundle = app.org.bundle();
+    let effective = crate::config::EffectiveGateway::resolve(&app.config.gateway, bundle.as_ref());
+    if effective.enabled {
+        let observed_at = told["observed_at"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let row = effective.provider_row(&observed_at);
+        if effective.host_mode == crate::config::HostMode::Managed && !effective.allow_raw_models {
+            let mut only = serde_json::Map::new();
+            only.insert(clarp_backend::gateway::ID.to_string(), row);
+            told["providers"] = Value::Object(only);
+        } else if let Some(providers) = told["providers"].as_object_mut() {
+            providers.insert(clarp_backend::gateway::ID.to_string(), row);
+        }
+    }
     told
 }
 

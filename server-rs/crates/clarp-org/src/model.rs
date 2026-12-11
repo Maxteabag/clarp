@@ -98,6 +98,38 @@ pub struct OrgRule {
     pub enforcement: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// A curated model routing profile exposed in managed or gateway mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelProfile {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub default: bool,
+    #[serde(default)]
+    pub local_only: bool,
+}
+
+/// Organization-wide model routing policy distributed inside `GET /v1/bundle`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutingPolicy {
+    #[serde(default)]
+    pub managed_mode: bool,
+    #[serde(default)]
+    pub gateway_url: String,
+    #[serde(default)]
+    pub allow_raw_models: bool,
+    #[serde(default)]
+    pub dlp_fallback_profile: Option<String>,
+    #[serde(default)]
+    pub profiles: Vec<ModelProfile>,
+}
+
 /// A versioned org or group skill pack distributed inside `GET /v1/bundle`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrgSkill {
@@ -106,6 +138,14 @@ pub struct OrgSkill {
     pub scope: String,
     pub content: String,
     pub sha256: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub policy: String,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 /// A caller-visible MCP server entry inside `GET /v1/bundle`.
@@ -126,9 +166,20 @@ pub struct OrgMcpServer {
     pub args: Vec<String>,
     pub scope: String,
     /// `"required"`, `"approved"`, or `"denied"`.
+    #[serde(default)]
     pub policy: String,
     #[serde(default)]
     pub requires_approval_tools: Vec<String>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub auth_mode: String,
+    #[serde(default)]
+    pub allowed_tools: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 /// Signed effective policy and skill bundle returned by `GET /v1/bundle`.
@@ -143,6 +194,10 @@ pub struct PolicyBundle {
     pub effective_classification: String,
     #[serde(default)]
     pub require_local_stt: bool,
+    #[serde(default)]
+    pub managed_mode: bool,
+    #[serde(default)]
+    pub routing: Option<RoutingPolicy>,
     #[serde(default)]
     pub org_rules: Vec<OrgRule>,
     #[serde(default)]

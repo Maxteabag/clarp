@@ -568,6 +568,11 @@ async fn list<P: ManagedSkillsPort>(State(port): State<P>) -> Result<Json<Value>
         .map(|rows| Json(json!({ "skills": rows })))
 }
 
+/// Returns the resolved managed-skills tree directory when this Host ships one.
+pub(crate) fn tree_path(config: &Config) -> Option<PathBuf> {
+    Shelf::of(config).map(|shelf| shelf.tree)
+}
+
 pub(crate) async fn status(app: &App) -> Result<Vec<Value>, ApiError> {
     let Some(shelf) = Shelf::of(&app.config) else {
         return Ok(Vec::new());

@@ -142,6 +142,9 @@ fn setup_with_shared(
         pools: works.pools.clone(),
         network: shared.network.clone(),
         cold_starts: shared.cold_starts.clone(),
+        gateway: works.config.gateway.clone(),
+        org: works.org.clone(),
+        org_url: works.config.org_url.clone(),
     })
 }
 
