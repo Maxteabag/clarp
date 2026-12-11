@@ -249,6 +249,7 @@ pub fn refresh_active(window: &AppWindow) {
 pub fn open(app: &Rc<App>, window: &AppWindow) {
     window.set_surface("organization".into());
     crate::updates_view::clear_if_hidden(window);
+    crate::artifacts_library_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);

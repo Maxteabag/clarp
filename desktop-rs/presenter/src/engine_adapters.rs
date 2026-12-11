@@ -15,9 +15,10 @@ use clarp_engine::transit::Options as TransitOptions;
 use serde_json::Value;
 
 use crate::ports::{
-    BadgeSummaryPort, DashboardsDataPort, IntentionsDataPort, LaunchDataPort, LiveDataPort,
-    MentionDataPort, ProcessesDataPort, ProfileDataPort, PublicationsDataPort, QuickSummonDataPort,
-    SavedHostsPort, StoriesDataPort, TeamsDataPort, UpdatesDataPort,
+    ArtifactsLibraryDataPort, BadgeSummaryPort, DashboardsDataPort, IntentionsDataPort,
+    LaunchDataPort, LiveDataPort, MentionDataPort, ProcessesDataPort, ProfileDataPort,
+    PublicationsDataPort, QuickSummonDataPort, SavedHostsPort, StoriesDataPort, TeamsDataPort,
+    UpdatesDataPort,
 };
 
 impl ProfileDataPort for Engine {
@@ -157,6 +158,32 @@ impl UpdatesDataPort for Engine {
 
     fn background_job_progress(&self, job: &Object) -> f64 {
         Engine::background_job_progress(self, job)
+    }
+
+    fn artifact_is_viewable_report(&self, artifact: &Object) -> bool {
+        Engine::artifact_is_viewable_report(self, artifact)
+    }
+
+    fn updates_loading(&self) -> bool {
+        Engine::updates_loading(self)
+    }
+
+    fn updates_error(&self) -> &str {
+        Engine::updates_error(self)
+    }
+}
+
+impl ArtifactsLibraryDataPort for Engine {
+    fn update_artifacts(&self) -> &[Value] {
+        Engine::update_artifacts(self)
+    }
+
+    fn chat_name(&self, session: &str) -> String {
+        Engine::chat_name(self, session)
+    }
+
+    fn update_action_pending(&self, kind: &str, id: &str) -> bool {
+        Engine::update_action_pending(self, kind, id)
     }
 
     fn artifact_is_viewable_report(&self, artifact: &Object) -> bool {

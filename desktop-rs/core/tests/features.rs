@@ -89,8 +89,25 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
         ]
     );
 
+    let workspace_menu: Vec<(&str, &str)> = registry
+        .active_workspace_menu_items()
+        .into_iter()
+        .map(|item| (item.id, item.sidebar_accessible_id))
+        .collect();
+    assert_eq!(
+        workspace_menu,
+        vec![
+            ("nav.artifacts", "workspace-menu-artifacts"),
+            ("nav.intentions", "workspace-menu-intentions"),
+            ("nav.dashboards", "workspace-menu-dashboards"),
+            ("nav.organization", "workspace-menu-organization"),
+            ("nav.teams", "workspace-menu-teams"),
+        ]
+    );
+
     for cmd in [
         "chats",
+        "artifacts-library",
         "settings",
         "updates",
         "next-attention",
@@ -158,7 +175,14 @@ fn standard_preset_activates_baseline_features_only() {
         .collect();
     assert_eq!(sidebar_ids, vec!["nav.updates", "nav.settings"]);
 
-    for allowed in ["chats", "settings", "updates", "next-attention", "organization"] {
+    let workspace_ids: Vec<&str> = registry
+        .active_workspace_menu_items()
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(workspace_ids, vec!["nav.artifacts", "nav.organization"]);
+
+    for allowed in ["chats", "artifacts-library", "settings", "updates", "next-attention", "organization"] {
         assert!(registry.is_command_allowed(allowed), "{allowed} should be allowed in standard");
     }
     for blocked in ["teams", "intentions", "dashboards", "talk", "mute"] {
@@ -210,7 +234,15 @@ fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
         .collect();
     assert_eq!(sidebar_ids, vec!["nav.settings"]);
 
+    let workspace_ids: Vec<&str> = registry
+        .active_workspace_menu_items()
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(workspace_ids, vec!["nav.artifacts"]);
+
     assert_eq!(registry.fallback_surface("chats"), None);
+    assert_eq!(registry.fallback_surface("artifacts"), None);
     assert_eq!(registry.fallback_surface("settings"), None);
     assert_eq!(registry.fallback_surface("updates"), Some("chats"));
     assert_eq!(registry.fallback_surface("teams"), Some("chats"));

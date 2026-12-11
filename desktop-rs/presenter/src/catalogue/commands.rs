@@ -587,6 +587,15 @@ pub const ENTRIES: &[Entry] = &[
         &["feed", "activity", "news", "attention", "inbox"],
     ),
     e(
+        "artifacts-library",
+        // i18n: Ctrl+K command palette, a command's name (a noun: the global artifacts library across all agents). What it does: Opens the global artifacts library.
+        en::tr!("Artifacts"),
+        "destination",
+        // i18n: Ctrl+K command palette, the line under the command “Artifacts” saying what it does
+        en::tr!("Browse reports, plans, decisions, media, and files across all agents."),
+        &["artifacts", "library", "reports", "deliverables", "files", "documents"],
+    ),
+    e(
         "teams",
         // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the teams.
         en::tr!("Teams"),

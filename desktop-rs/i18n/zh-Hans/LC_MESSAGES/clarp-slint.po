@@ -112,6 +112,10 @@ msgstr "外观"
 msgid "ARCHIVED"
 msgstr "已归档"
 
+#. Artifacts Library page, title at the top (noun, plural)
+msgid "ARTIFACTS"
+msgstr "产物"
+
 #. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
 msgid "ASK"
 msgstr "提问"
@@ -489,6 +493,10 @@ msgstr "产物"
 msgid "Artifacts could not be read further: {}. End tries again."
 msgstr "无法继续读取产物：{}。按 End 重试。"
 
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
+msgid "Artifacts search"
+msgstr "产物搜索"
+
 #. Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
 msgid ""
 "Ask before Stop agent (Ctrl+.) or Release agent interrupt or let go of an agent"
@@ -708,6 +716,10 @@ msgstr "底部"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
 msgstr "简要"
+
+#. Ctrl+K command palette, the line under the command “Artifacts” saying what it does
+msgid "Browse reports, plans, decisions, media, and files across all agents."
+msgstr "浏览所有智能体的报告、计划、决策、媒体和文件。"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Widest your own messages get, as a share of the chat's width
 msgid "Bubble width"
@@ -1260,6 +1272,10 @@ msgstr "确认"
 msgid "Confirm before stopping or closing an agent"
 msgstr "停止或关闭智能体前确认"
 
+#. Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
+msgid "Confirm delete"
+msgstr "确认删除"
+
 #. All agents overview, agent card menu item after one click on Release: click again to confirm (verb phrase)
 msgid "Confirm release"
 msgstr "确认释放"
@@ -1628,6 +1644,10 @@ msgstr "文档"
 msgid "Danger"
 msgstr "危险"
 
+#. Workspace menu / NavRail / command palette label for Dashboards
+msgid "Dashboards"
+msgstr "仪表盘"
+
 #. artifacts gallery, filter chip: tables and charts (noun)
 msgid "Data"
 msgstr "数据"
@@ -1685,6 +1705,10 @@ msgstr "删除哪个？{}"
 #. Delete team dialog, red delete icon button tooltip (an action); {} is the team's name
 msgid "Delete {}"
 msgstr "删除 {}"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgid "Deleting…"
+msgstr "正在删除…"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
@@ -2090,6 +2114,10 @@ msgstr "文件"
 msgid "File unavailable · {}"
 msgstr "文件不可用 · {}"
 
+#. Artifacts Library, filter chip for PDFs, downloadable files, and folders
+msgid "Files"
+msgstr "文件"
+
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
 msgstr "让当前窗格占满窗口，或恢复拆分。"
@@ -2493,6 +2521,10 @@ msgstr "工具记录的说明方式：原始命令，或不同深度的白话说
 msgid "Hyperlegible"
 msgstr "Hyperlegible"
 
+#. Artifacts Library, card kind pill for an image file (small capitals)
+msgid "IMAGE"
+msgstr "图片"
+
 #. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
 msgid "IMG"
 msgstr "图片"
@@ -2589,6 +2621,10 @@ msgstr "在此电脑上安装 Pod Host"
 #. Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
 msgid "Installs another build of this app, newer or older."
 msgstr "安装此应用的其他构建版本，较新或较旧均可。"
+
+#. Workspace menu / NavRail / command palette label for Intentions
+msgid "Intentions"
+msgstr "意图"
 
 #. card in the chat for an interactive HTML form, shown when this app cannot show the form
 #. Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
@@ -2978,6 +3014,10 @@ msgstr "加载更早的内容"
 msgid "Loading"
 msgstr "正在加载"
 
+#. Artifacts Library, shown while the cross-agent artifacts feed loads
+msgid "Loading artifacts…"
+msgstr "正在加载产物…"
+
 #. agent profile, Current plan section, shown in place of the plan's title while it loads
 msgid "Loading plan…"
 msgstr "正在加载计划…"
@@ -3071,6 +3111,10 @@ msgstr "自动模式下常驻进程的最大数量。"
 msgid ""
 "Maximum width of message lines in characters; 0 uses the default reading column"
 msgstr "消息文本行的最大字符宽度；0 使用默认舒适阅读列宽"
+
+#. Artifacts Library, filter chip for images, videos, audio, and stories
+msgid "Media"
+msgstr "媒体"
 
 #. orchestrator, medium reasoning effort
 #. Settings > Text weight, an option (adjective): a font weight
@@ -3446,6 +3490,14 @@ msgstr "未选择智能体"
 #. vim mode, message line: no agent has the typed name; {} is that name
 msgid "No agent {}"
 msgstr "没有智能体 {}"
+
+#. Artifacts Library, empty state title when the active filter or search matches nothing
+msgid "No artifacts match this filter"
+msgstr "没有符合此筛选条件的产物"
+
+#. Artifacts Library, empty state title when no agent has published artifacts yet
+msgid "No artifacts yet"
+msgstr "暂无产物"
 
 #. artifacts gallery, empty state under the Audio filter
 msgid "No audio from this agent"
@@ -4101,6 +4153,10 @@ msgstr "编排器"
 msgid "Orchestrator settings"
 msgstr "编排器设置"
 
+#. Workspace menu / NavRail / command palette label for Organization
+msgid "Organization"
+msgstr "组织"
+
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
 msgid "Original tool calls."
@@ -4220,6 +4276,10 @@ msgstr "计划详情不可用"
 #. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
 msgid "Plan · {0} of {1} done"
 msgstr "计划 · 已完成 {0} / {1}"
+
+#. Artifacts Library, filter chip for plans and interactive forms
+msgid "Plans & Forms"
+msgstr "计划与表单"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4567,6 +4627,10 @@ msgstr "减弱动态效果"
 msgid "Refresh agents"
 msgstr "刷新智能体"
 
+#. Artifacts Library page, refresh button (verb phrase)
+msgid "Refresh artifacts"
+msgstr "刷新产物"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "刷新对话"
@@ -4669,6 +4733,15 @@ msgstr "正在重命名…"
 #. report viewer, title when the report has none (noun: a written report an agent published)
 msgid "Report"
 msgstr "报告"
+
+#. Artifacts Library, filter chip for reports, documents, and research artifacts
+msgid "Reports"
+msgstr "报告"
+
+#. Artifacts Library, empty state explanation when no artifacts exist yet
+msgid ""
+"Reports, plans, forms, decisions, media, and files published by any agent appear here."
+msgstr "任何智能体发布的报告、计划、表单、决策、媒体和文件都会显示在这里。"
 
 #. code change card, in place of a repository it does not name (noun)
 #. release viewer, table row label (noun)
@@ -4917,6 +4990,14 @@ msgstr "搜索智能体 · /"
 #. Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
 msgid "Search all chats"
 msgstr "搜索所有聊天"
+
+#. Artifacts Library, search box accessibility label
+msgid "Search artifacts across all agents"
+msgstr "搜索所有智能体的产物"
+
+#. Artifacts Library, search box placeholder
+msgid "Search artifacts across all agents…"
+msgstr "搜索所有智能体的产物…"
 
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
@@ -5169,6 +5250,10 @@ msgstr "显示智能体互发消息"
 msgid "Show all"
 msgstr "显示全部"
 
+#. Artifacts Library, button in empty state that clears active search and category filter
+msgid "Show all artifacts"
+msgstr "显示全部产物"
+
 #. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "回答完成后再显示，而不是边生成边显示"
@@ -5201,6 +5286,10 @@ msgstr "显示隐藏智能体消息分隔线"
 #. Settings > Chats and a chat's menu, switch title: show the messages agents send each other
 msgid "Show messages between agents"
 msgstr "显示智能体之间的消息"
+
+#. sidebar footer popover, menu item that turns the left navigation rail on
+msgid "Show navigation rail"
+msgstr "显示导航栏"
 
 #. Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
 msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar"
@@ -6332,6 +6421,10 @@ msgstr "正在生成工具说明 · {} 项排队中"
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "重试"
+
+#. Artifacts Library, empty state hint when search or filter yields no matches
+msgid "Try another category or clear your search text."
+msgstr "请尝试其他分类或清除搜索文本。"
 
 #. agent profile, shortcut bar label on a switch: turns it off (imperative)
 msgid "Turn off"
@@ -9453,6 +9546,11 @@ msgstr "压缩"
 msgctxt "verb"
 msgid "Copy"
 msgstr "复制"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgctxt "verb"
+msgid "Delete"
+msgstr "删除"
 
 #. decision card, key hint label: discards the decision (imperative verb)
 #. Keys help (?), on a card in the chat: what a key does (verb), beside the keys of `artifact-discard`

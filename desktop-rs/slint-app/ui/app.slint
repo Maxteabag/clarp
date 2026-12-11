@@ -30,6 +30,8 @@ import { KeymapRow, SavedHostRow } from "dialogs.slint";
 export { KeymapRow, SavedHostRow }
 import { PreviewBanner, PreviewWindow, PreviewVersion } from "preview.slint";
 import { Updates, AttentionView, JobView, ArtifactView } from "updates.slint";
+import { ArtifactsLibrary, ArtifactsLibraryBridge, ArtifactLibraryItem } from "artifacts_library.slint";
+export { ArtifactsLibraryBridge, ArtifactLibraryItem }
 import { StoryViewerBridge, StorySegmentBar, StoryBubble } from "story_viewer.slint";
 export { StoryViewerBridge, StorySegmentBar, StoryBubble }
 import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem } from "artifact_panel.slint";
@@ -217,6 +219,7 @@ export component AppWindow inherits Window {
     in property <string> overlay;
     callback overlay-closed();
     out property <bool> updates-focused: updates.focused;
+    out property <bool> artifacts-library-search-focused: artifacts-library-surface.search-focused;
     out property <bool> teams-focused: teams.focused;
     out property <bool> intentions-search-focused: intentions-surface.search-focused;
     out property <length> report-offset: ArtifactPanelBridge.open ? ArtifactPanelBridge.report-offset : overlays.report-offset;
@@ -228,6 +231,7 @@ export component AppWindow inherits Window {
             || (ArtifactPanelBridge.fullscreen ? overlays.artifact-panel-full-focused : artifact-panel.panel-focused));
 
     public function focus-updates() { updates.take-focus(); }
+    public function focus-artifacts-library() { artifacts-library-surface.take-focus(); }
     public function focus-teams() { teams.take-focus(); }
     public function focus-intentions() { intentions-surface.take-focus(); }
     public function focus-dashboards() { dashboards-surface.take-focus(); }
@@ -372,10 +376,13 @@ export component AppWindow inherits Window {
                 nav-rail-visible: root.nav-rail-visible;
                 surface: root.surface;
                 attention: root.attention;
+                intentions-attention: root.intentions-attention;
                 footer-nav-items: NavBridge.sidebar-footer-items;
+                workspace-menu-items: NavBridge.workspace-menu-items;
                 hide => { root.run-command("sidebar"); }
                 new-agent => { root.run-command("new"); }
                 open-surface(surface) => { root.surface-chosen(surface); }
+                show-nav-rail => { root.run-command("settingrow:nav-rail:1"); }
                 chosen(session) => { root.chat-chosen(session); }
                 story-opened(session) => { root.story-opened(session); }
                 processes(session, x, y) => { ProcessesBridge.show(session, x, y); }
@@ -403,7 +410,7 @@ export component AppWindow inherits Window {
                     min-width: 0px;
                     clip: true;
                     Workspace {
-                        visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
+                        visible: root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
                         width: parent.width;
                         height: parent.height;
                         panes: root.panes;
@@ -483,10 +490,16 @@ export component AppWindow inherits Window {
                         cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                         close => { root.surface-chosen("chats"); }
                     }
-                    if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                    if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
                         width: parent.width;
                         height: parent.height;
                         panel: HostDownBridge.page;
+                    }
+                    artifacts-library-surface := ArtifactsLibrary {
+                        visible: root.surface == "artifacts";
+                        width: parent.width;
+                        height: parent.height;
+                        close => { root.surface-chosen("chats"); }
                     }
                     teams := Teams {
                         visible: root.surface == "teams";
@@ -532,7 +545,7 @@ export component AppWindow inherits Window {
                         height: parent.height;
                         close => { root.surface-chosen("chats"); }
                     }
-                    FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
+                    FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "artifacts" || Focus.mode == "artifacts-search" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
                     if root.error != "": ErrorBanner {
                         x: 0;
                         y: 0;

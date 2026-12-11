@@ -14,9 +14,9 @@ pub(super) use super::refresh_sidebar::{resolve_compact_width, sync_rows};
 use crate::view::{chat_row, initial};
 use crate::{
     App, AppWindow, ChatRow, ConnectionBridge,
-    agent_dialogs_view, artifact_panel, artifacts_view, avatar_view, commands,
-    dashboards_view, find_view, host_down_view, intentions_view, launch_view, look, mention_view,
-    motion, perf, profile_view, publications_view, queue_strip, quick_summon,
+    agent_dialogs_view, artifact_panel, artifacts_library_view, artifacts_view, avatar_view,
+    commands, dashboards_view, find_view, host_down_view, intentions_view, launch_view, look,
+    mention_view, motion, perf, profile_view, publications_view, queue_strip, quick_summon,
     scroll_journal, settings_view, stories_view, teams_view, updates_view, view,
 };
 
@@ -374,6 +374,7 @@ impl App {
         whole.lap("voice and settings");
         if plan.updates_surface {
             updates_view::refresh(self, &window, changes);
+            artifacts_library_view::refresh(self, &window, changes);
         }
         if plan.stories_surface
             || plan.teams_surface

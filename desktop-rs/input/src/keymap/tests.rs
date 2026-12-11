@@ -469,11 +469,13 @@ fn transit_and_intentions_dashboards_organization_states_resolve() {
     assert_eq!(action_for("transit", "K", &none, all()), Some("transit-up"));
     assert_eq!(action_for("transit", "Return", &none, all()), Some("transit-enter"));
     assert_eq!(action_for("transit", "Escape", &none, all()), Some("escape"));
-    for surface in ["intentions", "dashboards", "organization"] {
+    for surface in ["artifacts", "intentions", "dashboards", "organization"] {
         assert_eq!(action_for(surface, "F5", &none, all()), Some("refresh"), "{surface}");
         assert_eq!(action_for(surface, "Escape", &none, all()), Some("escape"), "{surface}");
         assert_eq!(action_for(surface, "?", &none, all()), Some("help-keys"), "{surface}");
     }
+    assert_eq!(action_for("artifacts-search", "Escape", &none, all()), Some("escape"));
+    assert_eq!(action_for("artifacts-search", "?", &none, all()), None);
     assert_eq!(action_for("intentions-search", "Escape", &none, all()), Some("escape"));
     assert_eq!(action_for("intentions-search", "?", &none, all()), None);
 }

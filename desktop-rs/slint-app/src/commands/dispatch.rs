@@ -184,6 +184,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "escape" if window.get_surface() != "chats" => {
             window.set_surface("chats".into());
             crate::updates_view::clear_if_hidden(window);
+            crate::artifacts_library_view::clear_if_hidden(window);
             crate::teams_view::clear_if_hidden(window);
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);
@@ -464,6 +465,12 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
             crate::updates_view::open(app, window);
         }
+        "artifacts" | "artifacts-library" => {
+            crate::artifacts_library_view::open(app, window);
+        }
+        "toggle-artifacts" => {
+            crate::artifact_panel::toggle(app, window);
+        }
         "teams" => {
             if !app.features.borrow().is_command_allowed(action) {
                 return false;
@@ -495,6 +502,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::updates_view::next_attention(app, window);
         }
         "refresh" if window.get_surface() == "updates" => app.engine.borrow_mut().load_updates(),
+        "refresh" if window.get_surface() == "artifacts" => app.engine.borrow_mut().load_artifacts_library(),
         "refresh" if window.get_surface() == "intentions" => app.engine.borrow_mut().load_intentions(),
         "refresh" if window.get_surface() == "dashboards" => app.engine.borrow_mut().refresh_active_dashboard(),
         "refresh" if window.get_surface() == "organization" => crate::org_view::refresh_active(window),
@@ -544,6 +552,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "chats" => {
             window.set_surface("chats".into());
             crate::updates_view::clear_if_hidden(window);
+            crate::artifacts_library_view::clear_if_hidden(window);
             crate::teams_view::clear_if_hidden(window);
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);

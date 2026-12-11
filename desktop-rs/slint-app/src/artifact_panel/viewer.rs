@@ -127,7 +127,7 @@ pub(super) fn find_artifact(app: &App, id: &str) -> Option<Value> {
         .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
 }
 
-pub(super) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
+pub(crate) fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
     let Some(artifact) = find_artifact(app, id) else { return };
     let has_detail = crate::artifacts_view::detail(app, id).is_some();
     match panel_route_for_artifact(&artifact, has_detail) {

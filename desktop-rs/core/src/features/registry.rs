@@ -239,6 +239,22 @@ impl DesktopFeatureRegistry {
             .collect()
     }
 
+    /// Active items for the sidebar Workspace / More popover, ordered by
+    /// `(workspace_menu_order, id)`.
+    pub fn active_workspace_menu_items(&self) -> Vec<&NavRailItemSpec> {
+        let mut items: Vec<&NavRailItemSpec> = self
+            .nav_items
+            .iter()
+            .filter(|item| item.workspace_menu_order.is_some())
+            .collect();
+        items.sort_by(|a, b| {
+            a.workspace_menu_order
+                .cmp(&b.workspace_menu_order)
+                .then_with(|| a.id.cmp(b.id))
+        });
+        items
+    }
+
     /// Every active command registered by currently active features.
     pub fn active_commands(&self) -> &[CommandSpec] {
         &self.commands

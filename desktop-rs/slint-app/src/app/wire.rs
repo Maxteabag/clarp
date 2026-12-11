@@ -10,12 +10,13 @@ use slint::{ComponentHandle, SharedString};
 use crate::view::open_link;
 use crate::{
     App, AppWindow, ConnectionBridge, DialogsBridge, KeymapBridge, Motion, ProcessesBridge,
-    ReportBridge, ScrollBook, SendChoice, agent_dialogs_view, artifact_panel, artifacts_view,
-    block_view, chat_menu, commands, dashboards_view, find_view, font_view, form_view,
-    host_down_view, intentions_view, keymap, keymap_view, launch_view, link_hints, look,
-    mention_view, motion, orchestrator_view, org_view, panes, platform, playback, processes_view,
-    profile_view, publications_view, quick_summon, scroll_journal, select_text, settings_view,
-    stories_view, table_fit, teams_view, triage, updates_view, view, voice_view,
+    ReportBridge, ScrollBook, SendChoice, agent_dialogs_view, artifact_panel,
+    artifacts_library_view, artifacts_view, block_view, chat_menu, commands, dashboards_view,
+    find_view, font_view, form_view, host_down_view, intentions_view, keymap, keymap_view,
+    launch_view, link_hints, look, mention_view, motion, orchestrator_view, org_view, panes,
+    platform, playback, processes_view, profile_view, publications_view, quick_summon,
+    scroll_journal, select_text, settings_view, stories_view, table_fit, teams_view, triage,
+    updates_view, view, voice_view,
 };
 
 use super::events::{pump_now, with_window};
@@ -71,6 +72,7 @@ fn wire_sidebar(window: &AppWindow) {
                 if window.get_surface() != "chats" {
                     window.set_surface("chats".into());
                     updates_view::clear_if_hidden(&window);
+                    artifacts_library_view::clear_if_hidden(&window);
                     teams_view::clear_if_hidden(&window);
                     intentions_view::clear_if_hidden(&window);
                     dashboards_view::clear_if_hidden(&window);
@@ -636,6 +638,7 @@ fn wire_bridges(window: &AppWindow) {
 
 fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     updates_view::wire(window);
+    artifacts_library_view::wire(window);
     teams_view::wire(window);
     artifacts_view::bind(window);
     artifact_panel::bind(window);

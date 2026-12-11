@@ -70,6 +70,15 @@ pub fn sync_nav_models(registry: &DesktopFeatureRegistry, window: &AppWindow) {
     crate::model_sync::sync_model_rc(&bridge.get_sidebar_footer_items(), sidebar_footer, |m| {
         bridge.set_sidebar_footer_items(m)
     });
+
+    let workspace_menu: Vec<RailItem> = registry
+        .active_workspace_menu_items()
+        .into_iter()
+        .map(|spec| to_rail_item(spec, true))
+        .collect();
+    crate::model_sync::sync_model_rc(&bridge.get_workspace_menu_items(), workspace_menu, |m| {
+        bridge.set_workspace_menu_items(m)
+    });
 }
 
 /// Reconciles `app.features` against the engine's current settings and Host
@@ -97,6 +106,7 @@ pub fn reconcile(app: &App, window: &AppWindow) {
     if let Some(target) = fallback {
         window.set_surface(target.into());
         crate::updates_view::clear_if_hidden(window);
+        crate::artifacts_library_view::clear_if_hidden(window);
         crate::teams_view::clear_if_hidden(window);
         crate::intentions_view::clear_if_hidden(window);
         crate::dashboards_view::clear_if_hidden(window);

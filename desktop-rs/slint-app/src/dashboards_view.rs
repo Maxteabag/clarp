@@ -417,6 +417,7 @@ pub fn open(app: &App, window: &AppWindow) {
     CONFIRM_DELETE.with(|c| c.set(false));
     window.set_surface("dashboards".into());
     crate::updates_view::clear_if_hidden(window);
+    crate::artifacts_library_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);

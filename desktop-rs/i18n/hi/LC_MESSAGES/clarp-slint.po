@@ -118,6 +118,10 @@ msgstr "दिखावट"
 msgid "ARCHIVED"
 msgstr "संग्रहित"
 
+#. Artifacts Library page, title at the top (noun, plural)
+msgid "ARTIFACTS"
+msgstr "आर्टिफैक्ट्स"
+
 #. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
 msgid "ASK"
 msgstr "सवाल"
@@ -499,6 +503,10 @@ msgstr "आर्टिफ़ैक्ट"
 msgid "Artifacts could not be read further: {}. End tries again."
 msgstr "आर्टिफ़ैक्ट आगे नहीं पढ़े जा सके: {}। End से फिर से कोशिश करें।"
 
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
+msgid "Artifacts search"
+msgstr "आर्टिफैक्ट खोज"
+
 #. Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
 msgid ""
 "Ask before Stop agent (Ctrl+.) or Release agent interrupt or let go of an agent"
@@ -725,6 +733,10 @@ msgstr "सबसे नीचे"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
 msgstr "संक्षिप्त"
+
+#. Ctrl+K command palette, the line under the command “Artifacts” saying what it does
+msgid "Browse reports, plans, decisions, media, and files across all agents."
+msgstr "सभी एजेंट्स की रिपोर्ट्स, योजनाएं, निर्णय, मीडिया और फ़ाइलें ब्राउज़ करें।"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Widest your own messages get, as a share of the chat's width
 msgid "Bubble width"
@@ -1281,6 +1293,10 @@ msgstr "पुष्टि करें"
 msgid "Confirm before stopping or closing an agent"
 msgstr "किसी एजेंट को रोकने या बंद करने से पहले पुष्टि करें"
 
+#. Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
+msgid "Confirm delete"
+msgstr "हटाने की पुष्टि करें"
+
 #. All agents overview, agent card menu item after one click on Release: click again to confirm (verb phrase)
 msgid "Confirm release"
 msgstr "खत्म करने की पुष्टि करें"
@@ -1650,6 +1666,10 @@ msgstr "दस्तावेज़"
 msgid "Danger"
 msgstr "खतरा"
 
+#. Workspace menu / NavRail / command palette label for Dashboards
+msgid "Dashboards"
+msgstr "डैशबोर्ड"
+
 #. artifacts gallery, filter chip: tables and charts (noun)
 msgid "Data"
 msgstr "डेटा"
@@ -1708,6 +1728,10 @@ msgstr "कौन-सी मिटानी है? {}"
 #. Delete team dialog, red delete icon button tooltip (an action); {} is the team's name
 msgid "Delete {}"
 msgstr "{} मिटाएं"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgid "Deleting…"
+msgstr "हटाया जा रहा है…"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
@@ -2118,6 +2142,10 @@ msgstr "फ़ाइल"
 #. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
 msgid "File unavailable · {}"
 msgstr "फ़ाइल उपलब्ध नहीं है · {}"
+
+#. Artifacts Library, filter chip for PDFs, downloadable files, and folders
+msgid "Files"
+msgstr "फ़ाइलें"
 
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
@@ -2530,6 +2558,10 @@ msgstr ""
 msgid "Hyperlegible"
 msgstr "Hyperlegible"
 
+#. Artifacts Library, card kind pill for an image file (small capitals)
+msgid "IMAGE"
+msgstr "छवि"
+
 #. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
 msgid "IMG"
 msgstr "इमेज"
@@ -2627,6 +2659,10 @@ msgstr "इस कंप्यूटर पर Pod Host इंस्टॉल �
 #. Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
 msgid "Installs another build of this app, newer or older."
 msgstr "इस ऐप का कोई दूसरा बिल्ड इंस्टॉल करता है, नया या पुराना।"
+
+#. Workspace menu / NavRail / command palette label for Intentions
+msgid "Intentions"
+msgstr "इरादे"
 
 #. card in the chat for an interactive HTML form, shown when this app cannot show the form
 #. Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
@@ -3017,6 +3053,10 @@ msgstr "पुराने लोड करें"
 msgid "Loading"
 msgstr "लोड हो रहा है"
 
+#. Artifacts Library, shown while the cross-agent artifacts feed loads
+msgid "Loading artifacts…"
+msgstr "आर्टिफैक्ट्स लोड हो रहे हैं…"
+
 #. agent profile, Current plan section, shown in place of the plan's title while it loads
 msgid "Loading plan…"
 msgstr "प्लान लोड हो रहा है…"
@@ -3111,6 +3151,10 @@ msgid ""
 "Maximum width of message lines in characters; 0 uses the default reading column"
 msgstr ""
 "अक्षरों में संदेश पंक्तियों की अधिकतम चौड़ाई; 0 डिफ़ॉल्ट पठन कॉलम उपयोग करता है"
+
+#. Artifacts Library, filter chip for images, videos, audio, and stories
+msgid "Media"
+msgstr "मीडिया"
 
 #. orchestrator, medium reasoning effort
 #. Settings > Text weight, an option (adjective): a font weight
@@ -3489,6 +3533,14 @@ msgstr "कोई एजेंट नहीं चुना गया"
 #. vim mode, message line: no agent has the typed name; {} is that name
 msgid "No agent {}"
 msgstr "{} नाम का कोई एजेंट नहीं"
+
+#. Artifacts Library, empty state title when the active filter or search matches nothing
+msgid "No artifacts match this filter"
+msgstr "इस फ़िल्टर से कोई आर्टिफैक्ट मेल नहीं खाता"
+
+#. Artifacts Library, empty state title when no agent has published artifacts yet
+msgid "No artifacts yet"
+msgstr "अभी कोई आर्टिफैक्ट नहीं है"
 
 #. artifacts gallery, empty state under the Audio filter
 msgid "No audio from this agent"
@@ -4155,6 +4207,10 @@ msgstr "ऑर्केस्ट्रेटर"
 msgid "Orchestrator settings"
 msgstr "ऑर्केस्ट्रेटर सेटिंग्स"
 
+#. Workspace menu / NavRail / command palette label for Organization
+msgid "Organization"
+msgstr "संगठन"
+
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
 msgid "Original tool calls."
@@ -4276,6 +4332,10 @@ msgstr "प्लान की जानकारी उपलब्ध नह�
 #. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
 msgid "Plan · {0} of {1} done"
 msgstr "प्लान · {1} में से {0} पूरे"
+
+#. Artifacts Library, filter chip for plans and interactive forms
+msgid "Plans & Forms"
+msgstr "योजनाएं और फ़ॉर्म"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4627,6 +4687,10 @@ msgstr "मोशन कम करें"
 msgid "Refresh agents"
 msgstr "एजेंट रीफ़्रेश करें"
 
+#. Artifacts Library page, refresh button (verb phrase)
+msgid "Refresh artifacts"
+msgstr "आर्टिफैक्ट्स रीफ़्रेश करें"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "बातचीत रीफ़्रेश करें"
@@ -4729,6 +4793,16 @@ msgstr "नाम बदला जा रहा है…"
 #. report viewer, title when the report has none (noun: a written report an agent published)
 msgid "Report"
 msgstr "रिपोर्ट"
+
+#. Artifacts Library, filter chip for reports, documents, and research artifacts
+msgid "Reports"
+msgstr "रिपोर्ट्स"
+
+#. Artifacts Library, empty state explanation when no artifacts exist yet
+msgid ""
+"Reports, plans, forms, decisions, media, and files published by any agent appear here."
+msgstr ""
+"किसी भी एजेंट द्वारा प्रकाशित रिपोर्ट्स, योजनाएं, फ़ॉर्म, निर्णय, मीडिया और फ़ाइलें यहाँ दिखाई देती हैं।"
 
 #. code change card, in place of a repository it does not name (noun)
 #. release viewer, table row label (noun)
@@ -4978,6 +5052,14 @@ msgstr "एजेंट खोजें · /"
 #. Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
 msgid "Search all chats"
 msgstr "सभी चैट में खोजें"
+
+#. Artifacts Library, search box accessibility label
+msgid "Search artifacts across all agents"
+msgstr "सभी एजेंट्स में आर्टिफैक्ट्स खोजें"
+
+#. Artifacts Library, search box placeholder
+msgid "Search artifacts across all agents…"
+msgstr "सभी एजेंट्स में आर्टिफैक्ट्स खोजें…"
 
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
@@ -5232,6 +5314,10 @@ msgstr "एजेंट-से-एजेंट संदेश दिखाए�
 msgid "Show all"
 msgstr "सभी दिखाएं"
 
+#. Artifacts Library, button in empty state that clears active search and category filter
+msgid "Show all artifacts"
+msgstr "सभी आर्टिफैक्ट्स दिखाएं"
+
 #. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "जवाब आते-आते दिखाने के बजाय पूरा होने पर दिखाएं"
@@ -5264,6 +5350,10 @@ msgstr "छिपे एजेंट संदेश विभाजक दि�
 #. Settings > Chats and a chat's menu, switch title: show the messages agents send each other
 msgid "Show messages between agents"
 msgstr "एजेंटों के बीच मैसेज दिखाएं"
+
+#. sidebar footer popover, menu item that turns the left navigation rail on
+msgid "Show navigation rail"
+msgstr "नेविगेशन रेल दिखाएं"
 
 #. Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
 msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar"
@@ -6409,6 +6499,10 @@ msgstr "व्याख्या लिखी जा रही है · {} क�
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "फिर से कोशिश करें"
+
+#. Artifacts Library, empty state hint when search or filter yields no matches
+msgid "Try another category or clear your search text."
+msgstr "कोई दूसरी श्रेणी आज़माएं या खोज टेक्स्ट साफ़ करें।"
 
 #. agent profile, shortcut bar label on a switch: turns it off (imperative)
 msgid "Turn off"
@@ -9611,6 +9705,11 @@ msgstr "कॉम्पैक्ट करें"
 msgctxt "verb"
 msgid "Copy"
 msgstr "कॉपी करें"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgctxt "verb"
+msgid "Delete"
+msgstr "हटाएं"
 
 #. decision card, key hint label: discards the decision (imperative verb)
 #. Keys help (?), on a card in the chat: what a key does (verb), beside the keys of `artifact-discard`

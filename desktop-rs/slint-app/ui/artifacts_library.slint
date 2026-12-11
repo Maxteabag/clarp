@@ -1,0 +1,705 @@
+import { ScrollView, Spinner } from "std-widgets.slint";
+import { Palette, Look } from "theme.slint";
+import { Field } from "fields.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+
+// i18n-screen: artifacts_library
+
+export struct ArtifactLibraryItem {
+    id: string,
+    kind: string,
+    raw-kind: string,
+    category: string,
+    tone: string,
+    title: string,
+    summary: string,
+    agent-name: string,
+    session: string,
+    updated-label: string,
+    outcome: string,
+    failed: bool,
+    progress: string,
+    can-open: bool,
+    can-delete: bool,
+    confirm-delete: bool,
+    deleting: bool,
+}
+
+export global ArtifactsLibraryBridge {
+    in property <[ArtifactLibraryItem]> items;
+    in-out property <string> filter: "all";
+    in-out property <string> query;
+    in property <int> total-count;
+    in property <int> count-all;
+    in property <int> count-reports;
+    in property <int> count-plans;
+    in property <int> count-decisions;
+    in property <int> count-media;
+    in property <int> count-files;
+    in property <bool> loading;
+    in property <string> error;
+
+    callback refresh();
+    callback set-filter(string);
+    callback set-query(string);
+    callback open-artifact(string);
+    callback open-chat(string);
+    callback delete-artifact(string);
+    callback cancel-delete-artifact();
+}
+
+component KindPill inherits Rectangle {
+    in property <string> label;
+    in property <string> tone;
+    property <color> tint:
+        root.tone == "danger" ? Palette.danger
+        : root.tone == "warning" ? Palette.warning
+        : root.tone == "success" ? Palette.success
+        : root.tone == "accent" ? Palette.accent
+        : Palette.muted;
+
+    height: 22px;
+    width: pill-row.preferred-width;
+    border-radius: Look.r-chip;
+    background: root.tint.with-alpha(0.15);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.32);
+
+    pill-row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        alignment: center;
+        Image {
+            source: @image-url("icons/artifacts.svg");
+            width: 11px;
+            height: 11px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.tint;
+        }
+        Text {
+            text: root.label;
+            color: root.tint;
+            font-size: 10.5 * Look.unit;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component AgentBadge inherits Rectangle {
+    in property <string> name;
+
+    height: 22px;
+    width: badge-row.preferred-width;
+    border-radius: Look.r-chip;
+    background: Palette.control;
+    border-width: 1px;
+    border-color: Palette.rule;
+
+    badge-row := HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 8px;
+        spacing: 5px;
+        alignment: center;
+        Image {
+            source: @image-url("icons/agent.svg");
+            width: 11px;
+            height: 11px;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.muted;
+        }
+        Text {
+            text: root.name;
+            color: Palette.chrome-text;
+            font-size: 11 * Look.unit;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component LibraryFilterChip inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 28px;
+    width: chip-row.preferred-width;
+    border-radius: Look.r-control;
+    background: root.selected ? Palette.accent
+        : touch.pressed ? Palette.control.darker(0.10)
+        : touch.has-hover ? Palette.hover
+        : Palette.control;
+    border-width: 1px;
+    border-color: root.selected ? Palette.accent : Palette.border;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+    accessible-label: root.label + " (" + root.count + ")";
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    chip-row := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.selected ? Palette.accent-text : Palette.text;
+            font-size: 11.5 * Look.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.count;
+            color: root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
+            font-size: 11 * Look.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ArtifactLibraryCard inherits Rectangle {
+    in property <ArtifactLibraryItem> item;
+    in property <bool> selected;
+    callback open(string);
+    callback chat(string);
+    callback delete(string);
+    callback cancel-delete();
+
+    background: root.selected ? Palette.control
+        : card-touch.pressed && root.item.can-open ? Palette.control
+        : card-touch.has-hover && root.item.can-open ? Palette.hover
+        : Palette.raised;
+    border-width: root.selected ? 1.5px : 1px;
+    border-color: root.selected ? Palette.accent
+        : root.item.failed ? Palette.danger.with-alpha(0.55)
+        : card-touch.has-hover && root.item.can-open ? Palette.border
+        : Palette.rule;
+    border-radius: Look.keyboard-focus ? 6px : 10px;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: list-item;
+    accessible-label: root.item.title + ", " + root.item.kind + (root.item.agent-name != "" ? ", " + root.item.agent-name : "");
+
+    card-touch := TouchArea {
+        mouse-cursor: root.item.can-open ? pointer : default;
+        clicked => {
+            if (root.item.can-open) {
+                root.open(root.item.id);
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 7px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            KindPill {
+                label: root.item.kind;
+                tone: root.item.tone;
+            }
+            if root.item.agent-name != "": AgentBadge {
+                name: root.item.agent-name;
+            }
+            if root.item.outcome != "": Text {
+                text: root.item.outcome;
+                color: root.item.failed ? Palette.danger : Palette.muted;
+                font-size: 11.5 * Look.unit;
+                font-weight: root.item.failed ? 600 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.item.updated-label != "": Text {
+                text: root.item.updated-label;
+                color: Palette.faint;
+                font-size: 11 * Look.unit;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.item.title;
+            color: Palette.text;
+            font-size: 14.5 * Look.unit;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+
+        if root.item.summary != "": Text {
+            text: root.item.summary;
+            color: Palette.chrome-text;
+            font-size: 12.5 * Look.unit;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 38px;
+        }
+
+        if root.item.progress != "": Text {
+            text: root.item.progress;
+            color: Palette.muted;
+            font-size: 11.5 * Look.unit;
+            font-weight: 500;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            if root.item.can-open: TextButton {
+                height: 28px;
+                // i18n: Artifacts Library, card button (verb, imperative): opens the artifact viewer
+                text: @tr("verb" => "Open");
+                clicked => { root.open(root.item.id); }
+            }
+            if root.item.session != "": TextButton {
+                height: 28px;
+                // i18n: Artifacts Library, card button (verb phrase): jumps to the agent chat that produced the artifact
+                text: @tr("Open chat");
+                clicked => { root.chat(root.item.session); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.item.can-delete && !root.item.confirm-delete: TextButton {
+                height: 28px;
+                // i18n: Artifacts Library, card destructive button (verb): removes the artifact
+                text: root.item.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
+                danger: true;
+                enabled: !root.item.deleting;
+                clicked => { root.delete(root.item.id); }
+            }
+            if root.item.can-delete && root.item.confirm-delete: HorizontalLayout {
+                spacing: 6px;
+                TextButton {
+                    height: 28px;
+                    // i18n: Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
+                    text: root.item.deleting ? @tr("Deleting…") : @tr("Confirm delete");
+                    danger: true;
+                    enabled: !root.item.deleting;
+                    clicked => { root.delete(root.item.id); }
+                }
+                TextButton {
+                    height: 28px;
+                    // i18n: Artifacts Library, cancels armed artifact deletion
+                    text: @tr("Cancel");
+                    enabled: !root.item.deleting;
+                    clicked => { root.cancel-delete(); }
+                }
+            }
+        }
+    }
+}
+
+export component ArtifactsLibrary inherits Rectangle {
+    callback close();
+
+    background: Palette.window;
+    public function take-focus() { keys.focus(); }
+    public function focus-search() { search-field.focus(); }
+    out property <bool> focused: keys.has-focus;
+    out property <bool> search-focused: search-field.has-focus;
+    in-out property <int> selected-index: -1;
+
+    property <length> max-content-width: 1240px;
+    property <length> content-width: Math.min(root.width, root.max-content-width);
+    property <length> content-x: (root.width - root.content-width) / 2;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "/") {
+                search-field.focus();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                if (ArtifactsLibraryBridge.items.length > 0) {
+                    root.selected-index = Math.min(
+                        ArtifactsLibraryBridge.items.length - 1,
+                        root.selected-index + 1
+                    );
+                }
+                library-scroll.content-y = Math.max(
+                    Math.min(0px, library-scroll.visible-height - library-scroll.content-height),
+                    library-scroll.content-y - 72px
+                );
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                if (ArtifactsLibraryBridge.items.length > 0) {
+                    root.selected-index = Math.max(
+                        0,
+                        root.selected-index <= 0 ? 0 : root.selected-index - 1
+                    );
+                }
+                library-scroll.content-y = Math.min(0px, library-scroll.content-y + 72px);
+                return accept;
+            }
+            if (event.text == Key.PageDown) {
+                library-scroll.content-y = Math.max(
+                    Math.min(0px, library-scroll.visible-height - library-scroll.content-height),
+                    library-scroll.content-y - library-scroll.visible-height * 0.85
+                );
+                return accept;
+            }
+            if (event.text == Key.PageUp) {
+                library-scroll.content-y = Math.min(
+                    0px,
+                    library-scroll.content-y + library-scroll.visible-height * 0.85
+                );
+                return accept;
+            }
+            if (event.text == Key.Home) {
+                if (ArtifactsLibraryBridge.items.length > 0) {
+                    root.selected-index = 0;
+                }
+                library-scroll.content-y = 0px;
+                return accept;
+            }
+            if (event.text == Key.End) {
+                if (ArtifactsLibraryBridge.items.length > 0) {
+                    root.selected-index = ArtifactsLibraryBridge.items.length - 1;
+                }
+                library-scroll.content-y = Math.min(
+                    0px,
+                    library-scroll.visible-height - library-scroll.content-height
+                );
+                return accept;
+            }
+            if (event.text == Key.Return && ArtifactsLibraryBridge.items.length > 0) {
+                let idx = root.selected-index >= 0 && root.selected-index < ArtifactsLibraryBridge.items.length
+                    ? root.selected-index
+                    : 0;
+                if (ArtifactsLibraryBridge.items[idx].can-open) {
+                    ArtifactsLibraryBridge.open-artifact(ArtifactsLibraryBridge.items[idx].id);
+                    return accept;
+                }
+            }
+            if (event.text == Key.Delete
+                && root.selected-index >= 0
+                && root.selected-index < ArtifactsLibraryBridge.items.length)
+            {
+                if (ArtifactsLibraryBridge.items[root.selected-index].can-delete) {
+                    ArtifactsLibraryBridge.delete-artifact(ArtifactsLibraryBridge.items[root.selected-index].id);
+                    return accept;
+                }
+            }
+            reject
+        }
+    }
+
+    if root.width > root.max-content-width: Rectangle {
+        x: root.content-x - 1px;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Palette.rule;
+    }
+    if root.width > root.max-content-width: Rectangle {
+        x: root.content-x + root.content-width;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Palette.rule;
+    }
+
+    VerticalLayout {
+        x: root.content-x;
+        y: 0;
+        width: root.content-width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
+        Rectangle {
+            height: Look.header-height;
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 10px;
+                Text {
+                    // i18n: Artifacts Library page, title at the top (noun, plural)
+                    text: Look.keyboard-focus ? @tr("ARTIFACTS") : @tr("Artifacts");
+                    color: Palette.text;
+                    font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                    font-weight: 600;
+                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 20px;
+                    width: count-badge.preferred-width + 14px;
+                    border-radius: 10px;
+                    background: Palette.control;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    count-badge := Text {
+                        text: ArtifactsLibraryBridge.items.length;
+                        color: Palette.muted;
+                        font-size: 11 * Look.unit;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.visible && ArtifactsLibraryBridge.loading: Spinner {
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    indeterminate: true;
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: Look.keyboard-focus ? 26px : 30px;
+                    icon: @image-url("icons/refresh.svg");
+                    // i18n: Artifacts Library page, refresh button (verb phrase)
+                    label: @tr("Refresh artifacts");
+                    clicked => { ArtifactsLibraryBridge.refresh(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: Look.keyboard-focus ? 26px : 30px;
+                    icon: @image-url("icons/close.svg");
+                    // i18n: Artifacts Library page, close button that returns to chats
+                    label: @tr("Back to chats");
+                    clicked => { root.close(); }
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.rule;
+            }
+        }
+
+        // Search + category filter bar
+        Rectangle {
+            vertical-stretch: 0;
+            background: Palette.sunken;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    search-field := Field {
+                        height: Look.keyboard-focus ? 26px : 32px;
+                        horizontal-stretch: 1;
+                        search-icon: true;
+                        clearable: true;
+                        text <=> ArtifactsLibraryBridge.query;
+                        // i18n: Artifacts Library, search box placeholder
+                        placeholder-text: @tr("Search artifacts across all agents…");
+                        // i18n: Artifacts Library, search box accessibility label
+                        accessible-label: @tr("Search artifacts across all agents");
+                        edited(q) => {
+                            root.selected-index = -1;
+                            ArtifactsLibraryBridge.set-query(q);
+                        }
+                        accepted => {
+                            if (ArtifactsLibraryBridge.items.length > 0) {
+                                root.selected-index = 0;
+                            }
+                            keys.focus();
+                        }
+                    }
+                }
+
+                ScrollView {
+                    height: 30px;
+                    vertical-scrollbar-policy: always-off;
+                    content-width: Math.max(self.visible-width, chips-row.preferred-width);
+                    content-height: 28px;
+                    chips-row := HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        LibraryFilterChip {
+                            // i18n: Artifacts Library, filter chip showing all artifact categories
+                            label: @tr("All");
+                            count: ArtifactsLibraryBridge.count-all;
+                            selected: ArtifactsLibraryBridge.filter == "all";
+                            clicked => {
+                                root.selected-index = -1;
+                                ArtifactsLibraryBridge.set-filter("all");
+                            }
+                        }
+                        LibraryFilterChip {
+                            // i18n: Artifacts Library, filter chip for reports, documents, and research artifacts
+                            label: @tr("Reports");
+                            count: ArtifactsLibraryBridge.count-reports;
+                            selected: ArtifactsLibraryBridge.filter == "reports";
+                            clicked => {
+                                root.selected-index = -1;
+                                ArtifactsLibraryBridge.set-filter("reports");
+                            }
+                        }
+                        LibraryFilterChip {
+                            // i18n: Artifacts Library, filter chip for plans and interactive forms
+                            label: @tr("Plans & Forms");
+                            count: ArtifactsLibraryBridge.count-plans;
+                            selected: ArtifactsLibraryBridge.filter == "plans";
+                            clicked => {
+                                root.selected-index = -1;
+                                ArtifactsLibraryBridge.set-filter("plans");
+                            }
+                        }
+                        LibraryFilterChip {
+                            // i18n: Artifacts Library, filter chip for decisions and questions
+                            label: @tr("Decisions");
+                            count: ArtifactsLibraryBridge.count-decisions;
+                            selected: ArtifactsLibraryBridge.filter == "decisions";
+                            clicked => {
+                                root.selected-index = -1;
+                                ArtifactsLibraryBridge.set-filter("decisions");
+                            }
+                        }
+                        LibraryFilterChip {
+                            // i18n: Artifacts Library, filter chip for images, videos, audio, and stories
+                            label: @tr("Media");
+                            count: ArtifactsLibraryBridge.count-media;
+                            selected: ArtifactsLibraryBridge.filter == "media";
+                            clicked => {
+                                root.selected-index = -1;
+                                ArtifactsLibraryBridge.set-filter("media");
+                            }
+                        }
+                        LibraryFilterChip {
+                            // i18n: Artifacts Library, filter chip for PDFs, downloadable files, and folders
+                            label: @tr("Files");
+                            count: ArtifactsLibraryBridge.count-files;
+                            selected: ArtifactsLibraryBridge.filter == "files";
+                            clicked => {
+                                root.selected-index = -1;
+                                ArtifactsLibraryBridge.set-filter("files");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.rule; }
+
+        if ArtifactsLibraryBridge.error != "": Rectangle {
+            vertical-stretch: 0;
+            background: Palette.danger-surface;
+            border-width: 1px;
+            border-color: Palette.danger.with-alpha(0.55);
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                Text {
+                    text: ArtifactsLibraryBridge.error;
+                    color: Palette.danger;
+                    font-size: 12 * Look.unit;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        library-scroll := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                padding-bottom: 20px;
+                spacing: 10px;
+                alignment: start;
+
+                if ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
+                    height: 120px;
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            // i18n: Artifacts Library, shown while the cross-agent artifacts feed loads
+                            text: @tr("Loading artifacts…");
+                            color: Palette.muted;
+                            font-size: 13 * Look.unit;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                if !ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
+                    min-height: 150px;
+                    background: Palette.raised;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    border-radius: Look.r-card;
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 8px;
+                        alignment: center;
+                        Text {
+                            text: ArtifactsLibraryBridge.total-count == 0
+                                // i18n: Artifacts Library, empty state title when no agent has published artifacts yet
+                                ? @tr("No artifacts yet")
+                                // i18n: Artifacts Library, empty state title when the active filter or search matches nothing
+                                : @tr("No artifacts match this filter");
+                            color: Palette.text;
+                            font-size: 15 * Look.unit;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: ArtifactsLibraryBridge.total-count == 0
+                                // i18n: Artifacts Library, empty state explanation when no artifacts exist yet
+                                ? @tr("Reports, plans, forms, decisions, media, and files published by any agent appear here.")
+                                // i18n: Artifacts Library, empty state hint when search or filter yields no matches
+                                : @tr("Try another category or clear your search text.");
+                            color: Palette.muted;
+                            font-size: 12.5 * Look.unit;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if ArtifactsLibraryBridge.total-count > 0 && (ArtifactsLibraryBridge.filter != "all" || ArtifactsLibraryBridge.query != ""): HorizontalLayout {
+                            alignment: center;
+                            TextButton {
+                                // i18n: Artifacts Library, button in empty state that clears active search and category filter
+                                text: @tr("Show all artifacts");
+                                clicked => {
+                                    root.selected-index = -1;
+                                    ArtifactsLibraryBridge.set-query("");
+                                    ArtifactsLibraryBridge.set-filter("all");
+                                }
+                            }
+                        }
+                    }
+                }
+
+                for item[idx] in ArtifactsLibraryBridge.items: ArtifactLibraryCard {
+                    item: item;
+                    selected: idx == root.selected-index;
+                    open(id) => {
+                        root.selected-index = idx;
+                        ArtifactsLibraryBridge.open-artifact(id);
+                    }
+                    chat(session) => { ArtifactsLibraryBridge.open-chat(session); }
+                    delete(id) => { ArtifactsLibraryBridge.delete-artifact(id); }
+                    cancel-delete => { ArtifactsLibraryBridge.cancel-delete-artifact(); }
+                }
+            }
+        }
+    }
+}

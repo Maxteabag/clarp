@@ -6,9 +6,10 @@ import { ProfileBridge } from "profile.slint";
 import { AgentAvatar, AvatarArt } from "avatar.slint";
 import { HostDownBridge, HostDownListRow } from "host_down.slint";
 import { Chip } from "kit/chips.slint";
-import { RailItem, RailIcon } from "navrail.slint";
+import { RailItem } from "navrail.slint";
 
 import { ChatRow, RowChoice, RowMenu, ScopePill, ListSwitch, Row } from "sidebar/row.slint";
+import { SidebarFooterStrip, WorkspacePopover } from "sidebar/workspace_menu.slint";
 
 export { ChatRow, RowChoice, RowMenu }
 
@@ -64,6 +65,7 @@ export component Sidebar inherits Rectangle {
     callback hide();
     callback new-agent();
     callback open-surface(string);
+    callback show-nav-rail();
     // Where `session` is in the list shown ("chats", "rooms" or "archived"),
     // or -1.
     pure callback row-index(string, string) -> int;
@@ -73,7 +75,11 @@ export component Sidebar inherits Rectangle {
     in property <bool> nav-rail-visible;
     in property <string> surface: "chats";
     in property <int> attention;
+    in property <int> intentions-attention;
     in property <[RailItem]> footer-nav-items;
+    in property <[RailItem]> workspace-menu-items;
+    in-out property <bool> workspace-menu-open: false;
+    changed nav-rail-visible => { if (root.nav-rail-visible) { root.workspace-menu-open = false; } }
     // The search shows only while in use: / opens it, and leaving it empty
     // hides it again.
     property <bool> searching;
@@ -611,66 +617,19 @@ export component Sidebar inherits Rectangle {
             clicked => { root.show-archive(false); }
         }
         // When the left navigation rail is hidden in Standard mode, keep
-        // one-click access to active footer surfaces (from DesktopFeatureRegistry)
-        // in a quiet footer strip with crisp hover tooltips.
-        if !Look.keyboard-focus && !root.nav-rail-visible && root.footer-nav-items.length > 0: VerticalLayout {
-            vertical-stretch: 0;
-            spacing: 6px;
-            padding-left: 4px;
-            padding-right: 4px;
-            Rectangle { height: 1px; background: Palette.rule; }
-            HorizontalLayout {
-                height: 34px;
-                spacing: 4px;
-                for item[idx] in root.footer-nav-items: Rectangle {
-                    horizontal-stretch: 1;
-                    border-radius: root.surface == item.action || foot-touch.has-hover || foot-touch.pressed ? Look.r-control : 0px;
-                    background: foot-touch.pressed ? Palette.control.darker(0.10) : root.surface == item.action ? Palette.control : foot-touch.has-hover ? Palette.hover : transparent;
-                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    accessible-role: button;
-                    accessible-id: item.accessible-id;
-                    accessible-label: item.tip;
-                    accessible-action-default => { root.open-surface(root.surface == item.action ? "chats" : item.action); }
-                    RailIcon {
-                        icon-key: item.icon-key;
-                        width: 17px;
-                        height: 17px;
-                        colorize: root.surface == item.action ? Palette.accent : foot-touch.has-hover ? Palette.text : Palette.muted;
-                    }
-                    if item.badge-kind == "attention" && root.attention > 0: Rectangle {
-                        x: parent.width / 2 + 4px;
-                        y: 3px;
-                        width: 16px;
-                        height: 16px;
-                        border-radius: 8px;
-                        background: Palette.accent;
-                        Text {
-                            text: root.attention > 9 ? "9+" : root.attention;
-                            color: Palette.accent-text;
-                            font-size: 10 * Look.unit;
-                            font-weight: 700;
-                        }
-                    }
-                    foot-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.open-surface(root.surface == item.action ? "chats" : item.action); }
-                    }
-                    if foot-touch.has-hover: Rectangle {
-                        x: idx == root.footer-nav-items.length - 1 ? parent.width - self.width : (parent.width - self.width) / 2;
-                        y: -30px;
-                        width: tip-lbl.preferred-width + 14px;
-                        height: 24px;
-                        border-radius: 6px;
-                        background: Palette.raised;
-    clip: true;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        drop-shadow-blur: 10px;
-                        drop-shadow-color: #00000038;
-                        tip-lbl := Text { text: item.tip; color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                }
+        // one-click access to Updates, Workspace/More popover, and Settings
+        // in a calm symmetrical 3-button footer strip.
+        if !Look.keyboard-focus && !root.nav-rail-visible && root.footer-nav-items.length > 0: SidebarFooterStrip {
+            surface: root.surface;
+            attention: root.attention;
+            intentions-attention: root.intentions-attention;
+            menu-open: root.workspace-menu-open;
+            footer-nav-items: root.footer-nav-items;
+            open-surface(s) => {
+                root.workspace-menu-open = false;
+                root.open-surface(s);
             }
+            toggle-menu => { root.workspace-menu-open = !root.workspace-menu-open; }
         }
         }
     }
@@ -694,6 +653,20 @@ export component Sidebar inherits Rectangle {
         label: @tr("Explorer");
         active: root.explorer-active;
         surface: Palette.raised;
+    }
+    // Concentric Workspace / More popover anchored above the footer, overlaid
+    // without affecting sidebar width.
+    if root.workspace-menu-open && !Look.keyboard-focus && !root.nav-rail-visible: WorkspacePopover {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        surface: root.surface;
+        intentions-attention: root.intentions-attention;
+        items: root.workspace-menu-items;
+        open-surface(s) => { root.open-surface(s); }
+        show-nav-rail => { root.show-nav-rail(); }
+        dismiss => { root.workspace-menu-open = false; }
     }
     // The row's right-click menu, over the list; a click elsewhere or Esc
     // closes it (#910).

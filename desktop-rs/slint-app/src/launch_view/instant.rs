@@ -115,6 +115,7 @@ pub fn open_instant(app: &Rc<App>, window: &AppWindow) {
     if window.get_surface() != "chats" {
         window.set_surface("chats".into());
         crate::updates_view::clear_if_hidden(window);
+        crate::artifacts_library_view::clear_if_hidden(window);
         crate::teams_view::clear_if_hidden(window);
         crate::intentions_view::clear_if_hidden(window);
         crate::dashboards_view::clear_if_hidden(window);

@@ -12,6 +12,7 @@
 
 pub mod artifact_panel;
 pub mod artifacts;
+pub mod artifacts_library;
 pub mod badges;
 pub mod catalogue;
 pub mod dashboards;

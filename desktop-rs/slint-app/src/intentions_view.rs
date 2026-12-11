@@ -288,6 +288,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("intentions".into());
     crate::updates_view::clear_if_hidden(window);
+    crate::artifacts_library_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);

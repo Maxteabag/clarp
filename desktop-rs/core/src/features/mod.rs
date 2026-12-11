@@ -113,6 +113,9 @@ pub struct NavRailItemSpec {
     pub sidebar_label: &'static str,
     /// Explicit accessibility ID in the compact sidebar footer (e.g. `"sidebar-updates"`).
     pub sidebar_accessible_id: &'static str,
+    /// Optional sort key for the sidebar Workspace/More popover when the left
+    /// navigation rail is hidden in Standard mode (`None` omits it from the popover).
+    pub workspace_menu_order: Option<i32>,
 }
 
 /// Declarative command contribution owned by a feature.

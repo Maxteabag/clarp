@@ -168,6 +168,7 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("agent-processes", "Ctrl+Shift+P"),
         ("chats", "Ctrl+1"),
         ("updates", "Ctrl+2"),
+        ("artifacts-library", ""),
         ("teams", "Ctrl+3"),
         ("intentions", ""),
         ("dashboards", ""),
