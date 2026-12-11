@@ -261,3 +261,29 @@ fn response_parsers_handle_bundle_rooms_agents_approvals_and_audit() {
         _ => panic!("expected room-stopped event"),
     }
 }
+
+#[test]
+fn join_links_keep_the_target_for_both_mobile_schemes() {
+    let canonical = parse_org_join_link(
+        "pod://org-join?org_id=org_123&code=in_42&url=https%3A%2F%2Forg.example.org%2F",
+    );
+    for prefix in ["clarp://org-join", "pod:///org-join", "CLARP:/org-join"] {
+        let link = format!("{prefix}?org=org_123&invite_code=in_42&org_url=https%3A%2F%2Forg.example.org%2F");
+        assert_eq!(parse_org_join_link(&link), canonical);
+    }
+}
+
+#[test]
+fn never_redeem_a_malformed_link_as_a_raw_code_at_the_current_server() {
+    for link in [
+        "pod://org-join?code=a&url=https%3A%2F%2Fuser%40org.example.org",
+        "pod://org-join?code=a&url=file:///not-a-server",
+        "pod://org-join?code=a&url=https%3A%2F%2Forg.example.org%3Fv%3D1",
+        "pod://org-join?code=a&invite=b",
+        "clarp://org-join?code=a&server=https://one.example.org&url=https://two.example.org",
+        "pod://pair?code=a",
+        "https://org.example.org/join?code=a",
+    ] {
+        assert!(parse_org_join_link(link).code.is_empty(), "{link}");
+    }
+}

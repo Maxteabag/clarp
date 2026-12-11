@@ -195,47 +195,55 @@ pub struct OrgJoinLink {
     pub server_url: Option<String>,
 }
 
-/// Accepts either a raw invite code (`code_...`) or a `pod://org-join?...` deep link
-/// and extracts `code`, optional `org_id`, and optional server URL (`url`/`server`/`base_url`).
+/// Accept both mobile schemes and raw codes. A link that supplies an invalid
+/// server must never fall through to redemption against the current server.
 pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
     let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return OrgJoinLink::default();
+    match Url::parse(trimmed) {
+        Ok(link) => parse_invite(&link).unwrap_or_default(),
+        Err(url::ParseError::RelativeUrlWithoutBase) if !trimmed.contains("://") => OrgJoinLink {
+            code: trimmed.to_owned(),
+            ..Default::default()
+        },
+        _ => OrgJoinLink::default(),
     }
-    if let Ok(parsed) = Url::parse(trimmed)
-        && parsed.scheme().eq_ignore_ascii_case("pod")
-        && parsed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("org-join"))
+}
+
+fn parse_invite(link: &Url) -> Option<OrgJoinLink> {
+    let path = link.path().trim_matches('/');
+    let join = match link.host_str() {
+        Some(host) => host.eq_ignore_ascii_case("org-join") && path.is_empty(),
+        None => path.eq_ignore_ascii_case("org-join"),
+    };
+    if !matches!(link.scheme(), "pod" | "clarp")
+        || !join
+        || link.port().is_some()
+        || !link.username().is_empty()
+        || link.password().is_some()
     {
-        let mut out = OrgJoinLink::default();
-        for (k, v) in parsed.query_pairs() {
-            let val = v.trim();
-            if val.is_empty() {
-                continue;
-            }
-            match k.as_ref() {
-                "code" | "invite" => out.code = val.to_owned(),
-                "org_id" | "org" => out.org_id = Some(val.to_owned()),
-                "url" | "server" | "base_url" | "baseUrl" => {
-                    let candidate = normalize_org_base_url(val);
-                    if let Ok(u) = Url::parse(&candidate)
-                        && matches!(u.scheme(), "http" | "https")
-                        && u.host_str().is_some_and(|h| !h.is_empty())
-                        && u.username().is_empty()
-                        && u.password().is_none()
-                    {
-                        out.server_url = Some(candidate);
-                    }
+        return None;
+    }
+
+    let (mut code, mut org_id, mut server_url) = (None, None, None);
+    for (key, value) in link.query_pairs() {
+        let value = value.trim();
+        let previous = match key.to_ascii_lowercase().as_str() {
+            "code" | "invite" | "invite_code" => code.replace(value.to_owned()),
+            "org_id" | "org" => org_id.replace(value.to_owned()),
+            "url" | "org_url" | "server" | "base_url" | "baseurl" => {
+                let url = normalize_org_domain_or_url(value);
+                if url.is_empty() || !value.contains("://") {
+                    return None;
                 }
-                _ => {}
+                server_url.replace(url)
             }
+            _ => continue,
+        };
+        if previous.is_some() {
+            return None;
         }
-        return out;
     }
-    OrgJoinLink {
-        code: trimmed.to_owned(),
-        org_id: None,
-        server_url: None,
-    }
+    Some(OrgJoinLink { code: code.filter(|c| !c.is_empty())?, org_id, server_url })
 }
 
 /// Formats a human-readable DLP scrubber summary after graduating a local agent.
