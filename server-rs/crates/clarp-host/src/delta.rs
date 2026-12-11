@@ -182,6 +182,28 @@ pub fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
+/// Hash a sequence of typed rows without copying their IDs or retaining a
+/// separate serialization buffer per row. A failed serializer may already
+/// have written a prefix. Preserve the previous empty-digest fallback.
+pub(crate) fn row_digests<T: serde::Serialize>(
+    rows: &[T],
+    id: impl Fn(&T) -> &str,
+) -> Vec<(&str, [u8; 32])> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::with_capacity(2048);
+    rows.iter()
+        .map(|row| {
+            bytes.clear();
+            if serde_json::to_writer(&mut bytes, row).is_err() {
+                bytes.clear();
+            }
+            (id(row), digest_bytes(&bytes))
+        })
+        .collect()
+}
+
 /// Computes a SHA-256 digest of a JSON job row, ignoring clock-derived fields (`elapsed_ms`,
 /// `heartbeat_age_ms`) so ticks alone do not produce spurious delta rows.
 pub fn digest_job_value(value: &serde_json::Value) -> [u8; 32] {
@@ -215,6 +237,37 @@ pub fn digest_job_value(value: &serde_json::Value) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_digest_matches_ordered_serialization_even_after_partial_failure() {
+        #[derive(serde::Serialize)]
+        struct Entry {
+            id: String,
+            name: String,
+            nested: BTreeMap<(u8, u8), u64>,
+        }
+        let entry = |id: &str, name: &str| Entry {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            nested: BTreeMap::new(),
+        };
+        let mut invalid = entry("invalid", "partially written");
+        invalid.nested.insert((1, 2), 7);
+        let rows = [
+            entry("a", &"ä".repeat(4096)),
+            invalid,
+            entry("b", "short \\\"quoted\\\" value"),
+            entry("a", "same ID in the input, later version"),
+        ];
+        let actual = row_digests(&rows, |row| &row.id);
+        assert!(serde_json::to_vec(&rows[1]).is_err());
+        assert_eq!(actual.len(), rows.len());
+        for (row, (key, digest)) in rows.iter().zip(actual) {
+            assert!(std::ptr::eq(row.id.as_str(), key));
+            assert_eq!(digest, digest_bytes(&serde_json::to_vec(row).unwrap_or_default()));
+        }
+        assert!(row_digests(&rows[..0], |row| &row.id).is_empty());
+    }
 
     #[test]
     fn job_clock_filter_is_shallow_and_does_not_mutate_the_response() {

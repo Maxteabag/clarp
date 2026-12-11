@@ -335,15 +335,7 @@ pub(in crate::edge) async fn snapshot(
         )
         .await;
         let delta_key = format!("snap:{limited}:{without_archived}");
-        let digests: Vec<(String, [u8; 32])> = agents
-            .iter()
-            .map(|row| {
-                let bytes = serde_json::to_vec(row).unwrap_or_default();
-                (row.agent_id.clone(), crate::delta::digest_bytes(&bytes))
-            })
-            .collect();
-        let digest_refs: Vec<(&str, [u8; 32])> =
-            digests.iter().map(|(id, d)| (id.as_str(), *d)).collect();
+        let digest_refs = crate::delta::row_digests(&agents, |row| &row.agent_id);
         let outcome = app
             .snapshot_cache
             .snapshot_delta
@@ -512,15 +504,7 @@ pub(in crate::edge) async fn snapshot(
         );
         let tool_explanations = apps::explanations_told(&app);
         let delta_key = format!("snap:{limited}:{without_archived}");
-        let digests: Vec<(String, [u8; 32])> = agents
-            .iter()
-            .map(|row| {
-                let bytes = serde_json::to_vec(row).unwrap_or_default();
-                (row.agent_id.clone(), crate::delta::digest_bytes(&bytes))
-            })
-            .collect();
-        let digest_refs: Vec<(&str, [u8; 32])> =
-            digests.iter().map(|(id, d)| (id.as_str(), *d)).collect();
+        let digest_refs = crate::delta::row_digests(&agents, |row| &row.agent_id);
         let revision = Some(
             app.snapshot_cache
                 .snapshot_delta
