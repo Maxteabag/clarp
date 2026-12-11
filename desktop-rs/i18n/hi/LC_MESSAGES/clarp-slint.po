@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:24+0000\n"
+"PO-Revision-Date: 2026-12-11 22:50+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: hi\n"
 "MIME-Version: 1.0\n"
@@ -266,6 +266,10 @@ msgstr "टीम में सदस्य जोड़ें"
 #. Canvas, label for added to composer.
 msgid "Added to composer"
 msgstr "मैसेज बॉक्स में जोड़ा गया"
+
+#. Organization sign-in, show or hide advanced setup for administrators.
+msgid "Administrator setup"
+msgstr "व्यवस्थापक सेटअप"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -1221,9 +1225,17 @@ msgstr "चैट और अलर्ट"
 msgid "Check Health"
 msgstr "कनेक्शन जाँचें"
 
+#. Organization invitation, malformed invitation or missing code.
+msgid "Check the invite code or link and try again."
+msgstr "निमंत्रण कोड या लिंक जाँचें और दोबारा कोशिश करें।"
+
 #. New chat, starter subtitle about reviewing work before a commit.
 msgid "Check uncommitted diff for bugs & edge cases"
 msgstr "बिना कमिट किए बदलावों में बग और विशेष स्थितियाँ जाँचें"
+
+#. Organization sign-in, server did not return a valid sign-in URL.
+msgid "Check your organization’s sign-in address and try again."
+msgstr "संगठन का साइन-इन पता जाँचें और दोबारा कोशिश करें।"
 
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
@@ -1673,6 +1685,10 @@ msgstr "कनेक्ट करें"
 msgid "Connect and select an agent before assigning a contact"
 msgstr "संपर्क असाइन करने से पहले कनेक्ट करें और कोई एजेंट चुनें"
 
+#. Organization account, connect to the Host assigned to the signed-in member.
+msgid "Connect my managed Host"
+msgstr "मेरे प्रबंधित Host से कनेक्ट करें"
+
 #. Connection page, title (verb phrase); Clarp is the product name
 msgid "Connect to Pod"
 msgstr "Pod से कनेक्ट करें"
@@ -1714,9 +1730,21 @@ msgstr "कनेक्ट किया गया Host"
 msgid "Connected Host {}"
 msgstr "कनेक्ट किया गया Host {}"
 
+#. Organization login, {} is the connected organization's name.
+msgid "Connected to {}"
+msgstr "{} से कनेक्ट हो गया"
+
 #. Room conversation, label for connecting.
 msgid "Connecting"
 msgstr "कनेक्ट हो रहा है"
+
+#. Managed sign-in, waiting for an assigned Host.
+msgid "Connecting to your assigned Host…"
+msgstr "आपको असाइन किए गए Host से कनेक्ट हो रहा है…"
+
+#. Managed sign-in, a connection is starting. The values are the Host and organization names.
+msgid "Connecting to {} ({})…"
+msgstr "{} ({}) से कनेक्ट हो रहा है…"
 
 #. Connection page, main button while connecting (a state)
 msgid "Connecting…"
@@ -1738,6 +1766,10 @@ msgstr "संदर्भ"
 #. Key bindings editor, accessibility label of the switcher at the top right; {} is the place the shown keys work in (chat, list, settings …)
 msgid "Context {}"
 msgstr "संदर्भ {}"
+
+#. Organization sign-in, prompts the member to complete browser authentication.
+msgid "Continue in your browser, then return to Pod."
+msgstr "ब्राउज़र में जारी रखें और फिर Pod में वापस आएँ।"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of buttons, fields and the selected chat
 msgid "Controls"
@@ -1865,6 +1897,10 @@ msgstr "प्रॉम्प्ट हिस्ट्री लोड नही
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "Could not open a secure connection to {0}: {1}."
 msgstr "{0} से सुरक्षित कनेक्शन नहीं खोला जा सका: {1}।"
+
+#. Organization sign-in, the request to open the browser failed.
+msgid "Could not open the browser."
+msgstr "ब्राउज़र नहीं खुल सका।"
 
 #. agent terminal window, error: {0} is the Host's machine name, {1} its port number, {2} the technical reason
 msgid "Could not reach the Host at {0}:{1}: {2}."
@@ -2595,6 +2631,13 @@ msgid ""
 msgstr ""
 "साइन-इन खोजने और अपने प्रबंधित Pod Host से जुड़ने के लिए अपने संगठन का डोमेन या URL दर्ज करें।"
 
+#. Organization invitation, a code without a server address.
+#. Managed Host setup, invalid address.
+#. Organization sign-in, invalid address.
+#. Organization server tools, invalid address.
+msgid "Enter your organization domain or URL."
+msgstr "अपने संगठन का डोमेन या URL दर्ज करें।"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind error banners
 msgid "Error background"
 msgstr "गड़बड़ी का बैकग्राउंड"
@@ -3154,10 +3197,18 @@ msgstr "स्टैंडर्ड मोड में छिपा हुआ, 
 msgid "Hide"
 msgstr "छिपाएं"
 
+#. Organization sign-in, show or hide advanced setup for administrators.
+msgid "Hide administrator setup"
+msgstr "व्यवस्थापक सेटअप छिपाएँ"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Hides the strip of waiting messages above the composer, or shows it again (the setting Show the queue).
 #. command palette: hide the waiting messages (imperative)
 msgid "Hide queue"
 msgstr "कतार छिपाएं"
+
+#. Organization sign-in, show or hide connection checks and device controls.
+msgid "Hide server tools"
+msgstr "सर्वर के टूल छिपाएँ"
 
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
 msgid "Hide sidebar"
@@ -3538,6 +3589,11 @@ msgstr "निमंत्रण कोड या pod://org-join लिंक"
 msgid "Invite Member"
 msgstr "सदस्य को आमंत्रित करें"
 
+#. Organization invitation, input for a one-time code or a full invitation link.
+#. Organization invitation, accessible name of the invitation field.
+msgid "Invite code or link"
+msgstr "निमंत्रण कोड या लिंक"
+
 #. Organization SSO settings, input hint for issuer URL (https://login.example.com).
 msgid "Issuer URL (https://login.example.com)"
 msgstr "जारीकर्ता का URL (https://login.example.com)"
@@ -3601,6 +3657,10 @@ msgstr "संगठन से जुड़ें"
 #. Sign-in heading for an invited member.
 msgid "Join via Invite or Link"
 msgstr "निमंत्रण या लिंक से जुड़ें"
+
+#. Organization invitation, alternative to SSO for an invited member.
+msgid "Join with an invitation"
+msgstr "निमंत्रण से जुड़ें"
 
 #. description under the Steer now choice: the message joins the running turn
 msgid "Joins current turn."
@@ -4057,6 +4117,10 @@ msgstr "लॉग"
 #. Settings page and Ctrl+K, the line under the preference “Line length” saying what it does.
 msgid "Longest line of message text, in characters; 0 uses the pane's full width"
 msgstr "मैसेज टेक्स्ट की सबसे लंबी लाइन, अक्षरों में; 0 पर पेन की पूरी चौड़ाई"
+
+#. Organization discovery, {} is the address the user entered.
+msgid "Looking up {}…"
+msgstr "{} खोजा जा रहा है…"
 
 #. orchestrator, low reasoning effort
 msgid "Low"
@@ -4652,6 +4716,10 @@ msgstr "AI के बिना"
 #. error banner: no Host address is saved on this computer
 msgid "No Host endpoint is configured"
 msgstr "कोई Host एंडपॉइंट सेट नहीं है"
+
+#. Managed sign-in, administrator has not assigned a usable Host.
+msgid "No Host is available for this account. Contact your administrator."
+msgstr "इस खाते के लिए कोई Host उपलब्ध नहीं है। अपने व्यवस्थापक से संपर्क करें।"
 
 #. Organization MCP tab empty state when no MCP servers exist
 msgid "No MCP servers configured yet."
@@ -5698,6 +5766,12 @@ msgstr "इमेज चिपकाएँ / स्क्रीनशॉट"
 msgid "Paste image or capture screenshot"
 msgstr "इमेज चिपकाएँ या स्क्रीनशॉट लें"
 
+#. Organization invitation, how to use the address field and the invitation field.
+msgid ""
+"Paste the link from your administrator. If you only have a code, enter your organization domain above first."
+msgstr ""
+"अपने व्यवस्थापक का भेजा लिंक पेस्ट करें। अगर आपके पास सिर्फ़ कोड है, तो पहले ऊपर अपने संगठन का डोमेन दर्ज करें।"
+
 #. media player, tooltip of the play/pause button while playing (verb); Space is its key, a key name left as is
 msgid "Pause (Space)"
 msgstr "पॉज़ करें (Space)"
@@ -6157,6 +6231,10 @@ msgstr "कच्चे मॉडल: छिपे हुए"
 #. Organization overview, badge for network availability before login.
 msgid "Reachable"
 msgstr "उपलब्ध"
+
+#. Organization server check, {} is the organization's name.
+msgid "Reached {}"
+msgstr "{} से संपर्क हुआ"
 
 #. Directory synchronization, action to revoke or restore the user’s access.
 msgid "Reactivate"
@@ -6633,6 +6711,10 @@ msgstr "पेन की आउटलाइन, बबल और कार्ड
 msgid "Routing profiles"
 msgstr "रूटिंग प्रोफ़ाइल"
 
+#. Organization login, available routing profiles. {} is the list.
+msgid "Routing profiles · {}"
+msgstr "रूटिंग प्रोफ़ाइल · {}"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "रेखाएं और विभाजक"
@@ -7076,6 +7158,10 @@ msgstr "सर्वर"
 msgid "Server ID to test via gateway"
 msgstr "गेटवे से जाँचने के लिए सर्वर आईडी"
 
+#. Organization sign-in, show or hide connection checks and device controls.
+msgid "Server tools"
+msgstr "सर्वर के टूल"
+
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a working session with the agent's tools and steps
 msgid "Session"
 msgstr "सेशन"
@@ -7453,13 +7539,47 @@ msgstr "साइडबार"
 msgid "Sidebar width"
 msgstr "साइडबार चौड़ाई"
 
+#. Organization overview, title when no account is connected.
+msgid "Sign in to your organization"
+msgstr "अपने संगठन में साइन इन करें"
+
+#. Add Managed Host, no existing session.
+msgid "Sign in to your organization first."
+msgstr "पहले अपने संगठन में साइन इन करें।"
+
 #. Organization Add Managed Host button to sign in with SSO / OIDC
 msgid "Sign in with SSO"
 msgstr "SSO से साइन इन करें"
 
+#. Organization sign-in, explains the two browser actions. Host is a Pod Host.
+msgid ""
+"Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
+msgstr ""
+"साझा कमरे और एजेंट इस्तेमाल करने के लिए अपने कार्य खाते से साइन इन करें। अगर आपका संगठन आपके लिए Host चलाता है, तो “प्रबंधित Host जोड़ें” चुनें।"
+
 #. Organization overview, button to end the local session (verb).
 msgid "Sign out"
 msgstr "साइन आउट करें"
+
+#. Managed Host setup, another organization is active.
+msgid "Sign out before joining a different organization."
+msgstr "दूसरे संगठन से जुड़ने से पहले साइन आउट करें।"
+
+#. Organization sign-in, browser did not return in time.
+msgid "Sign-in timed out. Try again."
+msgstr "साइन इन करने का समय समाप्त हो गया। दोबारा कोशिश करें।"
+
+#. Signed-in organization, heading with the member’s display name.
+msgid "Signed in as {}"
+msgstr "{} के रूप में साइन इन किया है"
+
+#. Organization sign-in, successful single sign-on.
+msgid "Signed in with SSO."
+msgstr "SSO से साइन इन हो गया।"
+
+#. Organization login, confirms local sign-out.
+msgid "Signed out of organization."
+msgstr "संगठन से साइन आउट हो गया।"
 
 #. video overlay, tooltip of the button that stops queued/playing voice clips
 msgid "Silence voice queue"
@@ -9419,6 +9539,10 @@ msgstr "enter शुरू करें · esc रद्द करें"
 msgid "error"
 msgstr "गड़बड़ी"
 
+#. Organization sign-in, example domain and address. Keep the two addresses.
+msgid "example.org or https://org.example.org"
+msgstr "example.org या https://org.example.org"
+
 #. chat, small note on a tool row: the command's non-zero exit status; {} is the number
 msgid "exit {}"
 msgstr "एग्ज़िट {}"
@@ -10388,6 +10512,12 @@ msgstr "{} अब भी टकरा रही है"
 #. video overlay, badge while several voice recordings are being transcribed; {} is how many
 msgid "{} transcribing…"
 msgstr "{} ट्रांसक्राइब कर रहा है…"
+
+#. Managed Host setup, no browser sign-in is available. {} is the organization.
+msgid ""
+"{} uses invitations. Enter your invite below, then connect your managed Host."
+msgstr ""
+"{} में शामिल होने के लिए निमंत्रण ज़रूरी है। अपना निमंत्रण नीचे दर्ज करें और फिर अपने प्रबंधित Host से कनेक्ट करें।"
 
 #. error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
 msgid "{} was deleted on the Host"

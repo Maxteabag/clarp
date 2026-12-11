@@ -92,7 +92,14 @@ fn set_status(window: &AppWindow, msg: impl Into<String>) {
 fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConfig)> {
     let app = crate::app()?;
     let runtime = app.engine.borrow().runtime();
-    let url_input = window.global::<OrgBridge>().get_server_url().to_string();
+    let url_input = clarp_core::org_client::normalize_org_domain_or_url(
+        &window.global::<OrgBridge>().get_server_url(),
+    );
+    if url_input.is_empty() {
+        // i18n: Organization server tools, invalid address.
+        set_error(window, clarp_core::tr!("Enter your organization domain or URL."));
+        return None;
+    }
     let (cfg, switched, previous) = STATE.with(|s| {
         let mut st = s.borrow_mut();
         let previous = !st.config.base_url.is_empty() || st.config.has_secrets();
@@ -115,7 +122,7 @@ fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttp
 
 fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     let bridge = window.global::<OrgBridge>();
-    let base = cfg.effective_base_url();
+    let base = cfg.base_url.clone();
     if bridge.get_server_url().as_str() != base.as_str() {
         bridge.set_server_url(base.into());
     }

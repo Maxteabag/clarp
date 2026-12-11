@@ -171,8 +171,8 @@ export component OrgView inherits Rectangle {
                 }
             }
 
-            // ---- Segmented sub-navigation tabs
-            Rectangle {
+            // Workspace sections require an authenticated organization session.
+            if OrgBridge.signed-in: Rectangle {
                 height: 42px;
                 border-radius: Look.r-card;
                 background: Palette.sunken;

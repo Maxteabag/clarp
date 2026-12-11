@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:24+0000\n"
+"PO-Revision-Date: 2026-12-11 22:50+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: fr\n"
 "MIME-Version: 1.0\n"
@@ -267,6 +267,10 @@ msgstr "Ajouter un membre"
 #. Canvas, label for added to composer.
 msgid "Added to composer"
 msgstr "Ajouté à la zone de saisie"
+
+#. Organization sign-in, show or hide advanced setup for administrators.
+msgid "Administrator setup"
+msgstr "Configuration administrateur"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -1227,9 +1231,17 @@ msgstr "Discussions et alertes"
 msgid "Check Health"
 msgstr "Tester la connexion"
 
+#. Organization invitation, malformed invitation or missing code.
+msgid "Check the invite code or link and try again."
+msgstr "Vérifiez le code ou le lien d’invitation, puis réessayez."
+
 #. New chat, starter subtitle about reviewing work before a commit.
 msgid "Check uncommitted diff for bugs & edge cases"
 msgstr "Chercher les erreurs et cas limites dans les modifications non validées"
+
+#. Organization sign-in, server did not return a valid sign-in URL.
+msgid "Check your organization’s sign-in address and try again."
+msgstr "Vérifiez l’adresse de connexion de votre organisation, puis réessayez."
 
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
@@ -1687,6 +1699,10 @@ msgstr "Connecter"
 msgid "Connect and select an agent before assigning a contact"
 msgstr "Connectez-vous et sélectionnez un agent avant d’attribuer un contact"
 
+#. Organization account, connect to the Host assigned to the signed-in member.
+msgid "Connect my managed Host"
+msgstr "Connecter mon Host géré"
+
 #. Connection page, title (verb phrase); Clarp is the product name
 msgid "Connect to Pod"
 msgstr "Se connecter à Pod"
@@ -1728,9 +1744,21 @@ msgstr "Host connecté"
 msgid "Connected Host {}"
 msgstr "Host connecté {}"
 
+#. Organization login, {} is the connected organization's name.
+msgid "Connected to {}"
+msgstr "Connexion établie avec {}"
+
 #. Room conversation, label for connecting.
 msgid "Connecting"
 msgstr "Connexion"
+
+#. Managed sign-in, waiting for an assigned Host.
+msgid "Connecting to your assigned Host…"
+msgstr "Connexion au Host qui vous est attribué…"
+
+#. Managed sign-in, a connection is starting. The values are the Host and organization names.
+msgid "Connecting to {} ({})…"
+msgstr "Connexion à {} ({})…"
 
 #. Connection page, main button while connecting (a state)
 msgid "Connecting…"
@@ -1752,6 +1780,10 @@ msgstr "Contexte"
 #. Key bindings editor, accessibility label of the switcher at the top right; {} is the place the shown keys work in (chat, list, settings …)
 msgid "Context {}"
 msgstr "Contexte {}"
+
+#. Organization sign-in, prompts the member to complete browser authentication.
+msgid "Continue in your browser, then return to Pod."
+msgstr "Poursuivez dans votre navigateur, puis revenez dans Pod."
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of buttons, fields and the selected chat
 msgid "Controls"
@@ -1880,6 +1912,10 @@ msgstr "Impossible de charger l’historique des prompts : {}"
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "Could not open a secure connection to {0}: {1}."
 msgstr "Impossible d’ouvrir une connexion sécurisée vers {0} : {1}."
+
+#. Organization sign-in, the request to open the browser failed.
+msgid "Could not open the browser."
+msgstr "Impossible d’ouvrir le navigateur."
 
 #. agent terminal window, error: {0} is the Host's machine name, {1} its port number, {2} the technical reason
 msgid "Could not reach the Host at {0}:{1}: {2}."
@@ -2615,6 +2651,13 @@ msgid ""
 msgstr ""
 "Saisissez le domaine ou l'URL de votre organisation pour découvrir la connexion et connecter votre Pod Host géré."
 
+#. Organization invitation, a code without a server address.
+#. Managed Host setup, invalid address.
+#. Organization sign-in, invalid address.
+#. Organization server tools, invalid address.
+msgid "Enter your organization domain or URL."
+msgstr "Saisissez le domaine ou l’URL de votre organisation."
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind error banners
 msgid "Error background"
 msgstr "Arrière-plan d’erreur"
@@ -3176,10 +3219,18 @@ msgstr "Masqué en mode standard, affiché en mode focus clavier."
 msgid "Hide"
 msgstr "Masquer"
 
+#. Organization sign-in, show or hide advanced setup for administrators.
+msgid "Hide administrator setup"
+msgstr "Masquer la configuration administrateur"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Hides the strip of waiting messages above the composer, or shows it again (the setting Show the queue).
 #. command palette: hide the waiting messages (imperative)
 msgid "Hide queue"
 msgstr "Masquer la file d’attente"
+
+#. Organization sign-in, show or hide connection checks and device controls.
+msgid "Hide server tools"
+msgstr "Masquer les outils du serveur"
 
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
 msgid "Hide sidebar"
@@ -3573,6 +3624,11 @@ msgstr "Code d’invitation ou lien pod://org-join"
 msgid "Invite Member"
 msgstr "Inviter un membre"
 
+#. Organization invitation, input for a one-time code or a full invitation link.
+#. Organization invitation, accessible name of the invitation field.
+msgid "Invite code or link"
+msgstr "Code ou lien d’invitation"
+
 #. Organization SSO settings, input hint for issuer URL (https://login.example.com).
 msgid "Issuer URL (https://login.example.com)"
 msgstr "URL de l’émetteur (https://login.example.com)"
@@ -3637,6 +3693,10 @@ msgstr "Rejoindre l’organisation"
 #. Sign-in heading for an invited member.
 msgid "Join via Invite or Link"
 msgstr "Rejoindre par invitation ou lien"
+
+#. Organization invitation, alternative to SSO for an invited member.
+msgid "Join with an invitation"
+msgstr "Rejoindre sur invitation"
 
 #. description under the Steer now choice: the message joins the running turn
 msgid "Joins current turn."
@@ -4101,6 +4161,10 @@ msgstr "Journal"
 msgid "Longest line of message text, in characters; 0 uses the pane's full width"
 msgstr ""
 "Ligne la plus longue du texte des messages, en caractères ; 0 utilise toute la largeur du volet"
+
+#. Organization discovery, {} is the address the user entered.
+msgid "Looking up {}…"
+msgstr "Recherche de {}…"
 
 #. orchestrator, low reasoning effort
 msgid "Low"
@@ -4695,6 +4759,10 @@ msgstr "Sans IA"
 #. error banner: no Host address is saved on this computer
 msgid "No Host endpoint is configured"
 msgstr "Aucune adresse de Host n’est configurée"
+
+#. Managed sign-in, administrator has not assigned a usable Host.
+msgid "No Host is available for this account. Contact your administrator."
+msgstr "Aucun Host n’est disponible pour ce compte. Contactez votre administrateur."
 
 #. Organization MCP tab empty state when no MCP servers exist
 msgid "No MCP servers configured yet."
@@ -5750,6 +5818,12 @@ msgstr "Coller une image / Capture"
 msgid "Paste image or capture screenshot"
 msgstr "Coller une image ou faire une capture d’écran"
 
+#. Organization invitation, how to use the address field and the invitation field.
+msgid ""
+"Paste the link from your administrator. If you only have a code, enter your organization domain above first."
+msgstr ""
+"Collez le lien envoyé par votre administrateur. Si vous avez seulement un code, saisissez d’abord le domaine de votre organisation ci-dessus."
+
 #. media player, tooltip of the play/pause button while playing (verb); Space is its key, a key name left as is
 msgid "Pause (Space)"
 msgstr "Mettre en pause (Space)"
@@ -6215,6 +6289,10 @@ msgstr "Modèles bruts : masqués"
 #. Organization overview, badge for network availability before login.
 msgid "Reachable"
 msgstr "Accessible"
+
+#. Organization server check, {} is the organization's name.
+msgid "Reached {}"
+msgstr "Serveur {} accessible"
 
 #. Directory synchronization, action to revoke or restore the user’s access.
 msgid "Reactivate"
@@ -6692,6 +6770,10 @@ msgstr ""
 msgid "Routing profiles"
 msgstr "Profils de routage"
 
+#. Organization login, available routing profiles. {} is the list.
+msgid "Routing profiles · {}"
+msgstr "Profils de routage · {}"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "Filets et séparateurs"
@@ -7136,6 +7218,10 @@ msgstr "Serveur"
 msgid "Server ID to test via gateway"
 msgstr "Identifiant du serveur à tester via la passerelle"
 
+#. Organization sign-in, show or hide connection checks and device controls.
+msgid "Server tools"
+msgstr "Outils du serveur"
+
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a working session with the agent's tools and steps
 msgid "Session"
 msgstr "Session"
@@ -7525,13 +7611,47 @@ msgstr "Barre latérale"
 msgid "Sidebar width"
 msgstr "Largeur de la barre latérale"
 
+#. Organization overview, title when no account is connected.
+msgid "Sign in to your organization"
+msgstr "Connectez-vous à votre organisation"
+
+#. Add Managed Host, no existing session.
+msgid "Sign in to your organization first."
+msgstr "Connectez-vous d’abord à votre organisation."
+
 #. Organization Add Managed Host button to sign in with SSO / OIDC
 msgid "Sign in with SSO"
 msgstr "Se connecter avec SSO"
 
+#. Organization sign-in, explains the two browser actions. Host is a Pod Host.
+msgid ""
+"Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
+msgstr ""
+"Connectez-vous avec votre compte professionnel pour accéder aux salons et agents partagés. Si votre organisation gère un Host pour vous, choisissez « Ajouter un Host géré »."
+
 #. Organization overview, button to end the local session (verb).
 msgid "Sign out"
 msgstr "Se déconnecter"
+
+#. Managed Host setup, another organization is active.
+msgid "Sign out before joining a different organization."
+msgstr "Déconnectez-vous avant de rejoindre une autre organisation."
+
+#. Organization sign-in, browser did not return in time.
+msgid "Sign-in timed out. Try again."
+msgstr "Le délai de connexion a expiré. Réessayez."
+
+#. Signed-in organization, heading with the member’s display name.
+msgid "Signed in as {}"
+msgstr "Compte connecté · {}"
+
+#. Organization sign-in, successful single sign-on.
+msgid "Signed in with SSO."
+msgstr "Connexion avec SSO réussie."
+
+#. Organization login, confirms local sign-out.
+msgid "Signed out of organization."
+msgstr "Vous êtes déconnecté de l’organisation."
 
 #. video overlay, tooltip of the button that stops queued/playing voice clips
 msgid "Silence voice queue"
@@ -9519,6 +9639,10 @@ msgstr "enter démarrer · esc annuler"
 msgid "error"
 msgstr "erreur"
 
+#. Organization sign-in, example domain and address. Keep the two addresses.
+msgid "example.org or https://org.example.org"
+msgstr "example.org ou https://org.example.org"
+
 #. chat, small note on a tool row: the command's non-zero exit status; {} is the number
 msgid "exit {}"
 msgstr "sortie {}"
@@ -10488,6 +10612,12 @@ msgstr "{} est toujours en conflit"
 #. video overlay, badge while several voice recordings are being transcribed; {} is how many
 msgid "{} transcribing…"
 msgstr "{} en cours de transcription…"
+
+#. Managed Host setup, no browser sign-in is available. {} is the organization.
+msgid ""
+"{} uses invitations. Enter your invite below, then connect your managed Host."
+msgstr ""
+"{} fonctionne sur invitation. Saisissez la vôtre ci-dessous puis connectez votre Host géré."
 
 #. error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
 msgid "{} was deleted on the Host"

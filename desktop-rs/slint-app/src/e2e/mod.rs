@@ -617,6 +617,7 @@ pub fn start_check(name: &str, out: String) {
         "artifact-open" => artifact_checks::artifact_open_check(out),
         "artifact-summary" => artifact_checks::artifact_summary_check(out),
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
+        "organization-sso" => organization_checks::sso_check(out),
         "organization-selection" => organization_checks::selection_check(),
         "organization-storage" => organization_checks::storage_check(),
         "organization" => organization_checks::session_check(out),

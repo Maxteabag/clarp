@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:24+0000\n"
+"PO-Revision-Date: 2026-12-11 22:50+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: zh-Hans\n"
 "MIME-Version: 1.0\n"
@@ -259,6 +259,10 @@ msgstr "添加团队成员"
 #. Canvas, label for added to composer.
 msgid "Added to composer"
 msgstr "已添加到输入框"
+
+#. Organization sign-in, show or hide advanced setup for administrators.
+msgid "Administrator setup"
+msgstr "管理员设置"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -1199,9 +1203,17 @@ msgstr "聊天与提醒"
 msgid "Check Health"
 msgstr "检查连接"
 
+#. Organization invitation, malformed invitation or missing code.
+msgid "Check the invite code or link and try again."
+msgstr "请检查邀请码或链接，然后重试。"
+
 #. New chat, starter subtitle about reviewing work before a commit.
 msgid "Check uncommitted diff for bugs & edge cases"
 msgstr "检查未提交更改中的错误和边界情况"
+
+#. Organization sign-in, server did not return a valid sign-in URL.
+msgid "Check your organization’s sign-in address and try again."
+msgstr "请检查组织的登录地址，然后重试。"
 
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
@@ -1648,6 +1660,10 @@ msgstr "连接"
 msgid "Connect and select an agent before assigning a contact"
 msgstr "请先连接并选择智能体，再指定联系人"
 
+#. Organization account, connect to the Host assigned to the signed-in member.
+msgid "Connect my managed Host"
+msgstr "连接我的托管 Host"
+
 #. Connection page, title (verb phrase); Clarp is the product name
 msgid "Connect to Pod"
 msgstr "连接到 Pod"
@@ -1689,9 +1705,21 @@ msgstr "已连接的 Host"
 msgid "Connected Host {}"
 msgstr "已连接的 Host {}"
 
+#. Organization login, {} is the connected organization's name.
+msgid "Connected to {}"
+msgstr "已连接到 {}"
+
 #. Room conversation, label for connecting.
 msgid "Connecting"
 msgstr "正在连接"
+
+#. Managed sign-in, waiting for an assigned Host.
+msgid "Connecting to your assigned Host…"
+msgstr "正在连接分配给你的 Host…"
+
+#. Managed sign-in, a connection is starting. The values are the Host and organization names.
+msgid "Connecting to {} ({})…"
+msgstr "正在连接 {}（{}）…"
 
 #. Connection page, main button while connecting (a state)
 msgid "Connecting…"
@@ -1713,6 +1741,10 @@ msgstr "范围"
 #. Key bindings editor, accessibility label of the switcher at the top right; {} is the place the shown keys work in (chat, list, settings …)
 msgid "Context {}"
 msgstr "生效范围：{}"
+
+#. Organization sign-in, prompts the member to complete browser authentication.
+msgid "Continue in your browser, then return to Pod."
+msgstr "请在浏览器中继续，然后返回 Pod。"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of buttons, fields and the selected chat
 msgid "Controls"
@@ -1839,6 +1871,10 @@ msgstr "无法加载提示词历史：{}"
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "Could not open a secure connection to {0}: {1}."
 msgstr "无法与 {0} 建立安全连接：{1}。"
+
+#. Organization sign-in, the request to open the browser failed.
+msgid "Could not open the browser."
+msgstr "无法打开浏览器。"
 
 #. agent terminal window, error: {0} is the Host's machine name, {1} its port number, {2} the technical reason
 msgid "Could not reach the Host at {0}:{1}: {2}."
@@ -2559,6 +2595,13 @@ msgid ""
 "Enter your organization domain or URL to discover sign-in and connect your managed Pod Host."
 msgstr "输入您的组织域名或 URL 以发现登录方式并连接托管 Pod Host。"
 
+#. Organization invitation, a code without a server address.
+#. Managed Host setup, invalid address.
+#. Organization sign-in, invalid address.
+#. Organization server tools, invalid address.
+msgid "Enter your organization domain or URL."
+msgstr "请输入组织的域名或网址。"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind error banners
 msgid "Error background"
 msgstr "错误背景"
@@ -3112,10 +3155,18 @@ msgstr "在标准模式下隐藏，在键盘专注模式下显示。"
 msgid "Hide"
 msgstr "收起"
 
+#. Organization sign-in, show or hide advanced setup for administrators.
+msgid "Hide administrator setup"
+msgstr "隐藏管理员设置"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Hides the strip of waiting messages above the composer, or shows it again (the setting Show the queue).
 #. command palette: hide the waiting messages (imperative)
 msgid "Hide queue"
 msgstr "隐藏队列"
+
+#. Organization sign-in, show or hide connection checks and device controls.
+msgid "Hide server tools"
+msgstr "隐藏服务器工具"
 
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
 msgid "Hide sidebar"
@@ -3489,6 +3540,11 @@ msgstr "邀请码或 pod://org-join 链接"
 msgid "Invite Member"
 msgstr "邀请成员"
 
+#. Organization invitation, input for a one-time code or a full invitation link.
+#. Organization invitation, accessible name of the invitation field.
+msgid "Invite code or link"
+msgstr "邀请码或链接"
+
 #. Organization SSO settings, input hint for issuer URL (https://login.example.com).
 msgid "Issuer URL (https://login.example.com)"
 msgstr "颁发者 URL (https://login.example.com)"
@@ -3552,6 +3608,10 @@ msgstr "加入组织"
 #. Sign-in heading for an invited member.
 msgid "Join via Invite or Link"
 msgstr "通过邀请或链接加入"
+
+#. Organization invitation, alternative to SSO for an invited member.
+msgid "Join with an invitation"
+msgstr "通过邀请加入"
 
 #. description under the Steer now choice: the message joins the running turn
 msgid "Joins current turn."
@@ -4006,6 +4066,10 @@ msgstr "日志"
 #. Settings page and Ctrl+K, the line under the preference “Line length” saying what it does.
 msgid "Longest line of message text, in characters; 0 uses the pane's full width"
 msgstr "消息文字每行的最大字符数；0 表示使用窗格的全部宽度"
+
+#. Organization discovery, {} is the address the user entered.
+msgid "Looking up {}…"
+msgstr "正在查找 {}…"
 
 #. orchestrator, low reasoning effort
 msgid "Low"
@@ -4595,6 +4659,10 @@ msgstr "不用 AI"
 #. error banner: no Host address is saved on this computer
 msgid "No Host endpoint is configured"
 msgstr "未配置 Host 端点"
+
+#. Managed sign-in, administrator has not assigned a usable Host.
+msgid "No Host is available for this account. Contact your administrator."
+msgstr "此账号没有可用的 Host。请联系管理员。"
 
 #. Organization MCP tab empty state when no MCP servers exist
 msgid "No MCP servers configured yet."
@@ -5623,6 +5691,11 @@ msgstr "粘贴图片或截屏"
 msgid "Paste image or capture screenshot"
 msgstr "粘贴图片或截屏"
 
+#. Organization invitation, how to use the address field and the invitation field.
+msgid ""
+"Paste the link from your administrator. If you only have a code, enter your organization domain above first."
+msgstr "粘贴管理员发给你的链接。如果你只有邀请码，请先在上方输入组织域名。"
+
 #. media player, tooltip of the play/pause button while playing (verb); Space is its key, a key name left as is
 msgid "Pause (Space)"
 msgstr "暂停（Space）"
@@ -6077,6 +6150,10 @@ msgstr "原始模型：隐藏"
 #. Organization overview, badge for network availability before login.
 msgid "Reachable"
 msgstr "可访问"
+
+#. Organization server check, {} is the organization's name.
+msgid "Reached {}"
+msgstr "已与 {} 建立联系"
 
 #. Directory synchronization, action to revoke or restore the user’s access.
 msgid "Reactivate"
@@ -6551,6 +6628,10 @@ msgstr "窗格边框、气泡和卡片的圆角程度；0 为直角"
 msgid "Routing profiles"
 msgstr "路由配置"
 
+#. Organization login, available routing profiles. {} is the list.
+msgid "Routing profiles · {}"
+msgstr "路由配置 · {}"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "分隔线"
@@ -6993,6 +7074,10 @@ msgstr "服务器"
 msgid "Server ID to test via gateway"
 msgstr "要通过网关测试的服务器 ID"
 
+#. Organization sign-in, show or hide connection checks and device controls.
+msgid "Server tools"
+msgstr "服务器工具"
+
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a working session with the agent's tools and steps
 msgid "Session"
 msgstr "会话"
@@ -7362,13 +7447,46 @@ msgstr "侧边栏"
 msgid "Sidebar width"
 msgstr "侧边栏宽度"
 
+#. Organization overview, title when no account is connected.
+msgid "Sign in to your organization"
+msgstr "登录你的组织"
+
+#. Add Managed Host, no existing session.
+msgid "Sign in to your organization first."
+msgstr "请先登录你的组织。"
+
 #. Organization Add Managed Host button to sign in with SSO / OIDC
 msgid "Sign in with SSO"
 msgstr "使用 SSO 登录"
 
+#. Organization sign-in, explains the two browser actions. Host is a Pod Host.
+msgid ""
+"Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
+msgstr "登录工作账号即可使用共享房间和智能体。如果组织为你提供 Host，请选择“添加托管 Host”。"
+
 #. Organization overview, button to end the local session (verb).
 msgid "Sign out"
 msgstr "退出登录"
+
+#. Managed Host setup, another organization is active.
+msgid "Sign out before joining a different organization."
+msgstr "加入其他组织前请先退出当前账号。"
+
+#. Organization sign-in, browser did not return in time.
+msgid "Sign-in timed out. Try again."
+msgstr "登录超时，请重试。"
+
+#. Signed-in organization, heading with the member’s display name.
+msgid "Signed in as {}"
+msgstr "已登录为 {}"
+
+#. Organization sign-in, successful single sign-on.
+msgid "Signed in with SSO."
+msgstr "已通过 SSO 登录。"
+
+#. Organization login, confirms local sign-out.
+msgid "Signed out of organization."
+msgstr "已退出组织账号。"
 
 #. video overlay, tooltip of the button that stops queued/playing voice clips
 msgid "Silence voice queue"
@@ -9307,6 +9425,10 @@ msgstr "enter 启动 · esc 取消"
 msgid "error"
 msgstr "出错"
 
+#. Organization sign-in, example domain and address. Keep the two addresses.
+msgid "example.org or https://org.example.org"
+msgstr "example.org 或 https://org.example.org"
+
 #. chat, small note on a tool row: the command's non-zero exit status; {} is the number
 msgid "exit {}"
 msgstr "退出码 {}"
@@ -10223,6 +10345,11 @@ msgstr "{} 仍有冲突"
 #. video overlay, badge while several voice recordings are being transcribed; {} is how many
 msgid "{} transcribing…"
 msgstr "{} 正在转写…"
+
+#. Managed Host setup, no browser sign-in is available. {} is the organization.
+msgid ""
+"{} uses invitations. Enter your invite below, then connect your managed Host."
+msgstr "{} 通过邀请让成员加入。请在下方输入邀请信息，然后连接你的托管 Host。"
 
 #. error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
 msgid "{} was deleted on the Host"

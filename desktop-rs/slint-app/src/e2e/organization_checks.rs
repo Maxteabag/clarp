@@ -210,3 +210,97 @@ pub fn selection_check() {
     ];
     run_stages(stages);
 }
+
+fn opened(attempt: usize) -> bool {
+    let log = std::env::var_os("CLARP_TEST_OPEN_URL").unwrap();
+    let wanted = format!("https://signin.example.org/{attempt}");
+    std::fs::read_to_string(log).unwrap_or_default().lines().any(|url| url == wanted)
+}
+
+fn action(label: &str) {
+    let button = super::labelled(label);
+    check(button.is_some(), &format!("visible button: {label}"));
+    if let Some((x, y, w, h)) = button {
+        crate::headless::click(x + w / 2., y + h / 2.);
+    }
+}
+
+pub fn sso_check(out: String) {
+    let first = out.clone();
+    let stages: Vec<Stage> = vec![
+        ("organization", Box::new(|_, window, _| {
+            crate::org_view::open(&super::app_now(), window);
+            window.global::<OrgBridge>().set_server_url(std::fs::read_to_string(marker("base")).unwrap().into());
+            true
+        })),
+        ("SSO available", Box::new(move |_, _, _| {
+            check(super::labelled("Bootstrap Owner").is_none(), "administrator setup is collapsed on first use");
+            check(super::labelled("Organization domain").is_some_and(|(_, _, _, h)| h > 0. && h <= 38.),
+                "work address has single-line height");
+            shot(&first, "01-sso");
+            action("Sign in with SSO");
+            true
+        })),
+        ("cancel", Box::new(move |_, window, _| {
+            if !opened(1) { return false; }
+            let gov = window.global::<OrgGovBridge>();
+            check(gov.get_managed_host_busy(), "one pending sign-in owns the browser callback");
+            check(super::labelled("Organization domain").is_some_and(|(_, _, _, h)| h > 0. && h <= 38.),
+                "waiting for a browser does not stretch the address field");
+            shot(&out, "02-browser");
+            action("Cancel");
+            true
+        })),
+        ("late browser", Box::new(|_, window, _| {
+            if window.global::<OrgGovBridge>().get_managed_host_busy() { return false; }
+            signal("return-1");
+            true
+        })),
+        ("retry", Box::new(|_, _, _| {
+            if !marker("cancelled").exists() { return false; }
+            check(!marker("exchanged").exists(), "cancel closes the real listener without exchanging a code");
+            action("Sign in with SSO");
+            true
+        })),
+        ("browser returns", Box::new(|_, _, _| {
+            if !opened(2) { return false; }
+            signal("return-2");
+            true
+        })),
+        ("organization only", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if !bridge.get_signed_in() || window.global::<OrgGovBridge>().get_managed_host_busy() {
+                return false;
+            }
+            check(marker("returned-2").exists(), "stale state ignored and PKCE verified");
+            check(!marker("assigned").exists() && window.get_surface() == "organization",
+                "organization-only SSO does not change the connected Host");
+            bridge.invoke_sign_out();
+            crate::org_view::open(&super::app_now(), window);
+            true
+        })),
+        ("managed login", Box::new(|_, window, _| {
+            let server = std::fs::read_to_string(marker("base")).unwrap();
+            window.global::<OrgBridge>().set_server_url(server.clone().into());
+            if window.global::<OrgBridge>().get_busy() { return false; }
+            action("Add Managed Host");
+            true
+        })),
+        ("managed browser return", Box::new(|_, _, _| {
+            if !opened(3) { return false; }
+            signal("return-3");
+            true
+        })),
+        ("provisioned", Box::new(|_, window, _| {
+            if window.get_surface() != "chats" || !marker("returned-3").exists() { return false; }
+            let exchanges = std::fs::read_to_string(marker("exchanged")).unwrap_or_default();
+            check(exchanges.lines().collect::<Vec<_>>() == ["test-2", "test-3"], "one code exchange for each completed login");
+            check(std::fs::read_to_string(marker("assigned")).unwrap_or_default() == "assigned\n",
+                "only the managed choice requested an assigned Host, exactly once");
+            check(window.global::<OrgGovBridge>().get_managed_host_status().contains("Project Host"),
+                "the fixture's assignment reaches the desktop connection flow");
+            true
+        })),
+    ];
+    run_stages(stages);
+}

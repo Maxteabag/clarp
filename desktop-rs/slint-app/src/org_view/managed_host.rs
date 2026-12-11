@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::org_client::{
-    self, OrgDiscovery, ProvisionedManagedHost, normalize_org_domain_or_url, pkce_s256_challenge,
+    self, OrgDiscovery, ProvisionedManagedHost, pkce_s256_challenge, sign_in_target,
 };
 use clarp_net::org::OrgHttpClient;
 use clarp_net::org_callback::BrowserCallback;
@@ -63,7 +63,9 @@ fn set_managed_error(window: &AppWindow, msg: impl Into<String>) {
     set_error(window, text);
 }
 
-fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
+// A preview must never change the server or role of an active session.
+// Only a successful login commits a different organization.
+fn apply_discovery(window: &AppWindow, disc: &OrgDiscovery) {
     let gov = window.global::<OrgGovBridge>();
     gov.set_discovered_org_name(disc.org_name.clone().into());
     gov.set_discovered_managed_mode(disc.managed_mode);
@@ -72,28 +74,16 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
         String::new()
     } else {
         let labels: Vec<&str> = disc.routing_profiles.iter().map(|p| p.label.as_str()).collect();
-        format!("Routing profiles: {}", labels.join(" · "))
+        // i18n: Organization login, available routing profiles. {} is the list.
+        clarp_core::tr!("Routing profiles · {}", labels.join(" · "))
     };
     gov.set_discovered_profiles_summary(profiles_summary.into());
-
-    let bridge = window.global::<OrgBridge>();
-    if !base_url.is_empty() {
-        bridge.set_server_url(base_url.into());
-    }
-    if !disc.org_name.is_empty() {
-        bridge.set_org_name(disc.org_name.clone().into());
-    }
-    if !disc.org_id.is_empty() {
-        bridge.set_org_id(disc.org_id.clone().into());
-    }
-    if !disc.org_public_key.is_empty() {
-        bridge.set_org_public_key(disc.org_public_key.clone().into());
-    }
 }
 
 fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: ProvisionedManagedHost) {
     if prov.host_url.trim().is_empty() || prov.session_token.trim().is_empty() {
-        set_managed_error(window, "Your organization did not provide a Host address and access token. Contact your administrator.");
+        // i18n: Managed sign-in, administrator has not assigned a usable Host.
+        set_managed_error(window, clarp_core::tr!("No Host is available for this account. Contact your administrator."));
         return;
     }
     let display_name = if prov.host_name.trim().is_empty() {
@@ -115,14 +105,17 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     }
     set_managed_status(
         window,
-        format!("Connected to managed host {} ({}).", display_name, prov.org_name),
+        // i18n: Managed sign-in, a connection is starting. The values are the Host and organization names.
+        clarp_core::tr!("Connecting to {} ({})…", display_name, prov.org_name),
     );
 }
 
 /// Runs `POST /v1/me/host` with `client` and connects Desktop to the provisioned Managed Host.
 fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
     set_managed_busy(window, true);
-    window.global::<OrgGovBridge>().set_managed_host_status("Connecting to your assigned Host…".into());
+    // i18n: Managed sign-in, waiting for an assigned Host.
+    let status = clarp_core::tr!("Connecting to your assigned Host…");
+    window.global::<OrgGovBridge>().set_managed_host_status(status.into());
     let id = uuid::Uuid::new_v4();
     let task = runtime.spawn(async move {
         let res = client.provision_my_host().await;
@@ -152,9 +145,9 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
     let client = OrgHttpClient::new(base_url.clone(), "");
 
     set_managed_busy(window, true);
-    window
-        .global::<OrgGovBridge>()
-        .set_managed_host_status("Continue in your browser. Pod will connect automatically.".into());
+    // i18n: Organization sign-in, prompts the member to complete browser authentication.
+    let status = clarp_core::tr!("Continue in your browser, then return to Pod.");
+    window.global::<OrgGovBridge>().set_managed_host_status(status.into());
 
     let id = uuid::Uuid::new_v4();
     let task = runtime.spawn(async move {
@@ -162,21 +155,25 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
             let callback = BrowserCallback::bind().await?;
             let start = client.oidc_start(&callback.redirect_uri()?, &challenge, "Pod Desktop").await?;
             let auth_url = Url::parse(&start.authorization_url)
-                .map_err(|_| "The organization returned an invalid sign-in link.".to_owned())?;
+                // i18n: Organization sign-in, server did not return a valid sign-in URL.
+                .map_err(|_| clarp_core::tr!("Check your organization’s sign-in address and try again."))?;
             if start.state.trim().is_empty() || auth_url.scheme() != "https" || !auth_url.has_host()
                 || !auth_url.username().is_empty() || auth_url.password().is_some()
             {
-                return Err("Check your organization’s sign-in address and try again.".to_owned());
+                // i18n: Organization sign-in, server did not return a valid sign-in URL.
+                return Err(clarp_core::tr!("Check your organization’s sign-in address and try again."));
             }
             slint::invoke_from_event_loop(move || {
                 if is_current(id) {
                     crate::open_link(auth_url.as_str());
                 }
             })
-                .map_err(|_| "Could not open the browser.".to_owned())?;
+                // i18n: Organization sign-in, the request to open the browser failed.
+                .map_err(|_| clarp_core::tr!("Could not open the browser."))?;
             let code = tokio::time::timeout(Duration::from_secs(180), callback.receive(&start.state))
                 .await
-                .map_err(|_| "Sign-in timed out. Try again.".to_owned())??;
+                // i18n: Organization sign-in, browser did not return in time.
+                .map_err(|_| clarp_core::tr!("Sign-in timed out. Try again."))??;
             client.oidc_callback(&start.state, &code, &verifier).await
         }.await;
         let _ = slint::invoke_from_event_loop(move || {
@@ -191,13 +188,16 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
                     });
                     window.global::<OrgBridge>().set_server_url(base_url.clone().into());
                     let token = session.access_token.clone();
-                    save_auth_session(&window, session, "Signed in via Organization SSO.");
+                    // i18n: Organization sign-in, successful single sign-on.
+                    let notice = clarp_core::tr!("Signed in with SSO.");
+                    save_auth_session(&window, session, &notice);
                     if provision_after {
                         let authed = OrgHttpClient::new(base_url, token);
                         let rt = app.engine.borrow().runtime();
                         spawn_provision(&window, rt, authed);
-                    } else {
-                        set_managed_busy(&window, false);
+                    } else if window.get_surface() != "organization" {
+                        crate::commands::close_overlay(&app, &window);
+                        super::open(&app, &window);
                     }
                 }
                 Err(err) => set_managed_error(&window, err),
@@ -211,9 +211,14 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
 /// `GET /.well-known/pod-org.json` -> existing session or OIDC -> `POST /v1/me/host` -> connect.
 pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
     if window.global::<OrgGovBridge>().get_managed_host_busy() { return; }
-    let base_url = normalize_org_domain_or_url(raw_domain);
-    if base_url.is_empty() {
-        set_managed_error(window, "Enter your organization domain or URL (e.g. acme.com).");
+    let Some(target) = sign_in_target(raw_domain, true) else {
+        // i18n: Managed Host setup, invalid address.
+        set_managed_error(window, clarp_core::tr!("Enter your organization domain or URL."));
+        return;
+    };
+    let base_url = target.base_url;
+    if !target.add_host {
+        run_oidc_login(window, base_url, false);
         return;
     }
     let Some(app) = crate::app() else { return };
@@ -228,9 +233,9 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
     });
 
     set_managed_busy(window, true);
-    window
-        .global::<OrgGovBridge>()
-        .set_managed_host_status(format!("Discovering organization at {base_url}…").into());
+    // i18n: Organization discovery, {} is the address the user entered.
+    let status = clarp_core::tr!("Looking up {}…", base_url);
+    window.global::<OrgGovBridge>().set_managed_host_status(status.into());
 
     let client = OrgHttpClient::new(base_url.clone(), "");
     let id = uuid::Uuid::new_v4();
@@ -241,7 +246,7 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
             match res {
                 Ok(disc) => {
-                    apply_discovery(&window, &base_url, &disc);
+                    apply_discovery(&window, &disc);
                     if let Some(token) = existing_token {
                         let authed = OrgHttpClient::new(base_url, token);
                         let rt = app.engine.borrow().runtime();
@@ -249,18 +254,20 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
                     } else if disc.oidc_enabled {
                         run_oidc_login(&window, base_url, true);
                     } else {
-                        set_managed_status(
-                            &window,
-                            format!(
-                                "Discovered {}. Sign in with an invite or owner token, then click Provision My Host.",
-                                disc.org_name
-                            ),
-                        );
                         if window.get_surface() != "organization" {
                             crate::commands::close_overlay(&app, &window);
                             super::open(&app, &window);
-                            window.global::<OrgBridge>().set_server_url(base_url.into());
                         }
+                        let bridge = window.global::<OrgBridge>();
+                        let message = if bridge.get_signed_in() {
+                            // i18n: Managed Host setup, another organization is active.
+                            clarp_core::tr!("Sign out before joining a different organization.")
+                        } else {
+                            bridge.set_server_url(base_url.into());
+                            // i18n: Managed Host setup, no browser sign-in is available. {} is the organization.
+                            clarp_core::tr!("{} uses invitations. Enter your invite below, then connect your managed Host.", disc.org_name)
+                        };
+                        set_managed_status(&window, message);
                     }
                 }
                 Err(err) => set_managed_error(&window, err),
@@ -305,7 +312,8 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             return;
         };
         if !cfg.has_session() {
-            set_managed_error(&window, "Sign in to your organization first.");
+            // i18n: Add Managed Host, no existing session.
+            set_managed_error(&window, clarp_core::tr!("Sign in to your organization first."));
             return;
         }
         spawn_provision(&window, runtime, client);
@@ -315,16 +323,16 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let Some(window) = crate::window() else { return };
         let gov = window.global::<OrgGovBridge>();
         if gov.get_managed_host_busy() { return; }
-        let raw = gov.get_managed_domain().to_string();
-        let target = if !raw.trim().is_empty() {
-            normalize_org_domain_or_url(&raw)
-        } else {
-            org_client::normalize_org_base_url(&window.global::<OrgBridge>().get_server_url())
-        };
-        if target.is_empty() {
-            set_managed_error(&window, "Enter an organization domain or server URL first.");
+        let raw = window.global::<OrgBridge>().get_server_url();
+        let Some(target) = sign_in_target(&raw, false) else {
+            // i18n: Organization sign-in, invalid address.
+            set_managed_error(&window, clarp_core::tr!("Enter your organization domain or URL."));
             return;
+        };
+        if target.add_host {
+            run_discover_and_add(&window, &target.base_url);
+        } else {
+            run_oidc_login(&window, target.base_url, false);
         }
-        run_oidc_login(&window, target, true);
     });
 }

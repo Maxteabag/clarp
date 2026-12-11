@@ -1,6 +1,11 @@
 """Loopback Organization fixture for the headless Slint sign-in checks."""
 
+import base64
+import hashlib
+import http.client
 import json
+import threading
+import urllib.parse
 import os
 import sys
 import time
@@ -24,6 +29,35 @@ def await_marker(name):
         if time.monotonic() >= deadline:
             raise TimeoutError(name)
         time.sleep(0.01)
+
+
+challenges = {}
+
+
+def browser(uri, state, attempt):
+    # Follow the app's *actual* callback listener on loopback. The
+    # authorization page is recorded by the test browser, never fetched.
+    u = urllib.parse.urlsplit(uri)
+    assert u.scheme == "http" and u.hostname == "127.0.0.1" and u.path == "/callback"
+
+    def redirect(tag):
+        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=4)
+        try:
+            conn.request("GET", f"/callback?code=example%2Bcode&state={tag}")
+            return conn.getresponse().status
+        finally:
+            conn.close()
+
+    await_marker(f"return-{attempt}")
+    if attempt == 1:
+        try:
+            redirect(state)
+        except (ConnectionRefusedError, ConnectionResetError):
+            (scratch / "cancelled").touch()
+        return
+    assert redirect("older") == 400
+    assert redirect(state) == 200
+    (scratch / f"returned-{attempt}").touch()
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -51,6 +85,9 @@ class Fixture(BaseHTTPRequestHandler):
             return
         if self.path == "/v1/artifacts/second":
             return self.reply({"id": "second", "content": "latest"})
+        if self.path == "/.well-known/pod-org.json":
+            return self.reply({"org_id": "example", "org_name": "Example Studio",
+                               "oidc_enabled": True, "managed_mode": True})
         if self.path == "/healthz":
             return self.reply({"ok": True, "org_id": "example", "org_name": "Example Studio"})
         if self.path == "/v1/me":
@@ -73,6 +110,32 @@ class Fixture(BaseHTTPRequestHandler):
             self.reply({"agent_id": "a", "turn_id": "one", "attributed_prompt": "example"})
             (scratch / "turn-sent").touch()
             return
+        if self.path == "/v1/auth/oidc/start":
+            attempt = len(challenges) + 1
+            state = f"test-{attempt}"
+            assert body["code_challenge_method"] == "S256"
+            challenges[state] = body["code_challenge"]
+            threading.Thread(target=browser, args=(body["redirect_uri"], state, attempt), daemon=True).start()
+            return self.reply({"state": state, "authorization_url": f"https://signin.example.org/{attempt}"})
+        if self.path == "/v1/auth/oidc/callback":
+            state = body["state"]
+            proof = hashlib.sha256(body["code_verifier"].encode()).digest()
+            assert base64.urlsafe_b64encode(proof).decode().rstrip("=") == challenges[state]
+            assert body["code"] == "example+code"
+            with (scratch / "exchanged").open("a") as f:
+                print(state, file=f)
+            return self.reply({
+                "user": profile, "device_id": "sample-desktop",
+                "access_token": "sample-access", "refresh_token": "sample-refresh",
+            })
+        if self.path == "/v1/me/host":
+            assert self.headers.get("Authorization") == "Bearer sample-access"
+            with (scratch / "assigned").open("a") as f:
+                print("assigned", file=f)
+            port = (scratch.parent / "port").read_text().strip()
+            return self.reply({"host_mode": "managed", "host_name": "Project Host",
+                               "org_name": "Example Studio", "host_url": f"http://127.0.0.1:{port}",
+                               "session_token": "probe-token"})
         if self.path == "/v1/auth/join" and body.get("code") == "example":
             return self.reply({
                 "user": profile, "device_id": "sample-desktop",
