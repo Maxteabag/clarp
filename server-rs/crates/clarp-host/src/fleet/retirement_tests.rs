@@ -60,6 +60,7 @@ pub(super) fn test_works(dir: &Path, engine: Arc<dyn LogEngine>, log: crate::unk
         pools: vec![],
         log,
         left_out: Arc::default(),
+        org: crate::org::OrgState::new(),
     }
 }
 

@@ -63,6 +63,76 @@ fn catalog() -> Arc<Map<String, Value>> {
     servers
 }
 
+/// Safe, redacted metadata for a personal MCP server configured on this Host.
+/// Never includes secret headers, environment variable values, URLs, commands, or args.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PersonalMcpMeta {
+    pub id: String,
+    pub transport: String,
+    pub auth_mode: String,
+}
+
+/// Reads safe metadata for local personal MCP servers from `<home>/.claude.json` without
+/// exposing any secret headers, tokens, env vars, URLs, or local filesystem paths.
+pub(crate) fn loaded_personal_metadata(home: &Path) -> Vec<PersonalMcpMeta> {
+    let file = home.join(".claude.json");
+    let Some(Value::Object(mut settings)) = fs::read(&file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    else {
+        return Vec::new();
+    };
+    let Some(Value::Object(servers)) = settings.remove("mcpServers") else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(servers.len());
+    for (id, entry) in servers {
+        let Some(obj) = entry.as_object() else {
+            continue;
+        };
+        let raw_type = obj
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let transport = match raw_type.as_str() {
+            "sse" => "sse".to_string(),
+            "http" | "streamable_http" | "streamable-http" => "streamable_http".to_string(),
+            "stdio" => "stdio".to_string(),
+            _ if obj.get("url").and_then(Value::as_str).is_some() => "streamable_http".to_string(),
+            _ => "stdio".to_string(),
+        };
+        let headers_obj = obj.get("headers").and_then(Value::as_object);
+        let has_bearer = headers_obj.is_some_and(|h| {
+            h.keys()
+                .any(|k| k.eq_ignore_ascii_case("authorization"))
+        });
+        let has_headers = headers_obj.is_some_and(|h| !h.is_empty());
+        let has_env = obj
+            .get("env")
+            .and_then(Value::as_object)
+            .is_some_and(|e| !e.is_empty());
+        let auth_mode = if has_bearer {
+            "bearer"
+        } else if has_headers {
+            "headers"
+        } else if has_env {
+            "env"
+        } else {
+            "none"
+        }
+        .to_string();
+        out.push(PersonalMcpMeta {
+            id,
+            transport,
+            auth_mode,
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
 pub(crate) fn available() -> Vec<String> {
     names(&catalog())
 }

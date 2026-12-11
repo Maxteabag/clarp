@@ -338,6 +338,12 @@ pub struct Setup {
     pub network: Arc<dyn crate::network::Check>,
     /// The turns that start their tool anew, counted for the apps (`cold_starts_last_hour`).
     pub(crate) cold_starts: Arc<crate::cold_starts::ColdStarts>,
+    /// Static `[gateway]` config for native gateway turns.
+    pub(crate) gateway: crate::config::GatewayConfig,
+    /// Active verified `clarp_org` policy bundle state.
+    pub(crate) org: crate::org::OrgState,
+    /// Optional `pod-org-host` URL for routing org MCP gateway calls.
+    pub(crate) org_url: Option<String>,
 }
 
 impl Setup {
@@ -633,5 +639,7 @@ struct Worker {
     glanced_books: Option<clarp_actor::BooksSnapshot>,
     /// Shared committed-log snapshot for non-blocking awake WAL reads (issue 848).
     committed_log: Arc<CommittedLogSlot>,
+    /// Active cancellation flags for in-process native `gateway` turns.
+    gateway_cancels: BTreeMap<TurnId, Arc<std::sync::atomic::AtomicBool>>,
 }
 

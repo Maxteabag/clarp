@@ -40,6 +40,8 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
         groups: vec!["sales".to_string()],
         effective_classification: classification.to_string(),
         require_local_stt: false,
+        managed_mode: false,
+        routing: None,
         org_rules: vec![OrgRule {
             id: "no-external-email".to_string(),
             text: "Never send external emails without approval.".to_string(),
@@ -58,6 +60,10 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
             scope: "group:sales".to_string(),
             content: skill_content,
             sha256: skill_sha,
+            description: "Sales RFP guidelines".to_string(),
+            policy: "required".to_string(),
+            locked: true,
+            enabled: true,
         }],
         mcp_servers: vec![
             OrgMcpServer {
@@ -70,6 +76,11 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
                 scope: "group:sales".to_string(),
                 policy: "required".to_string(),
                 requires_approval_tools: vec!["send_email".to_string()],
+                description: "CRM access".to_string(),
+                locked: true,
+                auth_mode: "org_gateway".to_string(),
+                allowed_tools: vec!["lookup_contact".to_string()],
+                enabled: true,
             },
             OrgMcpServer {
                 id: "local-calc".to_string(),
@@ -81,6 +92,11 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
                 scope: "org".to_string(),
                 policy: "approved".to_string(),
                 requires_approval_tools: Vec::new(),
+                description: String::new(),
+                locked: false,
+                auth_mode: String::new(),
+                allowed_tools: Vec::new(),
+                enabled: true,
             },
             OrgMcpServer {
                 id: "banned-tool".to_string(),
@@ -92,6 +108,11 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
                 scope: "org".to_string(),
                 policy: "denied".to_string(),
                 requires_approval_tools: Vec::new(),
+                description: String::new(),
+                locked: false,
+                auth_mode: String::new(),
+                allowed_tools: Vec::new(),
+                enabled: true,
             },
         ],
         signature: String::new(),
@@ -331,4 +352,77 @@ fn prompt_shield_and_egress_dlp_protect_external_peers_and_secrets() {
         "[Alex Admin]: Ship it"
     );
     assert_eq!(format_attributed_turn(" [] \n ", "Hi"), "[Unknown]: Hi");
+}
+
+#[test]
+fn legacy_bundle_deserializes_with_defaults_and_managed_routing_roundtrips()
+-> Result<(), Box<dyn std::error::Error>> {
+    let skill_content = "# Legacy\n";
+    let legacy_json = json!({
+        "org_id": "org-legacy",
+        "revision": 1,
+        "issued_at": 1_765_000_000_000_i64,
+        "user_id": "usr-1",
+        "effective_classification": "internal",
+        "skills": [{
+            "name": "legacy-skill",
+            "version": "1.0.0",
+            "scope": "org",
+            "content": skill_content,
+            "sha256": sha256_hex(skill_content.as_bytes()),
+        }],
+        "mcp_servers": [{
+            "id": "crm",
+            "name": "CRM",
+            "transport": "streamable_http",
+            "scope": "org",
+            "policy": "approved",
+        }],
+        "signature": "sig",
+    });
+    let parsed: PolicyBundle = serde_json::from_value(legacy_json)?;
+    assert!(!parsed.managed_mode);
+    assert!(parsed.routing.is_none());
+    assert!(parsed.skills[0].enabled);
+    assert!(!parsed.skills[0].locked);
+    assert_eq!(parsed.skills[0].description, "");
+    assert_eq!(parsed.skills[0].policy, "");
+    assert!(parsed.mcp_servers[0].enabled);
+    assert!(!parsed.mcp_servers[0].locked);
+    assert!(parsed.mcp_servers[0].allowed_tools.is_empty());
+
+    let (pair, pub_b64) = generate_keypair()?;
+    let mut managed = sample_bundle("internal", 4);
+    managed.managed_mode = true;
+    managed.routing = Some(RoutingPolicy {
+        managed_mode: true,
+        gateway_url: "https://gw.acme.test".to_string(),
+        allow_raw_models: false,
+        dlp_fallback_profile: Some("pod-private".to_string()),
+        profiles: vec![
+            ModelProfile {
+                id: "pod-balanced".to_string(),
+                label: "Balanced".to_string(),
+                description: "Default enterprise model".to_string(),
+                default: true,
+                local_only: false,
+            },
+            ModelProfile {
+                id: "pod-private".to_string(),
+                label: "Private".to_string(),
+                description: "On-prem confidential model".to_string(),
+                default: false,
+                local_only: true,
+            },
+        ],
+    });
+    let signed = sign_bundle(managed, &pair)?;
+    verify_bundle_signature(&signed, &pub_b64)?;
+    let decoded: PolicyBundle = serde_json::from_value(signed)?;
+    assert!(decoded.managed_mode);
+    let routing = decoded.routing.ok_or("routing missing")?;
+    assert_eq!(routing.dlp_fallback_profile.as_deref(), Some("pod-private"));
+    assert_eq!(routing.profiles.len(), 2);
+    assert!(routing.profiles[1].local_only);
+    Ok(())
 }

@@ -226,7 +226,9 @@ async fn serve(config: Config) -> Result<(), String> {
             }),
         )?;
     }
+    let org = clarp_host::org::OrgState::new();
     let works = Works {
+        org: org.clone(),
         teams: team_desk,
         runtime: tokio::runtime::Handle::current(),
         opening_gate,
@@ -402,6 +404,7 @@ async fn serve(config: Config) -> Result<(), String> {
         library_cache: Arc::default(),
         log_cache: Arc::default(),
         tool_calls: Arc::default(),
+        org,
         ears: {
             // The engines that listen. The Host's own loads its model from now on; answers
             // nobody will ask for again are forgotten on the side.

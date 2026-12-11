@@ -25,6 +25,7 @@ pub(in crate::edge) struct HotRouteKey {
     pub(in crate::edge) directory_epoch: u64,
     pub(in crate::edge) seats_told: bool,
     pub(in crate::edge) models_generation: u64,
+    pub(in crate::edge) org_revision: u64,
     pub(in crate::edge) usage_epoch: u64,
     pub(in crate::edge) kept_epoch: u64,
     pub(in crate::edge) stamps: Vec<Option<crate::owner::FileStamp>>,
@@ -330,6 +331,11 @@ pub(in crate::edge) async fn hot_route_cache(
         },
         models_generation: if kind == HotRouteKind::ModelOptions {
             app.models.generation()
+        } else {
+            0
+        },
+        org_revision: if kind == HotRouteKind::ModelOptions {
+            app.org.revision()
         } else {
             0
         },

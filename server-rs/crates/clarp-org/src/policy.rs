@@ -189,7 +189,7 @@ pub fn materialize_strict_mcp_config(
     let base = org_url.trim_end_matches('/');
     let mut servers = Map::new();
     for server in &bundle.mcp_servers {
-        if server.policy.eq_ignore_ascii_case("denied") {
+        if !server.enabled || server.policy.eq_ignore_ascii_case("denied") {
             continue;
         }
         if !server.policy.eq_ignore_ascii_case("required")

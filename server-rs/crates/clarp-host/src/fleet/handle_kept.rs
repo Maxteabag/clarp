@@ -541,6 +541,7 @@ mod wal_reads_tests {
             pools: vec![],
             log: crate::unkept::Log::stderr(Arc::new(SystemClock)),
             left_out: Arc::default(),
+            org: crate::org::OrgState::new(),
         };
         let fleet = crate::fleet::start(works, store).unwrap();
 

@@ -87,6 +87,9 @@ pub mod library;
 pub mod line;
 pub mod listening;
 pub mod live_change;
+pub mod loaded_skills;
+#[cfg(test)]
+mod loaded_skills_tests;
 pub mod logins;
 pub mod managed_skills;
 mod mcp;

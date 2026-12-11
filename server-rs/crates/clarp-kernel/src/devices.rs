@@ -619,8 +619,7 @@ pub fn limited_server_info(mut info: Value) -> Value {
     const KEYS: &[&str] = &[
         "server_id",
         "previous_server_ids",
-        "name",
-        "deployment_mode",
+        "name", "deployment_mode", "host_mode", "managed_org_name", "routing_profiles",
         "version",
         "image_version",
         "clarp_version",

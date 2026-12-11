@@ -122,6 +122,7 @@ impl Place {
                 Arc::new(SystemClock),
             ),
             left_out: Arc::default(),
+            org: crate::org::OrgState::new(),
         }
     }
 

@@ -21,6 +21,7 @@ pub mod agy_acp;
 pub mod catalogue;
 pub mod claude;
 pub mod codex;
+pub mod gateway;
 mod grok_muse;
 pub mod history;
 pub mod limits;
@@ -508,6 +509,7 @@ pub fn by_id(id: &str) -> Option<Arc<dyn Backend>> {
             },
             program(id)?,
         ))),
+        "gateway" => Some(Arc::new(gateway::Gateway)),
         "scripted" => Some(Arc::new(scripted::Scripted::echo())),
         _ => None,
     }

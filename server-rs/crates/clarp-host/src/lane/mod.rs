@@ -23,6 +23,10 @@
 
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod gateway;
+mod gateway_mcp;
+#[cfg(test)]
+mod gateway_tests;
 mod gate;
 mod holder;
 pub(crate) mod muse;

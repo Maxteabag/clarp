@@ -101,6 +101,7 @@ impl Worker {
             glanced_at_ms: 0,
             glanced_books: None,
             committed_log,
+            gateway_cancels: BTreeMap::new(),
         }
     }
 }
