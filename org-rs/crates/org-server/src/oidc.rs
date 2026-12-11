@@ -3,18 +3,22 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use org_core::{
-    bump_policy_revision_conn, constant_time_eq, get_meta_conn, issue_device_tokens,
-    load_user_groups, now_ms, random_token_hex, record_audit, resolve_and_pin_outbound_url,
-    set_meta_conn, validate_outbound_url, ApiError, AppState, Principal, Role, UserProfile,
+    bump_policy_revision_conn, constant_time_eq, issue_device_tokens, load_user_groups, now_ms,
+    random_token_hex, record_audit, resolve_and_pin_outbound_url, ApiError, AppState, Role,
+    UserProfile,
 };
 use ring::signature::{
     RsaPublicKeyComponents, UnparsedPublicKey, ECDSA_P256_SHA256_FIXED, RSA_PKCS1_2048_8192_SHA256,
 };
 use rusqlite::{params, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+
+mod settings;
+
+pub use settings::OidcConfig;
+use settings::{get_oidc_config, load_oidc_config, put_oidc_config};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -24,108 +28,6 @@ pub fn router() -> Router<AppState> {
         )
         .route("/v1/auth/oidc/start", post(oidc_start))
         .route("/v1/auth/oidc/callback", post(oidc_callback))
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OidcConfig {
-    pub enabled: bool,
-    pub issuer_url: String,
-    pub client_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub client_secret: Option<String>,
-    pub jwks_uri: String,
-    pub authorization_endpoint: String,
-    pub token_endpoint: String,
-    #[serde(default = "default_group_claim")]
-    pub group_claim: String,
-    #[serde(default)]
-    pub group_role_map: HashMap<String, String>,
-}
-
-fn default_group_claim() -> String {
-    "groups".to_string()
-}
-
-fn load_oidc_config(state: &AppState) -> Result<Option<OidcConfig>, ApiError> {
-    state.db.with_conn(|conn| {
-        let Some(raw) = get_meta_conn(conn, "oidc_config")? else {
-            return Ok(None);
-        };
-        let cfg: OidcConfig = serde_json::from_str(&raw)?;
-        Ok(Some(cfg))
-    })
-}
-
-async fn put_oidc_config(
-    State(state): State<AppState>,
-    principal: Principal,
-    Json(cfg): Json<OidcConfig>,
-) -> Result<Json<Value>, ApiError> {
-    if !principal.is_org_owner() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner can configure OIDC",
-        ));
-    }
-    for (group_name, role_str) in &cfg.group_role_map {
-        let Some(mapped) = Role::from_str_role(role_str) else {
-            return Err(ApiError::bad_request(
-                "invalid_role",
-                format!("unsupported role '{role_str}' for group '{group_name}'"),
-            ));
-        };
-        if mapped == Role::OrgOwner {
-            return Err(ApiError::bad_request(
-                "forbidden_role_mapping",
-                "group_role_map cannot grant org_owner",
-            ));
-        }
-    }
-    if cfg.enabled || !cfg.token_endpoint.trim().is_empty() {
-        validate_outbound_url(&cfg.token_endpoint, state.allow_loopback_outbound)?;
-    }
-    if cfg.enabled || !cfg.jwks_uri.trim().is_empty() {
-        validate_outbound_url(&cfg.jwks_uri, state.allow_loopback_outbound)?;
-    }
-    if cfg.enabled || !cfg.authorization_endpoint.trim().is_empty() {
-        validate_outbound_url(&cfg.authorization_endpoint, state.allow_loopback_outbound)?;
-    }
-    if cfg.enabled || !cfg.issuer_url.trim().is_empty() {
-        validate_outbound_url(&cfg.issuer_url, state.allow_loopback_outbound)?;
-    }
-    let raw = serde_json::to_string(&cfg)?;
-    state.db.with_conn(|conn| {
-        set_meta_conn(conn, "oidc_config", &raw)?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "oidc.config_update",
-            "oidc",
-            "success",
-            &json!({"enabled": cfg.enabled, "issuer_url": cfg.issuer_url, "client_id": cfg.client_id}),
-        )?;
-        Ok(())
-    })?;
-    Ok(Json(json!({"ok": true})))
-}
-
-async fn get_oidc_config(
-    State(state): State<AppState>,
-    principal: Principal,
-) -> Result<Json<Value>, ApiError> {
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can read OIDC config",
-        ));
-    }
-    let Some(mut cfg) = load_oidc_config(&state)? else {
-        return Ok(Json(json!({"enabled": false})));
-    };
-    if cfg.client_secret.is_some() {
-        cfg.client_secret = Some("[REDACTED]".to_string());
-    }
-    Ok(Json(serde_json::to_value(cfg)?))
 }
 
 #[derive(Debug, Deserialize)]

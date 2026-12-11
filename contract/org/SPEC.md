@@ -43,6 +43,7 @@ Required subcommands / flags:
 1. **OIDC Config (Org Owner only):**
    - `PUT /v1/auth/oidc/config` -> `{"enabled":true,"issuer_url":"...","client_id":"...","jwks_uri":"...","authorization_endpoint":"...","token_endpoint":"...","group_claim":"groups","group_role_map":{"Sales":"member","Platform-Admins":"org_admin"}}` -> `200 {"ok":true}`
    - `GET /v1/auth/oidc/config` -> returns config (redacting any client secret).
+   - When saving an edit, omit `client_secret` or return the redaction marker to retain a configured value for the same issuer, client ID and token endpoint. Changing any of those three fields requires a new value for a confidential client. An empty string or explicit `null` clears the saved value. The configuration update and audit entry commit together.
 2. **OIDC PKCE Login & Callback:**
    - `POST /v1/auth/oidc/start` -> `{"redirect_uri":"...","code_challenge":"...","code_challenge_method":"S256","device_name":"..."}` -> `200 {"state":"...","authorization_url":"..."}`
    - `POST /v1/auth/oidc/callback` -> `{"state":"...","code":"...","code_verifier":"..."}` -> exchanges code with configured `token_endpoint` (supports local/mock OIDC IdP in tests!), verifies JWT RS256/ES256 signature against `jwks_uri`, `iss`, `aud`, `exp`, and PKCE `code_verifier`, auto-provisions/updates user + group memberships from `group_claim`, and returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.

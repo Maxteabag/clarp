@@ -2106,3 +2106,6 @@ async fn test_p0_9_invite_hijack_bootstrap_cleanup_scim_owner_and_guest_guards()
         .expect("add guest");
     assert_eq!(add_guest.status(), StatusCode::BAD_REQUEST);
 }
+
+#[path = "integration_tests/oidc_settings.rs"]
+mod oidc_settings;
