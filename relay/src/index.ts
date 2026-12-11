@@ -29,6 +29,7 @@ const K = {
 } as const;
 
 const CHUNK = 256 * 1024; // stay well under the 1 MiB Durable Object message limit
+const MAX_RESPONSE_BACKLOG_BYTES = 24 * 1024 * 1024;
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-connection", "host", "content-length"]);
 
 function frame(kind: number, id: number, payload?: Uint8Array): Uint8Array {
@@ -41,7 +42,7 @@ function frame(kind: number, id: number, payload?: Uint8Array): Uint8Array {
 function json(kind: number, id: number, obj: unknown): Uint8Array {
   return frame(kind, id, new TextEncoder().encode(JSON.stringify(obj)));
 }
-function parse(buf: ArrayBuffer): { kind: number; id: number; payload: Uint8Array } {
+function parse(buf: ArrayBuffer): { kind: number; id: number; payload: Uint8Array<ArrayBuffer> } {
   const u = new Uint8Array(buf);
   return { kind: u[0], id: new DataView(buf).getUint32(1, false), payload: u.subarray(5) };
 }
@@ -292,9 +293,8 @@ export class HostRelay implements DurableObject {
     } catch (e) {
       clearTimeout(timeout);
       const p = this.pending.get(id);
-      this.pending.delete(id);
+      if (this.pending.delete(id)) this.sendToHost(host, frame(K.ABORT, id));
       void p?.writer?.abort("host failed").catch(() => {});
-      this.sendToHost(host, frame(K.ABORT, id));
       return new Response(JSON.stringify({ error: String((e as Error).message) }), { status: 502, headers: { "content-type": "application/json" } });
     }
   }
@@ -371,16 +371,18 @@ export class HostRelay implements DurableObject {
         }
         const noBody = Boolean(p.isHead) || h.status === 204 || h.status === 304;
         const parsedLen = rawContentLength !== undefined && /^\d+$/.test(rawContentLength.trim())
-          ? Number(rawContentLength.trim())
-          : null;
-        if (p.isHead && parsedLen !== null) {
+          ? Number(rawContentLength.trim()) : NaN;
+        const validLength = Number.isSafeInteger(parsedLen);
+        const fixed = !noBody && validLength && parsedLen > 0
+          && !headers.has("content-encoding") && typeof FixedLengthStream === "function";
+        if (validLength && (p.isHead || (h.status === 206 && fixed))) {
           headers.set("content-length", String(parsedLen));
         }
         let readable: ReadableStream<Uint8Array> | null = null;
         if (!noBody) {
           // Preserve exact Content-Length on the wire (crucial for AVPlayer 206 Range streams)
           // by using FixedLengthStream whenever the Host declared a known byte length.
-          const stream = parsedLen !== null && parsedLen > 0 && !headers.has("content-encoding") && typeof FixedLengthStream === "function"
+          const stream = fixed
             ? new FixedLengthStream(parsedLen)
             : new TransformStream<Uint8Array, Uint8Array>();
           const writer = stream.writable.getWriter();
@@ -395,18 +397,19 @@ export class HostRelay implements DurableObject {
       case K.RES_BODY: {
         if (!p.writer) break;
         // Do not await: a stalled reader must not block frames for other streams.
-        // Track actual unread bytes (24 MiB cap) rather than frame count, because
-        // 64 KiB media chunks hit a 64-frame cap at only 4 MiB and killed 5G videos.
+        // Bound queued bytes even when the Host mixes small and full-size frames.
         const bytes = payload.byteLength;
         p.backlogBytes = (p.backlogBytes ?? 0) + bytes;
-        p.writer.write(payload.slice()).then(() => {
-          p.backlogBytes = Math.max(0, (p.backlogBytes ?? bytes) - bytes);
-        }, () => {});
-        if (p.backlogBytes > 24 * 1024 * 1024) {
+        if (p.backlogBytes > MAX_RESPONSE_BACKLOG_BYTES) {
           this.pending.delete(id);
           this.sendToHost(ws, frame(K.ABORT, id));
-          p.writer.abort("reader stalled").catch(() => {});
+          void p.writer.abort("reader stalled").catch(() => {});
+          break;
         }
+        // The received ArrayBuffer is owned by this message and is never mutated.
+        void p.writer.write(payload).then(() => {
+          p.backlogBytes = Math.max(0, (p.backlogBytes ?? bytes) - bytes);
+        }, () => {});
         break;
       }
       case K.RES_END: p.writer?.close().catch(() => {}); this.pending.delete(id); break;
@@ -432,7 +435,11 @@ export class HostRelay implements DurableObject {
         this.pending.delete(id);
         break;
       }
-      case K.ABORT: p.fail(new Error("aborted by host")); await p.writer?.abort("host aborted").catch(() => {}); this.pending.delete(id); break;
+      case K.ABORT:
+        this.pending.delete(id);
+        p.fail(new Error("aborted by host"));
+        void p.writer?.abort("host aborted").catch(() => {});
+        break;
     }
   }
 

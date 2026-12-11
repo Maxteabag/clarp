@@ -35,19 +35,19 @@ use crate::media_manage::{self, Denied};
 
 /// How much of a file is read and sent at a time: what a response holds in memory, however
 /// large the file is.
-const CHUNK: usize = 512 * 1024;
-/// Bounded read-ahead depth for single-fd media streaming (3 x 512 KB = 1.5 MiB max per stream).
+const CHUNK: usize = clarp_kernel::connector::CHUNK;
+/// Buffer at most three connector-sized chunks (768 KiB) per stream.
 const STREAM_CHANNEL_CAP: usize = 3;
 /// Maximum number of immutable asset metadata entries kept in RAM.
 const META_CACHE_MAX_ENTRIES: usize = 256;
 /// Maximum number of blob head/tail slab entries kept in RAM.
 const SLAB_CACHE_MAX_ENTRIES: usize = 512;
-/// Hard byte cap for the hot head/tail media slab cache (16 MiB).
-const SLAB_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
-/// Prefix bytes cached per hot blob (covers whole thumbnails/images and faststart MP4 headers).
-const HEAD_SLAB_BYTES: usize = 256 * 1024;
+/// Byte cap for the hot head/tail media slab cache.
+const SLAB_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
+/// Prefix bytes cached per hot blob, covering a video player's first 1 MiB read-ahead.
+const HEAD_SLAB_BYTES: usize = 1024 * 1024;
 /// Suffix bytes cached per hot large blob (covers trailing MP4/MOV `moov` atoms).
-const TAIL_SLAB_BYTES: usize = 128 * 1024;
+const TAIL_SLAB_BYTES: usize = 512 * 1024;
 /// Published media assets are content-addressed and immutable (a deletion returns 410).
 const IMMUTABLE_CACHE: &str = "private, max-age=31536000, immutable";
 /// Bound `ffprobe` execution so corrupt media never stalls artifact creation.
@@ -59,6 +59,7 @@ const MOOV_HEAD_READ: usize = 64 * 1024;
 
 
 mod cache;
+mod faststart;
 mod port;
 mod probe;
 mod serve;
@@ -91,12 +92,18 @@ pub(super) async fn publish_for_app(app: &App, req: PublishRequest) -> Result<Va
     let member = app
         .member(&req.session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown session"))?;
+    let reading = read_upload(&req.blob, &req.name, &req.content_type)?;
+    // A moved asset keeps its original bytes and digest for historical import retries.
+    let blob = if req.moved_id.is_empty() && reading.mime == "video/mp4" {
+        faststart::prepare(req.blob, &app.config.data_dir).await
+    } else {
+        req.blob
+    };
     let row = store_asset(
         app,
         &member,
-        req.blob,
-        &req.name,
-        &req.content_type,
+        blob,
+        reading,
         &req.caption,
         &req.created_by,
         &req.moved_id,
@@ -119,12 +126,12 @@ pub(crate) async fn store_bytes(
     caption: &str,
     created_by: &str,
 ) -> Result<Image, Denied> {
+    let reading = read_upload(&blob, name, content_type)?;
     store_asset(
         app,
         member,
         blob,
-        name,
-        content_type,
+        reading,
         caption,
         created_by,
         "",
@@ -134,21 +141,22 @@ pub(crate) async fn store_bytes(
     .await
 }
 
+fn read_upload(blob: &[u8], name: &str, content_type: &str) -> Result<media::Reading, ApiError> {
+    media::read(blob, name, content_type).map_err(|refused| bad(refused.words()))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn store_asset(
     app: &App,
     member: &Member,
     blob: Bytes,
-    name: &str,
-    content_type: &str,
+    reading: media::Reading,
     caption: &str,
     created_by: &str,
     moved_id: &str,
     moved_at: &str,
     named_only: bool,
 ) -> Result<Image, Denied> {
-    let reading = media::read(&blob, name, content_type).map_err(|refused| bad(refused.words()))?;
-
     let (sha256, blob) = tokio::task::spawn_blocking(move || {
         let digest = hex_lower(&Sha256::digest(&blob));
         (digest, blob)

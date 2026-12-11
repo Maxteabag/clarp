@@ -76,6 +76,33 @@ describe('public routing and authentication', () => {
     expect((await exports.default.fetch('https://relay.test/connect?host=host-test', { headers: { Upgrade: 'websocket', Authorization: 'Bearer wrong' } })).status).toBe(403);
     expect((await exports.default.fetch('https://relay.test/connect?host=host-test', { headers: { Upgrade: 'websocket' } })).status).toBe(403);
   });
+  it('returns the declared 206 byte count through the public Worker', async () => {
+    const hostID = 'range-headers';
+    const connection = await exports.default.fetch(`https://relay.test/connect?host=${hostID}`, {
+      headers: { Upgrade: 'websocket', Authorization: `Bearer ${await signed(hostID)}` },
+    });
+    const host = connection.webSocket!;
+    host.binaryType = 'arraybuffer';
+    host.accept();
+    sockets.push(host);
+    host.addEventListener('message', event => {
+      const request = unpack(event.data);
+      if (request.kind !== 1) return;
+      host.send(json(0x11, request.id, {
+        status: 206,
+        headers: { 'content-length': '2', 'content-range': 'bytes 0-1/1048576' },
+      }));
+      host.send(frame(0x12, request.id, new Uint8Array([4, 8])));
+      host.send(frame(0x13, request.id));
+    });
+    const response = await exports.default.fetch(`https://relay.test/h/${hostID}/media/clip.mp4`, {
+      headers: { range: 'bytes=0-1' },
+    });
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-length')).toBe('2');
+    expect(response.headers.get('content-range')).toBe('bytes 0-1/1048576');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([4, 8]));
+  });
   it('accepts the connector key in an Authorization header, out of the address', async () => {
     const hostID = 'header-test';
     const response = await exports.default.fetch(`https://relay.test/connect?host=${hostID}`, { headers: { Upgrade: 'websocket', Authorization: `Bearer ${await signed(hostID)}` } });
@@ -203,7 +230,69 @@ describe('HTTP frame lifecycle', () => {
     const rangeRes = await rangeReq;
     expect(rangeRes.status).toBe(206);
     expect(rangeRes.headers.get('content-range')).toBe('bytes 0-3/76780106');
+    expect(rangeRes.headers.get('content-length')).toBe('4');
     expect(new Uint8Array(await rangeRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+  });
+  it('releases 20 cancelled video seeks while concurrent 1.5 MiB ranges complete', async () => {
+    const { object, host, sent } = relay();
+    const chunkBytes = 256 * 1024;
+    const windowBytes = 6 * chunkBytes;
+    const total = 64 * windowBytes;
+    const open = async (id: number) => {
+      const start = (id - 1) * windowBytes;
+      const end = start + windowBytes - 1;
+      const pending = object.fetch(new Request('https://relay.test/media/clip.mp4', {
+        headers: { range: `bytes=${start}-${end}` },
+      }));
+      await object.webSocketMessage(host, json(0x11, id, {
+        status: 206,
+        headers: {
+          'content-type': 'video/mp4',
+          'content-range': `bytes ${start}-${end}/${total}`,
+          'content-length': String(windowBytes),
+        },
+      }));
+      const response = await pending;
+      expect(response.status).toBe(206);
+      expect(response.headers.get('content-range')).toBe(`bytes ${start}-${end}/${total}`);
+      return response;
+    };
+
+    const completedIds = [1, 2, 3, 4];
+    const completed = await Promise.all(completedIds.map(open));
+    const ended = [];
+    for (let seek = 0; seek < 20; seek++) {
+      const id = completedIds.length + seek + 1;
+      const cancelled = await open(id);
+      await object.webSocketMessage(host, frame(0x12, id, new Uint8Array(chunkBytes)));
+      if (seek < 6) {
+        for (const completedId of completedIds) {
+          const payload = new Uint8Array(chunkBytes).fill(completedId * 10 + seek);
+          await object.webSocketMessage(host, frame(0x12, completedId, payload));
+        }
+      }
+      ended.push(cancelled.body!.cancel());
+    }
+    await Promise.all(ended);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(object['streams']()).toBe(completedIds.length);
+    expect(sent.map(unpack).filter(f => f.kind === 0x7f).map(f => f.id).sort((a, b) => a - b))
+      .toEqual(Array.from({ length: 20 }, (_, seek) => completedIds.length + seek + 1));
+
+    const bodies = await Promise.all(completed.map(async (response, index) => {
+      const body = response.arrayBuffer();
+      await object.webSocketMessage(host, frame(0x13, completedIds[index]));
+      return new Uint8Array(await body);
+    }));
+    for (const [index, bytes] of bodies.entries()) {
+      const id = completedIds[index];
+      expect(bytes.length).toBe(windowBytes);
+      for (let chunk = 0; chunk < 6; chunk++) {
+        expect(bytes.subarray(chunk * chunkBytes, (chunk + 1) * chunkBytes)
+          .every(byte => byte === id * 10 + chunk)).toBe(true);
+      }
+    }
+    expect(object['streams']()).toBe(0);
   });
   it('does not abort a replacement connector when the old socket closes', async () => {
     const { object, host, tags } = relay();
@@ -430,30 +519,27 @@ describe('host reconnect and stream cleanup (P0-1)', () => {
     expect((await ok).status).toBe(204);
   });
 
-  it('returns 502 cleanly even if abort send throws after host error', async () => {
-    const tags = new Map<WebSocket, string[]>();
-    let calls = 0;
-    const host = {
-      send: () => {
-        calls++;
-        // Allow REQ and REQ_END, then throw when catch tries to send ABORT.
-        if (calls > 2) throw new Error('socket gone');
-      },
-      readyState: 1,
-    } as unknown as WebSocket;
-    tags.set(host, ['host']);
-    const context = {
-      setWebSocketAutoResponse() {},
-      getWebSockets: (tag?: string) => [...tags].filter(([, t]) => !tag || t.includes(tag)).map(([ws]) => ws),
-      getTags: (ws: WebSocket) => tags.get(ws) ?? [],
-      acceptWebSocket(ws: WebSocket, value: string[]) { ws.accept(); tags.set(ws, value); sockets.push(ws); },
-    } as unknown as DurableObjectState;
-    const object = new HostRelay(context, env as any);
+  it('releases Host-aborted requests before headers and during a stalled body', async () => {
+    const { object, host, sent } = relay();
 
     const pending = object.fetch(new Request('https://relay.test/status'));
-    await new Promise(resolve => setTimeout(resolve, 0));
     await object.webSocketMessage(host, frame(0x7f, 1));
     const res = await pending;
     expect(res.status).toBe(502);
+    expect(object['streams']()).toBe(0);
+
+    const range = object.fetch(new Request('https://relay.test/media/clip.mp4', {
+      headers: { range: 'bytes=0-1048575' },
+    }));
+    await object.webSocketMessage(host, json(0x11, 2, {
+      status: 206, headers: { 'content-length': '1048576' },
+    }));
+    const response = await range;
+    await object.webSocketMessage(host, frame(0x12, 2, new Uint8Array(256 * 1024)));
+    const aborted = object.webSocketMessage(host, frame(0x7f, 2));
+    expect(object['streams']()).toBe(0);
+    await aborted;
+    await expect(response.arrayBuffer()).rejects.toBeDefined();
+    expect(sent.map(unpack).filter(f => f.kind === 0x7f)).toEqual([]);
   });
 });
