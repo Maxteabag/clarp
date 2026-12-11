@@ -127,49 +127,13 @@ async fn background_jobs(
         .collect();
     let after_revision = app.revisions.latest();
     let delta_key = format!("jobs:{limited}");
-    let digests: Vec<(String, [u8; 32])> = listed
-        .iter()
-        .map(|row| {
-            let id = row["id"].as_str().unwrap_or_default().to_owned();
-            (id, crate::delta::digest_job_value(row))
-        })
-        .collect();
-    let digest_refs: Vec<(&str, [u8; 32])> =
-        digests.iter().map(|(id, d)| (id.as_str(), *d)).collect();
+    let digest_refs = job_digests(&listed);
     if let Some(after_rev) = query.after_revision {
         let outcome = app
             .snapshot_cache
             .jobs_delta
             .diff(&delta_key, &digest_refs, after_rev);
-        let body = match outcome {
-            crate::delta::DeltaOutcome::Delta {
-                revision: delta_rev,
-                changed,
-                removed,
-            } => {
-                let changed_jobs: Vec<&Value> = changed.into_iter().map(|i| &listed[i]).collect();
-                json!({
-                    "jobs": changed_jobs,
-                    "removed": removed,
-                    "revision": delta_rev,
-                    "delta": true,
-                    "full": false,
-                    "snapshot_revision": after_revision,
-                    "observed_at": now,
-                })
-            }
-            crate::delta::DeltaOutcome::Full {
-                revision: delta_rev,
-            } => json!({
-                "jobs": listed,
-                "removed": [],
-                "revision": delta_rev,
-                "delta": false,
-                "full": true,
-                "snapshot_revision": after_revision,
-                "observed_at": now,
-            }),
-        };
+        let body = job_delta_body(outcome, &listed, after_revision, now);
         return Ok(Json(body).into_response());
     }
     let delta_rev = app
@@ -225,6 +189,53 @@ async fn background_jobs(
         return Ok(cached_snapshot_response(&etag, exact_digest, bytes));
     }
     Ok(Json(body).into_response())
+}
+
+fn job_delta_body(
+    outcome: crate::delta::DeltaOutcome,
+    listed: &[Value],
+    after_revision: u64,
+    now: i64,
+) -> Value {
+    match outcome {
+        crate::delta::DeltaOutcome::Delta {
+            revision: delta_rev,
+            changed,
+            removed,
+        } => {
+            let changed_jobs: Vec<&Value> = changed.into_iter().map(|i| &listed[i]).collect();
+            json!({
+                "jobs": changed_jobs,
+                "removed": removed,
+                "revision": delta_rev,
+                "delta": true,
+                "full": false,
+                "snapshot_revision": after_revision,
+                "observed_at": now,
+            })
+        }
+        crate::delta::DeltaOutcome::Full {
+            revision: delta_rev,
+        } => json!({
+            "jobs": listed,
+            "removed": [],
+            "revision": delta_rev,
+            "delta": false,
+            "full": true,
+            "snapshot_revision": after_revision,
+            "observed_at": now,
+        }),
+    }
+}
+
+fn job_digests(listed: &[Value]) -> Vec<(&str, [u8; 32])> {
+    listed
+        .iter()
+        .map(|row| {
+            let id = row["job_id"].as_str().unwrap_or_default();
+            (id, crate::delta::digest_job_value(row))
+        })
+        .collect()
 }
 
 fn project_job(member: Option<&Member>, computer_id: &str, job: &Job, now: i64) -> Value {
@@ -475,4 +486,73 @@ async fn cancel_background_job(
     }
     receipt["ok"] = json!(true);
     Ok(Json(receipt).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delta::{DeltaOutcome, KeyedDeltaLog};
+
+    fn row(id: &str, title: &str, now: i64) -> Value {
+        let job: Job = serde_json::from_value(json!({
+            "id": id, "kind": "worker", "title": title, "status": "running",
+            "generation": 1, "revision": 2, "started_at_ms": 1, "updated_at_ms": 2,
+            "heartbeat_at_ms": 2, "heartbeat_timeout_ms": 60_000,
+        }))
+        .unwrap();
+        project_job(None, "machine", &job, now)
+    }
+
+    #[test]
+    fn background_job_response_bytes() {
+        for count in [1, 2, 10, 100] {
+            for update in [false, true] {
+                let log = KeyedDeltaLog::default();
+                let mut jobs = (0..count)
+                    .map(|i| row(&format!("job-{i}"), "Work", 20))
+                    .collect::<Vec<_>>();
+                let original = job_digests(&jobs);
+                let revision = log.observe("test", &original);
+                if update {
+                    jobs[0]["title"] = json!("Done");
+                }
+                let current = job_digests(&jobs);
+                let diff = log.diff("test", &current, revision);
+                let body = job_delta_body(diff, &jobs, 99, 21);
+                let bytes = serde_json::to_vec(&body).unwrap();
+                let rows = body["jobs"].as_array().unwrap().len();
+                assert_eq!(rows, usize::from(update));
+                assert_eq!(body["removed"], json!([]));
+                assert_eq!(body["full"], false);
+                assert_eq!(body["snapshot_revision"], 99);
+                println!("JOB_BYTES {count} {update} {rows} {}", bytes.len());
+            }
+        }
+    }
+
+    #[test]
+    fn background_job_deltas_follow_the_wire_ids() {
+        let log = KeyedDeltaLog::default();
+        let diff = |rows: &[Value], revision| {
+            let digests = job_digests(rows);
+            log.diff("jobs:false", &digests, revision)
+        };
+        let initial = [row("alpha", "First", 10), row("beta", "Second", 10)];
+        assert_eq!(initial[0]["job_id"], "alpha");
+        assert_eq!(diff(&initial, 0), DeltaOutcome::Full { revision: 1 });
+        let tick = [row("alpha", "First", 11), row("beta", "Second", 11)];
+        assert_eq!(
+            diff(&tick, 1),
+            DeltaOutcome::Delta { revision: 1, changed: vec![], removed: vec![] }
+        );
+        let changed = [row("alpha", "Renamed", 12), row("beta", "Second", 12)];
+        assert_eq!(
+            diff(&changed, 1),
+            DeltaOutcome::Delta { revision: 2, changed: vec![0], removed: vec![] }
+        );
+        assert_eq!(
+            diff(&changed[1..], 2),
+            DeltaOutcome::Delta { revision: 3, changed: vec![], removed: vec!["alpha".into()] }
+        );
+    }
 }
