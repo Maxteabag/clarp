@@ -135,10 +135,25 @@ async fn fetch_and_cache_slab(
     length: u64,
 ) -> Option<Bytes> {
     let total = meta.total;
-    let want_head = is_head_cacheable(first, length, total);
-    let want_tail = is_tail_cacheable(first, length, total)
-        || (want_head && total > HEAD_SLAB_BYTES as u64 && is_streamed_av(&meta.mime_type));
-    if !want_head && !want_tail {
+    // Published blobs have full slabs. After eviction or restart, grow the cached
+    // windows on demand so a two-byte probe need not read 1.5 MiB before responding.
+    let head_bytes = if is_head_cacheable(first, length, total) {
+        (first + length).max(CHUNK as u64).min(total) as usize
+    } else {
+        0
+    };
+    let tail_probe_bytes = CHUNK / 2;
+    let tail_bytes = if is_tail_cacheable(first, length, total) {
+        (total - first).max(tail_probe_bytes as u64) as usize
+    } else if head_bytes == CHUNK
+        && total > HEAD_SLAB_BYTES as u64
+        && is_streamed_av(&meta.mime_type)
+    {
+        tail_probe_bytes
+    } else {
+        0
+    };
+    if head_bytes == 0 && tail_bytes == 0 {
         return None;
     }
     let blobs = meta.blobs.clone();
@@ -158,21 +173,11 @@ async fn fetch_and_cache_slab(
             };
             (bytes.len() == want).then(|| Bytes::from(bytes))
         };
-        let head = if want_head {
-            usize::try_from(total.min(HEAD_SLAB_BYTES as u64))
-                .ok()
-                .and_then(|want| read_exact(0, want))
-        } else {
-            None
-        };
-        let tail = if want_tail {
-            let tail_offset = total.saturating_sub(TAIL_SLAB_BYTES as u64);
-            usize::try_from(total.saturating_sub(tail_offset))
-                .ok()
-                .and_then(|want| read_exact(tail_offset, want).map(|bytes| (tail_offset, bytes)))
-        } else {
-            None
-        };
+        let head = (head_bytes > 0).then(|| read_exact(0, head_bytes)).flatten();
+        let tail_offset = total - tail_bytes as u64;
+        let tail = (tail_bytes > 0)
+            .then(|| read_exact(tail_offset, tail_bytes).map(|bytes| (tail_offset, bytes)))
+            .flatten();
         (head, tail)
     })
     .await
@@ -421,7 +426,7 @@ pub(super) fn stream_blob(req: StreamRequest) -> Body {
     Body::from_stream(parts)
 }
 
-/// Stream media bytes directly from disk (one open fd, sequential 512 KB chunks) or `blobs`
+/// Stream media bytes directly from disk (one open fd, sequential chunks) or `blobs`
 /// without contending on the single gallery writer thread.
 fn stream_parts(meta: CachedAssetMeta, id: String, first: u64, length: u64) -> Body {
     stream_blob(StreamRequest {

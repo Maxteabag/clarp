@@ -131,7 +131,7 @@ fn wav_duration_fallback_computes_milliseconds_from_pcm_header() {
 fn media_read_cache_serves_head_and_tail_slabs_and_enforces_lru_cap() {
     let hub = Arc::new(Hub::new(0));
     let mut cache = MediaReadCache::default();
-    let total = 1024 * 1024u64;
+    let total = (HEAD_SLAB_BYTES + TAIL_SLAB_BYTES + 64 * 1024) as u64;
     let head: Vec<u8> = (0..HEAD_SLAB_BYTES).map(|i| (i % 251) as u8).collect();
     let tail: Vec<u8> = (0..TAIL_SLAB_BYTES)
         .map(|i| ((i + 17) % 251) as u8)
@@ -143,6 +143,17 @@ fn media_read_cache_serves_head_and_tail_slabs_and_enforces_lru_cap() {
         total,
         Some(Bytes::from(head.clone())),
         Some((tail_offset, Bytes::from(tail.clone()))),
+    );
+    // A late, smaller fill must keep both already cached full slabs.
+    cache.put_slabs(
+        &hub,
+        "video.mp4".to_owned(),
+        total,
+        Some(Bytes::copy_from_slice(&head[..16])),
+        Some((
+            total - 16,
+            Bytes::copy_from_slice(&tail[tail.len() - 16..]),
+        )),
     );
 
     // Head probe `bytes=0-1` and sub-range hit RAM with exact bytes.
@@ -166,9 +177,9 @@ fn media_read_cache_serves_head_and_tail_slabs_and_enforces_lru_cap() {
         &tail[TAIL_SLAB_BYTES - 65_536..]
     );
     // Middle bytes outside head & tail miss cleanly.
-    assert!(cache.get_slice(&hub, "video.mp4", 300_000, 1024).is_none());
+    assert!(cache.get_slice(&hub, "video.mp4", HEAD_SLAB_BYTES as u64, 1024).is_none());
 
-    // Fill beyond 16 MiB cap: oldest slabs are evicted while keeping total <= 16 MiB.
+    // Fill beyond the byte cap: the oldest slabs are evicted.
     for idx in 0..55usize {
         cache.put_slabs(
             &hub,
@@ -282,7 +293,7 @@ async fn head_and_304_do_zero_reads_and_cached_ranges_hit_ram() {
         inner: raw_blobs,
         reads: reads.clone(),
     });
-    let total = 512 * 1024usize;
+    let total = 2 * HEAD_SLAB_BYTES;
     let payload: Vec<u8> = (0..total).map(|i| ((i * 31) % 251) as u8).collect();
     let sha256 = hex_lower(&Sha256::digest(&payload));
     let blob_name = format!("{sha256}.mp4");
@@ -354,7 +365,7 @@ async fn head_and_304_do_zero_reads_and_cached_ranges_hit_ram() {
     assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
     assert_eq!(reads.load(Ordering::SeqCst), 0);
 
-    // 3. First `Range: bytes=0-1` probe populates BOTH head 256 KB & tail 128 KB slabs.
+    // 3. First `Range: bytes=0-1` probe populates both head and tail slabs.
     let mut probe_headers = HeaderMap::new();
     probe_headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-1"));
     let probe = serve_media_meta(
@@ -378,44 +389,39 @@ async fn head_and_304_do_zero_reads_and_cached_ranges_hit_ram() {
     let probe_bytes = axum::body::to_bytes(probe.into_body(), 1024).await.unwrap();
     assert_eq!(probe_bytes.as_ref(), &payload[0..2]);
     let reads_after_warm = reads.load(Ordering::SeqCst);
-    assert!(reads_after_warm > 0);
+    assert_eq!(reads_after_warm, 2);
 
-    // 4. Subsequent head range AND tail `moov` range hit RAM with ZERO additional reads!
-    let mut head_range = HeaderMap::new();
-    head_range.insert(header::RANGE, HeaderValue::from_static("bytes=0-65535"));
-    let r1 = serve_media_meta(
-        &hub,
-        Method::GET,
-        "asset_vid".to_owned(),
-        meta.clone(),
-        &head_range,
-    )
-    .await;
-    assert_eq!(r1.status(), StatusCode::PARTIAL_CONTENT);
-    let r1_bytes = axum::body::to_bytes(r1.into_body(), 128 * 1024)
-        .await
-        .unwrap();
-    assert_eq!(r1_bytes.as_ref(), &payload[0..65_536]);
-
-    let tail_start = total - 65_536;
-    let tail_end = total - 1;
-    let mut tail_range = HeaderMap::new();
-    tail_range.insert(
-        header::RANGE,
-        HeaderValue::from_str(&format!("bytes={tail_start}-{tail_end}")).unwrap(),
-    );
-    let r2 =
-        serve_media_meta(&hub, Method::GET, "asset_vid".to_owned(), meta, &tail_range).await;
-    assert_eq!(r2.status(), StatusCode::PARTIAL_CONTENT);
-    let r2_bytes = axum::body::to_bytes(r2.into_body(), 128 * 1024)
-        .await
-        .unwrap();
-    assert_eq!(r2_bytes.as_ref(), &payload[tail_start..=tail_end]);
-    assert_eq!(
-        reads.load(Ordering::SeqCst),
-        reads_after_warm,
-        "head and tail range requests must be served from RAM with zero disk reads"
-    );
+    // Small windows hit the initial slabs. Larger requests grow each slab once.
+    for (first, length, expected_new_reads) in [
+        (0, 65_536, 0),
+        (total - 65_536, 65_536, 0),
+        (0, HEAD_SLAB_BYTES, 1),
+        (total - TAIL_SLAB_BYTES, TAIL_SLAB_BYTES, 1),
+        (0, HEAD_SLAB_BYTES, 0),
+        (total - TAIL_SLAB_BYTES, TAIL_SLAB_BYTES, 0),
+    ] {
+        let mut headers = HeaderMap::new();
+        let last = first + length - 1;
+        headers.insert(
+            header::RANGE,
+            HeaderValue::from_str(&format!("bytes={first}-{last}")).unwrap(),
+        );
+        let before = reads.load(Ordering::SeqCst);
+        let response = serve_media_meta(
+            &hub,
+            Method::GET,
+            "asset_vid".to_owned(),
+            meta.clone(),
+            &headers,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        let body = axum::body::to_bytes(response.into_body(), length)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), &payload[first..=last]);
+        assert_eq!(reads.load(Ordering::SeqCst) - before, expected_new_reads);
+    }
 }
 
 #[tokio::test]
@@ -545,4 +551,97 @@ fn mp4_duration_parser_handles_v0_v1_faststart_non_faststart_and_invalid() {
         mp4_duration_from_reader(16, |_, _| Some(b"\x00\x00\x00\x03ftyp12345678".to_vec())),
         None
     );
+}
+
+/// Run explicitly with `cargo test -p clarp-host --lib media_lab_benchmark -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "manual media I/O benchmark"]
+async fn media_lab_benchmark() {
+    use std::time::Instant;
+
+    use futures_util::StreamExt;
+
+    let payload = Bytes::from(vec![0x5a; 16 * 1024 * 1024]);
+    let total = payload.len() as u64;
+    let path = std::env::temp_dir().join(format!("pod-media-lab-{}", crate::ids::secret(12)));
+    std::fs::write(&path, &payload).unwrap();
+    let _cleanup = scopeguard_for_benchmark(path.clone());
+    let blobs = MemBlobs::new()
+        .open(std::path::Path::new("media-lab-benchmark"))
+        .unwrap();
+    let hub = Arc::new(Hub::new(0));
+    warm_published_slabs(&hub, "lab.mp4".to_owned(), &payload);
+
+    println!("chunk={CHUNK} head={HEAD_SLAB_BYTES} tail={TAIL_SLAB_BYTES} cap={SLAB_CACHE_MAX_BYTES}");
+    for (case, first, length, iterations) in [
+        ("warm_probe", 0, 2, 101),
+        ("warm_head", 0, 1024 * 1024, 101),
+        ("warm_tail", total - 512 * 1024, 512 * 1024, 101),
+        ("cold_probe", 0, 2, 101),
+        ("disk_stream", 0, total, 21),
+    ] {
+        let mut times = Vec::new();
+        let mut chunks = 0;
+        let mut frames = 0;
+        let mut range = HeaderMap::new();
+        range.insert(
+            header::RANGE,
+            HeaderValue::from_str(&format!("bytes={first}-{}", first + length - 1)).unwrap(),
+        );
+        for _ in 0..iterations {
+            let cold_hub;
+            let hub = if case == "cold_probe" {
+                cold_hub = Arc::new(Hub::new(0));
+                &cold_hub
+            } else {
+                &hub
+            };
+            let tombstones = crate::gallery::Tombstones::default();
+            let meta = CachedAssetMeta {
+                hub: Arc::downgrade(hub),
+                blob: "lab.mp4".to_owned(),
+                mime_type: "video/mp4".to_owned(),
+                sha256: "aa".repeat(32),
+                total,
+                blobs: blobs.clone(),
+                generation: tombstones.generation(),
+                tombstones,
+                delete_epoch: MEDIA_DELETE_EPOCH.load(Ordering::Acquire),
+                disk_path: Some(path.clone()),
+                last_used: 0,
+            };
+            let start = Instant::now();
+            let response = serve_media_meta(hub, Method::GET, "lab".to_owned(), meta, &range).await;
+            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+            let mut body = response.into_body().into_data_stream();
+            let mut received = 0;
+            chunks = 0;
+            frames = 0;
+            while let Some(piece) = body.next().await {
+                let piece = piece.unwrap();
+                received += piece.len();
+                chunks += 1;
+                frames += piece.len().div_ceil(clarp_kernel::connector::CHUNK);
+                assert_eq!((piece.first(), piece.last()), (Some(&0x5a), Some(&0x5a)));
+            }
+            times.push(start.elapsed().as_secs_f64() * 1_000_000.0);
+            assert_eq!(received as u64, length);
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "{case} n={iterations} median_us={:.3} p95_us={:.3} host_chunks={chunks} relay_frames={frames}",
+            times[times.len() / 2],
+            times[(times.len() * 95).div_ceil(100) - 1]
+        );
+    }
+}
+
+fn scopeguard_for_benchmark(path: std::path::PathBuf) -> impl Drop {
+    struct RemoveFile(std::path::PathBuf);
+    impl Drop for RemoveFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    RemoveFile(path)
 }

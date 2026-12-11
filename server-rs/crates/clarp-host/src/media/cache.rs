@@ -238,11 +238,19 @@ impl MediaReadCache {
         };
         if let Some(head_bytes) = head
             && head_bytes.len() <= HEAD_SLAB_BYTES
+            && entry
+                .head
+                .as_ref()
+                .is_none_or(|old| old.len() < head_bytes.len())
         {
             entry.head = Some(head_bytes);
         }
         if let Some((tail_offset, tail_bytes)) = tail
             && tail_bytes.len() <= TAIL_SLAB_BYTES
+            && entry
+                .tail
+                .as_ref()
+                .is_none_or(|old| old.len() < tail_bytes.len())
         {
             entry.tail_offset = tail_offset;
             entry.tail = Some(tail_bytes);
