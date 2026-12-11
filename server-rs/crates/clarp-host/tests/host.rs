@@ -16051,9 +16051,8 @@ fn an_apps_picker_is_told_the_tools_and_the_models_each_can_run() {
         ),
         "{of_codex}"
     );
-    // As many as the Python Host's table has of Codex (`backend_catalogue.py`), from which
-    // this Host's own is written.
-    assert_eq!(ids(of_codex).len(), 11);
+    // As many as the bundled Codex catalogue declares (`catalogue.json`).
+    assert_eq!(ids(of_codex).len(), 12);
     assert_eq!(told["providers"]["claude"]["installed"], true);
 }
 

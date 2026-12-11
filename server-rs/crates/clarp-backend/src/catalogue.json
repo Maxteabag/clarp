@@ -236,10 +236,25 @@
    "high",
    "xhigh",
    "max",
-   "ultra"
+   "ultra",
+   "persistent"
   ],
   "effort_scope": "model",
   "models": [
+   {
+    "id": "gpt-6.3-astra",
+    "label": "GPT-6.3-Astra",
+    "default_effort": "medium",
+    "supported_efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max",
+     "ultra",
+     "persistent"
+    ]
+   },
    {
     "id": "gpt-6.2-sol",
     "label": "GPT-6.2-Sol",

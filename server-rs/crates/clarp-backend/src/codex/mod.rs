@@ -184,7 +184,7 @@ impl Backend for Codex {
     }
 
     fn efforts(&self) -> &'static [&'static str] {
-        &["low", "medium", "high", "xhigh", "max", "ultra"]
+        &["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     }
 
     fn launch(&self, spec: &TurnSpec) -> Launch {
