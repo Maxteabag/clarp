@@ -1,11 +1,12 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use org_core::{
-    bump_policy_revision_conn, canonical_json_bytes, now_ms, record_audit,
-    resolve_and_pin_outbound_url, sha256_hex, validate_outbound_url, validate_upstream_headers,
-    ApiError, AppState, McpServerPublic, Principal,
+    bump_policy_revision_conn, canonical_json_bytes, is_policy_locked, is_valid_governance_policy,
+    is_valid_mcp_auth_mode, now_ms, record_audit, resolve_and_pin_outbound_url, sha256_hex,
+    validate_outbound_url, validate_upstream_headers, ApiError, AppState, McpServerPublic,
+    Principal,
 };
 
 pub const APPROVAL_TTL_MS: i64 = 15 * 60 * 1000; // 15 minutes
@@ -18,6 +19,10 @@ use std::time::Instant;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/mcp/servers", post(register_server).get(list_servers))
+        .route(
+            "/v1/mcp/servers/{id}",
+            put(update_server).delete(delete_server),
+        )
         .route("/v1/mcp/gateway/{server_id}", post(gateway_proxy))
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}/resolve", post(resolve_approval))
@@ -27,6 +32,9 @@ pub fn router() -> Router<AppState> {
 pub struct RegisterServerRequest {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_transport")]
     pub transport: String,
     #[serde(default)]
     pub url: Option<String>,
@@ -37,14 +45,67 @@ pub struct RegisterServerRequest {
     pub scope: String,
     #[serde(default = "default_policy")]
     pub policy: String,
+    #[serde(default = "default_auth_mode")]
+    pub auth_mode: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub allowed_tools: Vec<String>,
     #[serde(default)]
     pub requires_approval_tools: Vec<String>,
     #[serde(default)]
     pub upstream_headers: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct UpdateServerRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub transport: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub args: Option<Vec<String>>,
+    #[serde(default)]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub policy: Option<String>,
+    #[serde(default)]
+    pub auth_mode: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub allowed_tools: Option<Vec<String>>,
+    #[serde(default)]
+    pub requires_approval_tools: Option<Vec<String>>,
+    #[serde(default)]
+    pub upstream_headers: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListServersQuery {
+    scope: Option<String>,
+}
+
 fn default_policy() -> String {
     "approved".to_string()
+}
+
+fn default_transport() -> String {
+    "streamable_http".to_string()
+}
+
+fn default_auth_mode() -> String {
+    "none".to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone)]
@@ -111,7 +172,41 @@ fn valid_transport(transport: &str) -> bool {
 }
 
 fn valid_policy(policy: &str) -> bool {
-    matches!(policy, "required" | "approved" | "denied")
+    is_valid_governance_policy(policy)
+}
+
+fn check_org_mcp_lock(
+    conn: &rusqlite::Connection,
+    principal: &Principal,
+    scope: &str,
+    name: &str,
+    ignore_id: Option<&str>,
+) -> Result<(), ApiError> {
+    if principal.is_org_admin() || !scope.starts_with("group:") {
+        return Ok(());
+    }
+    let locked_org_policy: Option<String> = conn
+        .query_row(
+            "SELECT policy FROM mcp_servers
+             WHERE scope = 'org'
+               AND enabled != 0
+               AND LOWER(name) = LOWER(?1)
+               AND policy IN ('required', 'denied')
+               AND (?2 IS NULL OR id != ?2)
+             LIMIT 1",
+            params![name.trim(), ignore_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(org_policy) = locked_org_policy {
+        return Err(ApiError::forbidden(
+            "org_mcp_locked",
+            format!(
+                "group admin cannot override an org-level '{org_policy}' MCP server with the same name"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn normalized_approval_arguments(params: &Value) -> Value {
@@ -136,24 +231,45 @@ fn load_server_by_id(
     conn: &rusqlite::Connection,
     server_id: &str,
 ) -> Result<Option<McpServerRecord>, ApiError> {
-    let row = conn
+    type ServerRow = (
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+    );
+    let row: Option<ServerRow> = conn
         .query_row(
-            "SELECT id, name, transport, url, command, args_json, scope, policy,
-                    requires_approval_tools_json, upstream_headers_json
+            "SELECT id, name, description, transport, url, command, args_json, scope, policy,
+                    auth_mode, enabled, allowed_tools_json, requires_approval_tools_json,
+                    upstream_headers_json
              FROM mcp_servers WHERE id = ?1",
             params![server_id],
             |r| {
                 Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, Option<String>>(3)?,
-                    r.get::<_, Option<String>>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, String>(7)?,
-                    r.get::<_, String>(8)?,
-                    r.get::<_, String>(9)?,
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                    r.get(11)?,
+                    r.get(12)?,
+                    r.get(13)?,
                 ))
             },
         )
@@ -162,12 +278,16 @@ fn load_server_by_id(
     let Some((
         id,
         name,
+        description,
         transport,
         url,
         command,
         args_json,
         scope,
         policy,
+        auth_mode,
+        enabled,
+        allowed_tools_json,
         requires_approval_json,
         upstream_headers_json,
     )) = row
@@ -176,21 +296,28 @@ fn load_server_by_id(
     };
 
     let args: Vec<String> = serde_json::from_str(&args_json).unwrap_or_default();
+    let allowed_tools: Vec<String> = serde_json::from_str(&allowed_tools_json).unwrap_or_default();
     let requires_approval_tools: Vec<String> =
         serde_json::from_str(&requires_approval_json).unwrap_or_default();
     let upstream_headers: BTreeMap<String, String> =
         serde_json::from_str(&upstream_headers_json).unwrap_or_default();
+    let locked = is_policy_locked(&policy);
 
     Ok(Some(McpServerRecord {
         public: McpServerPublic {
             id,
             name,
+            description,
             transport,
             url,
             command,
             args,
             scope,
             policy,
+            locked,
+            auth_mode,
+            enabled: enabled != 0,
+            allowed_tools,
             requires_approval_tools,
         },
         upstream_headers,
@@ -232,6 +359,12 @@ async fn register_server(
             "policy must be required, approved, or denied",
         ));
     }
+    if !is_valid_mcp_auth_mode(&req.auth_mode) {
+        return Err(ApiError::bad_request(
+            "invalid_auth_mode",
+            "auth_mode must be obo_entra, bearer, or none",
+        ));
+    }
     if !principal.can_manage_scope(&req.scope) {
         return Err(ApiError::forbidden(
             "forbidden",
@@ -265,6 +398,7 @@ async fn register_server(
 
     let now = now_ms();
     let args_json = serde_json::to_string(&req.args)?;
+    let allowed_tools_json = serde_json::to_string(&req.allowed_tools)?;
     let requires_approval_json = serde_json::to_string(&req.requires_approval_tools)?;
     let upstream_headers_json = serde_json::to_string(&req.upstream_headers)?;
 
@@ -291,33 +425,46 @@ async fn register_server(
             }
         }
 
+        check_org_mcp_lock(conn, &principal, &req.scope, &req.name, Some(&req.id))?;
+
         conn.execute(
             "INSERT INTO mcp_servers (
-                id, name, transport, url, command, args_json, scope, policy,
-                requires_approval_tools_json, upstream_headers_json, created_by, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                id, name, description, transport, url, command, args_json, scope, policy,
+                auth_mode, enabled, allowed_tools_json, requires_approval_tools_json,
+                upstream_headers_json, created_by, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
+                description = excluded.description,
                 transport = excluded.transport,
                 url = excluded.url,
                 command = excluded.command,
                 args_json = excluded.args_json,
                 scope = excluded.scope,
                 policy = excluded.policy,
+                auth_mode = excluded.auth_mode,
+                enabled = excluded.enabled,
+                allowed_tools_json = excluded.allowed_tools_json,
                 requires_approval_tools_json = excluded.requires_approval_tools_json,
-                upstream_headers_json = excluded.upstream_headers_json",
+                upstream_headers_json = excluded.upstream_headers_json,
+                updated_at = excluded.updated_at",
             params![
                 req.id,
                 req.name,
+                req.description,
                 req.transport,
                 req.url,
                 req.command,
                 args_json,
                 req.scope,
                 req.policy,
+                req.auth_mode,
+                i64::from(req.enabled),
+                allowed_tools_json,
                 requires_approval_json,
                 upstream_headers_json,
                 principal.user_id,
+                now,
                 now
             ],
         )?;
@@ -333,30 +480,264 @@ async fn register_server(
                 "scope": req.scope,
                 "policy": req.policy,
                 "transport": req.transport,
+                "auth_mode": req.auth_mode,
+                "enabled": req.enabled,
                 "has_upstream_headers": !req.upstream_headers.is_empty(),
             }),
         )?;
         Ok(())
     })?;
 
+    let locked = is_policy_locked(&req.policy);
     let public = McpServerPublic {
         id: req.id,
         name: req.name,
+        description: req.description,
         transport: req.transport,
         url: req.url,
         command: req.command,
         args: req.args,
         scope: req.scope,
         policy: req.policy,
+        locked,
+        auth_mode: req.auth_mode,
+        enabled: req.enabled,
+        allowed_tools: req.allowed_tools,
         requires_approval_tools: req.requires_approval_tools,
     };
 
     Ok((StatusCode::CREATED, Json(public)))
 }
 
+async fn update_server(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(server_id): Path<String>,
+    Json(req): Json<UpdateServerRequest>,
+) -> Result<Json<McpServerPublic>, ApiError> {
+    let existing = state
+        .db
+        .with_conn(|conn| load_server_by_id(conn, &server_id))?
+        .ok_or_else(|| ApiError::not_found("server_not_found", "MCP server not found"))?;
+
+    if !principal.can_manage_scope(&existing.public.scope) {
+        return Err(ApiError::forbidden(
+            "forbidden_scope",
+            "insufficient privileges to update an MCP server in this scope",
+        ));
+    }
+
+    let name = req.name.unwrap_or(existing.public.name);
+    if name.trim().is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_server",
+            "name must be non-empty",
+        ));
+    }
+    let description = req.description.unwrap_or(existing.public.description);
+    let transport = req.transport.unwrap_or(existing.public.transport);
+    if !valid_transport(&transport) {
+        return Err(ApiError::bad_request(
+            "invalid_transport",
+            "transport must be streamable_http or stdio",
+        ));
+    }
+    let scope = req.scope.unwrap_or_else(|| existing.public.scope.clone());
+    if !valid_scope(&scope) {
+        return Err(ApiError::bad_request(
+            "invalid_scope",
+            "scope must be 'org' or 'group:<slug>'",
+        ));
+    }
+    if scope != existing.public.scope && !principal.is_org_admin() {
+        return Err(ApiError::forbidden(
+            "forbidden_scope_change",
+            "only org_owner or org_admin can change an MCP server's scope",
+        ));
+    }
+    if !principal.can_manage_scope(&scope) {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "insufficient privileges to manage MCP servers for this scope",
+        ));
+    }
+    if transport == "stdio" && !principal.is_org_owner() {
+        return Err(ApiError::forbidden(
+            "stdio_forbidden",
+            "only org_owner can configure stdio MCP servers",
+        ));
+    }
+
+    let policy = req.policy.unwrap_or(existing.public.policy);
+    if !valid_policy(&policy) {
+        return Err(ApiError::bad_request(
+            "invalid_policy",
+            "policy must be required, approved, or denied",
+        ));
+    }
+    let auth_mode = req.auth_mode.unwrap_or(existing.public.auth_mode);
+    if !is_valid_mcp_auth_mode(&auth_mode) {
+        return Err(ApiError::bad_request(
+            "invalid_auth_mode",
+            "auth_mode must be obo_entra, bearer, or none",
+        ));
+    }
+
+    let url = req.url.or(existing.public.url);
+    let command = req.command.or(existing.public.command);
+    let args = req.args.unwrap_or(existing.public.args);
+    let enabled = req.enabled.unwrap_or(existing.public.enabled);
+    let allowed_tools = req.allowed_tools.unwrap_or(existing.public.allowed_tools);
+    let requires_approval_tools = req
+        .requires_approval_tools
+        .unwrap_or(existing.public.requires_approval_tools);
+    let upstream_headers = req.upstream_headers.unwrap_or(existing.upstream_headers);
+
+    validate_upstream_headers(&upstream_headers)?;
+    if transport == "streamable_http" {
+        let raw_url = url
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+            .ok_or_else(|| {
+                ApiError::bad_request(
+                    "missing_upstream_url",
+                    "streamable_http MCP servers require a valid url",
+                )
+            })?;
+        validate_outbound_url(raw_url, state.allow_loopback_outbound)?;
+    } else if let Some(raw_url) = url.as_deref().filter(|u| !u.trim().is_empty()) {
+        validate_outbound_url(raw_url, state.allow_loopback_outbound)?;
+    }
+
+    let now = now_ms();
+    let args_json = serde_json::to_string(&args)?;
+    let allowed_tools_json = serde_json::to_string(&allowed_tools)?;
+    let requires_approval_json = serde_json::to_string(&requires_approval_tools)?;
+    let upstream_headers_json = serde_json::to_string(&upstream_headers)?;
+
+    state.db.with_conn(|conn| {
+        check_org_mcp_lock(conn, &principal, &scope, &name, Some(&server_id))?;
+        conn.execute(
+            "UPDATE mcp_servers SET
+                name = ?1,
+                description = ?2,
+                transport = ?3,
+                url = ?4,
+                command = ?5,
+                args_json = ?6,
+                scope = ?7,
+                policy = ?8,
+                auth_mode = ?9,
+                enabled = ?10,
+                allowed_tools_json = ?11,
+                requires_approval_tools_json = ?12,
+                upstream_headers_json = ?13,
+                updated_at = ?14
+             WHERE id = ?15",
+            params![
+                name,
+                description,
+                transport,
+                url,
+                command,
+                args_json,
+                scope,
+                policy,
+                auth_mode,
+                i64::from(enabled),
+                allowed_tools_json,
+                requires_approval_json,
+                upstream_headers_json,
+                now,
+                server_id
+            ],
+        )?;
+        bump_policy_revision_conn(conn)?;
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "mcp.server.update",
+            &format!("mcp:{server_id}"),
+            "allowed",
+            &json!({
+                "server_id": server_id,
+                "scope": scope,
+                "policy": policy,
+                "auth_mode": auth_mode,
+                "enabled": enabled,
+            }),
+        )?;
+        Ok(())
+    })?;
+
+    let locked = is_policy_locked(&policy);
+    Ok(Json(McpServerPublic {
+        id: server_id,
+        name,
+        description,
+        transport,
+        url,
+        command,
+        args,
+        scope,
+        policy,
+        locked,
+        auth_mode,
+        enabled,
+        allowed_tools,
+        requires_approval_tools,
+    }))
+}
+
+async fn delete_server(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(server_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let rev = state.db.with_conn(|conn| {
+        let existing_scope: Option<String> = conn
+            .query_row(
+                "SELECT scope FROM mcp_servers WHERE id = ?1",
+                params![server_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(existing_scope) = existing_scope else {
+            return Err(ApiError::not_found(
+                "server_not_found",
+                "MCP server not found",
+            ));
+        };
+        if !principal.can_manage_scope(&existing_scope) {
+            return Err(ApiError::forbidden(
+                "forbidden_scope",
+                "insufficient privileges to delete an MCP server in this scope",
+            ));
+        }
+        conn.execute("DELETE FROM mcp_servers WHERE id = ?1", params![server_id])?;
+        let rev = bump_policy_revision_conn(conn)?;
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "mcp.server.delete",
+            &format!("mcp:{server_id}"),
+            "allowed",
+            &json!({"server_id": server_id, "scope": existing_scope, "policy_revision": rev}),
+        )?;
+        Ok(rev)
+    })?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "id": server_id,
+        "policy_revision": rev,
+    })))
+}
+
 async fn list_servers(
     State(state): State<AppState>,
     principal: Principal,
+    Query(query): Query<ListServersQuery>,
 ) -> Result<Json<Value>, ApiError> {
     if principal.is_external_guest() {
         return Err(ApiError::forbidden(
@@ -365,31 +746,65 @@ async fn list_servers(
         ));
     }
 
+    let scope_filter = query
+        .scope
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(filter) = scope_filter {
+        if !valid_scope(filter) {
+            return Err(ApiError::bad_request(
+                "invalid_scope",
+                "scope must be 'org' or 'group:<slug>'",
+            ));
+        }
+        if !principal.can_read_scope(filter) {
+            return Err(ApiError::forbidden(
+                "forbidden_scope",
+                "insufficient privileges to read MCP servers for this scope",
+            ));
+        }
+    }
+
     let servers = state.db.with_conn(|conn| {
         let mut stmt = conn.prepare(
-            "SELECT id, name, transport, url, command, args_json, scope, policy,
-                    requires_approval_tools_json
+            "SELECT id, name, description, transport, url, command, args_json, scope, policy,
+                    auth_mode, enabled, allowed_tools_json, requires_approval_tools_json
              FROM mcp_servers
              ORDER BY created_at ASC, id ASC",
         )?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
-            let scope: String = r.get(6)?;
+            let scope: String = r.get(7)?;
             if !principal.can_read_scope(&scope) {
                 continue;
             }
-            let args_json: String = r.get(5)?;
-            let req_approval_json: String = r.get(8)?;
+            if let Some(filter) = scope_filter {
+                if scope != filter {
+                    continue;
+                }
+            }
+            let args_json: String = r.get(6)?;
+            let policy: String = r.get(8)?;
+            let enabled: i64 = r.get(10)?;
+            let allowed_tools_json: String = r.get(11)?;
+            let req_approval_json: String = r.get(12)?;
+            let locked = is_policy_locked(&policy);
             out.push(McpServerPublic {
                 id: r.get(0)?,
                 name: r.get(1)?,
-                transport: r.get(2)?,
-                url: r.get(3)?,
-                command: r.get(4)?,
+                description: r.get(2)?,
+                transport: r.get(3)?,
+                url: r.get(4)?,
+                command: r.get(5)?,
                 args: serde_json::from_str(&args_json).unwrap_or_default(),
                 scope,
-                policy: r.get(7)?,
+                policy,
+                locked,
+                auth_mode: r.get(9)?,
+                enabled: enabled != 0,
+                allowed_tools: serde_json::from_str(&allowed_tools_json).unwrap_or_default(),
                 requires_approval_tools: serde_json::from_str(&req_approval_json)
                     .unwrap_or_default(),
             });
@@ -502,7 +917,45 @@ async fn gateway_proxy(
         ));
     }
 
-    if server.public.policy == "denied" {
+    if !server.public.enabled {
+        let _ = state.db.audit(
+            Some(&principal.user_id),
+            "mcp.gateway.call",
+            &format!("mcp:{server_id}"),
+            "denied",
+            json!({
+                "user_id": principal.user_id,
+                "agent_id": agent_id,
+                "server_id": server_id,
+                "tool_name": tool_name,
+                "decision": "server_disabled",
+                "latency_ms": started.elapsed().as_millis() as i64,
+            }),
+        );
+        return Err(ApiError::forbidden(
+            "server_disabled",
+            "this MCP server is disabled",
+        ));
+    }
+
+    let org_denied_by_name = if server.public.scope != "org" {
+        state.db.with_conn(|conn| {
+            let count: i64 = conn.query_row(
+                "SELECT COUNT(1) FROM mcp_servers
+                 WHERE scope = 'org'
+                   AND enabled != 0
+                   AND policy = 'denied'
+                   AND LOWER(name) = LOWER(?1)",
+                params![server.public.name],
+                |r| r.get(0),
+            )?;
+            Ok(count > 0)
+        })?
+    } else {
+        false
+    };
+
+    if server.public.policy == "denied" || org_denied_by_name {
         let _ = state.db.audit(
             Some(&principal.user_id),
             "mcp.gateway.call",
@@ -525,7 +978,7 @@ async fn gateway_proxy(
 
     let rpc_id = req.id.clone().unwrap_or(Value::Null);
 
-    // Check requires_approval_tools gate on tools/call.
+    // Check allowed_tools and requires_approval_tools gate on tools/call.
     if req.method == "tools/call" {
         let Some(ref tname) = tool_name else {
             return Err(ApiError::bad_request(
@@ -533,6 +986,29 @@ async fn gateway_proxy(
                 "tools/call params must include 'name'",
             ));
         };
+
+        if !server.public.allowed_tools.is_empty()
+            && !server.public.allowed_tools.iter().any(|t| t == tname)
+        {
+            let _ = state.db.audit(
+                Some(&principal.user_id),
+                "mcp.tools.call",
+                &format!("mcp:{server_id}:{tname}"),
+                "denied",
+                json!({
+                    "user_id": principal.user_id,
+                    "agent_id": agent_id,
+                    "server_id": server_id,
+                    "tool_name": tname,
+                    "decision": "tool_not_allowed",
+                    "latency_ms": started.elapsed().as_millis() as i64,
+                }),
+            );
+            return Err(ApiError::forbidden(
+                "tool_not_allowed",
+                "tool is not in this MCP server's allowed_tools list",
+            ));
+        }
 
         let needs_approval = server
             .public

@@ -1,8 +1,10 @@
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
+pub mod managed_hosts;
 pub mod oidc;
 pub mod policy;
+pub mod routing;
 pub mod scim;
 
 use axum::extract::State;
@@ -17,6 +19,8 @@ pub fn build_app(state: AppState) -> Router {
         .merge(auth::router())
         .merge(oidc::router())
         .merge(scim::router())
+        .merge(routing::router())
+        .merge(managed_hosts::router())
         .merge(policy::router())
         .merge(artifacts::router())
         .merge(audit::router())

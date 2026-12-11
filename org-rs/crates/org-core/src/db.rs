@@ -111,26 +111,56 @@ CREATE TABLE IF NOT EXISTS skills (
     name TEXT NOT NULL,
     version TEXT NOT NULL,
     scope TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    policy TEXT NOT NULL DEFAULT 'approved',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    tags_json TEXT NOT NULL DEFAULT '[]',
     content TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     created_by TEXT,
     created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT 0,
     UNIQUE(name, version, scope)
 );
 
 CREATE TABLE IF NOT EXISTS mcp_servers (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     transport TEXT NOT NULL,
     url TEXT,
     command TEXT,
     args_json TEXT NOT NULL DEFAULT '[]',
     scope TEXT NOT NULL,
     policy TEXT NOT NULL,
+    auth_mode TEXT NOT NULL DEFAULT 'none',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    allowed_tools_json TEXT NOT NULL DEFAULT '[]',
     requires_approval_tools_json TEXT NOT NULL DEFAULT '[]',
     upstream_headers_json TEXT NOT NULL DEFAULT '{}',
     created_by TEXT,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS managed_hosts (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    user_id TEXT,
+    group_slug TEXT,
+    host_name TEXT NOT NULL,
+    host_url TEXT NOT NULL,
+    host_token_enc TEXT NOT NULL DEFAULT '',
+    host_mode TEXT NOT NULL DEFAULT 'managed',
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS routing_policies (
+    scope TEXT PRIMARY KEY,
+    policy_json TEXT NOT NULL,
+    updated_by TEXT,
+    updated_at_ms INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS mcp_approvals (
@@ -257,11 +287,7 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
-        // Backfill expires_at column on pre-existing databases.
-        let _ = conn.execute(
-            "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
+        run_migrations(&conn);
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -274,11 +300,7 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
-        // Backfill expires_at column on pre-existing databases.
-        let _ = conn.execute(
-            "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
+        run_migrations(&conn);
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -346,4 +368,23 @@ pub fn bump_policy_revision_conn(conn: &Connection) -> Result<u64, ApiError> {
     let next = current_policy_revision_conn(conn)? + 1;
     set_meta_conn(conn, "policy_revision", &next.to_string())?;
     Ok(next)
+}
+
+fn run_migrations(conn: &Connection) {
+    let alters = [
+        "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE skills ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE skills ADD COLUMN policy TEXT NOT NULL DEFAULT 'approved'",
+        "ALTER TABLE skills ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE skills ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE skills ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE mcp_servers ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE mcp_servers ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'none'",
+        "ALTER TABLE mcp_servers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE mcp_servers ADD COLUMN allowed_tools_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE mcp_servers ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
+    ];
+    for sql in alters {
+        let _ = conn.execute(sql, []);
+    }
 }

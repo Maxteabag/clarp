@@ -22,8 +22,10 @@ pub use db::{
 pub use error::ApiError;
 pub use hub::{RoomEventHub, RoomSseEvent};
 pub use models::{
-    classification_rank, max_classification, GroupPolicy, GroupPolicyRule, McpServerPublic,
-    OrgPolicy, PolicyRule, Role, SkillSummary, UserProfile,
+    classification_rank, governance_policy_rank, is_policy_locked, is_valid_governance_policy,
+    is_valid_mcp_auth_mode, max_classification, merge_routing_policies, GroupPolicy,
+    GroupPolicyRule, GroupRoutingPolicy, ManagedHostPublic, McpServerPublic, ModelProfile,
+    ModelProfilePublic, OrgPolicy, PolicyRule, Role, RoutingPolicy, SkillSummary, UserProfile,
 };
 pub use net::{
     is_blocked_ip, resolve_and_pin_outbound_url, validate_outbound_url, validate_upstream_headers,

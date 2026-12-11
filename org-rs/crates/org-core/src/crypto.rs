@@ -1,5 +1,6 @@
 use crate::error::ApiError;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 use serde_json::{Map, Value};
@@ -9,9 +10,13 @@ use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const SECRET_SEAL_PREFIX: &str = "enc:v1:";
+const SECRET_SEAL_AAD: &[u8] = b"pod-org-managed-host-token-v1";
+
 pub struct OrgSigningKey {
     keypair: Ed25519KeyPair,
     public_key_bytes: Vec<u8>,
+    seal_key: LessSafeKey,
 }
 
 impl OrgSigningKey {
@@ -47,10 +52,61 @@ impl OrgSigningKey {
         let keypair = Ed25519KeyPair::from_pkcs8(pkcs8)
             .map_err(|_| ApiError::internal("invalid Ed25519 PKCS#8 key"))?;
         let public_key_bytes = keypair.public_key().as_ref().to_vec();
+        let mut hasher = Sha256::new();
+        hasher.update(b"pod-org-seal-key-v1:");
+        hasher.update(pkcs8);
+        let digest = hasher.finalize();
+        let unbound = UnboundKey::new(&AES_256_GCM, &digest)
+            .map_err(|_| ApiError::internal("failed to derive AES-256-GCM seal key"))?;
         Ok(Self {
             keypair,
             public_key_bytes,
+            seal_key: LessSafeKey::new(unbound),
         })
+    }
+
+    pub fn seal_secret(&self, plaintext: &str) -> Result<String, ApiError> {
+        if plaintext.is_empty() {
+            return Ok(String::new());
+        }
+        let rng = SystemRandom::new();
+        let mut nonce_bytes = [0u8; 12];
+        rng.fill(&mut nonce_bytes)
+            .map_err(|_| ApiError::internal("failed to generate AEAD nonce"))?;
+        let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+        let mut buf = plaintext.as_bytes().to_vec();
+        self.seal_key
+            .seal_in_place_append_tag(nonce, Aad::from(SECRET_SEAL_AAD), &mut buf)
+            .map_err(|_| ApiError::internal("failed to encrypt secret"))?;
+        let mut combined = Vec::with_capacity(12 + buf.len());
+        combined.extend_from_slice(&nonce_bytes);
+        combined.extend_from_slice(&buf);
+        Ok(format!("{SECRET_SEAL_PREFIX}{}", STANDARD.encode(combined)))
+    }
+
+    pub fn open_secret(&self, stored: &str) -> Result<String, ApiError> {
+        if stored.is_empty() {
+            return Ok(String::new());
+        }
+        let Some(encoded) = stored.strip_prefix(SECRET_SEAL_PREFIX) else {
+            return Ok(stored.to_string());
+        };
+        let combined = STANDARD
+            .decode(encoded)
+            .map_err(|_| ApiError::internal("failed to decode sealed secret"))?;
+        if combined.len() <= 12 {
+            return Err(ApiError::internal("sealed secret is truncated"));
+        }
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes.copy_from_slice(&combined[..12]);
+        let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+        let mut ciphertext = combined[12..].to_vec();
+        let plain = self
+            .seal_key
+            .open_in_place(nonce, Aad::from(SECRET_SEAL_AAD), &mut ciphertext)
+            .map_err(|_| ApiError::internal("failed to decrypt sealed secret"))?;
+        String::from_utf8(plain.to_vec())
+            .map_err(|_| ApiError::internal("decrypted secret is not valid utf-8"))
     }
 
     pub fn public_key_bytes(&self) -> &[u8] {

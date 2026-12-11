@@ -1,0 +1,129 @@
+{
+  "$schema": "https://getbifrost.ai/schema/config.v1.json",
+  "client": {
+    "drop_excess_requests": false,
+    "enable_logging": true,
+    "log_request_bodies": false,
+    "log_response_bodies": false
+  },
+  "providers": {
+    "azure": {
+      "keys": [
+        {
+          "value": "env.AZURE_FOUNDRY_API_KEY",
+          "models": [
+            "gpt-5-mini-eu",
+            "gpt-5-eu"
+          ],
+          "weight": 1.0,
+          "azure_key_config": {
+            "endpoint": "env.AZURE_FOUNDRY_ENDPOINT",
+            "api_version": "2025-04-01-preview",
+            "deployments": {
+              "gpt-5-mini-eu": "pod-fast-sweden-eu",
+              "gpt-5-eu": "pod-standard-sweden-eu"
+            }
+          }
+        }
+      ],
+      "network_config": {
+        "default_request_timeout_in_seconds": 60,
+        "max_retries": 2
+      }
+    },
+    "vertex": {
+      "keys": [
+        {
+          "value": "env.VERTEX_API_KEY",
+          "models": [
+            "gemini-2.5-flash",
+            "gemini-2.5-pro"
+          ],
+          "weight": 1.0,
+          "vertex_key_config": {
+            "project_id": "env.VERTEX_PROJECT_ID",
+            "region": "eu"
+          }
+        }
+      ]
+    },
+    "bedrock": {
+      "keys": [
+        {
+          "value": "env.AWS_ACCESS_KEY_ID",
+          "models": [
+            "eu.anthropic.claude-sonnet-4-5-v1:0",
+            "eu.anthropic.claude-opus-4-1-v1:0"
+          ],
+          "weight": 1.0,
+          "bedrock_key_config": {
+            "access_key": "env.AWS_ACCESS_KEY_ID",
+            "secret_key": "env.AWS_SECRET_ACCESS_KEY",
+            "region": "eu-central-1"
+          }
+        }
+      ]
+    },
+    "vllm-local": {
+      "custom_provider_config": {
+        "base_provider_type": "openai",
+        "base_url": "env.VLLM_BASE_URL"
+      },
+      "keys": [
+        {
+          "value": "env.VLLM_API_KEY",
+          "models": [
+            "qwen3-32b-instruct-eu-local"
+          ],
+          "weight": 1.0
+        }
+      ]
+    }
+  },
+  "routing_profiles": [
+    {
+      "id": "pod-fast",
+      "label": "Fast (EU Data Zone)",
+      "description": "Low-latency EU routing via Azure AI Foundry Sweden Central with Google Vertex AI EU failover.",
+      "default": false,
+      "local_only": false,
+      "primary": "azure/gpt-5-mini-eu",
+      "fallbacks": [
+        "vertex/gemini-2.5-flash"
+      ]
+    },
+    {
+      "id": "pod-standard",
+      "label": "Standard (EU Data Zone)",
+      "description": "Balanced everyday coding & knowledge work across Azure Sweden Central and Amazon Bedrock EU.",
+      "default": true,
+      "local_only": false,
+      "primary": "azure/gpt-5-eu",
+      "fallbacks": [
+        "bedrock/eu.anthropic.claude-sonnet-4-5-v1:0",
+        "vertex/gemini-2.5-pro"
+      ]
+    },
+    {
+      "id": "pod-deep",
+      "label": "Deep Reasoning (EU)",
+      "description": "Complex architecture, legal, and audit analysis routed strictly within EU inference regions.",
+      "default": false,
+      "local_only": false,
+      "primary": "bedrock/eu.anthropic.claude-opus-4-1-v1:0",
+      "fallbacks": [
+        "vertex/gemini-2.5-pro",
+        "azure/gpt-5-eu"
+      ]
+    },
+    {
+      "id": "pod-private",
+      "label": "Private Local GPU",
+      "description": "Confidential workloads and DLP fallback routed exclusively to self-hosted on-prem vLLM (zero cloud egress).",
+      "default": false,
+      "local_only": true,
+      "primary": "vllm-local/qwen3-32b-instruct-eu-local",
+      "fallbacks": []
+    }
+  ]
+}

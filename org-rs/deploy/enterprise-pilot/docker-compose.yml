@@ -1,0 +1,131 @@
+# Pod Enterprise Pilot — Self-Hosted, Vendor-Agnostic Control Plane Stack
+#
+# Services:
+#   1. pod-org-server  — Org Control Plane (OIDC, SCIM, RBAC, routing, skills/MCP governance, audit)
+#   2. bifrost         — Apache-2.0 Go AI Gateway in a private internal network (ZERO public ports)
+#   3. pod-host-user1  — Example isolated per-user Managed Pod Host (duplicate for pilot users 2..5)
+#
+# Terminate TLS in front of pod-org-server and each user's pod-host via your ingress / reverse proxy
+# (Caddy, Nginx, Envoy, Azure Application Gateway, or Tailscale Serve).
+
+networks:
+  # Public-facing reverse-proxy network for control plane & managed host ingress.
+  org_ingress:
+    driver: bridge
+
+  # Strictly private internal network between managed Pod Hosts and Bifrost AI Gateway.
+  # Never publish Bifrost ports to the host or attach Bifrost to org_ingress.
+  ai_gateway_internal:
+    driver: bridge
+    internal: true
+
+  # Outbound-only bridge network so Bifrost can reach EU cloud LLM providers
+  # (Azure AI Foundry Sweden Central, Vertex AI EU, Amazon Bedrock EU).
+  # Remove this network from bifrost for 100% air-gapped local vLLM-only deployments.
+  ai_upstream_egress:
+    driver: bridge
+
+services:
+  pod-org-server:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    image: pod-org-host:local
+    container_name: pod-org-server
+    restart: unless-stopped
+    ports:
+      - "${POD_ORG_BIND:-127.0.0.1:8787}:8787"
+    volumes:
+      - pod_org_data:/var/lib/pod-org-host
+    command:
+      - serve
+      - --data
+      - /var/lib/pod-org-host
+      - --listen
+      - 0.0.0.0:8787
+      - --org-name
+      - ${POD_ORG_NAME:-Acme Enterprise}
+      - --bootstrap-token
+      - ${POD_ORG_BOOTSTRAP_TOKEN:-change-me-before-first-boot}
+    environment:
+      RUST_LOG: ${RUST_LOG:-info}
+    networks:
+      - org_ingress
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  bifrost:
+    image: ${BIFROST_IMAGE:-maximhq/bifrost:latest}
+    container_name: pod-ai-gateway-bifrost
+    restart: unless-stopped
+    # ZERO public ports: Bifrost is reachable ONLY by managed Pod Hosts on ai_gateway_internal.
+    volumes:
+      - ./bifrost-config.json:/app/config/config.json:ro
+    environment:
+      BIFROST_CONFIG_PATH: /app/config/config.json
+      BIFROST_PORT: "8080"
+      # Upstream provider credentials stay strictly inside Bifrost — never distributed to users or Pod Hosts.
+      AZURE_FOUNDRY_API_KEY: ${AZURE_FOUNDRY_API_KEY:-}
+      AZURE_FOUNDRY_ENDPOINT: ${AZURE_FOUNDRY_ENDPOINT:-https://your-resource.openai.azure.com}
+      VERTEX_PROJECT_ID: ${VERTEX_PROJECT_ID:-}
+      VERTEX_LOCATION: ${VERTEX_LOCATION:-europe-west4}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-eu-central-1}
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://vllm-local:8000/v1}
+      VLLM_API_KEY: ${VLLM_API_KEY:-}
+      BIFROST_VIRTUAL_KEY_DEFAULT: ${BIFROST_VIRTUAL_KEY_DEFAULT:-}
+    networks:
+      - ai_gateway_internal
+      - ai_upstream_egress
+    security_opt:
+      - no-new-privileges:true
+
+  # ---------------------------------------------------------------------------
+  # Isolated Per-User Managed Pod Host Template (Pilot User 1)
+  # Duplicate this block for pilot users 2..5 (pod-host-user2 .. pod-host-user5)
+  # with distinct volumes, bind ports / ingress routes, and scoped host tokens.
+  # ---------------------------------------------------------------------------
+  pod-host-user1:
+    image: ${POD_HOST_IMAGE:-ghcr.io/maxteabag/pod-host:latest}
+    container_name: pod-host-user1
+    restart: unless-stopped
+    profiles:
+      - managed-hosts
+    depends_on:
+      pod-org-server:
+        condition: service_healthy
+      bifrost:
+        condition: service_started
+    ports:
+      - "${PILOT_USER1_BIND:-127.0.0.1:9101}:9000"
+    volumes:
+      - pod_host_user1_data:/var/lib/pod-host
+      - pod_host_user1_workspace:/workspace
+    environment:
+      POD_HOST_MODE: managed
+      POD_ORG_URL: http://pod-org-server:8787
+      POD_ORG_HOST_TOKEN: ${PILOT_USER1_HOST_TOKEN:-replace-with-scoped-host-token}
+      # Route all LLM calls through private Bifrost; never pass cloud provider keys into Pod Hosts.
+      POD_AI_GATEWAY_URL: http://bifrost:8080/v1
+      POD_AI_GATEWAY_KEY: ${BIFROST_VIRTUAL_KEY_DEFAULT:-}
+      POD_ALLOW_RAW_MODELS: "false"
+      POD_LISTEN_ADDR: 0.0.0.0:9000
+      POD_DATA_DIR: /var/lib/pod-host
+    networks:
+      - org_ingress
+      - ai_gateway_internal
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pod_org_data:
+  pod_host_user1_data:
+  pod_host_user1_workspace:

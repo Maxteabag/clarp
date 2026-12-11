@@ -1,4 +1,5 @@
-use axum::extract::{Path, State};
+use crate::routing::resolve_effective_routing_conn;
+use axum::extract::{Path, Query, State};
 use axum::http::header::{ETAG, IF_NONE_MATCH};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -6,14 +7,15 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use org_core::{
     bump_policy_revision_conn, canonical_json_bytes, classification_rank,
-    current_policy_revision_conn, get_meta_conn, max_classification, now_ms, record_audit,
-    set_meta_conn, sha256_hex, ApiError, AppState, GroupPolicy, GroupPolicyRule, McpServerPublic,
-    OrgPolicy, Principal, SkillSummary,
+    current_policy_revision_conn, get_meta_conn, governance_policy_rank, is_policy_locked,
+    is_valid_governance_policy, max_classification, now_ms, record_audit, set_meta_conn,
+    sha256_hex, ApiError, AppState, GroupPolicy, GroupPolicyRule, McpServerPublic, OrgPolicy,
+    Principal, RoutingPolicy, SkillSummary,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -24,6 +26,8 @@ pub fn router() -> Router<AppState> {
         .route("/v1/policies/org", put(put_org_policy))
         .route("/v1/groups/{slug}/policy", put(put_group_policy))
         .route("/v1/skills", get(list_skills).post(create_skill))
+        .route("/v1/skills/{id}", put(update_skill).delete(delete_skill))
+        .route("/v1/effective-catalog", get(get_effective_catalog))
         .route("/v1/bundle", get(get_bundle))
 }
 
@@ -380,10 +384,107 @@ async fn put_group_policy(
 #[derive(Debug, Deserialize)]
 struct CreateSkillRequest {
     name: String,
+    #[serde(default = "default_skill_version")]
     version: String,
     scope: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "default_approved_policy")]
+    policy: String,
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default)]
+    tags: Vec<String>,
     content: String,
-    sha256: String,
+    #[serde(default)]
+    sha256: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateSkillRequest {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    policy: Option<String>,
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    sha256: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListSkillsQuery {
+    scope: Option<String>,
+}
+
+fn default_skill_version() -> String {
+    "1.0.0".to_string()
+}
+
+fn default_approved_policy() -> String {
+    "approved".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn valid_scope(scope: &str) -> bool {
+    scope == "org" || scope.strip_prefix("group:").is_some_and(|s| !s.is_empty())
+}
+
+fn scope_applies_to_principal(principal: &Principal, scope: &str) -> bool {
+    if principal.is_external_guest() {
+        return false;
+    }
+    if scope == "org" {
+        return true;
+    }
+    scope
+        .strip_prefix("group:")
+        .is_some_and(|slug| !slug.is_empty() && principal.is_member_of(slug))
+}
+
+fn check_org_skill_lock(
+    conn: &Connection,
+    principal: &Principal,
+    scope: &str,
+    name: &str,
+    ignore_id: Option<&str>,
+) -> Result<(), ApiError> {
+    if principal.is_org_admin() || !scope.starts_with("group:") {
+        return Ok(());
+    }
+    let locked_policy: Option<String> = conn
+        .query_row(
+            "SELECT policy FROM skills
+             WHERE scope = 'org'
+               AND enabled != 0
+               AND LOWER(name) = LOWER(?1)
+               AND policy IN ('required', 'denied')
+               AND (?2 IS NULL OR id != ?2)
+             LIMIT 1",
+            params![name.trim(), ignore_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(org_policy) = locked_policy {
+        return Err(ApiError::forbidden(
+            "org_skill_locked",
+            format!("group admin cannot override an org-level '{org_policy}' skill"),
+        ));
+    }
+    Ok(())
 }
 
 async fn create_skill(
@@ -391,7 +492,29 @@ async fn create_skill(
     principal: Principal,
     Json(req): Json<CreateSkillRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    if !principal.can_manage_scope(&req.scope) {
+    let name = req.name.trim().to_string();
+    let version = req.version.trim().to_string();
+    let scope = req.scope.trim().to_string();
+
+    if name.is_empty() || version.is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_skill",
+            "skill name and version must be non-empty",
+        ));
+    }
+    if !valid_scope(&scope) {
+        return Err(ApiError::bad_request(
+            "invalid_scope",
+            "scope must be 'org' or 'group:<slug>'",
+        ));
+    }
+    if !is_valid_governance_policy(&req.policy) {
+        return Err(ApiError::bad_request(
+            "invalid_policy",
+            "policy must be required, approved, or denied",
+        ));
+    }
+    if !principal.can_manage_scope(&scope) {
         return Err(ApiError::forbidden(
             "forbidden",
             "insufficient permissions to publish skill for this scope",
@@ -399,18 +522,21 @@ async fn create_skill(
     }
 
     let computed = sha256_hex(req.content.as_bytes());
-    if !computed.eq_ignore_ascii_case(req.sha256.trim()) {
-        return Err(ApiError::bad_request(
-            "sha256_mismatch",
-            "provided sha256 does not match skill content",
-        ));
+    if let Some(ref provided_sha) = req.sha256 {
+        if !computed.eq_ignore_ascii_case(provided_sha.trim()) {
+            return Err(ApiError::bad_request(
+                "sha256_mismatch",
+                "provided sha256 does not match skill content",
+            ));
+        }
     }
 
     let now = now_ms();
-    let skill_id = format!("skl_{}", uuid::Uuid::new_v4().simple());
+    let new_skill_id = format!("skl_{}", uuid::Uuid::new_v4().simple());
+    let tags_json = serde_json::to_string(&req.tags)?;
 
-    let rev = state.db.with_conn(|conn| {
-        if let Some(slug) = req.scope.strip_prefix("group:") {
+    let (skill_id, rev) = state.db.with_conn(|conn| {
+        if let Some(slug) = scope.strip_prefix("group:") {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM groups WHERE slug = ?1",
                 params![slug],
@@ -421,22 +547,45 @@ async fn create_skill(
             }
         }
 
+        check_org_skill_lock(conn, &principal, &scope, &name, None)?;
+
+        let existing_id: Option<String> = conn
+            .query_row(
+                "SELECT id FROM skills WHERE name = ?1 AND version = ?2 AND scope = ?3",
+                params![name, version, scope],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let final_id = existing_id.unwrap_or(new_skill_id);
+
         conn.execute(
-            "INSERT INTO skills (id, name, version, scope, content, sha256, created_by, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO skills (
+                id, name, version, scope, description, policy, enabled, tags_json,
+                content, sha256, created_by, created_at, updated_at
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(name, version, scope) DO UPDATE SET
+               description = excluded.description,
+               policy = excluded.policy,
+               enabled = excluded.enabled,
+               tags_json = excluded.tags_json,
                content = excluded.content,
                sha256 = excluded.sha256,
                created_by = excluded.created_by,
-               created_at = excluded.created_at",
+               updated_at = excluded.updated_at",
             params![
-                skill_id,
-                req.name.trim(),
-                req.version.trim(),
-                req.scope.trim(),
+                final_id,
+                name,
+                version,
+                scope,
+                req.description,
+                req.policy,
+                i64::from(req.enabled),
+                tags_json,
                 req.content,
                 computed,
                 principal.user_id,
+                now,
                 now
             ],
         )?;
@@ -445,29 +594,309 @@ async fn create_skill(
             conn,
             Some(&principal.user_id),
             "skill.publish",
-            &format!("{}:{}@{}", req.scope, req.name, req.version),
+            &format!("{scope}:{name}@{version}"),
             "success",
-            &json!({"sha256": computed, "policy_revision": rev}),
+            &json!({
+                "skill_id": final_id,
+                "policy": req.policy,
+                "enabled": req.enabled,
+                "sha256": computed,
+                "policy_revision": rev
+            }),
         )?;
-        Ok(rev)
+        Ok((final_id, rev))
     })?;
 
     Ok((
         StatusCode::CREATED,
         Json(json!({
+            "id": skill_id,
             "skill_id": skill_id,
-            "name": req.name.trim(),
-            "version": req.version.trim(),
-            "scope": req.scope.trim(),
+            "name": name,
+            "version": version,
+            "scope": scope,
+            "description": req.description,
+            "policy": req.policy,
+            "enabled": req.enabled,
+            "locked": is_policy_locked(&req.policy),
+            "tags": req.tags,
             "sha256": computed,
             "policy_revision": rev,
         })),
     ))
 }
 
+async fn update_skill(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(skill_id): Path<String>,
+    Json(req): Json<UpdateSkillRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let now = now_ms();
+
+    let (updated, rev) = state.db.with_conn(|conn| {
+        type SkillRow = (
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            String,
+            String,
+            String,
+        );
+        let existing: Option<SkillRow> = conn
+            .query_row(
+                "SELECT id, name, version, scope, description, policy, enabled, tags_json, content, sha256
+                 FROM skills WHERE id = ?1",
+                params![skill_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                        r.get(9)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        let Some((
+            id,
+            cur_name,
+            cur_version,
+            cur_scope,
+            cur_description,
+            cur_policy,
+            cur_enabled,
+            cur_tags_json,
+            cur_content,
+            cur_sha256,
+        )) = existing
+        else {
+            return Err(ApiError::not_found("skill_not_found", "skill not found"));
+        };
+
+        if !principal.can_manage_scope(&cur_scope) {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "insufficient permissions to update skill in this scope",
+            ));
+        }
+
+        let name = req
+            .name
+            .map(|s| s.trim().to_string())
+            .unwrap_or(cur_name);
+        let version = req
+            .version
+            .map(|s| s.trim().to_string())
+            .unwrap_or(cur_version);
+        let scope = req
+            .scope
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| cur_scope.clone());
+
+        if name.is_empty() || version.is_empty() {
+            return Err(ApiError::bad_request(
+                "invalid_skill",
+                "skill name and version must be non-empty",
+            ));
+        }
+        if !valid_scope(&scope) {
+            return Err(ApiError::bad_request(
+                "invalid_scope",
+                "scope must be 'org' or 'group:<slug>'",
+            ));
+        }
+        if scope != cur_scope && !principal.is_org_admin() {
+            return Err(ApiError::forbidden(
+                "forbidden_scope_change",
+                "only org_owner or org_admin can change a skill's scope",
+            ));
+        }
+        if !principal.can_manage_scope(&scope) {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "insufficient permissions to manage skill target scope",
+            ));
+        }
+        if let Some(slug) = scope.strip_prefix("group:") {
+            let exists: i64 = conn.query_row(
+                "SELECT COUNT(1) FROM groups WHERE slug = ?1",
+                params![slug],
+                |r| r.get(0),
+            )?;
+            if exists == 0 {
+                return Err(ApiError::not_found("group_not_found", "group not found"));
+            }
+        }
+
+        let description = req.description.unwrap_or(cur_description);
+        let policy = req.policy.unwrap_or(cur_policy);
+        if !is_valid_governance_policy(&policy) {
+            return Err(ApiError::bad_request(
+                "invalid_policy",
+                "policy must be required, approved, or denied",
+            ));
+        }
+        let enabled = req.enabled.unwrap_or(cur_enabled != 0);
+        let tags: Vec<String> = match req.tags {
+            Some(t) => t,
+            None => serde_json::from_str(&cur_tags_json).unwrap_or_default(),
+        };
+        let content = req.content.unwrap_or(cur_content);
+        let computed_sha = sha256_hex(content.as_bytes());
+        if let Some(ref provided_sha) = req.sha256 {
+            if !computed_sha.eq_ignore_ascii_case(provided_sha.trim()) {
+                return Err(ApiError::bad_request(
+                    "sha256_mismatch",
+                    "provided sha256 does not match skill content",
+                ));
+            }
+        }
+        let sha256 = if computed_sha != cur_sha256 {
+            computed_sha
+        } else {
+            cur_sha256
+        };
+
+        check_org_skill_lock(conn, &principal, &scope, &name, Some(&id))?;
+
+        let tags_json = serde_json::to_string(&tags)?;
+        conn.execute(
+            "UPDATE skills SET
+                name = ?1,
+                version = ?2,
+                scope = ?3,
+                description = ?4,
+                policy = ?5,
+                enabled = ?6,
+                tags_json = ?7,
+                content = ?8,
+                sha256 = ?9,
+                updated_at = ?10
+             WHERE id = ?11",
+            params![
+                name,
+                version,
+                scope,
+                description,
+                policy,
+                i64::from(enabled),
+                tags_json,
+                content,
+                sha256,
+                now,
+                id
+            ],
+        )?;
+        let rev = bump_policy_revision_conn(conn)?;
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "skill.update",
+            &format!("{scope}:{name}@{version}"),
+            "success",
+            &json!({
+                "skill_id": id,
+                "policy": policy,
+                "enabled": enabled,
+                "policy_revision": rev
+            }),
+        )?;
+
+        let locked = is_policy_locked(&policy);
+        Ok((
+            SkillSummary {
+                id,
+                name,
+                version,
+                scope,
+                description,
+                policy,
+                enabled,
+                locked,
+                tags,
+                content,
+                sha256,
+            },
+            rev,
+        ))
+    })?;
+
+    Ok(Json(json!({
+        "id": updated.id,
+        "skill_id": updated.id,
+        "name": updated.name,
+        "version": updated.version,
+        "scope": updated.scope,
+        "description": updated.description,
+        "policy": updated.policy,
+        "enabled": updated.enabled,
+        "locked": updated.locked,
+        "tags": updated.tags,
+        "content": updated.content,
+        "sha256": updated.sha256,
+        "policy_revision": rev,
+    })))
+}
+
+async fn delete_skill(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(skill_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let rev = state.db.with_conn(|conn| {
+        let existing_scope: Option<String> = conn
+            .query_row(
+                "SELECT scope FROM skills WHERE id = ?1",
+                params![skill_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(existing_scope) = existing_scope else {
+            return Err(ApiError::not_found("skill_not_found", "skill not found"));
+        };
+        if !principal.can_manage_scope(&existing_scope) {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "insufficient permissions to delete skill in this scope",
+            ));
+        }
+
+        conn.execute("DELETE FROM skills WHERE id = ?1", params![skill_id])?;
+        let rev = bump_policy_revision_conn(conn)?;
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "skill.delete",
+            &format!("skill:{skill_id}"),
+            "success",
+            &json!({"skill_id": skill_id, "scope": existing_scope, "policy_revision": rev}),
+        )?;
+        Ok(rev)
+    })?;
+
+    Ok(Json(json!({
+        "ok": true,
+        "id": skill_id,
+        "policy_revision": rev,
+    })))
+}
+
 async fn list_skills(
     State(state): State<AppState>,
     principal: Principal,
+    Query(query): Query<ListSkillsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     if principal.is_external_guest() {
         return Err(ApiError::forbidden(
@@ -476,28 +905,268 @@ async fn list_skills(
         ));
     }
 
+    let scope_filter = query
+        .scope
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(filter) = scope_filter {
+        if !valid_scope(filter) {
+            return Err(ApiError::bad_request(
+                "invalid_scope",
+                "scope must be 'org' or 'group:<slug>'",
+            ));
+        }
+        if !principal.can_read_scope(filter) {
+            return Err(ApiError::forbidden(
+                "forbidden_scope",
+                "insufficient permissions to read skills for this scope",
+            ));
+        }
+    }
+
     let skills = state.db.with_conn(|conn| {
         let mut stmt = conn.prepare(
-            "SELECT name, version, scope, content, sha256 FROM skills ORDER BY scope ASC, name ASC, version ASC",
+            "SELECT id, name, version, scope, description, policy, enabled, tags_json, content, sha256
+             FROM skills
+             ORDER BY scope ASC, name ASC, version ASC",
         )?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
-            let scope: String = row.get(2)?;
-            if principal.can_read_scope(&scope) {
-                out.push(SkillSummary {
-                    name: row.get(0)?,
-                    version: row.get(1)?,
-                    scope,
-                    content: row.get(3)?,
-                    sha256: row.get(4)?,
-                });
+            let scope: String = row.get(3)?;
+            if !principal.can_read_scope(&scope) {
+                continue;
             }
+            if let Some(filter) = scope_filter {
+                if scope != filter {
+                    continue;
+                }
+            }
+            let policy: String = row.get(5)?;
+            let enabled: i64 = row.get(6)?;
+            let tags_json: String = row.get(7)?;
+            let locked = is_policy_locked(&policy);
+            out.push(SkillSummary {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                version: row.get(2)?,
+                scope,
+                description: row.get(4)?,
+                policy,
+                enabled: enabled != 0,
+                locked,
+                tags: serde_json::from_str(&tags_json).unwrap_or_default(),
+                content: row.get(8)?,
+                sha256: row.get(9)?,
+            });
         }
         Ok(out)
     })?;
 
     Ok(Json(json!({"skills": skills})))
+}
+
+fn pick_strictest_skill(candidates: Vec<SkillSummary>) -> Option<SkillSummary> {
+    candidates
+        .into_iter()
+        .max_by_key(|s| governance_policy_rank(&s.policy))
+}
+
+fn resolve_effective_skills_conn(
+    conn: &Connection,
+    principal: &Principal,
+) -> Result<Vec<SkillSummary>, ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, version, scope, description, policy, enabled, tags_json, content, sha256
+         FROM skills
+         WHERE enabled != 0
+         ORDER BY scope ASC, name ASC, version DESC, created_at DESC, id ASC",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut grouped: BTreeMap<String, (Vec<SkillSummary>, Vec<SkillSummary>)> = BTreeMap::new();
+
+    while let Some(row) = rows.next()? {
+        let scope: String = row.get(3)?;
+        if !scope_applies_to_principal(principal, &scope) {
+            continue;
+        }
+        let policy: String = row.get(5)?;
+        let tags_json: String = row.get(7)?;
+        let skill = SkillSummary {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            version: row.get(2)?,
+            scope: scope.clone(),
+            description: row.get(4)?,
+            policy: policy.clone(),
+            enabled: true,
+            locked: is_policy_locked(&policy),
+            tags: serde_json::from_str(&tags_json).unwrap_or_default(),
+            content: row.get(8)?,
+            sha256: row.get(9)?,
+        };
+        let key = skill.name.to_ascii_lowercase();
+        let entry = grouped.entry(key).or_default();
+        if scope == "org" {
+            entry.0.push(skill);
+        } else {
+            entry.1.push(skill);
+        }
+    }
+
+    let mut resolved = Vec::with_capacity(grouped.len());
+    for (_key, (org_list, group_list)) in grouped {
+        let best_org = pick_strictest_skill(org_list);
+        let best_group = pick_strictest_skill(group_list);
+        let chosen = match (best_org, best_group) {
+            (Some(mut org_s), Some(mut grp_s)) => {
+                if org_s.policy == "denied" || org_s.policy == "required" {
+                    org_s.locked = true;
+                    org_s
+                } else if grp_s.policy == "denied" || grp_s.policy == "required" {
+                    grp_s.locked = true;
+                    grp_s
+                } else {
+                    org_s.locked = false;
+                    org_s
+                }
+            }
+            (Some(mut org_s), None) => {
+                org_s.locked = is_policy_locked(&org_s.policy);
+                org_s
+            }
+            (None, Some(mut grp_s)) => {
+                grp_s.locked = is_policy_locked(&grp_s.policy);
+                grp_s
+            }
+            (None, None) => continue,
+        };
+        resolved.push(chosen);
+    }
+
+    Ok(resolved)
+}
+
+fn pick_strictest_mcp(candidates: Vec<McpServerPublic>) -> Option<McpServerPublic> {
+    candidates
+        .into_iter()
+        .max_by_key(|s| governance_policy_rank(&s.policy))
+}
+
+fn resolve_effective_mcp_servers_conn(
+    conn: &Connection,
+    principal: &Principal,
+) -> Result<Vec<McpServerPublic>, ApiError> {
+    // Strictly excluding upstream_headers_json!
+    let mut stmt = conn.prepare(
+        "SELECT id, name, description, transport, url, command, args_json, scope, policy,
+                auth_mode, enabled, allowed_tools_json, requires_approval_tools_json
+         FROM mcp_servers
+         WHERE enabled != 0
+         ORDER BY scope ASC, name ASC, created_at ASC, id ASC",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut grouped: BTreeMap<String, (Vec<McpServerPublic>, Vec<McpServerPublic>)> =
+        BTreeMap::new();
+
+    while let Some(row) = rows.next()? {
+        let scope: String = row.get(7)?;
+        if !scope_applies_to_principal(principal, &scope) {
+            continue;
+        }
+        let args_json: String = row.get(6)?;
+        let policy: String = row.get(8)?;
+        let allowed_tools_json: String = row.get(11)?;
+        let req_app_json: String = row.get(12)?;
+        let server = McpServerPublic {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            description: row.get(2)?,
+            transport: row.get(3)?,
+            url: row.get(4)?,
+            command: row.get(5)?,
+            args: serde_json::from_str(&args_json).unwrap_or_default(),
+            scope: scope.clone(),
+            policy: policy.clone(),
+            locked: is_policy_locked(&policy),
+            auth_mode: row.get(9)?,
+            enabled: true,
+            allowed_tools: serde_json::from_str(&allowed_tools_json).unwrap_or_default(),
+            requires_approval_tools: serde_json::from_str(&req_app_json).unwrap_or_default(),
+        };
+        let key = server.name.to_ascii_lowercase();
+        let entry = grouped.entry(key).or_default();
+        if scope == "org" {
+            entry.0.push(server);
+        } else {
+            entry.1.push(server);
+        }
+    }
+
+    let mut resolved = Vec::with_capacity(grouped.len());
+    for (_key, (org_list, group_list)) in grouped {
+        let best_org = pick_strictest_mcp(org_list);
+        let best_group = pick_strictest_mcp(group_list);
+        let chosen = match (best_org, best_group) {
+            (Some(mut org_m), Some(mut grp_m)) => {
+                if org_m.policy == "denied" || org_m.policy == "required" {
+                    org_m.locked = true;
+                    org_m
+                } else if grp_m.policy == "denied" || grp_m.policy == "required" {
+                    grp_m.locked = true;
+                    grp_m
+                } else {
+                    org_m.locked = false;
+                    org_m
+                }
+            }
+            (Some(mut org_m), None) => {
+                org_m.locked = is_policy_locked(&org_m.policy);
+                org_m
+            }
+            (None, Some(mut grp_m)) => {
+                grp_m.locked = is_policy_locked(&grp_m.policy);
+                grp_m
+            }
+            (None, None) => continue,
+        };
+        resolved.push(chosen);
+    }
+
+    Ok(resolved)
+}
+
+async fn get_effective_catalog(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Result<Json<Value>, ApiError> {
+    if principal.is_external_guest() {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "external guests cannot fetch the effective organization catalog",
+        ));
+    }
+
+    let (revision, routing, skills, mcp_servers) = state.db.with_conn(|conn| {
+        let revision = current_policy_revision_conn(conn)?;
+        let routing = resolve_effective_routing_conn(conn, &principal.groups)?;
+        let skills = resolve_effective_skills_conn(conn, &principal)?;
+        let mcp_servers = resolve_effective_mcp_servers_conn(conn, &principal)?;
+        Ok((revision, routing, skills, mcp_servers))
+    })?;
+
+    Ok(Json(json!({
+        "org_id": state.org_id,
+        "org_name": state.org_name,
+        "user_id": principal.user_id,
+        "groups": principal.groups,
+        "revision": revision,
+        "managed_mode": routing.managed_mode,
+        "routing": routing,
+        "skills": skills,
+        "mcp_servers": mcp_servers,
+    })))
 }
 
 fn normalize_etag(s: &str) -> &str {
@@ -521,6 +1190,7 @@ struct BundleData {
     group_rules: Vec<GroupPolicyRule>,
     denied_tools: Vec<String>,
     denied_domains: Vec<String>,
+    routing: RoutingPolicy,
     skills: Vec<SkillSummary>,
     mcp_servers: Vec<McpServerPublic>,
 }
@@ -545,6 +1215,7 @@ async fn get_bundle(
         group_rules,
         denied_tools,
         denied_domains,
+        routing,
         skills,
         mcp_servers,
     } = state.db.with_conn(|conn| {
@@ -593,52 +1264,9 @@ async fn get_bundle(
             require_local_stt = true;
         }
 
-        // Visible skills
-        let mut skill_stmt = conn.prepare(
-            "SELECT name, version, scope, content, sha256
-             FROM skills ORDER BY scope ASC, name ASC, version ASC",
-        )?;
-        let mut skill_rows = skill_stmt.query([])?;
-        let mut skills = Vec::new();
-        while let Some(row) = skill_rows.next()? {
-            let scope: String = row.get(2)?;
-            if principal.can_read_scope(&scope) {
-                skills.push(SkillSummary {
-                    name: row.get(0)?,
-                    version: row.get(1)?,
-                    scope,
-                    content: row.get(3)?,
-                    sha256: row.get(4)?,
-                });
-            }
-        }
-
-        // Visible MCP servers (strictly excluding upstream_headers_json!)
-        let mut mcp_stmt = conn.prepare(
-            "SELECT id, name, transport, url, command, args_json, scope, policy, requires_approval_tools_json
-             FROM mcp_servers ORDER BY id ASC",
-        )?;
-        let mut mcp_rows = mcp_stmt.query([])?;
-        let mut mcp_servers = Vec::new();
-        while let Some(row) = mcp_rows.next()? {
-            let scope: String = row.get(6)?;
-            if principal.can_read_scope(&scope) {
-                let args_json: String = row.get(5)?;
-                let req_app_json: String = row.get(8)?;
-                mcp_servers.push(McpServerPublic {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    transport: row.get(2)?,
-                    url: row.get(3)?,
-                    command: row.get(4)?,
-                    args: serde_json::from_str(&args_json).unwrap_or_default(),
-                    scope,
-                    policy: row.get(7)?,
-                    requires_approval_tools: serde_json::from_str(&req_app_json)
-                        .unwrap_or_default(),
-                });
-            }
-        }
+        let routing = resolve_effective_routing_conn(conn, &principal.groups)?;
+        let skills = resolve_effective_skills_conn(conn, &principal)?;
+        let mcp_servers = resolve_effective_mcp_servers_conn(conn, &principal)?;
 
         Ok(BundleData {
             revision,
@@ -648,6 +1276,7 @@ async fn get_bundle(
             group_rules,
             denied_tools: denied_tools.into_iter().collect(),
             denied_domains: denied_domains.into_iter().collect(),
+            routing,
             skills,
             mcp_servers,
         })
@@ -661,6 +1290,8 @@ async fn get_bundle(
         "groups": principal.groups,
         "effective_classification": effective_classification,
         "require_local_stt": require_local_stt,
+        "managed_mode": routing.managed_mode,
+        "routing": routing,
         "org_rules": org_rules,
         "group_rules": group_rules,
         "denied_tools": denied_tools,
