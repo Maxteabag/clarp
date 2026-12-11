@@ -185,18 +185,54 @@ pub fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
 /// Computes a SHA-256 digest of a JSON job row, ignoring clock-derived fields (`elapsed_ms`,
 /// `heartbeat_age_ms`) so ticks alone do not produce spurious delta rows.
 pub fn digest_job_value(value: &serde_json::Value) -> [u8; 32] {
-    let mut cloned = value.clone();
-    if let Some(obj) = cloned.as_object_mut() {
-        obj.remove("elapsed_ms");
-        obj.remove("heartbeat_age_ms");
+    // Borrow the job and its potentially large metadata. Only the two scalar
+    // clocks at the top level are transient. Nested fields remain meaningful.
+    struct StableJob<'a>(&'a serde_json::Value);
+
+    impl serde::Serialize for StableJob<'_> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeMap;
+            let Some(object) = self.0.as_object() else {
+                return self.0.serialize(serializer);
+            };
+            let mut map = serializer.serialize_map(None)?;
+            for (name, field) in object {
+                if !matches!(name.as_str(), "elapsed_ms" | "heartbeat_age_ms") {
+                    map.serialize_entry(name, field)?;
+                }
+            }
+            map.end()
+        }
     }
-    let bytes = serde_json::to_vec(&cloned).unwrap_or_default();
-    digest_bytes(&bytes)
+
+    let mut hash = Sha256::new();
+    if serde_json::to_writer(&mut hash, &StableJob(value)).is_err() {
+        return digest_bytes(&[]);
+    }
+    hash.finalize().into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_clock_filter_is_shallow_and_does_not_mutate_the_response() {
+        let mut job = serde_json::json!({
+            "job_id": "a", "elapsed_ms": 1, "heartbeat_age_ms": 2,
+            "metadata": {"elapsed_ms": 5}, "worker_freshness": "fresh"
+        });
+        let digest = digest_job_value(&job);
+        assert_eq!(job["elapsed_ms"], 1);
+        job["elapsed_ms"] = 2.into();
+        job["heartbeat_age_ms"] = 3.into();
+        assert_eq!(digest_job_value(&job), digest);
+        job["worker_freshness"] = "stale".into();
+        assert_ne!(digest_job_value(&job), digest);
+        job["worker_freshness"] = "fresh".into();
+        job["metadata"]["elapsed_ms"] = 6.into();
+        assert_ne!(digest_job_value(&job), digest);
+    }
 
     #[test]
     fn deltas_keep_input_order_and_reinserted_ids_do_not_leave_tombstones() {
