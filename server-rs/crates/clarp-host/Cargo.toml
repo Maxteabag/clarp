@@ -49,6 +49,7 @@ clarp-voice.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 brotli.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+indexmap = "2"
 futures-util.workspace = true
 h2.workspace = true
 url.workspace = true

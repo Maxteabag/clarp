@@ -374,6 +374,7 @@ dependencies = [
  "h2",
  "http",
  "image",
+ "indexmap",
  "jiff",
  "nix",
  "proc-macro2",

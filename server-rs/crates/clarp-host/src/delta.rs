@@ -7,9 +7,10 @@
 //! only rows whose digest changed after `N` plus IDs removed after `N`, or a `full: true`
 //! fallback when `N` is outside the retained history window.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 
+use indexmap::IndexMap;
 use sha2::{Digest, Sha256};
 
 const MAX_HISTORY: usize = 256;
@@ -26,11 +27,18 @@ pub enum DeltaOutcome {
     Full { revision: u64 },
 }
 
+struct Row {
+    digest: [u8; 32],
+    changed_at: u64,
+    seen: bool,
+}
+
 #[derive(Default)]
 struct State {
     revision: u64,
-    /// Map of row ID -> (content digest, revision at which this row last changed).
-    rows: HashMap<String, ([u8; 32], u64)>,
+    // Lists usually arrive in exactly the same order. Keep a dense sequence for
+    // that case and the ID index for inserts, reorders and removals.
+    rows: IndexMap<String, Row>,
     /// History of `(revision, removed_ids)` for the last `MAX_HISTORY` revisions.
     removals: VecDeque<(u64, Vec<String>)>,
     /// Oldest `after_revision` we can still answer incrementally.
@@ -39,65 +47,63 @@ struct State {
 
 impl State {
     fn observe(&mut self, items: &[(&str, [u8; 32])]) -> u64 {
-        let mut seen = BTreeSet::new();
-        let mut any_changed = false;
-        let mut newly_removed = Vec::new();
-
-        for &(id, digest) in items {
-            seen.insert(id);
-            match self.rows.get(id) {
-                Some((prev, _)) if *prev == digest => {}
-                _ => {
-                    any_changed = true;
+        let next = self.revision.saturating_add(1);
+        let mut changed = self.revision == 0;
+        let mut removed = Vec::new();
+        if self.rows.len() == items.len()
+            && self.rows.keys().zip(items).all(|(key, (id, _))| key == id)
+        {
+            for (row, &(_, digest)) in self.rows.values_mut().zip(items) {
+                if row.digest != digest {
+                    row.digest = digest;
+                    row.changed_at = next;
+                    changed = true;
                 }
             }
-        }
-        for existing in self.rows.keys() {
-            if !seen.contains(existing.as_str()) {
-                newly_removed.push(existing.clone());
-                any_changed = true;
-            }
-        }
-
-        if self.revision == 0 {
-            self.revision = 1;
-            self.base_revision = 1;
-            for &(id, digest) in items {
-                self.rows.insert(id.to_owned(), (digest, 1));
-            }
-            return self.revision;
-        }
-
-        if !any_changed {
-            return self.revision;
-        }
-
-        let next = self.revision.saturating_add(1);
-        self.revision = next;
-        for &(id, digest) in items {
-            let changed = match self.rows.get(id) {
-                Some((prev, _)) => *prev != digest,
-                None => true,
-            };
-            if changed {
-                self.rows.insert(id.to_owned(), (digest, next));
-            }
-        }
-        if !newly_removed.is_empty() {
-            newly_removed.sort();
-            for id in &newly_removed {
-                self.rows.remove(id);
-            }
-            self.removals.push_back((next, newly_removed));
         } else {
-            self.removals.push_back((next, Vec::new()));
+            changed |= self.reconcile(items, next, &mut removed);
         }
-        while self.removals.len() > MAX_HISTORY {
-            if let Some((dropped_rev, _)) = self.removals.pop_front() {
-                self.base_revision = self.base_revision.max(dropped_rev);
+
+        if changed {
+            self.revision = next;
+            // Empty removal batches count towards the retained revision window
+            // but need no allocation or scan.
+            self.base_revision = next.saturating_sub(MAX_HISTORY as u64).max(1);
+            if !removed.is_empty() {
+                removed.sort_unstable();
+                self.removals.push_back((next, removed));
+            }
+            while self.removals.front().is_some_and(|(rev, _)| *rev <= self.base_revision) {
+                self.removals.pop_front();
             }
         }
         self.revision
+    }
+
+    fn reconcile(&mut self, items: &[(&str, [u8; 32])], next: u64, removed: &mut Vec<String>) -> bool {
+        let mut changed = false;
+        for &(id, digest) in items {
+            if let Some(row) = self.rows.get_mut(id) {
+                row.seen = true;
+                if row.digest != digest {
+                    row.digest = digest;
+                    row.changed_at = next;
+                    changed = true;
+                }
+            } else {
+                self.rows.insert(id.to_owned(), Row { digest, changed_at: next, seen: true });
+                changed = true;
+            }
+        }
+        self.rows.retain(|id, row| {
+            if std::mem::take(&mut row.seen) {
+                true
+            } else {
+                removed.push(id.clone());
+                false
+            }
+        });
+        changed || !removed.is_empty()
     }
 
     fn diff(&mut self, items: &[(&str, [u8; 32])], after_revision: u64) -> DeltaOutcome {
@@ -109,13 +115,16 @@ impl State {
             return DeltaOutcome::Full { revision: current };
         }
         let mut changed = Vec::new();
-        for (idx, &(id, _)) in items.iter().enumerate() {
-            if self
-                .rows
-                .get(id)
-                .is_some_and(|&(_, rev)| rev > after_revision)
-            {
-                changed.push(idx);
+        if current > after_revision {
+            for (idx, &(id, _)) in items.iter().enumerate() {
+                // Changed indices must always be in the caller's order.
+                let row = match self.rows.get_index(idx) {
+                    Some((key, row)) if key == id => Some(row),
+                    _ => self.rows.get(id),
+                };
+                if row.is_some_and(|row| row.changed_at > after_revision) {
+                    changed.push(idx);
+                }
             }
         }
         let mut removed_set = BTreeSet::new();
@@ -148,7 +157,10 @@ impl KeyedDeltaLog {
             .states
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.entry(key.to_owned()).or_default().observe(items)
+        match guard.get_mut(key) {
+            Some(state) => state.observe(items),
+            None => guard.entry(key.to_owned()).or_default().observe(items),
+        }
     }
 
     pub fn diff(&self, key: &str, items: &[(&str, [u8; 32])], after_revision: u64) -> DeltaOutcome {
@@ -156,10 +168,10 @@ impl KeyedDeltaLog {
             .states
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard
-            .entry(key.to_owned())
-            .or_default()
-            .diff(items, after_revision)
+        match guard.get_mut(key) {
+            Some(state) => state.diff(items, after_revision),
+            None => guard.entry(key.to_owned()).or_default().diff(items, after_revision),
+        }
     }
 }
 
@@ -185,6 +197,55 @@ pub fn digest_job_value(value: &serde_json::Value) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deltas_keep_input_order_and_reinserted_ids_do_not_leave_tombstones() {
+        let log = KeyedDeltaLog::default();
+        let a = [7; 32];
+        let b = [9; 32];
+        assert_eq!(log.observe("all", &[("x", a), ("b", a), ("a", b)]), 1);
+        assert_eq!(log.observe("limited", &[("a", a)]), 1);
+        assert_eq!(log.observe("all", &[("a", b), ("x", a), ("b", a)]), 1);
+        assert_eq!(log.observe("all", &[("b", a)]), 2);
+        assert_eq!(
+            log.diff("all", &[("x", a), ("b", b), ("c", a)], 1),
+            DeltaOutcome::Delta {
+                revision: 3,
+                changed: vec![0, 1, 2],
+                removed: vec!["a".into()],
+            }
+        );
+        assert_eq!(
+            log.diff("all", &[("c", a), ("x", a), ("b", a)], 3),
+            DeltaOutcome::Delta { revision: 4, changed: vec![2], removed: vec![] }
+        );
+        assert_eq!(
+            log.diff("limited", &[("a", a)], 1),
+            DeltaOutcome::Delta { revision: 1, changed: vec![], removed: vec![] }
+        );
+    }
+
+    #[test]
+    fn revision_window_counts_changes_even_without_removals() {
+        let log = KeyedDeltaLog::default();
+        log.observe("a", &[("x", [0; 32]), ("gone", [0; 32])]);
+        for i in 1..=MAX_HISTORY {
+            log.observe("a", &[("x", [i as u8; 32])]);
+        }
+        let revision = MAX_HISTORY as u64 + 1;
+        assert_eq!(
+            log.diff("a", &[("x", [0; 32])], 1),
+            DeltaOutcome::Delta { revision, changed: vec![0], removed: vec!["gone".into()] }
+        );
+        assert_eq!(
+            log.diff("a", &[("x", [1; 32])], 1),
+            DeltaOutcome::Full { revision: revision + 1 }
+        );
+        assert_eq!(
+            log.diff("a", &[("x", [1; 32])], 2),
+            DeltaOutcome::Delta { revision: revision + 1, changed: vec![0], removed: vec![] }
+        );
+    }
 
     #[test]
     fn delta_tracks_changes_removals_and_fallback() {
