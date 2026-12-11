@@ -549,3 +549,97 @@ async fn skills_and_mcp_loaded_http_routes_answer_through_bound_privacy_guard() 
             .any(|s| s["id"] == "hubspot" && s["source"] == "group" && s["locked"] == true)
     );
 }
+
+#[test]
+fn home_cwd_never_duplicates_personal_or_managed_skills_as_workspace() {
+    let tmp = std::env::temp_dir().join(format!(
+        "clarp-loaded-home-boundary-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let home = tmp.join("home");
+    let dotfiles_skills = tmp.join("dotfiles-skills");
+    let managed_tree = tmp.join("managed-tree");
+    fs::create_dir_all(dotfiles_skills.join("my-personal")).unwrap();
+    fs::write(
+        dotfiles_skills.join("my-personal").join("SKILL.md"),
+        "---\nname: my-personal\ndescription: User personal skill\n---\n",
+    )
+    .unwrap();
+    fs::create_dir_all(managed_tree.join("pod-media")).unwrap();
+    fs::write(
+        managed_tree.join("pod-media").join("SKILL.md"),
+        "---\nname: pod-media\ndescription: Managed pod skill\n---\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(home.join(".agents")).unwrap();
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        std::os::unix::fs::symlink(
+            managed_tree.join("pod-media"),
+            dotfiles_skills.join("pod-media"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&dotfiles_skills, home.join(".agents").join("skills")).unwrap();
+        std::os::unix::fs::symlink(&dotfiles_skills, home.join(".claude").join("skills")).unwrap();
+    }
+
+    let managed_rows = vec![json!({
+        "id": "pod-media",
+        "name": "pod-media",
+        "description": "Managed pod skill",
+        "enabled": true,
+    })];
+
+    // When cwd == home, ZERO workspace skills should be emitted and personal/managed stay clean.
+    let home_skills = collect_loaded_skills(
+        &home,
+        Some(&home),
+        &managed_rows,
+        Some(&managed_tree),
+        None,
+    );
+    let summary: Vec<(&str, &str)> = home_skills
+        .iter()
+        .map(|s| (s.id.as_str(), s.source.as_str()))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![("pod-media", "managed"), ("my-personal", "personal")]
+    );
+
+    // When cwd is a real project directory, workspace skills appear cleanly and shadow personal
+    // skills of the same ID (so every ID stays unique) while managed skills stay managed.
+    let project = tmp.join("project");
+    fs::create_dir_all(project.join(".agents").join("skills").join("repo-only")).unwrap();
+    fs::write(
+        project
+            .join(".agents")
+            .join("skills")
+            .join("repo-only")
+            .join("SKILL.md"),
+        "---\nname: repo-only\ndescription: Project skill\n---\n",
+    )
+    .unwrap();
+    let proj_skills = collect_loaded_skills(
+        &home,
+        Some(&project),
+        &managed_rows,
+        Some(&managed_tree),
+        None,
+    );
+    let proj_summary: Vec<(&str, &str)> = proj_skills
+        .iter()
+        .map(|s| (s.id.as_str(), s.source.as_str()))
+        .collect();
+    assert_eq!(
+        proj_summary,
+        vec![
+            ("pod-media", "managed"),
+            ("my-personal", "personal"),
+            ("repo-only", "workspace"),
+        ]
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}

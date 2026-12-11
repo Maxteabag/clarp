@@ -193,7 +193,7 @@ fn scan_skill_dir(
         if skip_ids.contains(&id) || seen_ids.contains(&id) {
             continue;
         }
-        if source == "personal" && is_symlink_to_managed(&entry_path, managed_tree) {
+        if is_symlink_to_managed(&entry_path, managed_tree) {
             continue;
         }
         let skill_md = entry_path.join("SKILL.md");
@@ -308,41 +308,62 @@ pub fn collect_loaded_skills(
         });
     }
 
-    // 3. Personal skills from `~/.agents/skills/*/SKILL.md` (skipping managed duplicates/symlinks).
+    // 3. Personal skills from `~/.agents/skills` and `~/.claude/skills` (skipping managed
+    // duplicates/symlinks). Track their canonical targets so workspace scanning never re-emits
+    // home or symlinked personal skill trees as workspace skills.
+    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let home_canon = canonical(home);
+    let personal_dirs = [
+        home.join(".agents").join("skills"),
+        home.join(".claude").join("skills"),
+    ];
+    let mut personal_canon_dirs = BTreeSet::new();
     let mut personal_seen = BTreeSet::new();
-    let personal_dir = home.join(".agents").join("skills");
-    scan_skill_dir(
-        &personal_dir,
-        "personal",
-        "Personal",
-        &seen_org_or_managed,
-        managed_tree,
-        &mut skills,
-        &mut personal_seen,
-    );
+    for personal_dir in &personal_dirs {
+        if personal_dir.exists() {
+            personal_canon_dirs.insert(canonical(personal_dir));
+        }
+        scan_skill_dir(
+            personal_dir,
+            "personal",
+            "Personal",
+            &seen_org_or_managed,
+            managed_tree,
+            &mut skills,
+            &mut personal_seen,
+        );
+    }
 
     // 4. Workspace skills from `<cwd>/.agents/skills` and `<cwd>/.claude/skills` when `?session=`.
-    if let Some(cwd) = workspace_cwd {
+    // Never treat `$HOME` itself (or any dir resolving to the user's personal skills dir) as a
+    // project workspace, never leak managed symlinks into workspace, and keep every skill ID unique
+    // (a genuine workspace skill shadows a personal skill of the same ID).
+    if let Some(cwd) = workspace_cwd
+        && canonical(cwd) != home_canon
+    {
         let mut ws_seen = BTreeSet::new();
-        let empty = BTreeSet::new();
-        scan_skill_dir(
-            &cwd.join(".agents").join("skills"),
-            "workspace",
-            "Workspace",
-            &empty,
-            None,
-            &mut skills,
-            &mut ws_seen,
-        );
-        scan_skill_dir(
-            &cwd.join(".claude").join("skills"),
-            "workspace",
-            "Workspace",
-            &empty,
-            None,
-            &mut skills,
-            &mut ws_seen,
-        );
+        let mut ws_skills = Vec::new();
+        for ws_dir in [
+            cwd.join(".agents").join("skills"),
+            cwd.join(".claude").join("skills"),
+        ] {
+            if !ws_dir.exists() || personal_canon_dirs.contains(&canonical(&ws_dir)) {
+                continue;
+            }
+            scan_skill_dir(
+                &ws_dir,
+                "workspace",
+                "Workspace",
+                &seen_org_or_managed,
+                managed_tree,
+                &mut ws_skills,
+                &mut ws_seen,
+            );
+        }
+        if !ws_seen.is_empty() {
+            skills.retain(|s| !(s.source == "personal" && ws_seen.contains(&s.id)));
+            skills.extend(ws_skills);
+        }
     }
 
     let _ = managed_ids;
