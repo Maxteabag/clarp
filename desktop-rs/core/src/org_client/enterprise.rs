@@ -13,7 +13,7 @@ use crate::host_mode::{HostMode, RoutingProfile, parse_routing_profiles};
 use crate::json::{Object, array, boolean, integer, string};
 
 use super::http::{OrgApiBuilder, encode_segment};
-use super::{OrgApiRequest, OrgRegisterMcpServer, normalize_org_base_url, sha256_hex};
+use super::{OrgApiRequest, OrgRegisterMcpServer, sha256_hex};
 
 // ---- Wire models
 
@@ -120,12 +120,30 @@ pub fn normalize_org_domain_or_url(raw: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    if trimmed.contains("://") {
-        normalize_org_base_url(trimmed)
-    } else if trimmed.starts_with("127.0.0.1") || trimmed.starts_with("localhost") {
-        normalize_org_base_url(&format!("http://{trimmed}"))
+    let explicit = trimmed.contains("://");
+    let address = if explicit { trimmed.to_owned() } else { format!("https://{trimmed}") };
+    let Ok(url) = url::Url::parse(&address) else {
+        return String::new();
+    };
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return String::new();
+    }
+    let loopback = match url.host() {
+        Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    if loopback && !explicit {
+        format!("http://{trimmed}")
     } else {
-        normalize_org_base_url(&format!("https://{trimmed}"))
+        address
     }
 }
 
@@ -457,6 +475,14 @@ mod tests {
         assert_eq!(normalize_org_domain_or_url("https://org.acme.com/"), "https://org.acme.com");
         assert_eq!(normalize_org_domain_or_url("127.0.0.1:7690"), "http://127.0.0.1:7690");
         assert_eq!(normalize_org_domain_or_url("  "), "");
+        for name in ["localhost.example.org", "127.0.0.1.example.org", "localhosting.org"] {
+            assert_eq!(normalize_org_domain_or_url(name), format!("https://{name}"));
+        }
+        assert_eq!(normalize_org_domain_or_url("[::1]:8787"), "http://[::1]:8787");
+        assert_eq!(normalize_org_domain_or_url("https://org.example.org/team/"), "https://org.example.org/team");
+        assert_eq!(normalize_org_domain_or_url("https://user@org.example.org"), "");
+        assert_eq!(normalize_org_domain_or_url("https://org.example.org?x"), "");
+        assert_eq!(normalize_org_domain_or_url("other://org.example.org"), "");
     }
 
     #[test]
