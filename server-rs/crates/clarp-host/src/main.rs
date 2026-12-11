@@ -227,6 +227,7 @@ async fn serve(config: Config) -> Result<(), String> {
         )?;
     }
     let org = clarp_host::org::OrgState::new();
+    clarp_host::org::maybe_spawn_bundle_poller(config.org_url.as_deref(), org.clone());
     let works = Works {
         org: org.clone(),
         teams: team_desk,

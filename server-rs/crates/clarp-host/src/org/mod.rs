@@ -185,5 +185,108 @@ impl OrgBundleClient {
     }
 }
 
+/// Discovers `org_public_key` from `GET <org_url>/.well-known/pod-org.json` when no pinned
+/// public key was provided in environment variables.
+fn discover_org_public_key(org_url: &str) -> Result<String, OrgError> {
+    let http_cfg = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build();
+    let agent: ureq::Agent = http_cfg.into();
+    let url = format!("{}/.well-known/pod-org.json", org_url.trim_end_matches('/'));
+    let mut resp = agent
+        .get(&url)
+        .call()
+        .map_err(|err| OrgError::Transport(err.to_string()))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(512 * 1024)
+        .read_to_vec()
+        .map_err(|err| OrgError::Transport(err.to_string()))?;
+    if status != 200 {
+        return Err(OrgError::HttpStatus(
+            status,
+            String::from_utf8_lossy(&body).into_owned(),
+        ));
+    }
+    let val: Value =
+        serde_json::from_slice(&body).map_err(|err| OrgError::InvalidPayload(err.to_string()))?;
+    val.get("org_public_key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| OrgError::InvalidPayload("discovery missing org_public_key".into()))
+}
+
+/// Starts a background poller that keeps `org_state` synced with the Ed25519-signed
+/// `GET /v1/bundle` when `--org <URL>` and `POD_ORG_TOKEN` (or `CLARP_ORG_TOKEN`) are configured.
+pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
+    let Some(raw_url) = org_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let token = std::env::var("POD_ORG_TOKEN")
+        .or_else(|_| std::env::var("CLARP_ORG_TOKEN"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let Some(host_token) = token else {
+        return;
+    };
+    let pinned_key = std::env::var("POD_ORG_PUBLIC_KEY")
+        .or_else(|_| std::env::var("CLARP_ORG_PUBLIC_KEY"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let url = raw_url.trim_end_matches('/').to_string();
+    let _ = std::thread::Builder::new()
+        .name("org-bundle-poller".to_string())
+        .spawn(move || {
+            let mut client: Option<OrgBundleClient> = None;
+            loop {
+                if client.is_none() {
+                    let key_res = match &pinned_key {
+                        Some(k) => Ok(k.clone()),
+                        None => discover_org_public_key(&url),
+                    };
+                    match key_res {
+                        Ok(pub_key) => {
+                            let cfg = OrgConfig {
+                                org_url: url.clone(),
+                                org_public_key: pub_key,
+                                host_token: host_token.clone(),
+                            };
+                            client = Some(OrgBundleClient::new(cfg));
+                        }
+                        Err(err) => {
+                            eprintln!("clarp-host: org discovery failed: {err}");
+                        }
+                    }
+                }
+                if let Some(c) = client.as_mut() {
+                    match c.fetch_bundle() {
+                        Ok(BundleFetchOutcome::Updated(bundle)) => {
+                            eprintln!(
+                                "clarp-host: org policy bundle updated (rev={}, skills={}, mcp={})",
+                                bundle.revision,
+                                bundle.skills.len(),
+                                bundle.mcp_servers.len()
+                            );
+                            org_state.set_verified(bundle);
+                        }
+                        Ok(BundleFetchOutcome::NotModified(_)) => {}
+                        Err(err) => {
+                            eprintln!("clarp-host: org bundle poll failed: {err}");
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        });
+}
+
 #[cfg(test)]
 mod tests;

@@ -580,11 +580,13 @@ async fn oidc_callback(
         .to_string();
     let claimed_email = claims
         .get("email")
+        .or_else(|| claims.get("preferred_username"))
+        .or_else(|| claims.get("upn"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
-    let email_verified = claimed_email.is_some()
+    let email_verified = claims.get("email").and_then(Value::as_str).is_some()
         && claims.get("email_verified").and_then(Value::as_bool) == Some(true);
     let email = claimed_email.unwrap_or_else(|| format!("{sub}@oidc.local"));
     let display_name = claims
