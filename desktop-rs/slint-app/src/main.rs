@@ -61,6 +61,7 @@ mod view;
 pub(crate) use clarp_input::vim;
 mod vim_view;
 // ---- updates and teams
+mod artifacts_library_view;
 mod dashboards_view;
 mod intentions_view;
 mod org_view;

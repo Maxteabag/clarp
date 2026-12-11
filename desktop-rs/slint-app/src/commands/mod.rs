@@ -87,6 +87,8 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
     }
     match window.get_surface().as_str() {
         "updates" => return "updates",
+        "artifacts" if window.get_artifacts_library_search_focused() => return "artifacts-search",
+        "artifacts" => return "artifacts",
         "teams" => return "teams",
         "intentions" if window.get_intentions_search_focused() => return "intentions-search",
         "intentions" => return "intentions",

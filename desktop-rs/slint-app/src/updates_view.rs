@@ -203,6 +203,7 @@ pub fn show(app: &App, window: &AppWindow) {
 
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("updates".into());
+    crate::artifacts_library_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);
     app.engine.borrow_mut().load_updates();
     show(app, window);
@@ -252,6 +253,7 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     app.engine.borrow_mut().select(session);
     window.set_surface("chats".into());
     clear_if_hidden(window);
+    crate::artifacts_library_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);

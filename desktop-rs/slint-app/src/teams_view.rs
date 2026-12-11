@@ -138,6 +138,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("teams".into());
+    crate::artifacts_library_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);
     app.engine.borrow_mut().load_teams();
     show(app, window);

@@ -1,0 +1,361 @@
+import { Palette, Look } from "../theme.slint";
+import { RailItem, RailIcon } from "../navrail.slint";
+
+// i18n-screen: sidebar
+
+// Single icon button in the compact 3-button sidebar footer strip.
+component FooterIconButton inherits Rectangle {
+    in property <string> icon-key;
+    in property <string> tip;
+    in property <bool> active;
+    in property <int> badge: 0;
+    in property <bool> dot: false;
+    in property <bool> suppress-tip: false;
+    // "start", "center", or "end" tooltip horizontal anchor.
+    in property <string> tip-align: "center";
+    callback clicked();
+
+    horizontal-stretch: 1;
+    border-radius: root.active || touch.has-hover || touch.pressed ? Look.r-control : 0px;
+    background: touch.pressed ? Palette.control.darker(0.10)
+        : root.active ? Palette.control
+        : touch.has-hover ? Palette.hover
+        : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+
+    if root.icon-key != "more": RailIcon {
+        icon-key: root.icon-key;
+        width: 17px;
+        height: 17px;
+        colorize: root.active ? Palette.accent : touch.has-hover ? Palette.text : Palette.muted;
+        animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+    if root.icon-key == "more": Image {
+        source: @image-url("../icons/more.svg");
+        width: 17px;
+        height: 17px;
+        colorize: root.active ? Palette.accent : touch.has-hover ? Palette.text : Palette.muted;
+        animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    if root.badge > 0: Rectangle {
+        x: parent.width / 2 + 4px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Palette.accent;
+        Text {
+            text: root.badge > 9 ? "9+" : root.badge;
+            color: Palette.accent-text;
+            font-size: 10 * Look.unit;
+            font-weight: 700;
+        }
+    }
+    if root.badge == 0 && root.dot: Rectangle {
+        x: parent.width / 2 + 7px;
+        y: 5px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Palette.accent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if touch.has-hover && !root.suppress-tip && root.tip != "": Rectangle {
+        x: root.tip-align == "start" ? 0px
+            : root.tip-align == "end" ? parent.width - self.width
+            : (parent.width - self.width) / 2;
+        y: -30px;
+        width: tip-lbl.preferred-width + 14px;
+        height: 24px;
+        border-radius: 6px;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000038;
+        tip-lbl := Text {
+            text: root.tip;
+            color: Palette.text;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Calm symmetrical 3-button sidebar footer strip shown in Standard mode when
+// the left navigation rail is hidden: Updates | Workspace (More) | Settings.
+export component SidebarFooterStrip inherits VerticalLayout {
+    in property <string> surface;
+    in property <int> attention;
+    in property <int> intentions-attention;
+    in property <bool> menu-open;
+    in property <[RailItem]> footer-nav-items;
+    callback open-surface(string);
+    callback toggle-menu();
+
+    property <bool> workspace-surface-active:
+        root.surface == "artifacts"
+        || root.surface == "intentions"
+        || root.surface == "dashboards"
+        || root.surface == "organization"
+        || root.surface == "teams";
+
+    vertical-stretch: 0;
+    spacing: 6px;
+    padding-left: 4px;
+    padding-right: 4px;
+
+    Rectangle { height: 1px; background: Palette.rule; }
+
+    HorizontalLayout {
+        height: 34px;
+        spacing: 4px;
+
+        if root.footer-nav-items.length >= 2: FooterIconButton {
+            icon-key: root.footer-nav-items[0].icon-key;
+            tip: root.footer-nav-items[0].tip;
+            tip-align: "start";
+            active: root.surface == root.footer-nav-items[0].action;
+            badge: root.footer-nav-items[0].badge-kind == "attention" ? root.attention : 0;
+            accessible-id: root.footer-nav-items[0].accessible-id;
+            clicked => {
+                root.open-surface(
+                    root.surface == root.footer-nav-items[0].action
+                        ? "chats"
+                        : root.footer-nav-items[0].action
+                );
+            }
+        }
+
+        FooterIconButton {
+            icon-key: "more";
+            // i18n: sidebar footer, tooltip and accessibility label for the Workspace / More popover button
+            tip: @tr("Workspace");
+            tip-align: root.footer-nav-items.length >= 2 ? "center" : "start";
+            active: root.menu-open || root.workspace-surface-active;
+            dot: root.intentions-attention > 0;
+            suppress-tip: root.menu-open;
+            accessible-id: "sidebar-more-menu";
+            clicked => { root.toggle-menu(); }
+        }
+
+        if root.footer-nav-items.length >= 1: FooterIconButton {
+            property <RailItem> trailing: root.footer-nav-items[root.footer-nav-items.length - 1];
+            icon-key: trailing.icon-key;
+            tip: trailing.tip;
+            tip-align: "end";
+            active: root.surface == trailing.action;
+            badge: trailing.badge-kind == "attention" ? root.attention : 0;
+            accessible-id: trailing.accessible-id;
+            clicked => {
+                root.open-surface(root.surface == trailing.action ? "chats" : trailing.action);
+            }
+        }
+    }
+}
+
+// Concentric floating popover anchored neatly above the sidebar footer,
+// overlaid inside Sidebar without affecting sidebar width.
+export component WorkspacePopover inherits Rectangle {
+    in property <string> surface;
+    in property <int> intentions-attention;
+    in property <[RailItem]> items;
+    callback open-surface(string);
+    callback show-nav-rail();
+    callback dismiss();
+
+    TouchArea {
+        clicked => { root.dismiss(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                root.dismiss();
+            }
+        }
+    }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    card := Rectangle {
+        width: Math.min(228px, parent.width - 16px);
+        height: menu-col.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: Math.max(8px, parent.height - self.height - 48px);
+        border-radius: Look.r-card;
+        border-width: 1px;
+        border-color: Palette.border;
+        background: Palette.window;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000040;
+        accessible-role: AccessibleRole.list;
+        accessible-id: "workspace-popover";
+        // i18n: sidebar footer popover, accessibility label of the Workspace menu
+        accessible-label: @tr("Workspace");
+
+        // Keep clicks inside the card from dismissing the backdrop.
+        TouchArea { }
+
+        menu-col := VerticalLayout {
+            padding: 5px;
+            spacing: 2px;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                height: 22px;
+                Text {
+                    // i18n: sidebar footer popover, subtle header above workspace surface destinations
+                    text: @tr("Workspace");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            for item in root.items: Rectangle {
+                property <bool> is-active: root.surface == item.action;
+                height: 32px;
+                border-radius: Look.r-control;
+                background: row-touch.pressed ? Palette.control
+                    : is-active ? Palette.accent.with-alpha(0.14)
+                    : row-touch.has-hover ? Palette.hover
+                    : transparent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                accessible-role: button;
+                accessible-id: item.accessible-id;
+                accessible-label: item.tip;
+                accessible-action-default => {
+                    root.dismiss();
+                    root.open-surface(item.action);
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 9px;
+                    RailIcon {
+                        icon-key: item.icon-key;
+                        width: 15px;
+                        height: 15px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: is-active ? Palette.accent : row-touch.has-hover ? Palette.text : Palette.muted;
+                    }
+                    Text {
+                        text: item.tip;
+                        color: is-active ? Palette.text : Palette.chrome-text;
+                        font-size: 12.5 * Look.unit;
+                        font-weight: is-active ? 600 : 400;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if item.badge-kind == "intentions" && root.intentions-attention > 0: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        min-width: 18px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: Palette.accent;
+                        HorizontalLayout {
+                            padding-left: 5px;
+                            padding-right: 5px;
+                            Text {
+                                text: root.intentions-attention > 9 ? "9+" : root.intentions-attention;
+                                color: Palette.accent-text;
+                                font-size: 10 * Look.unit;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.dismiss();
+                        root.open-surface(item.action);
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    y: 4px;
+                    x: 6px;
+                    width: parent.width - 12px;
+                    height: 1px;
+                    background: Palette.rule;
+                }
+            }
+
+            Rectangle {
+                height: 32px;
+                border-radius: Look.r-control;
+                background: rail-touch.pressed ? Palette.control
+                    : rail-touch.has-hover ? Palette.hover
+                    : transparent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                accessible-role: button;
+                accessible-id: "workspace-menu-show-rail";
+                // i18n: sidebar footer popover, menu item that turns the left navigation rail on
+                accessible-label: @tr("Show navigation rail");
+                accessible-action-default => {
+                    root.dismiss();
+                    root.show-nav-rail();
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 9px;
+                    Image {
+                        source: @image-url("../icons/sidebar.svg");
+                        width: 15px;
+                        height: 15px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: rail-touch.has-hover ? Palette.text : Palette.muted;
+                    }
+                    Text {
+                        // i18n: sidebar footer popover, menu item that turns the left navigation rail on
+                        text: @tr("Show navigation rail");
+                        color: Palette.chrome-text;
+                        font-size: 12.5 * Look.unit;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+
+                rail-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.dismiss();
+                        root.show-nav-rail();
+                    }
+                }
+            }
+        }
+    }
+}

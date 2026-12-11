@@ -48,6 +48,7 @@ fn chats_descriptor() -> FeatureDescriptor {
             in_sidebar_footer: false,
             sidebar_label: "Chats",
             sidebar_accessible_id: "",
+            workspace_menu_order: None,
         }),
         extra_nav_items: Vec::new(),
         commands: vec![CommandSpec {
@@ -95,6 +96,7 @@ fn core_descriptor() -> FeatureDescriptor {
             in_sidebar_footer: false,
             sidebar_label: "Search messages",
             sidebar_accessible_id: "",
+            workspace_menu_order: None,
         }),
         extra_nav_items: vec![
             NavRailItemSpec {
@@ -105,12 +107,13 @@ fn core_descriptor() -> FeatureDescriptor {
                 icon: "artifacts",
                 label: "Artifacts",
                 accessible_id: "",
-                action: NavRailAction::Command("toggle-artifacts"),
+                action: NavRailAction::Surface("artifacts"),
                 badge: Some(NavBadgeKind::Artifacts),
                 shortcut: None,
                 in_sidebar_footer: false,
                 sidebar_label: "Artifacts",
-                sidebar_accessible_id: "",
+                sidebar_accessible_id: "workspace-menu-artifacts",
+                workspace_menu_order: Some(10),
             },
             NavRailItemSpec {
                 id: "nav.interaction-mode",
@@ -126,6 +129,7 @@ fn core_descriptor() -> FeatureDescriptor {
                 in_sidebar_footer: false,
                 sidebar_label: "Standard mode",
                 sidebar_accessible_id: "",
+                workspace_menu_order: None,
             },
         ],
         commands: vec![
@@ -133,6 +137,12 @@ fn core_descriptor() -> FeatureDescriptor {
                 id: "search-messages",
                 feature: ClarpModule::Core,
                 shortcut: Some("Ctrl+Shift+F"),
+                in_palette: true,
+            },
+            CommandSpec {
+                id: "artifacts-library",
+                feature: ClarpModule::Core,
+                shortcut: None,
                 in_palette: true,
             },
             CommandSpec {
@@ -180,6 +190,7 @@ fn settings_descriptor() -> FeatureDescriptor {
             in_sidebar_footer: true,
             sidebar_label: "Settings",
             sidebar_accessible_id: "sidebar-settings",
+            workspace_menu_order: None,
         }),
         extra_nav_items: Vec::new(),
         commands: vec![CommandSpec {
@@ -220,6 +231,7 @@ fn updates_descriptor() -> FeatureDescriptor {
             in_sidebar_footer: true,
             sidebar_label: "Updates",
             sidebar_accessible_id: "sidebar-updates",
+            workspace_menu_order: None,
         }),
         extra_nav_items: Vec::new(),
         commands: vec![
@@ -288,7 +300,8 @@ fn intentions_descriptor() -> FeatureDescriptor {
             shortcut: None,
             in_sidebar_footer: false,
             sidebar_label: "Intentions",
-            sidebar_accessible_id: "",
+            sidebar_accessible_id: "workspace-menu-intentions",
+            workspace_menu_order: Some(20),
         }),
         extra_nav_items: Vec::new(),
         commands: vec![CommandSpec {
@@ -331,7 +344,8 @@ fn dashboards_descriptor() -> FeatureDescriptor {
             shortcut: None,
             in_sidebar_footer: false,
             sidebar_label: "Dashboards",
-            sidebar_accessible_id: "",
+            sidebar_accessible_id: "workspace-menu-dashboards",
+            workspace_menu_order: Some(30),
         }),
         extra_nav_items: Vec::new(),
         commands: vec![CommandSpec {
@@ -370,7 +384,8 @@ fn teams_descriptor() -> FeatureDescriptor {
             shortcut: Some("Ctrl+3"),
             in_sidebar_footer: false,
             sidebar_label: "Teams",
-            sidebar_accessible_id: "sidebar-teams",
+            sidebar_accessible_id: "workspace-menu-teams",
+            workspace_menu_order: Some(50),
         }),
         extra_nav_items: Vec::new(),
         commands: vec![CommandSpec {
@@ -404,7 +419,8 @@ fn organization_descriptor() -> FeatureDescriptor {
             shortcut: None,
             in_sidebar_footer: false,
             sidebar_label: "Organization",
-            sidebar_accessible_id: "",
+            sidebar_accessible_id: "workspace-menu-organization",
+            workspace_menu_order: Some(40),
         }),
         extra_nav_items: Vec::new(),
         commands: vec![CommandSpec {
@@ -439,6 +455,7 @@ fn voice_descriptor() -> FeatureDescriptor {
             in_sidebar_footer: false,
             sidebar_label: "Voice",
             sidebar_accessible_id: "",
+            workspace_menu_order: None,
         }),
         extra_nav_items: Vec::new(),
         commands: vec![

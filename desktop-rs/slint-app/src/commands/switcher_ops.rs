@@ -260,6 +260,7 @@ pub fn close_switcher(app: &App, window: &AppWindow, restore: Option<bool>) {
 pub(super) fn surface_takes_keyboard(window: &AppWindow) -> bool {
     match window.get_surface().as_str() {
         "updates" => window.invoke_focus_updates(),
+        "artifacts" => window.invoke_focus_artifacts_library(),
         "teams" => window.invoke_focus_teams(),
         "intentions" => window.invoke_focus_intentions(),
         "dashboards" => window.invoke_focus_dashboards(),
@@ -375,7 +376,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             return;
         }
         switcher::Kind::Command => {
-            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "teams", "organization", "settings"];
+            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "artifacts-library", "teams", "intentions", "dashboards", "organization", "settings"];
             if leaves.contains(&item.target.as_str()) {
                 restore = false;
             }

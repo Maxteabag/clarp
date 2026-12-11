@@ -238,7 +238,7 @@ impl Engine {
                 }
                 // The Host names the artifact: read it alone. Before the
                 // first list there is nothing to patch; that list has it.
-                "artifact-updated" => {
+                "artifact-created" | "artifact-updated" => {
                     if !self.needs_artifacts_and_attention_feed() {
                         return;
                     }
@@ -252,6 +252,15 @@ impl Engine {
                             }
                         }
                         id => self.fetch_artifact(id),
+                    }
+                }
+                "artifact-deleted" => {
+                    if !self.needs_artifacts_and_attention_feed() {
+                        return;
+                    }
+                    match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                        "" => self.request_list(Feed::Artifacts, false),
+                        id => self.patch_artifact(id, None),
                     }
                 }
                 _ => {}

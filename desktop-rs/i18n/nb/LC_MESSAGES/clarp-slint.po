@@ -112,6 +112,10 @@ msgstr "UTSEENDE"
 msgid "ARCHIVED"
 msgstr "ARKIVERT"
 
+#. Artifacts Library page, title at the top (noun, plural)
+msgid "ARTIFACTS"
+msgstr "ARTEFAKTER"
+
 #. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
 msgid "ASK"
 msgstr "SPØR"
@@ -488,6 +492,10 @@ msgstr "Artefakter"
 msgid "Artifacts could not be read further: {}. End tries again."
 msgstr "Kunne ikke laste inn flere artefakter: {}. Trykk på End for å prøve igjen."
 
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
+msgid "Artifacts search"
+msgstr "Artefaktsøk"
+
 #. Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
 msgid ""
 "Ask before Stop agent (Ctrl+.) or Release agent interrupt or let go of an agent"
@@ -716,6 +724,11 @@ msgstr "Nederst"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
 msgstr "Kort"
+
+#. Ctrl+K command palette, the line under the command “Artifacts” saying what it does
+msgid "Browse reports, plans, decisions, media, and files across all agents."
+msgstr ""
+"Bla gjennom rapporter, planer, beslutninger, medier og filer på tvers av alle agenter."
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Widest your own messages get, as a share of the chat's width
 msgid "Bubble width"
@@ -1265,6 +1278,10 @@ msgstr "Bekreft"
 msgid "Confirm before stopping or closing an agent"
 msgstr "Bekreft før en agent stoppes eller lukkes"
 
+#. Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
+msgid "Confirm delete"
+msgstr "Bekreft sletting"
+
 #. All agents overview, agent card menu item after one click on Release: click again to confirm (verb phrase)
 msgid "Confirm release"
 msgstr "Bekreft avslutning"
@@ -1624,6 +1641,10 @@ msgstr "DOKUMENT"
 msgid "Danger"
 msgstr "Fare"
 
+#. Workspace menu / NavRail / command palette label for Dashboards
+msgid "Dashboards"
+msgstr "Dashbord"
+
 #. artifacts gallery, filter chip: tables and charts (noun)
 msgid "Data"
 msgstr "Data"
@@ -1682,6 +1703,10 @@ msgstr "Slette hvilken? {}"
 #. Delete team dialog, red delete icon button tooltip (an action); {} is the team's name
 msgid "Delete {}"
 msgstr "Slett {}"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgid "Deleting…"
+msgstr "Sletter…"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
@@ -2092,6 +2117,10 @@ msgstr "Fil"
 #. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
 msgid "File unavailable · {}"
 msgstr "Filen er ikke tilgjengelig · {}"
+
+#. Artifacts Library, filter chip for PDFs, downloadable files, and folders
+msgid "Files"
+msgstr "Filer"
 
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
@@ -2505,6 +2534,10 @@ msgstr ""
 msgid "Hyperlegible"
 msgstr "Hyperlegible"
 
+#. Artifacts Library, card kind pill for an image file (small capitals)
+msgid "IMAGE"
+msgstr "BILDE"
+
 #. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
 msgid "IMG"
 msgstr "FOTO"
@@ -2602,6 +2635,10 @@ msgstr "Installer Pod Host på denne datamaskinen"
 #. Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
 msgid "Installs another build of this app, newer or older."
 msgstr "Installerer et annet bygg av denne appen, nyere eller eldre."
+
+#. Workspace menu / NavRail / command palette label for Intentions
+msgid "Intentions"
+msgstr "Intensjoner"
 
 #. card in the chat for an interactive HTML form, shown when this app cannot show the form
 #. Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
@@ -2990,6 +3027,10 @@ msgstr "Last inn eldre"
 msgid "Loading"
 msgstr "Laster inn"
 
+#. Artifacts Library, shown while the cross-agent artifacts feed loads
+msgid "Loading artifacts…"
+msgstr "Laster artefakter…"
+
 #. agent profile, Current plan section, shown in place of the plan's title while it loads
 msgid "Loading plan…"
 msgstr "Laster inn plan …"
@@ -3083,6 +3124,10 @@ msgstr "Maks antall prosesser holdt i gang i auto-modus."
 msgid ""
 "Maximum width of message lines in characters; 0 uses the default reading column"
 msgstr "Maksimal bredde på meldingslinjer i tegn; 0 bruker standard lesekolonne"
+
+#. Artifacts Library, filter chip for images, videos, audio, and stories
+msgid "Media"
+msgstr "Medier"
 
 #. orchestrator, medium reasoning effort
 #. Settings > Text weight, an option (adjective): a font weight
@@ -3460,6 +3505,14 @@ msgstr "Ingen agent valgt"
 #. vim mode, message line: no agent has the typed name; {} is that name
 msgid "No agent {}"
 msgstr "Ingen agent {}"
+
+#. Artifacts Library, empty state title when the active filter or search matches nothing
+msgid "No artifacts match this filter"
+msgstr "Ingen artefakter samsvarer med dette filteret"
+
+#. Artifacts Library, empty state title when no agent has published artifacts yet
+msgid "No artifacts yet"
+msgstr "Ingen artefakter ennå"
 
 #. artifacts gallery, empty state under the Audio filter
 msgid "No audio from this agent"
@@ -4127,6 +4180,10 @@ msgstr "Orkestrator"
 msgid "Orchestrator settings"
 msgstr "Orkestratorinnstillinger"
 
+#. Workspace menu / NavRail / command palette label for Organization
+msgid "Organization"
+msgstr "Organisasjon"
+
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
 msgid "Original tool calls."
@@ -4249,6 +4306,10 @@ msgstr "Plandetaljer er ikke tilgjengelige"
 #. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
 msgid "Plan · {0} of {1} done"
 msgstr "Plan · {0} av {1} ferdig"
+
+#. Artifacts Library, filter chip for plans and interactive forms
+msgid "Plans & Forms"
+msgstr "Planer og skjemaer"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4602,6 +4663,10 @@ msgstr "Reduser bevegelse"
 msgid "Refresh agents"
 msgstr "Oppdater agenter"
 
+#. Artifacts Library page, refresh button (verb phrase)
+msgid "Refresh artifacts"
+msgstr "Oppdater artefakter"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "Oppdater samtalen"
@@ -4704,6 +4769,16 @@ msgstr "Endrer navn …"
 #. report viewer, title when the report has none (noun: a written report an agent published)
 msgid "Report"
 msgstr "Rapport"
+
+#. Artifacts Library, filter chip for reports, documents, and research artifacts
+msgid "Reports"
+msgstr "Rapporter"
+
+#. Artifacts Library, empty state explanation when no artifacts exist yet
+msgid ""
+"Reports, plans, forms, decisions, media, and files published by any agent appear here."
+msgstr ""
+"Rapporter, planer, skjemaer, beslutninger, medier og filer publisert av agenter vises her."
 
 #. code change card, in place of a repository it does not name (noun)
 #. release viewer, table row label (noun)
@@ -4949,6 +5024,14 @@ msgstr "Søk i agenter · /"
 #. Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
 msgid "Search all chats"
 msgstr "Søk i alle chatter"
+
+#. Artifacts Library, search box accessibility label
+msgid "Search artifacts across all agents"
+msgstr "Søk i artefakter på tvers av alle agenter"
+
+#. Artifacts Library, search box placeholder
+msgid "Search artifacts across all agents…"
+msgstr "Søk i artefakter på tvers av alle agenter…"
 
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
@@ -5199,6 +5282,10 @@ msgstr "Vis agent-til-agent-meldinger"
 msgid "Show all"
 msgstr "Vis alle"
 
+#. Artifacts Library, button in empty state that clears active search and category filter
+msgid "Show all artifacts"
+msgstr "Vis alle artefakter"
+
 #. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "Vis et svar når det er ferdig, i stedet for mens det strømmer inn"
@@ -5232,6 +5319,10 @@ msgstr "Vis skillelinje for skjulte agentmeldinger"
 #. Settings > Chats and a chat's menu, switch title: show the messages agents send each other
 msgid "Show messages between agents"
 msgstr "Vis meldinger mellom agenter"
+
+#. sidebar footer popover, menu item that turns the left navigation rail on
+msgid "Show navigation rail"
+msgstr "Vis navigasjonslinje"
 
 #. Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
 msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar"
@@ -6365,6 +6456,10 @@ msgstr "Oversetter · {} i kø"
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "Prøv igjen"
+
+#. Artifacts Library, empty state hint when search or filter yields no matches
+msgid "Try another category or clear your search text."
+msgstr "Prøv en annen kategori eller tøm søketeksten."
 
 #. agent profile, shortcut bar label on a switch: turns it off (imperative)
 msgid "Turn off"
@@ -9550,6 +9645,11 @@ msgstr "Komprimer"
 msgctxt "verb"
 msgid "Copy"
 msgstr "Kopier"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgctxt "verb"
+msgid "Delete"
+msgstr "Slett"
 
 #. decision card, key hint label: discards the decision (imperative verb)
 #. Keys help (?), on a card in the chat: what a key does (verb), beside the keys of `artifact-discard`

@@ -69,6 +69,16 @@ pub trait UpdatesDataPort {
     fn updates_error(&self) -> &str;
 }
 
+/// Read-only port for projecting the global cross-agent Artifacts Library surface.
+pub trait ArtifactsLibraryDataPort {
+    fn update_artifacts(&self) -> &[Value];
+    fn chat_name(&self, session: &str) -> String;
+    fn update_action_pending(&self, kind: &str, id: &str) -> bool;
+    fn artifact_is_viewable_report(&self, artifact: &Object) -> bool;
+    fn updates_loading(&self) -> bool;
+    fn updates_error(&self) -> &str;
+}
+
 /// Read-only port for projecting the Teams surface and edit dialogs.
 pub trait TeamsDataPort {
     fn teams(&self) -> &[Value];

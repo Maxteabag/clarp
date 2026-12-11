@@ -112,6 +112,10 @@ msgstr "APARIENCIA"
 msgid "ARCHIVED"
 msgstr "ARCHIVADOS"
 
+#. Artifacts Library page, title at the top (noun, plural)
+msgid "ARTIFACTS"
+msgstr "ARTEFACTOS"
+
 #. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
 msgid "ASK"
 msgstr "PREG"
@@ -490,6 +494,10 @@ msgstr "Artefactos"
 msgid "Artifacts could not be read further: {}. End tries again."
 msgstr "No se pudieron leer más artefactos: {}. End lo vuelve a intentar."
 
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
+msgid "Artifacts search"
+msgstr "Búsqueda de artefactos"
+
 #. Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
 msgid ""
 "Ask before Stop agent (Ctrl+.) or Release agent interrupt or let go of an agent"
@@ -718,6 +726,11 @@ msgstr "Final"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
 msgstr "Breve"
+
+#. Ctrl+K command palette, the line under the command “Artifacts” saying what it does
+msgid "Browse reports, plans, decisions, media, and files across all agents."
+msgstr ""
+"Explora informes, planes, decisiones, archivos multimedia y documentos de todos los agentes."
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Widest your own messages get, as a share of the chat's width
 msgid "Bubble width"
@@ -1271,6 +1284,10 @@ msgstr "Confirmar"
 msgid "Confirm before stopping or closing an agent"
 msgstr "Confirmar antes de detener o cerrar un agente"
 
+#. Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
+msgid "Confirm delete"
+msgstr "Confirmar eliminación"
+
 #. All agents overview, agent card menu item after one click on Release: click again to confirm (verb phrase)
 msgid "Confirm release"
 msgstr "Confirmar liberación"
@@ -1630,6 +1647,10 @@ msgstr "DOCUMENTO"
 msgid "Danger"
 msgstr "Peligro"
 
+#. Workspace menu / NavRail / command palette label for Dashboards
+msgid "Dashboards"
+msgstr "Paneles"
+
 #. artifacts gallery, filter chip: tables and charts (noun)
 msgid "Data"
 msgstr "Datos"
@@ -1688,6 +1709,10 @@ msgstr "¿Cuál eliminar? {}"
 #. Delete team dialog, red delete icon button tooltip (an action); {} is the team's name
 msgid "Delete {}"
 msgstr "Eliminar {}"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgid "Deleting…"
+msgstr "Eliminando…"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
@@ -2100,6 +2125,10 @@ msgstr "Archivo"
 #. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
 msgid "File unavailable · {}"
 msgstr "Archivo no disponible · {}"
+
+#. Artifacts Library, filter chip for PDFs, downloadable files, and folders
+msgid "Files"
+msgstr "Archivos"
 
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
@@ -2516,6 +2545,10 @@ msgstr ""
 msgid "Hyperlegible"
 msgstr "Hiperlegible"
 
+#. Artifacts Library, card kind pill for an image file (small capitals)
+msgid "IMAGE"
+msgstr "IMAGEN"
+
 #. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
 msgid "IMG"
 msgstr "IMG"
@@ -2613,6 +2646,10 @@ msgstr "Instalar Pod Host en este equipo"
 #. Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
 msgid "Installs another build of this app, newer or older."
 msgstr "Instala otra compilación de esta app, más nueva o más antigua."
+
+#. Workspace menu / NavRail / command palette label for Intentions
+msgid "Intentions"
+msgstr "Intenciones"
 
 #. card in the chat for an interactive HTML form, shown when this app cannot show the form
 #. Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
@@ -3005,6 +3042,10 @@ msgstr "Cargar anteriores"
 msgid "Loading"
 msgstr "Cargando"
 
+#. Artifacts Library, shown while the cross-agent artifacts feed loads
+msgid "Loading artifacts…"
+msgstr "Cargando artefactos…"
+
 #. agent profile, Current plan section, shown in place of the plan's title while it loads
 msgid "Loading plan…"
 msgstr "Cargando plan…"
@@ -3100,6 +3141,10 @@ msgid ""
 "Maximum width of message lines in characters; 0 uses the default reading column"
 msgstr ""
 "Ancho máximo de línea de mensajes en caracteres; 0 usa la columna de lectura predeterminada"
+
+#. Artifacts Library, filter chip for images, videos, audio, and stories
+msgid "Media"
+msgstr "Multimedia"
 
 #. orchestrator, medium reasoning effort
 #. Settings > Text weight, an option (adjective): a font weight
@@ -3478,6 +3523,14 @@ msgstr "Ningún agente seleccionado"
 #. vim mode, message line: no agent has the typed name; {} is that name
 msgid "No agent {}"
 msgstr "No hay ningún agente {}"
+
+#. Artifacts Library, empty state title when the active filter or search matches nothing
+msgid "No artifacts match this filter"
+msgstr "Ningún artefacto coincide con este filtro"
+
+#. Artifacts Library, empty state title when no agent has published artifacts yet
+msgid "No artifacts yet"
+msgstr "Aún no hay artefactos"
 
 #. artifacts gallery, empty state under the Audio filter
 msgid "No audio from this agent"
@@ -4149,6 +4202,10 @@ msgstr "Orquestador"
 msgid "Orchestrator settings"
 msgstr "Ajustes del orquestador"
 
+#. Workspace menu / NavRail / command palette label for Organization
+msgid "Organization"
+msgstr "Organización"
+
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
 msgid "Original tool calls."
@@ -4271,6 +4328,10 @@ msgstr "Detalles del plan no disponibles"
 #. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
 msgid "Plan · {0} of {1} done"
 msgstr "Plan · {0} de {1} terminados"
+
+#. Artifacts Library, filter chip for plans and interactive forms
+msgid "Plans & Forms"
+msgstr "Planes y formularios"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4624,6 +4685,10 @@ msgstr "Reducir movimiento"
 msgid "Refresh agents"
 msgstr "Actualizar agentes"
 
+#. Artifacts Library page, refresh button (verb phrase)
+msgid "Refresh artifacts"
+msgstr "Actualizar artefactos"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "Actualizar conversación"
@@ -4726,6 +4791,16 @@ msgstr "Cambiando nombre…"
 #. report viewer, title when the report has none (noun: a written report an agent published)
 msgid "Report"
 msgstr "Informe"
+
+#. Artifacts Library, filter chip for reports, documents, and research artifacts
+msgid "Reports"
+msgstr "Informes"
+
+#. Artifacts Library, empty state explanation when no artifacts exist yet
+msgid ""
+"Reports, plans, forms, decisions, media, and files published by any agent appear here."
+msgstr ""
+"Los informes, planes, formularios, decisiones, archivos multimedia y documentos publicados por cualquier agente aparecen aquí."
 
 #. code change card, in place of a repository it does not name (noun)
 #. release viewer, table row label (noun)
@@ -4974,6 +5049,14 @@ msgstr "Buscar agentes · /"
 #. Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
 msgid "Search all chats"
 msgstr "Buscar en todos los chats"
+
+#. Artifacts Library, search box accessibility label
+msgid "Search artifacts across all agents"
+msgstr "Buscar artefactos en todos los agentes"
+
+#. Artifacts Library, search box placeholder
+msgid "Search artifacts across all agents…"
+msgstr "Buscar artefactos en todos los agentes…"
 
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
@@ -5225,6 +5308,10 @@ msgstr "Mostrar mensajes entre agentes"
 msgid "Show all"
 msgstr "Mostrar todos"
 
+#. Artifacts Library, button in empty state that clears active search and category filter
+msgid "Show all artifacts"
+msgstr "Mostrar todos los artefactos"
+
 #. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "Muestra una respuesta cuando está completa en lugar de mientras se genera"
@@ -5257,6 +5344,10 @@ msgstr "Mostrar separador de mensajes ocultos entre agentes"
 #. Settings > Chats and a chat's menu, switch title: show the messages agents send each other
 msgid "Show messages between agents"
 msgstr "Mostrar mensajes entre agentes"
+
+#. sidebar footer popover, menu item that turns the left navigation rail on
+msgid "Show navigation rail"
+msgstr "Mostrar barra de navegación"
 
 #. Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
 msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar"
@@ -6405,6 +6496,10 @@ msgstr "Traduciendo · {} en cola"
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "Reintentar"
+
+#. Artifacts Library, empty state hint when search or filter yields no matches
+msgid "Try another category or clear your search text."
+msgstr "Prueba otra categoría o borra el texto de búsqueda."
 
 #. agent profile, shortcut bar label on a switch: turns it off (imperative)
 msgid "Turn off"
@@ -9594,6 +9689,11 @@ msgstr "Compactar"
 msgctxt "verb"
 msgid "Copy"
 msgstr "Copiar"
+
+#. Artifacts Library, card destructive button (verb): removes the artifact
+msgctxt "verb"
+msgid "Delete"
+msgstr "Eliminar"
 
 #. decision card, key hint label: discards the decision (imperative verb)
 #. Keys help (?), on a card in the chat: what a key does (verb), beside the keys of `artifact-discard`

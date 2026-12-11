@@ -604,6 +604,22 @@ impl Engine {
         self.changes.push(Change::Updates);
     }
 
+    /// Loads or refreshes the cross-agent artifacts feed for the global
+    /// Artifacts Library surface (even if the optional Updates module is off).
+    pub fn load_artifacts_library(&mut self) {
+        if self.needs_artifacts_and_attention_feed() {
+            self.load_updates();
+            return;
+        }
+        self.updates.error.clear();
+        let state = self.updates.feed(Feed::Artifacts);
+        if state.pending {
+            state.owed = state.owed.max(Owed::User);
+            return;
+        }
+        self.start_list(Feed::Artifacts, Instant::now());
+    }
+
     /// The open surface's timer: each list reloads when its interval allows.
     /// Skips while disconnected or in an outage so periodic timers never spin
     /// redundant list fetches against an unreachable Host.
