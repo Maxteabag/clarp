@@ -1,4 +1,4 @@
-# Maximum readability for the Clarp desktop app, and themes to match
+# Maximum readability for the Pod desktop app, and themes to match
 
 Branch `slint-readability-research` (from origin/main 85a54ab4). Not pushed to main: the owner picks the themes first.
 Screenshots are in `/var/tmp/slint-readability-shots/`. The rules are enforced by

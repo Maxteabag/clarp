@@ -2,7 +2,7 @@
 name = "clarp-slint"
 version = "0.1.0"
 edition = "2024"
-description = "The Clarp desktop in Slint (Rust-native UI, no Qt) on clarp-engine"
+description = "The Pod desktop in Slint (Rust-native UI, no Qt) on clarp-engine"
 
 [[bin]]
 name = "clarp-slint"

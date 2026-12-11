@@ -103,7 +103,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("choose-font", &[], tr!("Choose font…"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the reading theme's own typeface and size.
             b("reset-font", &[], tr!("Reset font to theme default"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Pod Host this window talks to, and its address and state.
             b("connection", &[], tr!("Host connection"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every chat in the explorer.
             b("list-all", &[], tr!("Agents: all chats"), false, Always, false),
@@ -215,7 +215,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("retry-message", &["Ctrl+Alt+R"], tr!("Retry failed message"), false, Agent, false),
             // i18n: Keys (key context “Chats”): the name of a key's action (noun), in the shortcut bar, Keys help (?) and the key-binding editor. It scrolls the chat to its newest message.
             b("jump-latest", &["Ctrl+End"], tr!("keys" => "Latest"), true, Behind, false),
-            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Pod pick the agent for the message
             b("auto-assign-agent", &["Ctrl+Shift+A"], tr!("Auto assign"), false, Agent, false),
             // The queue strip's first Send now, from the chat or the composer.
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hands the open chat's first waiting message to the agent now: read into its running turn where the Host offers that (Steer now), else sent ahead of the queue.
@@ -306,7 +306,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chat”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It opens the card under the keyboard
             b("artifact-open", &["O"], tr!("verb" => "Open"), true, Artifact, false),
             // An HTML report's whole page, pictures and all, in the browser.
-            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview.
             b("open-in-browser", &["B"], tr!("Open in browser"), false, Artifact, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
             b("artifact-choose", &["1", "2", "3", "4", "5", "6", "7", "8", "9"], tr!("Choose"), false, Artifact, false),

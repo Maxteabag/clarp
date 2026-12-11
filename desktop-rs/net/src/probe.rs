@@ -53,7 +53,7 @@ pub async fn probe(base: &str, token: &str, expected_server_id: &str, timeout: D
 }
 
 /// A 2xx body: this Host's identity, or `NotThisHost` when it is not a
-/// Clarp Host's or names another Host.
+/// Pod Host's or names another Host.
 pub fn answered(body: &[u8], expected_server_id: &str) -> Probe {
     let Ok(Value::Object(info)) = serde_json::from_slice::<Value>(body) else { return Probe::Failed(Attempt::NotThisHost) };
     let text = |key: &str| info.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();

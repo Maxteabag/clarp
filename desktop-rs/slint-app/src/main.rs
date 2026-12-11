@@ -1,4 +1,4 @@
-//! The Clarp desktop in Slint: a thin view over `clarp-engine`. The engine
+//! The Pod desktop in Slint: a thin view over `clarp-engine`. The engine
 //! owns behaviour; the `app` submodules wire startup, window callbacks,
 //! event pumps, and UI refreshes.
 //!

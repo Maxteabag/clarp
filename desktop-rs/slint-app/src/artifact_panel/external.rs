@@ -24,7 +24,7 @@ const SAFE_MATERIALIZED_EXTS: &[&str] = &[
 ];
 
 /// Pure dispatch plan for opening the currently displayed panel artifact outside
-/// Clarp (tested directly without spawning external OS processes).
+/// Pod (tested directly without spawning external OS processes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExternalOpenAction {
     OpenHtmlInBrowser {
@@ -290,7 +290,7 @@ pub(crate) fn resolve_external_open_action(input: &ExternalOpenInput<'_>) -> Ext
     ExternalOpenAction::None
 }
 
-/// Opens the currently displayed side-panel artifact outside Clarp:
+/// Opens the currently displayed side-panel artifact outside Pod:
 /// - HTML reports / `html_form` / rich HTML -> OS default web browser window
 /// - PDF, image, markdown, code, JSON, CSV, text, or file -> OS default viewer
 pub fn open_external(app: &App, window: &AppWindow) {

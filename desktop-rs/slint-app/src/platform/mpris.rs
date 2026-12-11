@@ -134,7 +134,7 @@ impl Player {
         }
         let entries: [(&str, Value<'_>); 3] = [
             ("mpris:trackid", ObjectPath::from_static_str_unchecked("/org/mpris/MediaPlayer2/Track/Voice").into()),
-            // i18n: the system media controls' title while Clarp reads a reply aloud
+            // i18n: the system media controls' title while Pod reads a reply aloud
             ("xesam:title", clarp_core::tr!("Pod voice reply").into()),
             ("xesam:artist", vec!["Pod"].into()),
         ];

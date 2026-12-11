@@ -1,4 +1,4 @@
-//! Pure, toolkit-free input subsystem for the Clarp desktop:
+//! Pure, toolkit-free input subsystem for the Pod desktop:
 //!
 //! - [`keymap`]: context-hierarchical keyboard bindings, chord parsing, double-press
 //!   detection, clash detection, and JSON profile import/export.

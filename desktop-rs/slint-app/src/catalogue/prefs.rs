@@ -141,7 +141,7 @@ pub(super) fn register() -> Vec<Setting> {
     out.push(Setting::action(
         e(
             "pref-import",
-            // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Applies the valid preferences of a settings file exported from Clarp and reports the rest.
+            // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Applies the valid preferences of a settings file exported from Pod and reports the rest.
             en::tr!("Import settings…"),
             "settings",
             // i18n: Settings page and Ctrl+K, the line under the setting “Import settings…” saying what it does

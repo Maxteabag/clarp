@@ -2,7 +2,7 @@
 name = "clarp-engine"
 version = "0.1.0"
 edition = "2024"
-description = "The Clarp desktop's behaviour as plain Rust: Host connection, roster, conversations and commands, for any UI toolkit"
+description = "The Pod desktop's behaviour as plain Rust: Host connection, roster, conversations and commands, for any UI toolkit"
 
 [features]
 default = []

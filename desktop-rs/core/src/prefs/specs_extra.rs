@@ -437,7 +437,7 @@ pub(super) const SPECS_B: &[Spec] = &[
         label: en::tr!("Send animation"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Send animation” saying what it does.
         description: en::tr!("A sent message flies from the composer to its place in the chat"),
-        aliases: &["send", "sending", "fly", "flight", "telegram", "bubble animation"],
+        aliases: &["send", "sending", "fly", "flight", "motion", "bubble animation"],
         section: BEHAVIOUR,
         kind: toggle(true),
         scope: G,

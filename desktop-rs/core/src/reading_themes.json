@@ -121,7 +121,7 @@
  {
   "id": "paper",
   "label": "Paper",
-  "detail": "Literata on warm sepia paper, as in the CloudEpub reader. Light and low-glare.",
+  "detail": "Literata on warm sepia paper, with low glare for long reads.",
   "fontFamilies": [
    "Literata",
    "Noto Serif",
@@ -482,8 +482,8 @@
  },
  {
   "id": "word",
-  "label": "Word",
-  "detail": "Like Microsoft Word: black text on a white page over Word's grey canvas, Word blue for the accent and hyperlinks, Calibri (or Carlito, its metric twin) when installed.",
+  "label": "Manuscript",
+  "detail": "A white page on soft grey, with black text, blue links and Aptos, Calibri or Carlito.",
   "fontFamilies": [
    "Aptos",
    "Calibri",
@@ -524,8 +524,8 @@
  },
  {
   "id": "teams",
-  "label": "Teams",
-  "detail": "Microsoft Teams light: Segoe UI in near-black on white, the Teams purple accent and the lavender own-message bubble, as in the Teams desktop app.",
+  "label": "Lavender",
+  "detail": "Dark Segoe UI text on white, with purple accents and lavender message bubbles.",
   "fontFamilies": [
    "Segoe UI",
    "Segoe UI Variable",
@@ -566,8 +566,8 @@
  },
  {
   "id": "teams-dark",
-  "label": "Teams dark",
-  "detail": "Microsoft Teams dark: Segoe UI in off-white on Teams' near-black surfaces, a light lavender Teams purple and a brand-tinted own-message bubble.",
+  "label": "Lavender dark",
+  "detail": "Off-white Segoe UI text on charcoal, with lavender accents and softly tinted message bubbles.",
   "fontFamilies": [
    "Segoe UI",
    "Segoe UI Variable",

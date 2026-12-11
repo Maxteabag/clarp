@@ -1,4 +1,4 @@
-//! Clarp Stories viewer and media loader over `clarp_core::stories` and `Engine`.
+//! Pod Stories viewer and media loader over `clarp_core::stories` and `Engine`.
 //!
 //! Handles opening the multi-segment Story viewer overlay from a ringed avatar
 //! (sidebar) or Updates Stories strip, auto-advancing segments with a

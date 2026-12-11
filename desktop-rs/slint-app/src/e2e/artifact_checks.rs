@@ -277,12 +277,12 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
         ("plain report previews", Box::new(move |_, window, elapsed| {
             if window.get_overlay() != "report" {
                 if elapsed > Duration::from_secs(2) {
-                    check(false, &format!("a plain report opens in Clarp's preview: overlay {:?}", window.get_overlay()));
+                    check(false, &format!("a plain report opens in Pod's preview: overlay {:?}", window.get_overlay()));
                     return true;
                 }
                 return false;
             }
-            check(window.global::<crate::ReportBridge>().get_title() == "Quarterly cost report" && window.global::<crate::ReportBridge>().get_blocks().row_count() > 0, "a plain report opens in Clarp's preview");
+            check(window.global::<crate::ReportBridge>().get_title() == "Quarterly cost report" && window.global::<crate::ReportBridge>().get_blocks().row_count() > 0, "a plain report opens in Pod's preview");
             check(window.global::<crate::ReportBridge>().get_browser(), "which offers its whole page in the browser (B)");
             headless::press("b");
             true
@@ -2400,7 +2400,7 @@ fn check_third_party_report(pid: &str) {
 
 /// `--check artifact-open`: HTML artifacts open for real (check.sh gives
 /// the app a fake default browser), by a click and by the keyboard, and
-/// Clarp stays: the window is still shown, the browser was not left as a
+/// Pod stays: the window is still shown, the browser was not left as a
 /// zombie, and nothing it got names the Host or its token.
 pub(super) fn artifact_open_check(out: String) {
     let before: Rc<Cell<(bool, bool)>> = Rc::default();
@@ -2432,8 +2432,8 @@ pub(super) fn artifact_open_check(out: String) {
             check_launch("report", args, &page, "<h1 id=\"top\">Rates</h1>");
             check_report_page(&page);
             check_third_party_report(pid);
-            check(window.get_overlay().is_empty(), &format!("and not in Clarp's viewer: overlay {:?}", window.get_overlay()));
-            check(shown(window) == before2.get() && !shown(window).1, &format!("Clarp's window stays shown: {:?} before {:?}", shown(window), before2.get()));
+            check(window.get_overlay().is_empty(), &format!("and not in Pod's viewer: overlay {:?}", window.get_overlay()));
+            check(shown(window) == before2.get() && !shown(window).1, &format!("Pod's window stays shown: {:?} before {:?}", shown(window), before2.get()));
             // The keyboard leaves the card the click selected.
             crate::artifacts_view::leave(app);
             app.focus_transcript();
@@ -2476,7 +2476,7 @@ pub(super) fn artifact_open_check(out: String) {
             let dom = std::fs::read_to_string(format!("{}.page{pid}.dom", std::env::var("CLARP_TEST_BROWSER_LOG").unwrap_or_default())).unwrap_or_default();
             let reached = third_party().into_iter().filter(|r| r["path"].as_str().is_some_and(|p| p.contains("from=form"))).count();
             check(dom.contains("currency") && reached == 0, &format!("rendered by Chrome, the form reached no third-party origin: {reached} requests"));
-            check(shown(window) == before3.get() && !shown(window).1, &format!("Clarp's window stays shown: {:?}", shown(window)));
+            check(shown(window) == before3.get() && !shown(window).1, &format!("Pod's window stays shown: {:?}", shown(window)));
             true
         })),
         ("openers reaped", Box::new(move |_, _, elapsed| {
@@ -2516,16 +2516,16 @@ fn launched(what: &'static str, before: Rc<Cell<usize>>, content: &'static str) 
             && page.matches("data:image/webp").count() == 12 && page.contains(content),
             &format!("{what}: the big report is served whole to a new browser window: {} bytes", page.len()));
         check(leaks(&page).is_empty(), &format!("{what}: with no credential"));
-        check(shown(window) == (true, false), &format!("{what}: Clarp stays shown: {:?}", shown(window)));
+        check(shown(window) == (true, false), &format!("{what}: Pod stays shown: {:?}", shown(window)));
         before.set(launches.len());
         true
     }))
 }
 
-/// A report of the shape that was said to close Clarp: 1.16 MB, twelve
+/// A report of the shape that was said to close Pod: 1.16 MB, twelve
 /// data: pictures, a data: font, an inline script, plain links. With
 /// pictures it opens in the browser from its card (click, O, B, Ctrl+K);
-/// Updates shows the quick preview, B there the whole page. Clarp must
+/// Updates shows the quick preview, B there the whole page. Pod must
 /// stay shown and responsive throughout.
 fn big_report_stages(_out: &str) -> Vec<Stage> {
     let rss = Rc::new(Cell::new(0u64));
@@ -2656,7 +2656,7 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
         launched("pointer", cells[8].clone(), "Agentretten"),
         ("alive", Box::new(move |_, window, _| {
             let grew = rss_kb().saturating_sub(rss2.get());
-            check(shown(window) == (true, false), &format!("Clarp is alive and shown after every route; memory grew {grew} kB"));
+            check(shown(window) == (true, false), &format!("Pod is alive and shown after every route; memory grew {grew} kB"));
             true
         })),
     ]);

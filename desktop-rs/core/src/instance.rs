@@ -1,5 +1,5 @@
 //! One process per desktop (C++ `InstanceServer`): a second launch of the
-//! same Clarp (same binary build, instance, Host, config and display) opens
+//! same Pod (same binary build, instance, Host, config and display) opens
 //! a window in the running process instead of starting another. The
 //! launching process only forwards its arguments over a Unix socket and
 //! exits.

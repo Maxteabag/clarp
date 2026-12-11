@@ -6,8 +6,8 @@
 //! An HTML artifact's page opens in a new browser window, not a tab of the
 //! browser's last window: that window may be on another workspace, and a
 //! compositor that follows activation (Hyprland's `misc:focus_on_activate`)
-//! switches there, which takes Clarp out of view as if it had closed. A new
-//! window maps on the current workspace, beside Clarp.
+//! switches there, which takes Pod out of view as if it had closed. A new
+//! window maps on the current workspace, beside Pod.
 
 use std::path::Path;
 use std::process::Command;

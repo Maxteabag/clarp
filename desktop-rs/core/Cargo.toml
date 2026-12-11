@@ -2,7 +2,7 @@
 name = "clarp-core"
 version = "0.1.0"
 edition = "2024"
-description = "Qt-free protocol, sync and text logic for the Clarp Rust desktop client"
+description = "Qt-free protocol, sync and text logic for the Pod Rust desktop client"
 
 [dependencies]
 serde_json = "1"

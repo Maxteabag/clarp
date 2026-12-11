@@ -3,7 +3,7 @@
 //! saved messages under it, the composer says it is read-only, the list has
 //! one quiet row, and Copy diagnostics puts private-data-free text on the
 //! clipboard. It comes back: Try again, `Back online`, sending again. Then a
-//! closed port with nothing cached: the full page, "Clarp isn't running".
+//! closed port with nothing cached: the full page, "Pod isn't running".
 
 use std::time::Duration;
 

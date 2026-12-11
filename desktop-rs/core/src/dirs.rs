@@ -1,7 +1,7 @@
 //! Where the desktop keeps its files. The XDG variables win on every
 //! platform (the checks point them at scratch folders); without them Linux
 //! uses the XDG defaults under `HOME`, and macOS folders of the desktop's
-//! own in `~/Library`: never `Application Support/Clarp`, which is the Clarp
+//! own in `~/Library`: never `Application Support/Clarp`, which is the Pod
 //! server's install (macOS paths ignore case, so `clarp` is that too).
 
 use std::path::{Path, PathBuf};

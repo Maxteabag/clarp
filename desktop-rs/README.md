@@ -111,7 +111,7 @@ file and `open` it, which runs it in Terminal there.
 Settings and pane layouts live in
 `~/Library/Application Support/com.maxteabag.Clarp.desktop/`, caches in
 `~/Library/Caches/com.maxteabag.Clarp.desktop/`. Not `Application
-Support/Clarp`: that is the Clarp server's install, and macOS paths ignore
+Support/Clarp`: that is the Pod server's install, and macOS paths ignore
 case. Early builds wrote `settings.json` there; the app moves it out on
 start. The XDG variables still win when set.
 

@@ -2,7 +2,7 @@
 name = "clarp-input"
 version = "0.1.0"
 edition = "2024"
-description = "Toolkit-free modal Vim state machine, keymap resolution, chord parsing, and input normalization for the Clarp desktop"
+description = "Toolkit-free modal Vim state machine, keymap resolution, chord parsing, and input normalization for the Pod desktop"
 
 [dependencies]
 clarp-core = { path = "../core" }

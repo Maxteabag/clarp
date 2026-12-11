@@ -362,7 +362,7 @@ impl PaneTree {
             // i18n: window banner: the pane layout could not be written to disk
             tr!("Workspace layout could not be saved. Check available storage.")
         } else if result.conflict {
-            // i18n: window banner: another Clarp window saved its pane layout later; this window's is kept as a recovery copy
+            // i18n: window banner: another Pod window saved its pane layout later; this window's is kept as a recovery copy
             tr!("Another window saved a newer layout. This window's layout is kept in recovery.")
         } else {
             String::new()

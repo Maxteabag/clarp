@@ -1,6 +1,6 @@
 //! Composer 2.0 intelligence:
 //! - `@agent` mentions: fuzzy autocomplete + cross-chat routing chip (`→ Mike`).
-//! - `/` Skills autocomplete: discovers Organization, Managed Clarp, and Local
+//! - `/` Skills autocomplete: discovers Organization, Managed Pod, and Local
 //!   `SKILL.md` skills with `Org` / `Managed` / `Local` badges and inserts
 //!   `/skill-name ` cleanly on Enter/Tab/click.
 //! - Inline Model & Effort popover directly inside the floating pill composer.

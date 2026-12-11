@@ -402,7 +402,7 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
     return [hex.slice(0, 4), hex.slice(4, 6), hex.slice(6, 8), hex.slice(8, 10), hex.slice(10)].map((p) => p.join('')).join('-');
   }}
   let logging = 0;
-  // Resolves once Clarp has the event on disk (queued, not yet synced).
+  // Resolves once Pod has the event on disk (queued, not yet synced).
   function log(event) {{
     if (!event || typeof event !== 'object' || Array.isArray(event)) return Promise.reject(new Error('Event must be an object.'));
     if (!{event_log}) return Promise.reject(new Error('This Host does not keep form events.'));

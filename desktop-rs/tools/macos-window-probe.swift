@@ -1,4 +1,4 @@
-// What macOS sees of a running Clarp window: CoreGraphics' window list and
+// What macOS sees of a running Pod window: CoreGraphics' window list and
 // the Accessibility API's windows for the process. CI runs it after
 // launching Clarp.app: swift desktop-rs/tools/macos-window-probe.swift PID
 import ApplicationServices

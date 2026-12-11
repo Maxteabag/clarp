@@ -116,7 +116,7 @@ pub const SEND_ANIMATION: Entry = e(
     "appearance",
     // i18n: Settings page and Ctrl+K, the line under the setting “Send animation” saying what it does
     en::tr!("Animate sent messages into the chat."),
-    &["send", "sending", "message animation", "fly", "flight", "telegram", "bubble", "composer", "toggle"],
+    &["send", "sending", "message animation", "fly", "flight", "motion", "bubble", "composer", "toggle"],
 );
 
 pub const ALL_HOSTS: Entry = e(
@@ -398,7 +398,7 @@ pub const PAUSE_MOBILE_PUSH: Entry = e(
 
 pub const CONNECTION: Entry = e(
     "connection",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Pod Host this window talks to, and its address and state.
     en::tr!("Host connection"),
     "host",
     // i18n: Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does

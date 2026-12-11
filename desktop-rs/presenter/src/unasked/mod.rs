@@ -1,4 +1,4 @@
-//! Unasked movement in a chat (the rule every Clarp app shares): rows the
+//! Unasked movement in a chat (the rule every Pod app shares): rows the
 //! reader sees move while nobody scrolls. From two drawn frames of the
 //! dashcam (scroll_journal.rs) it measures how far the visible rows moved,
 //! and over a pane's frames it finds three things:

@@ -95,7 +95,7 @@ pub fn project_card_hints(
         // i18n: artifact card, second-press confirmation label beside Delete key (verb phrase)
         tr!("Confirm delete")
     } else {
-        // i18n: artifact card, key hint label: removes the artifact from Clarp (imperative verb)
+        // i18n: artifact card, key hint label: removes the artifact from Pod (imperative verb)
         tr!("verb" => "Delete")
     };
     hints.push(hint(&key_for("artifact-discard"), &delete_label, "discard"));

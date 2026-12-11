@@ -529,7 +529,7 @@ impl Engine {
         self.api.post_json(&format!("decision-answer:{artifact_id}|{decision_id}"), &path, body, None);
     }
 
-    /// Removes a non-decision artifact from Clarp (`POST /artifacts/{id}/discard`).
+    /// Removes a non-decision artifact from Pod (`POST /artifacts/{id}/discard`).
     /// Source files on disk are kept; the Host returns 409 if the artifact changed.
     pub fn discard_artifact(&mut self, artifact_id: &str, expected_updated_at: i64) {
         if let Some(peer) = self.owner_mut(artifact_id) {

@@ -182,7 +182,7 @@ export component AssignAgentDialog inherits Modal {
             // i18n: Assign contact dialog, title at the top: the dialog picks which agent contact runs this chat (verb phrase)
             Text { text: @tr("Assign contact"); color: Palette.text; font-size: 18 * Look.unit; }
             Radio {
-                // i18n: Assign contact dialog, radio option: Clarp picks a contact by itself
+                // i18n: Assign contact dialog, radio option: Pod picks a contact by itself
                 text: @tr("Automatic");
                 checked: AgentDialogs.assign-mode == "auto";
                 enabled: !AgentDialogs.submitting;

@@ -92,7 +92,7 @@ component ArtifactCard inherits Rectangle {
             // i18n: Updates page, artifact card, button (verb phrase): open the chat the artifact came from
             if root.artifact.session != "": TextButton { text: @tr("Open chat"); clicked => { root.chat(root.artifact.session); } }
             if root.artifact.can-delete && !root.artifact.confirm-delete: TextButton {
-                // i18n: Updates page, artifact card, destructive button (verb): removes the artifact from Clarp
+                // i18n: Updates page, artifact card, destructive button (verb): removes the artifact from Pod
                 text: root.artifact.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
                 danger: true;
                 enabled: !root.artifact.deleting;

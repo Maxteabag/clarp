@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A gateway in front of a disposable Clarp Host, as a reverse proxy in front of a real one
+"""A gateway in front of a disposable Pod Host, as a reverse proxy in front of a real one
 behaves: it forwards each connection; when the Host does not accept it, or when the mode
 file says so, it answers `502 Bad Gateway`. Modes: `pass`; `502` (every request; switching to
 it cuts every open connection, the event stream included); `reads` (only `/log`,

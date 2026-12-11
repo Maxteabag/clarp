@@ -367,7 +367,7 @@ impl Coordinator {
         match file.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
-                eprintln!("AudioCoordinator: another Clarp window plays voice replies for this Host");
+                eprintln!("AudioCoordinator: another Pod window plays voice replies for this Host");
                 return;
             }
             Err(std::fs::TryLockError::Error(error)) => {

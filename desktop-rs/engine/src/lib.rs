@@ -1,4 +1,4 @@
-//! The Clarp desktop's behaviour without a UI toolkit (ported from the Qt
+//! The Pod desktop's behaviour without a UI toolkit (ported from the Qt
 //! bridge's `AppController`): one Host connection, the roster, the open
 //! conversations, the selection and the commands a window issues.
 //!

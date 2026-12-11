@@ -1,4 +1,4 @@
-//! Modular feature resolution for the Clarp desktop client.
+//! Modular feature resolution for the Pod desktop client.
 //!
 //! Core modules (`chats`, `settings`, `core`) are always active and cannot be
 //! disabled. Optional modules are governed by the intersection of local desktop
@@ -31,7 +31,7 @@ pub const PRESET_KEY: &str = "modules/preset";
 /// are always included.
 pub const ENABLED_KEY: &str = "modules/enabled";
 
-/// Modular feature areas across Clarp.
+/// Modular feature areas across Pod.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClarpModule {
     // Always-on core
@@ -217,7 +217,7 @@ impl ClarpModule {
     }
 }
 
-/// Curated feature presets for the Clarp desktop client.
+/// Curated feature presets for the Pod desktop client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModulePreset {
     Standard,

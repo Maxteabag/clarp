@@ -78,7 +78,7 @@ pub struct Agent {
     /// when the Host predates the field.
     pub queue_paused: bool,
     /// `background_jobs` from the snapshot: active jobs, and how many of them
-    /// are Clarp sub-agents. Zero when the Host predates the field.
+    /// are Pod sub-agents. Zero when the Host predates the field.
     pub background_job_count: i32,
     pub background_sub_agent_count: i32,
     pub child_count: i32,

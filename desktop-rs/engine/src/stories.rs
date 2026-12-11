@@ -1,4 +1,4 @@
-//! Clarp Stories state on `Engine`: fetches explicit `type=story` artifacts on
+//! Pod Stories state on `Engine`: fetches explicit `type=story` artifacts on
 //! connect and SSE updates, merges them with recent eligible visual artifacts
 //! across primary and peer Hosts, tracks local seen state, and exposes per-agent
 //! Story ring state and media download routing.

@@ -76,7 +76,7 @@ export global HostDownBridge {
         if (panel.reason == "auth_expired") { return @tr("host_down.auth_expired.title" => "Signed out of {0}", panel.host); }
         // i18n: Host-down panel title; {0} is the Host's name; the saved address now leads elsewhere (statement)
         if (panel.reason == "wrong_address") { return @tr("host_down.wrong_address.title" => "{0} isn't at this address", panel.host); }
-        // i18n: Host-down panel title; {0} is the Host's name; the computer answers but Clarp is not running (statement)
+        // i18n: Host-down panel title; {0} is the Host's name; the computer answers but Pod is not running (statement)
         if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.title" => "{0} isn't answering", panel.host); }
         // i18n: Host-down panel title; {0} is the Host's name; Tailscale seems off on this device (statement)
         if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.title" => "{0} isn't answering", panel.host); }
@@ -92,7 +92,7 @@ export global HostDownBridge {
         if (panel.reason == "auth_expired") { return @tr("host_down.auth_expired.body" => "This device is no longer signed in to {0}.", panel.host); }
         // i18n: Host-down panel, sentence under the title when the Host is not at its saved address
         if (panel.reason == "wrong_address") { return @tr("host_down.wrong_address.body" => "The address may have changed."); }
-        // i18n: Host-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
+        // i18n: Host-down panel, sentence under the title: the computer is reachable but the Pod program is not running
         if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.body" => "The computer is on, but Pod isn't running on it."); }
         // i18n: Host-down panel, sentence under the title: the Tailscale VPN seems disconnected on this computer
         if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.body" => "Tailscale doesn't seem to be connected on this device."); }

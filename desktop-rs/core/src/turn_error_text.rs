@@ -21,7 +21,7 @@ use crate::json::Object;
 use crate::tr;
 use crate::turn_error::{Action, TurnError};
 
-/// The languages Clarp ships, as BCP-47 tags.
+/// The languages Pod ships, as BCP-47 tags.
 pub const LANGUAGES: &[&str] = &["en", "nb", "zh-Hans", "hi", "es", "fr"];
 
 /// `error.repeat_count`'s key (a plural: [`repeat_count`]).

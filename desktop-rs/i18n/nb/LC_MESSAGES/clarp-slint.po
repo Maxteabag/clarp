@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:50+0000\n"
+"PO-Revision-Date: 2026-12-11 22:58+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: nb\n"
 "MIME-Version: 1.0\n"
@@ -102,6 +102,12 @@ msgstr ""
 #. form card footnote, in place of a text field's label when it has none
 msgid "A text"
 msgstr "Et tekstsvar"
+
+#. Settings > Appearance, description of the "Manuscript" reading theme (font and product names stay as they are)
+msgid ""
+"A white page on soft grey, with black text, blue links and Aptos, Calibri or Carlito."
+msgstr ""
+"En hvit side mot myk grå bakgrunn, med svart tekst, blå lenker og Aptos, Calibri eller Carlito."
 
 #. Settings page, section heading in capitals: the app's and the Host's versions
 msgid "ABOUT"
@@ -522,7 +528,7 @@ msgstr "En annen Host bruker allerede denne adressen."
 msgid "Another Pod window is recording. Stop that recording before starting here."
 msgstr "Et annet Pod-vindu tar opp. Stopp det opptaket før du starter her."
 
-#. window banner: another Clarp window saved its pane layout later; this window's is kept as a recovery copy
+#. window banner: another Pod window saved its pane layout later; this window's is kept as a recovery copy
 msgid ""
 "Another window saved a newer layout. This window's layout is kept in recovery."
 msgstr ""
@@ -808,7 +814,7 @@ msgstr "Automatisk (tastaturfokus)"
 msgid "Auto (Standard mode)"
 msgstr "Automatisk (standardmodus)"
 
-#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Pod pick the agent for the message
 msgid "Auto assign"
 msgstr "Tildel automatisk"
 
@@ -832,7 +838,7 @@ msgstr ""
 msgid "Auto-routing"
 msgstr "Automatisk ruting"
 
-#. Assign contact dialog, radio option: Clarp picks a contact by itself
+#. Assign contact dialog, radio option: Pod picks a contact by itself
 msgid "Automatic"
 msgstr "Automatisk"
 
@@ -1694,7 +1700,7 @@ msgstr "Koble til og velg en agent før du tildeler en kontakt"
 msgid "Connect my managed Host"
 msgstr "Koble til min administrerte Host"
 
-#. Connection page, title (verb phrase); Clarp is the product name
+#. Connection page, title (verb phrase); Pod is the product name
 msgid "Connect to Pod"
 msgstr "Koble til Pod"
 
@@ -2147,6 +2153,12 @@ msgstr "DOKUMENT"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of errors and failed messages
 msgid "Danger"
 msgstr "Fare"
+
+#. Settings > Appearance, description of the "Lavender" reading theme (font and product names stay as they are)
+msgid ""
+"Dark Segoe UI text on white, with purple accents and lavender message bubbles."
+msgstr ""
+"Mørk tekst i Segoe UI på hvitt med lilla detaljer og lavendelfargede meldingsbobler."
 
 #. Workspace menu / NavRail / command palette label for Dashboards
 msgid "Dashboards"
@@ -3150,7 +3162,7 @@ msgstr "Styrer det aktive svaret, eller starter på nytt hvis det ikke støttes.
 msgid "HARNESS"
 msgstr "AGENTVERKTØY"
 
-#. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
+#. Settings page, section heading in capitals: the Pod Host this window talks to; Host is the product noun
 msgid "HOST"
 msgstr "HOST"
 
@@ -3184,7 +3196,7 @@ msgstr ""
 msgid "Heading size"
 msgstr "Overskriftsstørrelse"
 
-#. agent profile, switch label (noun): Clarp wakes the agent now and then to check on its work by itself
+#. agent profile, switch label (noun): Pod wakes the agent now and then to check on its work by itself
 msgid "Heartbeat"
 msgstr "Periodisk sjekk"
 
@@ -3300,8 +3312,8 @@ msgid "Host URL (https://pod-eu.company.com)"
 msgstr "Host-URL (https://pod-eu.company.com)"
 
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
-#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Pod Host this window talks to, and its address and state.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Pod Host this window talks to, and its address and state.
 msgid "Host connection"
 msgstr "Host-tilkobling"
 
@@ -3334,7 +3346,7 @@ msgstr "Host-token / begrenset hemmelighet (valgfritt)"
 msgid "Host updating"
 msgstr "Hosten oppdateres"
 
-#. Settings > About, information row label (noun): the version of the Clarp Host this window talks to
+#. Settings > About, information row label (noun): the version of the Pod Host this window talks to
 msgid "Host version"
 msgstr "Host-versjon"
 
@@ -3471,7 +3483,7 @@ msgstr "Importer"
 msgid "Import settings"
 msgstr "Importer innstillinger"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Applies the valid preferences of a settings file exported from Clarp and reports the rest.
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Applies the valid preferences of a settings file exported from Pod and reports the rest.
 msgid "Import settings…"
 msgstr "Importer innstillinger …"
 
@@ -3633,7 +3645,7 @@ msgstr "Loggfilen er borte."
 msgid "Its log is empty so far."
 msgstr "Loggen er tom så langt."
 
-#. process output: the log is in a folder Clarp is not allowed to read
+#. process output: the log is in a folder Pod is not allowed to read
 msgid "Its log is outside the folders Pod may read."
 msgstr "Loggen ligger utenfor mappene Pod har lov til å lese."
 
@@ -3887,6 +3899,14 @@ msgstr "Nyeste · {}"
 msgid "Launch directory"
 msgstr "Startmappe"
 
+#. Settings > Appearance, name of the light lavender reading theme.
+msgid "Lavender"
+msgstr "Lavendel"
+
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Lavender dark"
+msgstr "Mørk lavendel"
+
 #. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
 msgid "Layout bars & sidebar options…"
 msgstr "Verktøylinjer og sidepanelvalg…"
@@ -3923,12 +3943,6 @@ msgstr "Lar appen åpne Hostens filer direkte (en klarert Host på denne maskine
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Light"
 msgstr "Lett"
-
-#. Settings > Appearance, description of the "Word" reading theme (font and product names stay as they are)
-msgid ""
-"Like Microsoft Word: black text on a white page over Word's grey canvas, Word blue for the accent and hyperlinks, Calibri (or Carlito, its metric twin) when installed."
-msgstr ""
-"Som Microsoft Word: svart tekst på en hvit side over Words grå lerret, Word-blått for aksent og lenker, Calibri (eller Carlito, den metrisk like tvillingen) når den er installert."
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Auto follows free memory; fixed uses the limits below.
 msgid "Limits"
@@ -3989,10 +4003,8 @@ msgid "Literata in warm off-white on the dark palette. A book at night."
 msgstr "Literata i varm, brukket hvit på den mørke paletten. En bok om natten."
 
 #. Settings > Appearance, description of the "Paper" reading theme (font and product names stay as they are)
-msgid ""
-"Literata on warm sepia paper, as in the CloudEpub reader. Light and low-glare."
-msgstr ""
-"Literata på varmt sepiapapir, som i CloudEpub-leseren. Lyst og lite gjenskinn."
+msgid "Literata on warm sepia paper, with low glare for long reads."
+msgstr "Literata på varmt sepiapapir med lite gjenskinn for lange leseøkter."
 
 #. Dashboards, activity status and its live detail.
 msgid "Live command"
@@ -4237,6 +4249,10 @@ msgstr "Administrert · Logg inn med jobbkontoen for å få tildelt Host"
 msgid "Mandatory rule text (optional)"
 msgstr "Obligatorisk regel (valgfritt)"
 
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Manuscript"
+msgstr "Manuskript"
+
 #. Intention status, action to mark done anyway (verb).
 msgid "Mark Done Anyway"
 msgstr "Merk som ferdig likevel"
@@ -4321,18 +4337,6 @@ msgstr "Meldinger mellom agenter"
 #. chat list and Running box, the kind of step running now
 msgid "Messaging another agent"
 msgstr "Sender melding til en annen agent"
-
-#. Settings > Appearance, description of the "Teams Dark" reading theme (font and product names stay as they are)
-msgid ""
-"Microsoft Teams dark: Segoe UI in off-white on Teams' near-black surfaces, a light lavender Teams purple and a brand-tinted own-message bubble."
-msgstr ""
-"Microsoft Teams mørk: Segoe UI i brukket hvit på Teams' nesten svarte flater, en lys lavendelaktig Teams-lilla og en boble i merkefargen for egne meldinger."
-
-#. Settings > Appearance, description of the "Teams" reading theme (font and product names stay as they are)
-msgid ""
-"Microsoft Teams light: Segoe UI in near-black on white, the Teams purple accent and the lavender own-message bubble, as in the Teams desktop app."
-msgstr ""
-"Microsoft Teams lys: Segoe UI i nesten svart på hvitt, Teams-lilla aksent og lavendelfarget boble for egne meldinger, som i Teams-skrivebordsappen."
 
 #. orchestrator, minimal reasoning effort
 msgid "Minimal"
@@ -4555,7 +4559,7 @@ msgstr "Ny agent"
 msgid "New agent hub"
 msgstr "Panel for ny agent"
 
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Clarp opens, instead of reopening the last chat
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Pod opens, instead of reopening the last chat
 msgid "New agent on startup"
 msgstr "Ny agent ved oppstart"
 
@@ -5221,6 +5225,12 @@ msgstr "Systemets nøkkelring"
 msgid "Off"
 msgstr "Av"
 
+#. Settings > Appearance, description of the "Lavender dark" reading theme (font and product names stay as they are)
+msgid ""
+"Off-white Segoe UI text on charcoal, with lavender accents and softly tinted message bubbles."
+msgstr ""
+"Offwhite tekst i Segoe UI på koksgrått med lavendelfargede detaljer og svakt fargede meldingsbobler."
+
 #. publications panel, key hint beside End (adjective, short for "load older ones")
 #. artifacts gallery, shortcut bar label: End loads older items (adjective as a short hint)
 msgid "Older"
@@ -5340,7 +5350,7 @@ msgstr "Åpne i sidepanelet"
 
 #. report viewer, key hint beside B (verb phrase): open the report in the web browser
 #. artifact card, key hint label (imperative)
-#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview.
 msgid "Open in browser"
 msgstr "Åpne i nettleseren"
 
@@ -5387,7 +5397,7 @@ msgstr "Åpne utgivelse"
 msgid "Open report"
 msgstr "Åpne rapport"
 
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview.
 msgid "Open report in browser"
 msgstr "Åpne rapport i nettleseren"
 
@@ -5509,7 +5519,7 @@ msgstr "Åpner redigeringen av alle hurtigtaster."
 msgid "Opens the hub to start a new agent."
 msgstr "Åpner panelet for å starte en ny agent."
 
-#. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Pod” saying what it does
 msgid "Opens the new-agent hub each time Pod starts."
 msgstr "Åpner panelet for nye agenter hver gang Pod starter."
 
@@ -5927,11 +5937,11 @@ msgstr "Pod Desktop bruker Slint under Royalty-Free 2.0-lisensen."
 msgid "Pod Desktop {}"
 msgstr "Pod Desktop {}"
 
-#. preview versions window, the window's title in the window manager; Clarp is the product name
+#. preview versions window, the window's title in the window manager; Pod is the product name
 msgid "Pod preview versions"
 msgstr "Pod-forhåndsversjoner"
 
-#. the system media controls' title while Clarp reads a reply aloud
+#. the system media controls' title while Pod reads a reply aloud
 msgid "Pod voice reply"
 msgstr "Talesvar fra Pod"
 
@@ -7307,7 +7317,7 @@ msgstr "Vis Rediger trinn, Godkjenn og kjør og Be om endringer under plankort."
 msgid "Show Host badge on rows and headers."
 msgstr "Vis Host-merke på rader og overskrifter."
 
-#. tray icon menu: bring the Clarp window forward
+#. tray icon menu: bring the Pod window forward
 msgid "Show Pod"
 msgstr "Vis Pod"
 
@@ -7827,7 +7837,7 @@ msgstr "Start en samtale med {}"
 msgid "Start a new agent when Pod opens, instead of reopening the last chat"
 msgstr "Start en ny agent når Pod åpnes, i stedet for å åpne den siste chatten igjen"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Pod starts.
 msgid "Start a new agent when opening Pod"
 msgstr "Start en ny agent når Pod åpnes"
 
@@ -8267,10 +8277,6 @@ msgstr "Team"
 msgid "Teams Dark"
 msgstr "Teams mørk"
 
-#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
-msgid "Teams dark"
-msgstr "Teams mørk"
-
 #. Settings > Tool detail, level 2 of 5 (adjective): actions with commands and paths
 msgid "Technical"
 msgstr "Teknisk"
@@ -8579,7 +8585,7 @@ msgstr "Skjemaet kan ikke vises. Be agenten publisere det på nytt."
 msgid "This form is closed."
 msgstr "Dette skjemaet er lukket."
 
-#. form card in the chat, shown when the form uses features this app version does not know; "Clarp" stays as is
+#. form card in the chat, shown when the form uses features this app version does not know; "Pod" stays as is
 msgid "This form needs a newer version of Pod."
 msgstr "Dette skjemaet krever en nyere versjon av Pod."
 
@@ -8858,7 +8864,7 @@ msgstr "Uleste"
 msgid "Unsupported binding for {}"
 msgstr "Bindingen for {} støttes ikke"
 
-#. Keymap import, error: the file is not a keymap Clarp can read
+#. Keymap import, error: the file is not a keymap Pod can read
 msgid "Unsupported keymap"
 msgstr "Tasteoppsettet støttes ikke"
 
@@ -9297,10 +9303,6 @@ msgstr "Med historikk"
 #. decision card: the agent took the question back
 msgid "Withdrawn by agent"
 msgstr "Trukket tilbake av agenten"
-
-#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
-msgid "Word"
-msgstr "Word"
 
 #. chat, accessibility label of the box around a turn's work (tool calls, steps) shown under its reply (noun)
 msgid "Work"
@@ -11261,13 +11263,13 @@ msgctxt "host_down.read_only"
 msgid "Showing saved messages. You can send again when {0} is back."
 msgstr "Viser lagrede meldinger. Du kan sende igjen når {0} er tilbake."
 
-#. Host-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
+#. Host-down panel, sentence under the title: the computer is reachable but the Pod program is not running
 #. context: host_down.server_stopped.body
 msgctxt "host_down.server_stopped.body"
 msgid "The computer is on, but Pod isn't running on it."
 msgstr "Datamaskinen er på, men Pod kjører ikke."
 
-#. Host-down panel title; {0} is the Host's name; the computer answers but Clarp is not running (statement)
+#. Host-down panel title; {0} is the Host's name; the computer answers but Pod is not running (statement)
 #. context: host_down.server_stopped.title
 msgctxt "host_down.server_stopped.title"
 msgid "{0} isn't answering"
@@ -12524,7 +12526,7 @@ msgctxt "verb"
 msgid "Queue"
 msgstr "Legg i kø"
 
-#. tray icon menu: quit Clarp (imperative verb)
+#. tray icon menu: quit Pod (imperative verb)
 #. context: verb
 msgctxt "verb"
 msgid "Quit"

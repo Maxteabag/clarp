@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:50+0000\n"
+"PO-Revision-Date: 2026-12-11 22:58+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: zh-Hans\n"
 "MIME-Version: 1.0\n"
@@ -96,6 +96,11 @@ msgstr "从 Pod 导出（或手写）的设置文件：应用其中有效的设�
 #. form card footnote, in place of a text field's label when it has none
 msgid "A text"
 msgstr "文本"
+
+#. Settings > Appearance, description of the "Manuscript" reading theme (font and product names stay as they are)
+msgid ""
+"A white page on soft grey, with black text, blue links and Aptos, Calibri or Carlito."
+msgstr "浅灰色背景上的白色页面，搭配黑色文字、蓝色链接和 Aptos、Calibri 或 Carlito 字体。"
 
 #. Settings page, section heading in capitals: the app's and the Host's versions
 msgid "ABOUT"
@@ -514,7 +519,7 @@ msgstr "已有其他 Host 使用此地址。"
 msgid "Another Pod window is recording. Stop that recording before starting here."
 msgstr "另一个 Pod 窗口正在录音。请先停止那边的录音，再在此处开始。"
 
-#. window banner: another Clarp window saved its pane layout later; this window's is kept as a recovery copy
+#. window banner: another Pod window saved its pane layout later; this window's is kept as a recovery copy
 msgid ""
 "Another window saved a newer layout. This window's layout is kept in recovery."
 msgstr "另一个窗口保存了较新的布局。此窗口的布局已保存在恢复项中。"
@@ -790,7 +795,7 @@ msgstr "自动（键盘焦点）"
 msgid "Auto (Standard mode)"
 msgstr "自动（标准模式）"
 
-#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Pod pick the agent for the message
 msgid "Auto assign"
 msgstr "自动指定"
 
@@ -813,7 +818,7 @@ msgstr "本地 Host 自动启用；手动覆盖是否直接打开磁盘上的 Ho
 msgid "Auto-routing"
 msgstr "自动路由"
 
-#. Assign contact dialog, radio option: Clarp picks a contact by itself
+#. Assign contact dialog, radio option: Pod picks a contact by itself
 msgid "Automatic"
 msgstr "自动"
 
@@ -1664,7 +1669,7 @@ msgstr "请先连接并选择智能体，再指定联系人"
 msgid "Connect my managed Host"
 msgstr "连接我的托管 Host"
 
-#. Connection page, title (verb phrase); Clarp is the product name
+#. Connection page, title (verb phrase); Pod is the product name
 msgid "Connect to Pod"
 msgstr "连接到 Pod"
 
@@ -2115,6 +2120,11 @@ msgstr "文档"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of errors and failed messages
 msgid "Danger"
 msgstr "危险"
+
+#. Settings > Appearance, description of the "Lavender" reading theme (font and product names stay as they are)
+msgid ""
+"Dark Segoe UI text on white, with purple accents and lavender message bubbles."
+msgstr "白色背景上的深色 Segoe UI 文字，搭配紫色点缀和淡紫色消息气泡。"
 
 #. Workspace menu / NavRail / command palette label for Dashboards
 msgid "Dashboards"
@@ -3104,7 +3114,7 @@ msgstr "引导当前正在生成的回复；若不支持则中断并重新发送
 msgid "HARNESS"
 msgstr "智能体工具"
 
-#. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
+#. Settings page, section heading in capitals: the Pod Host this window talks to; Host is the product noun
 msgid "HOST"
 msgstr "Host"
 
@@ -3137,7 +3147,7 @@ msgstr "立即将当前聊天的第一条等待消息交给智能体：如果 Ho
 msgid "Heading size"
 msgstr "标题大小"
 
-#. agent profile, switch label (noun): Clarp wakes the agent now and then to check on its work by itself
+#. agent profile, switch label (noun): Pod wakes the agent now and then to check on its work by itself
 msgid "Heartbeat"
 msgstr "心跳"
 
@@ -3252,8 +3262,8 @@ msgid "Host URL (https://pod-eu.company.com)"
 msgstr "Host URL（https://pod-eu.company.com）"
 
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
-#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Pod Host this window talks to, and its address and state.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Pod Host this window talks to, and its address and state.
 msgid "Host connection"
 msgstr "Host 连接"
 
@@ -3285,7 +3295,7 @@ msgstr "Host 令牌 / 限定密钥（可选）"
 msgid "Host updating"
 msgstr "Host 正在更新"
 
-#. Settings > About, information row label (noun): the version of the Clarp Host this window talks to
+#. Settings > About, information row label (noun): the version of the Pod Host this window talks to
 msgid "Host version"
 msgstr "Host 版本"
 
@@ -3413,7 +3423,7 @@ msgstr "导入"
 msgid "Import settings"
 msgstr "导入设置"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Applies the valid preferences of a settings file exported from Clarp and reports the rest.
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Applies the valid preferences of a settings file exported from Pod and reports the rest.
 msgid "Import settings…"
 msgstr "导入设置…"
 
@@ -3573,7 +3583,7 @@ msgstr "其日志文件已不存在。"
 msgid "Its log is empty so far."
 msgstr "日志暂时为空。"
 
-#. process output: the log is in a folder Clarp is not allowed to read
+#. process output: the log is in a folder Pod is not allowed to read
 msgid "Its log is outside the folders Pod may read."
 msgstr "其日志位于 Pod 无权读取的文件夹中。"
 
@@ -3826,6 +3836,14 @@ msgstr "最新 · {}"
 msgid "Launch directory"
 msgstr "启动目录"
 
+#. Settings > Appearance, name of the light lavender reading theme.
+msgid "Lavender"
+msgstr "薰衣草"
+
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Lavender dark"
+msgstr "深色薰衣草"
+
 #. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
 msgid "Layout bars & sidebar options…"
 msgstr "布局栏与侧边栏选项…"
@@ -3861,12 +3879,6 @@ msgstr "让应用直接打开 Host 上的文件（适用于本机上受信任的
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Light"
 msgstr "细体"
-
-#. Settings > Appearance, description of the "Word" reading theme (font and product names stay as they are)
-msgid ""
-"Like Microsoft Word: black text on a white page over Word's grey canvas, Word blue for the accent and hyperlinks, Calibri (or Carlito, its metric twin) when installed."
-msgstr ""
-"仿 Microsoft Word：Word 灰色画布上的白色页面和黑色文字，强调色和超链接使用 Word 蓝，已安装时使用 Calibri（或其度量兼容字体 Carlito）。"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Auto follows free memory; fixed uses the limits below.
 msgid "Limits"
@@ -3926,9 +3938,8 @@ msgid "Literata in warm off-white on the dark palette. A book at night."
 msgstr "深色配色上的暖米白 Literata。夜读一本书。"
 
 #. Settings > Appearance, description of the "Paper" reading theme (font and product names stay as they are)
-msgid ""
-"Literata on warm sepia paper, as in the CloudEpub reader. Light and low-glare."
-msgstr "暖棕褐纸张上的 Literata，如 CloudEpub 阅读器。明亮且低眩光。"
+msgid "Literata on warm sepia paper, with low glare for long reads."
+msgstr "暖褐色纸张搭配 Literata 字体，眩光少，适合长时间阅读。"
 
 #. Dashboards, activity status and its live detail.
 msgid "Live command"
@@ -4171,6 +4182,10 @@ msgstr "托管 · 使用工作账号登录以获取分配给你的 Host"
 msgid "Mandatory rule text (optional)"
 msgstr "强制规则文本（可选）"
 
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Manuscript"
+msgstr "手稿"
+
 #. Intention status, action to mark done anyway (verb).
 msgid "Mark Done Anyway"
 msgstr "仍标为完成"
@@ -4255,16 +4270,6 @@ msgstr "智能体之间的消息"
 #. chat list and Running box, the kind of step running now
 msgid "Messaging another agent"
 msgstr "正在给其他智能体发消息"
-
-#. Settings > Appearance, description of the "Teams Dark" reading theme (font and product names stay as they are)
-msgid ""
-"Microsoft Teams dark: Segoe UI in off-white on Teams' near-black surfaces, a light lavender Teams purple and a brand-tinted own-message bubble."
-msgstr "Microsoft Teams 深色：Teams 近黑界面上的米白 Segoe UI，浅薰衣草色的 Teams 紫，以及带品牌色调的自己消息气泡。"
-
-#. Settings > Appearance, description of the "Teams" reading theme (font and product names stay as they are)
-msgid ""
-"Microsoft Teams light: Segoe UI in near-black on white, the Teams purple accent and the lavender own-message bubble, as in the Teams desktop app."
-msgstr "Microsoft Teams 浅色：白底上的近黑 Segoe UI，Teams 紫色强调色和薰衣草色的自己消息气泡，与 Teams 桌面应用一致。"
 
 #. orchestrator, minimal reasoning effort
 msgid "Minimal"
@@ -4487,7 +4492,7 @@ msgstr "新建智能体"
 msgid "New agent hub"
 msgstr "新建智能体面板"
 
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Clarp opens, instead of reopening the last chat
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Pod opens, instead of reopening the last chat
 msgid "New agent on startup"
 msgstr "启动时新建智能体"
 
@@ -5150,6 +5155,11 @@ msgstr "系统密钥环"
 msgid "Off"
 msgstr "关"
 
+#. Settings > Appearance, description of the "Lavender dark" reading theme (font and product names stay as they are)
+msgid ""
+"Off-white Segoe UI text on charcoal, with lavender accents and softly tinted message bubbles."
+msgstr "炭灰色背景上的米白色 Segoe UI 文字，搭配淡紫色点缀和浅色消息气泡。"
+
 #. publications panel, key hint beside End (adjective, short for "load older ones")
 #. artifacts gallery, shortcut bar label: End loads older items (adjective as a short hint)
 msgid "Older"
@@ -5268,7 +5278,7 @@ msgstr "在侧栏中打开"
 
 #. report viewer, key hint beside B (verb phrase): open the report in the web browser
 #. artifact card, key hint label (imperative)
-#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview.
 msgid "Open in browser"
 msgstr "在浏览器中打开"
 
@@ -5314,7 +5324,7 @@ msgstr "打开版本发布"
 msgid "Open report"
 msgstr "打开报告"
 
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview.
 msgid "Open report in browser"
 msgstr "在浏览器中打开报告"
 
@@ -5430,7 +5440,7 @@ msgstr "打开所有键盘快捷键的编辑器。"
 msgid "Opens the hub to start a new agent."
 msgstr "打开新建智能体面板。"
 
-#. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
+#. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Pod” saying what it does
 msgid "Opens the new-agent hub each time Pod starts."
 msgstr "每次 Pod 启动时打开新建智能体面板。"
 
@@ -5836,11 +5846,11 @@ msgstr "Pod Desktop 根据 Royalty-Free 2.0 许可证使用 Slint。"
 msgid "Pod Desktop {}"
 msgstr "Pod 桌面端 {}"
 
-#. preview versions window, the window's title in the window manager; Clarp is the product name
+#. preview versions window, the window's title in the window manager; Pod is the product name
 msgid "Pod preview versions"
 msgstr "Pod 预览版本"
 
-#. the system media controls' title while Clarp reads a reply aloud
+#. the system media controls' title while Pod reads a reply aloud
 msgid "Pod voice reply"
 msgstr "Pod 语音回复"
 
@@ -7205,7 +7215,7 @@ msgstr "在计划卡片下显示“编辑步骤”“批准并运行”和“请
 msgid "Show Host badge on rows and headers."
 msgstr "在列表行和标题上显示 Host 标记。"
 
-#. tray icon menu: bring the Clarp window forward
+#. tray icon menu: bring the Pod window forward
 msgid "Show Pod"
 msgstr "显示 Pod"
 
@@ -7715,7 +7725,7 @@ msgstr "与 {} 开始对话"
 msgid "Start a new agent when Pod opens, instead of reopening the last chat"
 msgstr "Pod 打开时启动新智能体，而不是重新打开上次的聊天"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Pod starts.
 msgid "Start a new agent when opening Pod"
 msgstr "打开 Pod 时启动新智能体"
 
@@ -8148,10 +8158,6 @@ msgstr "团队"
 msgid "Teams Dark"
 msgstr "Teams 深色"
 
-#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
-msgid "Teams dark"
-msgstr "团队深色"
-
 #. Settings > Tool detail, level 2 of 5 (adjective): actions with commands and paths
 msgid "Technical"
 msgstr "技术"
@@ -8458,7 +8464,7 @@ msgstr "无法显示此表单。请让智能体重新发布。"
 msgid "This form is closed."
 msgstr "此表单已关闭。"
 
-#. form card in the chat, shown when the form uses features this app version does not know; "Clarp" stays as is
+#. form card in the chat, shown when the form uses features this app version does not know; "Pod" stays as is
 msgid "This form needs a newer version of Pod."
 msgstr "此表单需要更新版本的 Pod。"
 
@@ -8734,7 +8740,7 @@ msgstr "未读"
 msgid "Unsupported binding for {}"
 msgstr "{} 的绑定不受支持"
 
-#. Keymap import, error: the file is not a keymap Clarp can read
+#. Keymap import, error: the file is not a keymap Pod can read
 msgid "Unsupported keymap"
 msgstr "不支持的键位映射"
 
@@ -9165,10 +9171,6 @@ msgstr "包含历史记录"
 #. decision card: the agent took the question back
 msgid "Withdrawn by agent"
 msgstr "已被智能体撤回"
-
-#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
-msgid "Word"
-msgstr "Word"
 
 #. chat, accessibility label of the box around a turn's work (tool calls, steps) shown under its reply (noun)
 msgid "Work"
@@ -11055,13 +11057,13 @@ msgctxt "host_down.read_only"
 msgid "Showing saved messages. You can send again when {0} is back."
 msgstr "正在显示已保存的消息。{0} 恢复后即可继续发送。"
 
-#. Host-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
+#. Host-down panel, sentence under the title: the computer is reachable but the Pod program is not running
 #. context: host_down.server_stopped.body
 msgctxt "host_down.server_stopped.body"
 msgid "The computer is on, but Pod isn't running on it."
 msgstr "电脑已开机，但 Pod 未运行。"
 
-#. Host-down panel title; {0} is the Host's name; the computer answers but Clarp is not running (statement)
+#. Host-down panel title; {0} is the Host's name; the computer answers but Pod is not running (statement)
 #. context: host_down.server_stopped.title
 msgctxt "host_down.server_stopped.title"
 msgid "{0} isn't answering"
@@ -12309,7 +12311,7 @@ msgctxt "verb"
 msgid "Queue"
 msgstr "加入队列"
 
-#. tray icon menu: quit Clarp (imperative verb)
+#. tray icon menu: quit Pod (imperative verb)
 #. context: verb
 msgctxt "verb"
 msgid "Quit"

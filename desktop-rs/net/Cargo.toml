@@ -2,7 +2,7 @@
 name = "clarp-net"
 version = "0.1.0"
 edition = "2024"
-description = "Qt-free HTTP and SSE clients for the Clarp Rust desktop client"
+description = "Qt-free HTTP and SSE clients for the Pod Rust desktop client"
 
 [dependencies]
 clarp-core = { path = "../core" }

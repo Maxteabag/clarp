@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A minimal scripted Clarp Host for the desktop checks (stdlib only).
+"""A minimal scripted Pod Host for the desktop checks (stdlib only).
 
 Serves /server-info, /agents/snapshot, /log, /select, /send, /stop,
 /agent-model-options and an /events SSE stream. A /send files the user row
@@ -1572,7 +1572,7 @@ def artifact_fixtures(kind, session, now_ms):
     if kind == "release":
         return [
             {"artifact_id": "rel-ready", "type": "release", "status": "ready", "session": s,
-             "title": "Clarp 2.4: artifact cards in the Slint desktop client, and the keyboard to reach them",
+             "title": "Pod 2.4: artifact cards in the Slint desktop client, and the keyboard to reach them",
              "version": "2.4.0", "build": "1234", "commit": "4560a8ed", "repository": "clarp",
              "content": "## What's new\n\n- Every artifact type embedded\n- **J/K** reach the cards", "source_url": "https://github.com/example/clarp/releases/2.4.0"},
             {"artifact_id": "rel-failed", "type": "release", "status": "failed", "session": s, "title": "Nightly", "commit": "deadbeef"},

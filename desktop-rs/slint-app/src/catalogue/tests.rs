@@ -39,7 +39,7 @@ fn every_setting_has_a_section_and_a_toggle_defaults_on_or_off() {
 }
 
 #[test]
-fn peters_words_find_the_activity_bar() {
+fn common_navigation_terms_find_the_activity_bar() {
     for query in ["hide", "collapse", "toggle", "left bar", "icons", "rail", "activity", "colapse", "hdie", "navigation rail"] {
         top3(query, "nav-rail");
     }

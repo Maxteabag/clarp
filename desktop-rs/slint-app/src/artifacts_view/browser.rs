@@ -46,7 +46,7 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         // A form, and a report with pictures or layout, open in the
         // browser: a report on a bridge-free page that may reach the web
         // over HTTPS (form_server::REPORT_POLICY), a form under its exact
-        // grants. A plain report is Clarp's quick preview (B: the browser).
+        // grants. A plain report is Pod's quick preview (B: the browser).
         "html_form" if opens_in_browser(&artifact) => {
             let interactive = !is_report(&artifact);
             let version = artifact.get("version").cloned().unwrap_or(Value::Null);
@@ -167,7 +167,7 @@ pub(super) fn network_grant(artifact: &Value) -> Value {
 }
 
 /// What O on an html_form does: a form, or a report with pictures or
-/// layout, opens in the browser; a plain report in Clarp's preview.
+/// layout, opens in the browser; a plain report in Pod's preview.
 pub(super) fn opens_in_browser(artifact: &Value) -> bool {
     if !is_report(artifact) {
         return true;
@@ -274,7 +274,7 @@ pub fn open_in_browser(app: &App, id: &str) -> bool {
     true
 }
 
-/// B, or Ctrl+K's "Open in browser": the report on screen in Clarp's
+/// B, or Ctrl+K's "Open in browser": the report on screen in Pod's
 /// viewer, else the selected card, else the latest HTML report on screen.
 pub fn open_in_browser_here(app: &App, window: &AppWindow) -> bool {
     if window.get_overlay() == "report" {

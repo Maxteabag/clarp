@@ -1,4 +1,4 @@
-//! Clarp Stories model, lenient Host artifact parser, local seen-state store,
+//! Pod Stories model, lenient Host artifact parser, local seen-state store,
 //! and multi-segment viewer navigation state machine.
 //!
 //! Stories are built from recent `type: "story"` artifacts published by

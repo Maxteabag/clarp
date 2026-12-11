@@ -448,7 +448,7 @@ export component FormBody inherits VerticalLayout {
     spacing: 6px;
     // i18n: form card in the chat, shown while the form's content loads
     if root.artifact.spec-state == "loading": Text { text: @tr("Loading the form…"); color: Palette.muted; font-size: ChatText.detail; }
-    // i18n: form card in the chat, shown when the form uses features this app version does not know; "Clarp" stays as is
+    // i18n: form card in the chat, shown when the form uses features this app version does not know; "Pod" stays as is
     if root.artifact.spec-state == "newer": Text { text: @tr("This form needs a newer version of Pod."); color: Palette.warning; font-size: ChatText.detail; wrap: word-wrap; }
     // i18n: form card in the chat, shown when the form's content is broken; tells the user to ask the agent to publish the form again
     if root.artifact.spec-state == "unreadable": Text { text: @tr("This form can't be shown. Ask the agent to publish it again."); color: Palette.warning; font-size: ChatText.detail; wrap: word-wrap; }

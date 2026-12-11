@@ -1,4 +1,4 @@
-//! Pure headless presenter for the Clarp Stories viewer overlay.
+//! Pure headless presenter for the Pod Stories viewer overlay.
 //!
 //! Projects active Story groups/slides into display view-models, computes
 //! segment progress fills, classifies keyboard chords, validates media paths,

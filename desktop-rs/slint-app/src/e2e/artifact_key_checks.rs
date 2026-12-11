@@ -677,7 +677,7 @@ fn open_stages(out: &str) -> Vec<Stage> {
         ("vid-demo-k", "O Play video", |u| u.starts_with("file://") && u.ends_with("cards-demo.mp4")),
         ("file-pdf-k", "O Open file", |u| u.starts_with("file://") && u.ends_with("contract-2026-signed.pdf")),
         ("wf-ci-k", "O Open in GitHub", |u| u == "https://github.com/example/clarp/actions/runs/901"),
-        // A plain report opens in Clarp's preview.
+        // A plain report opens in Pod's preview.
         ("form-report-k", "O Open report", |_| false),
     ];
     for (id, hint, wanted) in opens {

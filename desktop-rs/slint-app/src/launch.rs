@@ -6,7 +6,7 @@
 use clarp_core::launch::LaunchOptions;
 
 /// A new agent the window should start once it can (the launch arguments,
-/// or the "start a new agent when opening Clarp" setting).
+/// or the "start a new agent when opening Pod" setting).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Request {
     pub backend: String,

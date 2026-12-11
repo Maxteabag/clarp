@@ -184,7 +184,7 @@ pub(crate) fn open_link(url: &str) {
 
 /// An HTML artifact's loopback page, in a browser window of its own (see
 /// `platform::opener`): a tab in the browser's last window could take the
-/// compositor, and Clarp with it, to another workspace.
+/// compositor, and Pod with it, to another workspace.
 pub(crate) fn open_page(url: &str) {
     open_url(url, true);
 }

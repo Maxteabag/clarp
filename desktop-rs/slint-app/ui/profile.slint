@@ -417,7 +417,7 @@ export component AgentProfile inherits Modal {
                 Card {
                     // i18n: agent profile, section title in capitals: what the agent does by itself and when it notifies the user
                     title: @tr("AUTONOMY & NOTIFICATIONS");
-                    // i18n: agent profile, switch label (noun): Clarp wakes the agent now and then to check on its work by itself
+                    // i18n: agent profile, switch label (noun): Pod wakes the agent now and then to check on its work by itself
                     Spot { spot: "heartbeat"; ToggleRow { label: @tr("Heartbeat"); note: root.info.heartbeat-note; checked: root.info.heartbeat; toggled(on) => { ProfileBridge.set-heartbeat(on); } } }
                     // The heartbeat's recent checks, under its switch.
                     for line in ProfileBridge.heartbeat-history: HorizontalLayout {

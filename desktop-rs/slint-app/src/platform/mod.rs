@@ -33,7 +33,7 @@ thread_local! {
 /// resume and stop speech; Raise shows the window; Quit closes it.
 pub fn serve_mpris() {
     if cfg!(target_os = "macos") {
-        eprintln!("clarp-slint: MPRIS is a Linux service; media keys do not reach Clarp on macOS");
+        eprintln!("clarp-slint: MPRIS is a Linux service; media keys do not reach Pod on macOS");
         return;
     }
     let status = audio::with(|audio| audio.playback_state()).unwrap_or_default();

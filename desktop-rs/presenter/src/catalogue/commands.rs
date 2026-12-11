@@ -525,7 +525,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "open-in-browser",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview.
         en::tr!("Open report in browser"),
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Open report in browser” saying what it does

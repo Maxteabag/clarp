@@ -163,7 +163,7 @@ pub fn section_title(section: &str) -> String {
         "NOTIFICATIONS" => tr!("NOTIFICATIONS"),
         // i18n: Settings page, section heading in capitals: how the app behaves (noun)
         "BEHAVIOUR" => tr!("BEHAVIOUR"),
-        // i18n: Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
+        // i18n: Settings page, section heading in capitals: the Pod Host this window talks to; Host is the product noun
         "HOST" => tr!("HOST"),
         // i18n: Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
         "SKILLS & TOOLS" => tr!("SKILLS & TOOLS"),

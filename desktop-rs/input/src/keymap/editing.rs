@@ -290,13 +290,13 @@ pub fn to_settings(overrides: &Overrides) -> Value {
 /// contexts, real keys, no reserved editing key, and no clash.
 pub fn import(text: &str) -> Result<Overrides, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    // i18n: Keymap import, error: the file is not a keymap Clarp can read
+    // i18n: Keymap import, error: the file is not a keymap Pod can read
     let object = value.as_object().ok_or_else(|| tr!("Unsupported keymap"))?;
     let supported = object.keys().all(|k| k == "version" || k == "bindings");
     let bindings = object.get("bindings").and_then(Value::as_object);
     let version = object.get("version").and_then(Value::as_i64);
     let (true, Some(version @ (1 | 2)), Some(bindings)) = (supported, version, bindings) else {
-        // i18n: Keymap import, error: the file is not a keymap Clarp can read
+        // i18n: Keymap import, error: the file is not a keymap Pod can read
         return Err(tr!("Unsupported keymap"));
     };
     for (action, contexts) in bindings {

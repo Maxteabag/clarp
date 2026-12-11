@@ -1,4 +1,4 @@
-//! Qt-free core of the Clarp Rust desktop client: wire types, the SSE parser,
+//! Qt-free core of the Pod Rust desktop client: wire types, the SSE parser,
 //! the conversation sync and delivery reducers, and transcript text rules.
 //! Everything here is pure so `cargo test` needs no display or Qt runtime.
 

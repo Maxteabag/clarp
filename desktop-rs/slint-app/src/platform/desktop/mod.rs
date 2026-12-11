@@ -65,7 +65,7 @@ impl ksni::Tray for ClarpTray {
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
         vec![
-            // i18n: tray icon menu: bring the Clarp window forward
+            // i18n: tray icon menu: bring the Pod window forward
             StandardItem { label: clarp_core::tr!("Show Pod"), activate: Box::new(|tray: &mut Self| (tray.act)(Action::Show)), ..Default::default() }.into(),
             CheckmarkItem {
                 // i18n: tray icon menu, check item: stop reading agents' replies aloud
@@ -79,7 +79,7 @@ impl ksni::Tray for ClarpTray {
             }
             .into(),
             MenuItem::Separator,
-            // i18n: tray icon menu: quit Clarp (imperative verb)
+            // i18n: tray icon menu: quit Pod (imperative verb)
             StandardItem { label: clarp_core::tr!("verb" => "Quit"), activate: Box::new(|tray: &mut Self| (tray.act)(Action::Quit)), ..Default::default() }.into(),
         ]
     }
@@ -190,7 +190,7 @@ fn start_now() {
 
 #[cfg(not(target_os = "linux"))]
 fn start_tray(_muted: bool) {
-    eprintln!("clarp-slint: no system tray on this platform; the Dock shows and quits Clarp");
+    eprintln!("clarp-slint: no system tray on this platform; the Dock shows and quits Pod");
 }
 
 #[cfg(target_os = "linux")]

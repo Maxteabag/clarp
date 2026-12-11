@@ -1,4 +1,4 @@
-//! Why an agent cannot answer now (Clarp #918, feature `agent_availability`,
+//! Why an agent cannot answer now (Pod #918, feature `agent_availability`,
 //! Host contract 201). Every agent row of the snapshot and of
 //! `GET /agents/{session}` carries `availability`, state `ok` while the
 //! agent can answer; an `agent-roster` event of kind `availability` patches
