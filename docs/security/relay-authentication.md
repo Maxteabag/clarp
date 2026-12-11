@@ -24,39 +24,24 @@ both are available. It waits for the relay to connect before enabling Generate Q
 
 ## Configure the connector
 
-The relay operator supplies an HTTPS relay origin, Host ID and connector key.
-Configure them once:
+The relay operator supplies an HTTPS origin, a Host ID and a connector key.
+Follow [the relay operator guide](../../relay/README.md#point-a-host-at-it) to
+create the private `relay.json` next to the Host’s `config.toml`. Keep the key
+out of command arguments, screenshots and source control.
 
-```
-pod-admin network relay configure --url https://relay.example --host-id HOST_ID
-pod-admin network relay enable --pair
-```
+The Rust Host runs the connector as part of its service. Its installer accepts
+`--relay on` and `--relay off`. A service owner can also provide a separate
+configuration with `--relay-config`. See the [installer options](../../server-rs/tools/install-host).
+These are deployment choices. Pairing an app does not enable the connector.
 
-The first command prompts for the connector key without echoing it. Automation
-can use `--key-stdin`. Never put the key in command arguments. Pod validates the
-origin and keeps the credential in a mode-0600 `relay.json` beside `config.toml`.
-The relay operator's master secret is never needed by the Host or the phone.
-Provisioning accounts/Host keys at a hosted relay remains the operator's job;
-these commands do not create an anonymous public relay registration service.
+Use the app’s relay status display or the authenticated `GET /network/relay`
+route to check the connection. The Rust binary also provides `clarp-host network
+relay status` for an administrator with the service environment. See
+[relay diagnostics](../relay-connection-diagnostics.md).
 
-Inspect the connection with `pod-admin network relay status`, or use
-`pod-admin network status` to see both network modes. Lost sessions are
-recorded with their close code; see [relay connection diagnostics](../relay-connection-diagnostics.md). Disable the connector
-with `pod-admin network relay disable`. These operations preserve the primary
-network configuration and Tailscale Serve routes. `network use off` disables the
-managed relay too.
-
-For the former standalone Linux connector, run:
-
-```
-pod-admin network relay migrate --pair
-```
-
-This imports the private `relay.env` as data, retains the Host ID/key, stops the
-old `clarp-relay-connector.service`, restarts Pod and disables the old unit.
-The old configuration is retained for recovery. A failed restart restores the
-previous settings and restarts the old connector. Migration does not reconfigure
-Tailscale or revoke paired phones.
+When migrating from an older connector, preserve the Host ID, key and app
+pairings, and keep a private backup. Only one connector can serve a particular
+Host ID at a time. Coordinate the switch with the service owner.
 
 ## Authentication boundaries
 
@@ -70,7 +55,6 @@ Tailscale or revoke paired phones.
   by an HTTP server sharing that listener.
 - Remote clients authenticate with their paired-device bearer token or cookie.
   URL query credentials are accepted only for direct local bootstrap use.
-  `pod-admin pwa` consequently uses the local URL for administrator bootstrap.
 - Remote networking refuses to start without configured authentication. A
   non-loopback listener without authentication is rejected, not merely warned.
 - Failed authentication and failed pairing are limited per client source to

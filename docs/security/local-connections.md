@@ -1,26 +1,38 @@
-# Automatic encrypted local connections
+# Connecting a device on the same network
 
-Enable local access on the computer once:
+## Current Rust Host
 
-```bash
-pod-admin network local enable
-pod-admin network local status
+The default listener is `127.0.0.1:7690`. A second device cannot reach that
+address on your computer. Use [the pairing instructions](../../README.md#quick-start)
+with a private HTTPS endpoint or [a configured relay](relay-authentication.md).
+
+If you already operate an HTTPS proxy, use its address when creating the
+one-time link. For example, replace the example hostname with the one your
+phone can reach.
+
+```sh
+pod-admin pair create --url https://host.example.org
 ```
 
-The **Pair iPhone** screen also has **Allow encrypted local connections**.
-Pod creates a private TLS identity automatically, opens HTTPS on port 7683,
-and advertises `_clarps._tcp` through Bonjour. If the default port is occupied,
-setup selects and saves an available port automatically. A later local-listener
-startup failure leaves the primary Host running and is reported by local status. Tailscale and the relay retain
-their current settings. No router port forwarding or public DNS is needed.
-For a different port use `enable --port 8763`. Disable with `network local disable`.
-The Host firewall must allow the selected port and Bonjour on the local network;
-guest networks may isolate devices and prevent direct connections.
+The `--allow-local` option permits a private LAN address in an explicit
+pairing URL. It does not open a listener, issue a certificate or turn HTTP
+into HTTPS. Keep the administrator credential on the Host. Check that the
+client can reach the intended address and that the Host owner has configured
+the listener and transport before issuing a link.
 
-Pair normally using your trusted HTTPS Tailscale or relay address. The iPhone
-learns the Host's local certificate fingerprint from authenticated `/server-info`
-over that HTTPS connection and remembers it. With **Prefer local connection**
-enabled in the app's Computer connection settings, allow iOS Local Network access.
+## Compatibility with Hosts that advertise local TLS
+
+The current Rust Host returns `local_connection.enabled = false` in
+`/server-info`. It does not advertise a Bonjour listener. The following
+behavior applies to clients paired with a Host version that offers and
+enables that capability. Keep its trusted primary address and existing
+certificate pin when upgrading.
+
+On these Hosts, pair first using a trusted HTTPS address. The iPhone learns
+the local certificate fingerprint from authenticated `/server-info` over
+that connection. Allow iOS Local Network access when using **Prefer local
+connection**. Wi-Fi client isolation can prevent discovery.
+
 The app discovers and probes local addresses, verifies the remembered certificate
 before sending a device token, and chooses direct HTTPS when it is reachable.
 The computer may be on Ethernet while the phone uses Wi-Fi on the same LAN.

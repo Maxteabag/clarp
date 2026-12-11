@@ -26,13 +26,14 @@ You will need a recent Rust toolchain (`rustup` / `cargo`). Node.js (`npm`) is o
 Run targeted feature tests with the Host test runner:
 
 ```bash
-server-rs/tools/test-feature <feature-or-filter>
+server-rs/tools/test-feature stories
 ```
 
-Or run the workspace tests directly with Cargo:
+Build the shim before running the workspace tests. Integration tests launch it from the debug output directory.
 
 ```bash
-cargo test --manifest-path server-rs/Cargo.toml --workspace
+cargo build --locked --manifest-path server-rs/Cargo.toml -p clarp-shim --bin clarp-shim
+cargo test --locked --manifest-path server-rs/Cargo.toml --workspace
 ```
 
 ### Pod Desktop (`desktop-rs/`)
@@ -46,16 +47,26 @@ desktop-rs/tools/test-fast
 To verify the full Slint UI binary and lints:
 
 ```bash
-cargo check --manifest-path desktop-rs/Cargo.toml -p clarp-slint
-cargo clippy --manifest-path desktop-rs/Cargo.toml --workspace --all-targets -- -D warnings
+cargo check --locked --manifest-path desktop-rs/Cargo.toml -p clarp-slint
+cargo clippy --locked --manifest-path desktop-rs/Cargo.toml --workspace --all-targets -- -D warnings
 ```
 
 If you add or change user-facing strings (`@tr(...)` or `tr!(...)`), include a `// i18n:` translator note above the string and keep the catalogs under `desktop-rs/i18n/` in sync using `desktop-rs/tools/i18n-export` and `desktop-rs/tools/i18n-import`.
 
+For the native sign-in checks on Linux, build the test driver and run it with isolated local fixtures. These checks use a private bus and a test browser that records the authorization address. They never open an external identity provider.
+
+```bash
+cargo build --locked --manifest-path desktop-rs/Cargo.toml -p clarp-slint --features e2e
+for check in organization organization-sso organization-storage organization-selection; do
+  desktop-rs/slint-app/tests/check.sh "$check" "target/checks/$check" || exit 1
+done
+```
+
 ### Pod Org (`org-rs/`) & Relay (`relay/`)
 
 ```bash
-cargo test --manifest-path org-rs/Cargo.toml --workspace
+cargo test --locked --manifest-path org-rs/Cargo.toml --workspace
+npm --prefix relay ci
 npm --prefix relay test
 ```
 

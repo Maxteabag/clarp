@@ -65,8 +65,9 @@ printf '{"url": "https://%s", "host_id": "%s", "key": "%s"}\n' \
 unset KEY
 ```
 
-Then turn the relay on and restart the Host with its installer, either one you
-built or the published Linux build (which passes its options on to `install-host`):
+Have the service owner enable the connector using the installer appropriate
+for that deployment. Choose one of the following commands from the repository
+root. Both change the running service.
 
 ```bash
 server-rs/tools/install-host --relay on --start
@@ -82,15 +83,15 @@ anyone could speak to is never put on the relay.
 Check the connection, then pair an app through it:
 
 ```bash
-clarp-host network relay status
 CLARP_HOST_TOKEN="$(sed -n 's/^CLARP_HOST_TOKEN=//p' ~/.config/clarp-host/env)" \
-  clarp-admin pair create --relay --name "My phone"
+  ~/.local/share/clarp-host/bin/clarp-host network relay status
+pod-admin pair create --relay --name "My phone"
 ```
 
 Pairing answers only the Host's owner, so it is run with the Host's administrator token,
 which the installer keeps in `~/.config/clarp-host/env`.
 
-`pair create --relay` prints a one-use QR code and `clarp://` link that carries the
+`pair create --relay` prints a one-use QR code and pairing link that carries the
 relay address `https://<relay>/h/<host id>`. Scan it with the app.
 
 Only one Host may use a name. The relay gives a name's apps to whichever Host dialled

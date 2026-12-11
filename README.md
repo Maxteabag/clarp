@@ -1,4 +1,4 @@
-# Pod 🐋🚀 — Launch a pod of local AI coding agents and talk to them from anywhere
+# Pod 🐋 — Run coding agents on your own computer
 
 [![Host release](https://img.shields.io/github/actions/workflow/status/Maxteabag/pod/host-release.yml?branch=main&style=flat-square&label=host%20release)](https://github.com/Maxteabag/pod/actions/workflows/host-release.yml)
 [![Desktop checks](https://img.shields.io/github/actions/workflow/status/Maxteabag/pod/desktop-checks.yml?branch=main&style=flat-square&label=desktop%20checks)](https://github.com/Maxteabag/pod/actions/workflows/desktop-checks.yml)
@@ -6,9 +6,86 @@
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-2f6feb?style=flat-square)](#install)
 [![License](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-informational?style=flat-square)](LICENSE.md)
 
-Pod runs AI coding CLIs (Claude Code, Codex, Antigravity, OpenCode, and more) as persistent agents on your own machine and streams them to your phone or desktop app over your own network, by voice or text. It is built for developers and builders who want their local coding environment reachable from anywhere without handing their machine or transcripts to a third-party cloud.
+Pod runs coding agents in your project directories. Use a phone, tablet or desktop to give an agent work, read its replies, approve decisions and open the files it produces. The Host keeps session history on the computer where the CLI runs. Providers you use for inference or speech receive the data needed for those requests.
 
-<!-- Visual showcase: screenshots and walkthrough videos to be added after the Pod v2 redesign -->
+## Choose how to connect
+
+- **Your organization runs the Host.** Open **Add Managed Host** on iOS or Desktop, or **Sign in with a managed Host** on Android. Enter the work domain your administrator gave you. Complete sign-in in the browser and return to Pod. The organization supplies the Host address.
+- **You run the Host.** Install it on the computer that has your projects and coding tools, then pair your client. Each device gets its own credential.
+- **You administer a workspace.** Start with [Pod organizations](org-rs/README.md) for membership, single sign-on and Host assignments. A personal Host works independently.
+
+## Install
+
+Choose either a prebuilt release or a source build. Install once per Host computer.
+
+### Linux and macOS (prebuilt release)
+
+Run the installer from the account that will run the Host. Linux needs a `systemd` user session and `glibc` 2.34 or later. macOS uses `launchd` on Apple Silicon and Intel.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
+```
+
+The installer downloads the latest `host-builds` release for Linux or macOS (`x86_64`/`aarch64`), verifies `SHA256SUMS`, installs the Host, matching skills, and `pod-admin` CLI into `~/.local/share/clarp-host/`, `~/.config/clarp-host/`, and `~/.local/bin/`, and starts the `systemd` user unit or `launchd` LaunchAgent. It requires `curl` and `python3` and never uses `sudo`.
+
+Pass options for `install-host` after `bash -s --` (for example `| bash -s -- --name Studio`), and re-run the same command to update in place. Release checksums come from the same release as the binaries, guarding against corrupt or torn downloads rather than tampering.
+
+### From source
+
+Use a current stable Rust toolchain, Git, Python 3 and the system build tools. The build script uses local Cargo on an ordinary checkout and supports a configured remote build machine.
+
+```bash
+git clone https://github.com/Maxteabag/pod.git && cd pod
+server-rs/tools/build release         # builds clarp-host and clarp-shim into server-rs/dist
+server-rs/tools/install-host --start  # installs binaries, skills, and service unit
+```
+
+The header of [`server-rs/tools/install-host`](server-rs/tools/install-host) documents all install options (listen address, CLI binary paths, speech engines, relay configuration, and `--rollback`).
+
+### Runtime paths
+
+```text
+~/.config/clarp-host/config.toml        # Host settings
+~/.config/clarp-host/env                # Private service environment
+~/.local/share/clarp-host/bin/          # clarp-host and clarp-shim binaries
+~/.local/share/clarp-host/data/         # SQLite state and conversation history
+~/.local/share/clarp-host/releases/     # Versioned binaries, skills, and rollback state
+~/.local/bin/pod-admin                  # Owner CLI wrapper
+```
+
+## Quick start
+
+Sign in to a supported coding CLI on the Host computer first. This example uses the `claude` backend and an existing project directory. For remote access, both devices must be able to reach each other. The example uses [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) with the default Host port.
+
+```bash
+# 1. Confirm the Host is running on loopback (127.0.0.1:7690)
+pod-admin doctor
+
+# 2. Expose over Tailscale (recommended) and display a one-use QR + pairing link
+tailscale serve --bg 7690
+pod-admin pair create
+
+# 3. From the project directory, create an agent and find it in the list
+pod-admin agent create Atlas --backend claude --cwd "$PWD"
+pod-admin sessions
+```
+
+On your phone, scan the pairing QR code. On Desktop, paste the pairing link into the pairing code field. Open Atlas and ask which directory it is working in. The answer should name the directory where you created the agent.
+
+- **Managed relay (no VPN):** configure a relay and pair with `pod-admin pair create --relay` (see [relay setup](docs/security/relay-authentication.md)).
+- **Private LAN.** Use a reachable HTTPS address or see [local connections](docs/security/local-connections.md) for pairing on a trusted network. The default listener is loopback only.
+
+### Everyday CLI commands
+
+| Command | Purpose |
+| --- | --- |
+| `pod-admin doctor` | Check Host health, binaries, skills, and service state |
+| `pod-admin pair list` / `revoke <id>` | Inspect or revoke paired device credentials |
+| `pod-admin url` | Inspect the primary Host address |
+| `pod-admin agent fork` / `transit` | Branch a conversation into a helper or move it across backends |
+| `pod-admin schedule list` | Manage recurring scheduled agent prompts |
+| `pod-admin backup create` | Snapshot Host configuration and state |
+| `pod-admin update` / `rollback` | Upgrade to a newer Host build or revert to the last steady release |
 
 ## Why this exists
 
@@ -28,7 +105,7 @@ flowchart LR
     end
 
     subgraph Transport["Private Network"]
-        net["Tailscale Serve · Managed Relay · Encrypted LAN"]
+        net["Tailscale Serve · Managed relay · HTTPS"]
     end
 
     subgraph Machine["Your Machine"]
@@ -44,75 +121,7 @@ flowchart LR
     host <--> voice
 ```
 
-Clients are thin front-ends; the Host, coding CLIs, Whisper, and speech pipelines run on your own machine. Pod is designed for [Tailscale](https://tailscale.com/) so your phone and Host communicate without exposing ports to the public internet, though nothing in the protocol is Tailscale-specific.
-
-## Install
-
-### Linux and macOS (prebuilt release)
-
-On Linux (`systemd` user session, `glibc` 2.34+) or macOS (Apple Silicon and Intel, `launchd`), as the user the Host should run as:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
-```
-
-The installer downloads the latest `host-builds` release for Linux or macOS (`x86_64`/`aarch64`), verifies `SHA256SUMS`, installs the Host, matching skills, and `pod-admin` CLI into `~/.local/share/clarp-host/`, `~/.config/clarp-host/`, and `~/.local/bin/`, and starts the `systemd` user unit or `launchd` LaunchAgent. It requires `curl` and `python3` and never uses `sudo`.
-
-Pass options for `install-host` after `bash -s --` (for example `| bash -s -- --name Studio`), and re-run the same command to update in place. Release checksums come from the same release as the binaries, guarding against corrupt or torn downloads rather than tampering.
-
-### From source
-
-```bash
-git clone https://github.com/Maxteabag/pod.git && cd pod
-server-rs/tools/build release         # builds clarp-host and clarp-shim into server-rs/dist
-server-rs/tools/install-host --start  # installs binaries, skills, and service unit
-```
-
-The header of [`server-rs/tools/install-host`](server-rs/tools/install-host) documents all install options (listen address, CLI binary paths, speech engines, relay configuration, and `--rollback`).
-
-### Runtime paths
-
-```text
-~/.config/clarp-host/config.toml        # Host settings and local admin token
-~/.local/share/clarp-host/bin/          # clarp-host and clarp-shim binaries
-~/.local/share/clarp-host/data/         # SQLite state and conversation history
-~/.local/share/clarp-host/releases/     # Versioned binaries, skills, and rollback state
-~/.local/bin/pod-admin                  # Owner CLI wrapper
-```
-
-## Quick start
-
-Go from a fresh install to your first paired agent in under a minute:
-
-```bash
-# 1. Confirm the Host is running on loopback (127.0.0.1:7690)
-pod-admin doctor
-
-# 2. Expose over Tailscale (recommended) and display a one-use QR + pairing link
-tailscale serve --bg 7690
-pod-admin pair create
-
-# 3. Create your first agent and confirm it is active
-pod-admin agent create Atlas --backend claude --cwd ~/projects/app
-pod-admin sessions
-```
-
-Scan the QR code from the mobile or desktop app and start talking or typing.
-
-- **Managed relay (no VPN):** configure a relay and pair with `pod-admin pair create --relay` (see [relay setup](docs/security/relay-authentication.md)).
-- **Same Wi-Fi (LAN):** pair with `pod-admin pair create --url http://<lan-ip>:7690 --allow-loopback`, or enable automatic encrypted LAN discovery via `pod-admin network local enable` ([local connections](docs/security/local-connections.md)).
-
-### Everyday CLI commands
-
-| Command | Purpose |
-| --- | --- |
-| `pod-admin doctor` | Check Host health, binaries, skills, and service state |
-| `pod-admin pair list` / `revoke <id>` | Inspect or revoke paired device credentials |
-| `pod-admin network status` | Show Tailscale, relay, and encrypted LAN reachability |
-| `pod-admin agent fork` / `transit` | Branch a conversation into a helper or move it across backends |
-| `pod-admin schedule list` | Manage recurring scheduled agent prompts |
-| `pod-admin backup create` | Snapshot Host configuration and state |
-| `pod-admin update` / `rollback` | Upgrade to a newer Host build or revert to the last steady release |
+Clients connect to the Host that runs the coding CLIs. Speech recognition can run locally or use a configured service. Pod is designed for [Tailscale](https://tailscale.com/) so your phone and Host communicate without exposing ports to the public internet, though nothing in the protocol is Tailscale-specific.
 
 ## Core capabilities
 
@@ -134,11 +143,7 @@ Each turn executes the selected CLI on your machine and streams live output, too
 - **Voice in (STT):** local `faster-whisper` (`local`), or cloud engines you explicitly configure — ElevenLabs Scribe, Deepgram Nova, Google Chirp, or custom adapters.
 - **Voice out (TTS):** streaming MP3 synthesis via Cartesia, ElevenLabs, Deepgram, Gemini, Google, a custom adapter, or off. A paid fallback is never implicit.
 
-```bash
-pod-admin transcription list     # list local Whisper models and cloud STT engines
-pod-admin tts status             # inspect active voice provider and fallback policy
-pod-admin tts use cartesia       # switch default TTS provider (or pass --fallback none)
-```
+Run `pod-admin transcription discover` to see which speech recognition engines are available on this Host. Configure voice output and provider credentials in the app’s voice settings. Check provider pricing before enabling a paid service.
 
 ### Clients and protocol
 
@@ -146,16 +151,16 @@ The native Rust desktop app (`desktop-rs/`, built with Slint) and the iOS and An
 
 ### Modular architecture
 
-- **Rust Host (`server-rs/`):** a 43-crate Cargo workspace (Rust edition 2024) structured in strict acyclic layers — foundation wire types and feature SDK, storage and speech adapters, execution kernel, standalone Layer 3 domain crates with zero HTTP/Axum dependencies, and the `clarp-host` / `clarp-shim` composition root. Read [Host modularization](docs/architecture/host-modularization.md).
-- **Rust Desktop (`desktop-rs/`):** a 7-crate Rust/Slint workspace where protocol, networking, modal Vim/keymap input, engine state, and headless view-model presenters carry zero GUI toolkit dependencies, keeping logic fast to test without Slint. Read [Desktop modularization](docs/architecture/desktop-modularization.md).
+- **Rust Host (`server-rs/`):** a Cargo workspace (Rust edition 2024) structured in strict acyclic layers — foundation wire types and feature SDK, storage and speech adapters, execution kernel, standalone Layer 3 domain crates with zero HTTP/Axum dependencies, and the `clarp-host` / `clarp-shim` composition root. Read [Host modularization](docs/architecture/host-modularization.md).
+- **Rust Desktop (`desktop-rs/`):** a Rust/Slint workspace where protocol, networking, modal Vim/keymap input, engine state, and headless view-model presenters carry zero GUI toolkit dependencies, keeping logic fast to test without Slint. Read [Desktop modularization](docs/architecture/desktop-modularization.md).
 
 ### Repository layout
 
 | Path | Description |
 | --- | --- |
-| `server-rs/` | Rust Host workspace (`clarp-host`, `clarp-shim`, 43 crates) — start with [server-rs/REBUILD.md](server-rs/REBUILD.md) |
-| `desktop-rs/` | Native Rust + Slint desktop client (7 crates) |
-| `org-rs/` | Organization and multi-agent room coordination service (Rust) |
+| `server-rs/` | Rust Host workspace (`clarp-host`, `clarp-shim`) — start with [server-rs/REBUILD.md](server-rs/REBUILD.md) |
+| `desktop-rs/` | Native Rust + Slint desktop client |
+| [`org-rs/`](org-rs/README.md) | Organization service for sign-in, managed Hosts, shared rooms and policy |
 | `relay/` | Optional Cloudflare Worker + Durable Object connection relay ([relay/README.md](relay/README.md)) |
 | `contract/` | Shared wire schemas, fixtures, and catalogs ([contract/README.md](contract/README.md)) |
 | `skills/` | Agent skills linked by the Host at runtime |
@@ -165,10 +170,10 @@ The native Rust desktop app (`desktop-rs/`, built with Slint) and the iOS and An
 ## Security model
 
 - **Loopback-first:** the Host listens on `127.0.0.1:7690` by default and accepts its administrator token only on direct loopback connections. Non-loopback listeners without configured authentication are refused.
-- **Per-device pairing:** remote clients reaching the Host through Tailscale Serve, the managed relay, encrypted LAN, or an HTTPS reverse proxy exchange a short-lived, one-use pairing code for a revocable bearer token; the Host stores only its hash (`pod-admin pair list`, `pod-admin pair revoke <device_id>`).
+- **Per-device pairing:** remote clients reaching the Host through Tailscale Serve, the managed relay or an HTTPS reverse proxy exchange a short-lived, one-use pairing code for a revocable bearer token; the Host stores only its hash (`pod-admin pair list`, `pod-admin pair revoke <device_id>`).
 - **Execution boundary:** any caller who can send a message to an agent can make it run code as the OS user running the Host. When using a relay, TLS terminates at the relay Worker — run your own or use an operator you trust.
 
-See [authentication boundaries and relay trust](docs/security/relay-authentication.md#authentication-boundaries) and [automatic encrypted local connections](docs/security/local-connections.md).
+See [authentication boundaries and relay trust](docs/security/relay-authentication.md#authentication-boundaries) and [local connections](docs/security/local-connections.md).
 
 ## Development
 
