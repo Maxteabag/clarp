@@ -120,9 +120,9 @@ Paid provider experiments remain outside ordinary CI.
 Putting the user through to an agent is a Host capability, not something the
 Host infers from speech. `POST /oracle/connect`, or `clarp-admin oracle
 connect <agent|oracle>` (managed skill `clarp-oracle-contact`), hands the
-call to always-on hands-free with that agent's own Clarp session and TTS
+call to always-on hands-free with that agent's own Pod session and TTS
 voice; the agent, or the user opening Oracle again, brings them back. Any
-Clarp agent decides for itself when to do it; in direct-to-primary mode the
+Pod agent decides for itself when to do it; in direct-to-primary mode the
 request simply reaches the primary like any other turn. The wire contract,
 with its phases, acknowledgements and fencing, is
 [oracle-handoff.md](oracle-handoff.md).

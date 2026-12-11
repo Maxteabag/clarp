@@ -1,4 +1,4 @@
-# Clarp default contact manifest
+# Pod default contact manifest
 
 This is the reviewed roster recovered from the ALADDIN/Antigravity conversation
 on 2026-09-07. `server/lib/config.py` is the runtime source of truth; each

@@ -79,7 +79,7 @@ for each subject, newest first, at most 50). Earlier entries stay in
 
 Identity: every per-turn provider process (Claude, AGY, Grok, OpenCode, Codex
 exec) gets a fresh Host-issued token in `CLARP_PROVIDER_TURN`, recorded in
-`provider_turns` with its agent (`lib.turn_identity`). Clarp tools inside the
+`provider_turns` with its agent (`lib.turn_identity`). Pod tools inside the
 turn, and workers it launches, inherit it. The goal store decides who is acting
 from that token, not from a session name the caller types:
 

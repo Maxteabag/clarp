@@ -1,4 +1,4 @@
-# Clarp onboarding contract
+# Pod onboarding contract
 
 This document fixes the ownership boundaries shared by the CLI, Textual UI,
 server, and iOS client. User interfaces call these contracts; they do not
@@ -11,12 +11,12 @@ Voice output is scoped to one Computer. Supported choices are:
 - `cartesia`: cloud streaming, recommended when an API key is configured.
 - `elevenlabs`: cloud streaming.
 - `deepgram`: cloud streaming.
-- `clarp`: managed Clarp Voice, routed through Audio Central instead of a
+- `clarp`: managed Pod Voice, routed through Audio Central instead of a
   Computer-local key.
 - a custom adapter id: local or self-hosted synthesis you install yourself.
 - `none`: no synthesized speech.
 
-Fallback is an explicit second choice and defaults to `none`; Clarp never
+Fallback is an explicit second choice and defaults to `none`; Pod never
 silently moves work to another paid provider. Agent voice values remain a
 provider-to-voice mapping. A missing mapping is reported rather than charged to
 an unrelated provider.
@@ -46,7 +46,7 @@ Tailscale is optional. A Computer may use:
 
 Changing network exposure is explicit. The setup UI may detect Tailscale but
 must not modify Serve, Funnel, DNS, firewall, or public exposure without the
-user selecting that mode. Public Funnel is not configured by Clarp.
+user selecting that mode. Public Funnel is not configured by Pod.
 
 ## Interfaces
 

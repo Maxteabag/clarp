@@ -63,7 +63,7 @@ appeared, the fence comes down at once and whatever arrived starts, nothing
 lost. The fence lasts only for that check, never minutes; there are no
 attempts, budget or backoff. Status shows `mode: "natural"` and phase
 `waiting_idle` with the live blockers, and `last_event` `seal_missed` when a
-check found something. Users see "Waiting for the Clarp update" only during
+check found something. Users see "Waiting for the Pod update" only during
 that brief check. A fully idle runtime still hands over at once. The owner asked
 for this (via Solu, rda0af9c6fdc2) after the fenced retries held messages for
 up to 15 minutes again and again.
@@ -144,7 +144,7 @@ call that fails reports `available: false` with its reason and the last known
 drain, never an idle block (docs/protocol.md; additive and diagnostic, no
 contract bump). An agent whose next turn is held
 shows, once its own turn has settled, the live status `limited` with the
-headline "Waiting for the Clarp update" and no turn (`turn_id` and
+headline "Waiting for the Pod update" and no turn (`turn_id` and
 `turn_started_ms` null; docs/live-items.md §1.3), cleared when the fence lifts
 or the runtime seals for its handoff. The iOS lock-screen Live Activity and
 desktop show it; the iOS in-app status line does not yet (it hides `limited`

@@ -8,7 +8,7 @@ pod-admin network local status
 ```
 
 The **Pair iPhone** screen also has **Allow encrypted local connections**.
-Clarp creates a private TLS identity automatically, opens HTTPS on port 7683,
+Pod creates a private TLS identity automatically, opens HTTPS on port 7683,
 and advertises `_clarps._tcp` through Bonjour. If the default port is occupied,
 setup selects and saves an available port automatically. A later local-listener
 startup failure leaves the primary Host running and is reported by local status. Tailscale and the relay retain

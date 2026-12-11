@@ -2,7 +2,7 @@
 
 **Conversation agents never switch provider.** When an agent's account runs out
 of usage, its turn ends with the provider's own message and the agent keeps its
-persona, native session, voice and model until the quota resets. Clarp does not
+persona, native session, voice and model until the quota resets. Pod does not
 start a different model behind the agent's back: a switch would carry none of
 the native conversation and the agent would answer without its history.
 
@@ -38,7 +38,7 @@ Earlier releases let any agent carry a per-agent fallback chain (endpoint
 `/agent-fallbacks`, table `agent_model_fallbacks`) that ran a failed turn on a
 different provider. That was removed; schema version 101 drops the table and
 the endpoint no longer exists, so an old app calling it gets a plain 404.
-Conversation history that already contains a `Clarp fallback context` block is
+Conversation history that already contains a `Pod fallback context` block is
 still hidden from the chat by the transcript importer.
 
 ## Verifying background retry

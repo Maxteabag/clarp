@@ -97,7 +97,7 @@ section, whatever `[google_stt]` uses. An incomplete `[google_tts]` is an
 error and never borrows from `[google_stt]`. `GET /tts/providers` reports the
 `credential_source` and the `error`, never the file or the project.
 
-Clarp's own pauses (`<break time="…"/>`, at most 3 s) become the only SSML
+Pod's own pauses (`<break time="…"/>`, at most 3 s) become the only SSML
 element; every other character is escaped text. Text over Google's 5,000-byte
 limit is refused, not cut. The installed `custom.google-chirp` adapter, if
 any, is a separate provider with its own stored voices.

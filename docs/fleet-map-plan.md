@@ -281,7 +281,7 @@ WorkingDirectory and ExecStart to verify its installed version and learning flag
 
 ### Agent portraits
 
-The owner explicitly replaced World-view boats with the agents' existing Clarp
+The owner explicitly replaced World-view boats with the agents' existing Pod
 portraits. This supersedes the boat-marker portion of the Lantern Works baseline,
 not the workshop/harbor metaphor, activity machinery, routes or cabinet option.
 `actors[].avatar_url` identifies the exact agent's uploaded image; the shared PWA

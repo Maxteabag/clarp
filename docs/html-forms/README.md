@@ -110,7 +110,7 @@ form being reopened. A followed draft key is honoured the same way.
 The desktop opens a form or report page in a new window of the default
 browser (Chromium-family browsers and Firefox, by their desktop entry), not
 a tab of the browser's last window: that window may be on another workspace,
-and a compositor that follows activation would take Clarp out of view with it.
+and a compositor that follows activation would take Pod out of view with it.
 Other browsers get the system opener, which is waited for so it is reaped.
 
 On the desktop a read-only report opens on its own loopback page without
@@ -122,7 +122,7 @@ policy sent as a header too. Its "Network access" box says "HTTPS
 connections allowed". The page holds no Host token, cookie or
 origin. Links that leave the page open in a new browser tab. A report with
 pictures, styling, scripts, tables, media or frames opens this way from its
-card (click or O); a plain one opens in Clarp's quick Markdown preview, as
+card (click or O); a plain one opens in Pod's quick Markdown preview, as
 does Updates' Read. B on a card or in the preview, and Ctrl+K's "Open
 report in browser", open any HTML report's whole page (a document or
 research written in HTML too). Forms keep the
@@ -150,7 +150,7 @@ Updated wrappers expose `window.clarpForm.capabilities.network` (an array, empty
 for default-deny). Older wrappers may omit it: keep a baked-in/offline fallback.
 Only connection APIs such as fetch/XHR are permitted; scripts, images, fonts,
 frames and navigation do not gain access. CORS is still required. Native wrappers
-supply no Clarp credentials or authenticated proxy. A globe/info disclosure lists
+supply no Pod credentials or authenticated proxy. A globe/info disclosure lists
 the effective origins without changing the game's viewport.
 
 Authenticated `GET /artifacts/<id>/html` renders the current HTML version with

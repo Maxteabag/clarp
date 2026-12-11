@@ -4,7 +4,7 @@ A persistent Codex app-server can reject a turn with `usage_limit` while a new
 connection using the current login works. That error alone does not prove the
 whole account, or another model's quota bucket, is exhausted.
 
-Clarp fingerprints the private credential file in memory when opening its
+Pod fingerprints the private credential file in memory when opening its
 connection. Before admitting a turn it retires an idle connection if credentials
 changed or a refresh was requested. Login/logout recycling also defers retirement
 when another logical turn is active. No credential contents or fingerprints are
@@ -17,7 +17,7 @@ next idle admission refreshes a deferred connection. Stop or supersession cancel
 the pending retry, including a stop while checking quota.
 
 The fresh connection reads `account/rateLimits/read`. A confirmed exhausted
-matching bucket prevents a retry. A missing/sparse bucket is unknown: Clarp allows
+matching bucket prevents a retry. A missing/sparse bucket is unknown: Pod allows
 one recovery attempt without claiming the account has available quota. A failed
 quota read surfaces the original failure. A second usage error ends the attempt;
 there is no connection-recovery loop. Requests that already produced output or

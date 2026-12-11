@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Custom User-Defined Artifact Types bring the same declarative, drop-in extensibility that Clarp Dashboards provide for panels to the Artifacts library. Users and agents define a typed schema, card/detail layouts, and collection views once as an `ArtifactTypeSpec` JSON document, and the Host validates specifications, validates instance payloads, persists definitions, and automatically projects native quick-create forms for iOS, Android, and Desktop clients.
+Custom User-Defined Artifact Types bring the same declarative, drop-in extensibility that Pod Dashboards provide for panels to the Artifacts library. Users and agents define a typed schema, card/detail layouts, and collection views once as an `ArtifactTypeSpec` JSON document, and the Host validates specifications, validates instance payloads, persists definitions, and automatically projects native quick-create forms for iOS, Android, and Desktop clients.
 
 ---
 

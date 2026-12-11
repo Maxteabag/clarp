@@ -1,6 +1,6 @@
 # Generic identity boundaries
 
-Clarp source, defaults, protocols, fixtures, and documentation must not assume
+Pod source, defaults, protocols, fixtures, and documentation must not assume
 the identity of a particular user or machine. This boundary separates identity
 that must be removed from identifiers that must remain stable for compatibility
 or distribution.
@@ -30,7 +30,7 @@ sharing, notifications, subscriptions, and TestFlight continuity.
 
 Therefore:
 
-- the shipped Clarp application may retain its established bundle namespace;
+- the shipped Pod application may retain its established bundle namespace;
 - reusable project and CI inputs should accept an explicit bundle namespace,
   team, profiles, signing identity, and App Store app ID;
 - tests may assert the production identity only when testing the production
@@ -60,7 +60,7 @@ migration. Direct upgrades from any supported old release must retain state.
 
 ## Product and fixture identities
 
-Clarp's shipped agent personas are product content, not the computer owner's
+Pod's shipped agent personas are product content, not the computer owner's
 identity. They may remain when explicitly identified as built-in personas, but
 protocol and persistence logic must not treat any persona as the user.
 

@@ -1,6 +1,6 @@
-# Clarp relay
+# Pod relay
 
-A Cloudflare Worker with one Durable Object per Host. It lets the Clarp apps reach
+A Cloudflare Worker with one Durable Object per Host. It lets the Pod apps reach
 your own Host from anywhere, without a VPN, a public address or a domain of your own.
 
 The Host dials out to the relay with one WebSocket (`/connect`) and keeps it open.
@@ -115,7 +115,7 @@ last, so never give two Hosts the same `relay.json`.
 - **Logs.** Cloudflare's request logs (Workers Logs, `wrangler tail`, Logpush) record
   the full URL of each request. The relay takes a Host's key in an
   `Authorization: Bearer` header, which is not in the URL. It still accepts the key as a
-  `?key=` query parameter for connectors that send it there, and the Clarp Host
+  `?key=` query parameter for connectors that send it there, and the Pod Host
   currently does, so the key appears in your Worker's request logs. Anyone with access
   to those logs can read it. Moving the Host to the header is
   [issue #876](https://github.com/Maxteabag/clarp/issues/876).

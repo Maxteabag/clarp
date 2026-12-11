@@ -170,7 +170,7 @@ allow optional triage metadata without treating payload fields as authorization.
 The skill explains when clarification is worth asking, how to state blocking
 impact/effort, and how to continue independent work while awaiting a response.
 CLI popup tools remain unavailable; instructions explicitly distinguish them
-from supported durable Clarp question artifacts. No agent may self-resolve a
+from supported durable Pod question artifacts. No agent may self-resolve a
 question or approval on the user's behalf.
 
 ## Verification

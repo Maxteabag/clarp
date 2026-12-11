@@ -12,7 +12,7 @@ Presentation: `https://host.example.ts.net:12443/stage-two/`
 
 Copy index.html and sw.js to the permanent directory when intentionally publishing
 an update. Keep the existing root proxy on port 12443 intact. The scoped service
-worker caches only this document; it never caches Clarp APIs or credentials.
+worker caches only this document; it never caches Pod APIs or credentials.
 Version draft keys and the service-worker cache for incompatible future revisions.
 
 Verification from the repository:

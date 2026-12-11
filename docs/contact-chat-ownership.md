@@ -1,6 +1,6 @@
 # Contact and Chat ownership
 
-Clarp presents two related but distinct objects:
+Pod presents two related but distinct objects:
 
 - A **Contact** is reusable identity: name, portrait, personality prompt, and
   default provider-aware voice. Editing a Contact affects future Chats. A

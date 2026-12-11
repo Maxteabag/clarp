@@ -7,7 +7,7 @@ the call UI: the participants' avatars, who is speaking or thinking, a timer,
 and mute, route, chat and end controls. The user's speech goes to one participant
 at a time, and each agent replies in its own voice. Unlike the 1:1 agent call,
 which is purely client-side, the Host owns the call: who is in it, who is on
-hold, and who has the floor. Clarp agents can therefore manage the call for him
+hold, and who has the floor. Pod agents can therefore manage the call for him
 ("Can we add Mike to this conversation?", "put Solu on hold", "switch me to
 Nadia", "call Omar instead").
 

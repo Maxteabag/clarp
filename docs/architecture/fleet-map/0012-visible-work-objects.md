@@ -10,7 +10,7 @@ Refines: 0007 (relate intent, observed action and evidenced outcome), 0011
 The Flow map showed agents, files and places, but not the work itself: what an
 agent set out to do, what it actually did, whether it was validated, and what
 came out. The owner asked to make the work visible rather than redraw containers.
-Clarp already records three independent facts: task plans and items (declared
+Pod already records three independent facts: task plans and items (declared
 intent), tool events (observed commands, with native lifecycle where available)
 and artifacts (published outcomes with media assets). Agent-to-agent prompt
 admissions record explicit collaboration.
@@ -52,7 +52,7 @@ a recognizable object along the rail and arrives at the remote, and explicit
 collaboration is a thread with a knot between agents. A message that names a
 plan ID is a reference: that plan's seal is pinned at the knot, and inspection
 says so. Transfer semantics (the seal traveling between avatars) require an
-explicit handoff record, which Clarp does not yet write; the synthetic demo
+explicit handoff record, which Pod does not yet write; the synthetic demo
 carries one so the visual can be exercised. Shared targets alone are never drawn
 as communication. Recorded remote check results appear at the remote repository
 only once their completion is evidenced at the playhead, never inferred from a

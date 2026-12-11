@@ -1,6 +1,6 @@
 # User Notification Policy
 
-Clarp has one user-facing notification decision.
+Pod has one user-facing notification decision.
 
 A completed turn notifies User if and only if the turn contains deliberate
 user-facing content on a user-facing channel. user-facing content is either
@@ -164,10 +164,10 @@ global `call` choice, which is `rings.enabled`.
 ### What the review of 28 Nov settled
 
 - An agent bound to a model provider of its own sends none of its words to a push service.
-  Its failed turn's push says only `Open Clarp to see why.` (`notify.body.failed_withheld`, no
+  Its failed turn's push says only `Open Pod to see why.` (`notify.body.failed_withheld`, no
   arguments), with the codes and ids (`error_code`, `error_kind`, `turn_id`,
   `primary_action`) but no sentence, folder or provider message. Its request's push says
-  `<name> asks` / `Open Clarp to answer.` with no `options`, no `response_type` and no
+  `<name> asks` / `Open Pod to answer.` with no `options`, no `response_type` and no
   answering category: a tap opens the card.
 - A chat read and the end of a request are different pushes. A chat read
   (`read-<session>`) advances the read-through boundary. A

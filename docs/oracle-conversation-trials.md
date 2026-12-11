@@ -8,7 +8,7 @@ agent results, not the full container E2E. Inputs are cached; no CI invocation.
 First candidate still appended a verbose promise after "Marcus is on it" and
 omitted the agent name from a status answer. The revised instructions end the
 acceptance update there and keep attribution explicit. Also stop immediate
-get_agent_status calls after successful delegation: Clarp already polls results.
+get_agent_status calls after successful delegation: Pod already polls results.
 
 Actual outputs:
 

@@ -1,6 +1,6 @@
 # Android push (FCM)
 
-A Clarp Host pushes to the Clarp Android app through Firebase Cloud
+A Pod Host pushes to the Pod Android app through Firebase Cloud
 Messaging (FCM HTTP v1). The Host decides what deserves a push exactly as it
 does for iPhones (finished turns, decisions, agent ring alerts, background
 sync); only the transport differs. iPhones keep the paths in
@@ -434,7 +434,7 @@ rows with `provider = 'fcm'`); the phones re-enable them the same way.
 ## Phase 2: relay with Play Integrity grants
 
 Not built yet. A Host without its own service account would push through
-Clarp Audio Central with a grant the phone issues after a Play Integrity
+Pod Audio Central with a grant the phone issues after a Play Integrity
 attestation, as iPhones do with App Attest. The device row already names its
 provider (`device_tokens.provider = "fcm"`) beside the existing
 `push_grant` column, so the relay path can be added as another route for

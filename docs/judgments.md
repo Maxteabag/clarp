@@ -1,6 +1,6 @@
 # Optional typed judgments (TypeSafe Jev)
 
-Clarp decides a lot of small things about language: was that real speech, who is
+Pod decides a lot of small things about language: was that real speech, who is
 the user talking to, why did a turn die. Each has deterministic code today — a
 regex, a phrase blocklist, an ordered set of patterns. Those are fast and free,
 and they are wrong in ways that are hard to fix by adding more patterns: the

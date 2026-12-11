@@ -45,7 +45,7 @@ Reading the codes:
   the local network or an event loop stall, not at the Worker code.
 - `rcvd_code=1012 reason=replaced`: another connector logged in with the same
   host id. The Worker allows one host socket and evicts the old one. Find the
-  other Clarp instance sharing `relay.json` before anything else.
+  other Pod instance sharing `relay.json` before anything else.
 - `rcvd_code=1001` or `1011`: the Worker side closed deliberately; a Worker
   deployment (including `wrangler secret put`) disconnects every WebSocket.
 - `ConnectionClosedOK` (`1000`/`1001`): a clean close; still logged, since the

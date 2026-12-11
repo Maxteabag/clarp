@@ -9,7 +9,7 @@
 
 - **Full data & key sovereignty:** Every org rule, skill pack, MCP credential, shared artifact, room transcript, and audit log stays on infrastructure the organization controls (company VM, on-prem Linux box, private Tailscale tailnet, or self-hosted relay).
 - **Single-box to multi-runner scaling:** A small team runs `pod-org-server` + one isolated `pod-host --org ...` runner on a single Linux VM/container. Larger orgs scale out to dedicated department `pod-host` runners (Sales, Engineering, Finance) plus employees' personal laptops joined via `pod-host --org`.
-- **Multi-harness governance moat:** Unlike Claude Enterprise (Claude-only) or Codex Enterprise (Codex-only), `pod-org-server` enforces **one signed policy bundle** (mandatory rules, group skills, MCP allowlists/gateway, data classification, spend caps, audit logs) across **Claude Code, Codex, Gemini/AGY-ACP, and OpenCode** simultaneously.
+- **Shared policy across providers.** The organization distributes a signed bundle covering rules, group skills, approved MCP servers, classification and spend controls. Runners apply the same policy across supported providers and report decisions to the audit log.
 
 ---
 

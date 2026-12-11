@@ -21,7 +21,7 @@ requires a strong, specific demand; an ordinary novelty batch is not such a dema
 
 The default World retains The Lantern Works' repository workshops, files,
 GitHub harbor and actions shown at their real destinations (0006). Agent markers are now the agents' existing
-Clarp avatars, explicitly replacing the earlier boats. The side-by-side activity
+Pod avatars, explicitly replacing the earlier boats. The side-by-side activity
 and nested cabinets from the Jacquard experiment remain a separate optional view.
 
 The map now supports phones and desktops (0010). Adapt controls and touch

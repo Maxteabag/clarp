@@ -1,6 +1,6 @@
 # User Values
 
-Optional compact value model for Clarp team leaders. Customize this file at
+Optional compact value model for Pod team leaders. Customize this file at
 the `user-values.md` file in the platform configuration directory reported by
 `pod-admin paths`; it is user context, not agent authority.
 

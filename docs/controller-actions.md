@@ -11,7 +11,7 @@ An action is `{id, title, type, enabled}` plus the fields of its type:
 | Type | Fields | Does |
 |---|---|---|
 | `http_post` | `url`, `body` (JSON object, up to 8 KB) | POSTs `body` to `url` with a 5 s timeout, no redirects. 2xx is success. |
-| `agent_prompt` | `session`, `text` | Sends `text` to that Clarp agent, like `pod-admin prompt`. |
+| `agent_prompt` | `session`, `text` | Sends `text` to that Pod agent, like `pod-admin prompt`. |
 
 `url` must be allow-listed: loopback (`http://127.0.0.1`, `http://localhost`,
 `http://[::1]`) always is; anything else needs a prefix under

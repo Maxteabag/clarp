@@ -1,6 +1,6 @@
 # Client protocol
 
-This is the contract between the Clarp server and any client: the PWA in
+This is the contract between the Pod server and any client: the PWA in
 `web/`, the native iOS app, or something you write yourself. It has two layers.
 
 1. **Core conversation protocol.** How a client authenticates, discovers agents,
@@ -940,9 +940,9 @@ Sub-agent cells (`kind: "subagents"`) come from two backends:
   ```
 
   `ephemeral: true` means the sub-agent runs inside the parent's Claude
-  process and dies with it, for example when Clarp restarts the session
+  process and dies with it, for example when Pod restarts the session
   after a usage limit. Label these so they are not mistaken for detached
-  Clarp helpers, which survive restarts. A cell whose parent died stays
+  Pod helpers, which survive restarts. A cell whose parent died stays
   `running`, because no notification ever arrives. `transcript_path` is the
   sub-agent's own transcript, found through the `toolUseId` in its
   `.meta.json` or through its agent id, and is empty when the file does not

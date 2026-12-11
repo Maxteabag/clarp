@@ -1,6 +1,6 @@
 # Turn detection roadmap
 
-How Clarp decides you've finished speaking, and where we want to take it.
+How Pod decides you've finished speaking, and where we want to take it.
 
 ## Today
 

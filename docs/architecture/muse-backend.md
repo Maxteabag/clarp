@@ -25,7 +25,7 @@ muse exec --json --yolo --disable-reminders --session-id <uuid> [--model M] [--r
   the last text to exit with them, 0.6 to 2.7 s without, in direct runs, and
   8 to 19 s through a Host (measured 24 Nov 2026 on 1.4.25).
 * `--session-id` both creates and continues a session: a second `exec` with
-  the same id appends to it (its sequence numbers continue). Clarp therefore
+  the same id appends to it (its sequence numbers continue). Pod therefore
   pre-mints the UUID for a new agent and binds it before the process starts,
   and resumes by passing the same id.
 * `--yolo` turns approval and the sandbox off and trusts the workspace for
@@ -65,7 +65,7 @@ for `list_sessions`.
 ## Catalogue
 
 `id = "muse"`, label "Muse Code", binary `muse`, terminal
-`muse --yolo resume <id>`. Sign-in happens outside Clarp (`muse login`).
+`muse --yolo resume <id>`. Sign-in happens outside Pod (`muse login`).
 
 Models come from Muse's own catalogue cache,
 `~/.local/share/muse/model-catalog/*.json`: visible rows only, each with its

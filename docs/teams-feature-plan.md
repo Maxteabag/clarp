@@ -2,7 +2,7 @@
 
 ## Requirements Summary
 
-Add first-class agent teams to Clarp so the user can group agents, view a team feed, and let important spoken summaries propagate between teammates.
+Add first-class agent teams to Pod so the user can group agents, view a team feed, and let important spoken summaries propagate between teammates.
 
 The core product rule is: team sharing is based on the assistant's `<speak>...</speak>` content, but it must not depend on whether the phone is muted or whether TTS audio was synthesized. Mute is only a playback/client preference.
 
@@ -19,7 +19,7 @@ Out of scope for the first implementation:
 
 - Drag-and-drop member assignment polish.
 - Proactive "wake teammate now" dispatch.
-- External Microsoft Teams integration.
+- Integration with external chat services.
 - Global enterprise permissions or multi-user auth.
 
 ## Current Repo Anchors
@@ -39,7 +39,7 @@ Out of scope for the first implementation:
 1. Keep SQLite canonical so team state and delivery state are inspectable and recoverable.
 2. Decouple "important update" capture from audio generation so muted mode still feeds teams.
 3. Avoid autonomous agent chatter loops; start with next-turn digest injection.
-4. Keep the native UX WhatsApp-like: Teams page for groups, swipe/profile for assignment, team detail as a chat-style feed.
+4. List groups on the Teams page. Let people assign agents from a swipe action or profile and read the team feed as a conversation.
 5. Ship in slices that are testable without needing live agents to talk to each other.
 
 ## Options Considered

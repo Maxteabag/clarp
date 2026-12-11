@@ -9,8 +9,8 @@ Host contract 22, feature `oracle_handoff`.
 
 In an Oracle v2 call the user may want to talk to an agent directly ("put me
 through to Mike"). Putting them through does **not** make GPT-Live imitate the
-agent. The call moves to Clarp's existing always-on hands-free mode with that
-agent: the user's speech goes to the agent's own Clarp session as normal user
+agent. The call moves to Pod's existing always-on hands-free mode with that
+agent: the user's speech goes to the agent's own Pod session as normal user
 messages, and the agent's replies are spoken in its own configured TTS voice
 (Cartesia/ElevenLabs). Oracle steps out of the loop until someone hands the
 user back.
@@ -20,7 +20,7 @@ something calls the Host capability:
 
 - `POST /oracle/connect {"agent": "<session or persona>" | "oracle", "principal"?}`
   (full-device auth; the same function backs the CLI), or
-- `clarp-admin oracle connect <agent|oracle>`, which any Clarp agent runs with
+- `clarp-admin oracle connect <agent|oracle>`, which any Pod agent runs with
   its own judgement (managed skill `clarp-oracle-contact`).
 
 In direct-to-primary mode the user's request reaches the primary (e.g. Theo)

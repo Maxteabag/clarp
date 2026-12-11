@@ -1,13 +1,13 @@
 # Relay setup and authentication
 
-Clarp owns its relay connector as part of the HTTP service. It starts and stops
+Pod owns its relay connector as part of the HTTP service. It starts and stops
 with that service, reconnects after network interruptions, and does not require
 a separately installed Python program or user service. Relay access can coexist
 with Tailscale, LAN, or an existing HTTPS proxy.
 
 ## Pair a phone
 
-Use `pod-admin pair create --relay` to display a one-use QR code and Clarp
+Use `pod-admin pair create --relay` to display a one-use QR code and Pod
 pairing link. The code expires after ten minutes by default. The phone exchanges
 it for its own device credential; the Host stores only its hash. Normal app
 connections remain automatic. List and revoke devices with `pod-admin pair
@@ -33,7 +33,7 @@ pod-admin network relay enable --pair
 ```
 
 The first command prompts for the connector key without echoing it. Automation
-can use `--key-stdin`. Never put the key in command arguments. Clarp validates the
+can use `--key-stdin`. Never put the key in command arguments. Pod validates the
 origin and keeps the credential in a mode-0600 `relay.json` beside `config.toml`.
 The relay operator's master secret is never needed by the Host or the phone.
 Provisioning accounts/Host keys at a hosted relay remains the operator's job;
@@ -53,7 +53,7 @@ pod-admin network relay migrate --pair
 ```
 
 This imports the private `relay.env` as data, retains the Host ID/key, stops the
-old `clarp-relay-connector.service`, restarts Clarp and disables the old unit.
+old `clarp-relay-connector.service`, restarts Pod and disables the old unit.
 The old configuration is retained for recovery. A failed restart restores the
 previous settings and restarts the old connector. Migration does not reconfigure
 Tailscale or revoke paired phones.

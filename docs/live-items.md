@@ -2,7 +2,7 @@
 
 A running turn as a list of **items** that appear, grow and settle in place, pushed
 to clients as small ops instead of "go refetch `/log`" pings. This is how Codex,
-Claude Code and OpenCode render a live session, and what Clarp clients (iOS,
+Claude Code and OpenCode render a live session, and what Pod clients (iOS,
 desktop, web) build their status line, tool rows and thinking rows on.
 
 Feature flag `live_items` in `/server-info` `features`, available from Host
@@ -194,7 +194,7 @@ in `GET /live` and on `/agents/snapshot` agents as `live_activity`:
 | `waiting` | the agent needs the user (a provider notification) | no |
 | `interrupted` | the last turn was stopped or died | no |
 | `background` | the turn ended but a helper or background job will wake the agent | no |
-| `limited` | parked behind a provider usage limit (account recovery), or its next turn is held while the runtime drains for an update (`headline` "Waiting for the Clarp update", `turn_id` and `turn_started_ms` null). On a Rust Host also a turn that waits for this machine's network to come back after its tool lost its connection (`headline` "Waiting for the network"). Tell them apart by `waits_for` (from Rust Host contract 188, feature `waits_for`), never by the words: `"quota"` is a usage limit, `"network"` is not. Rust Hosts of contracts 188 to 193 also sent `"machine"`, for a start held while the machine was under pressure; from contract 194 no turn is held for it. Key on the feature: without it (an older Host, or the update drain) there is no `waits_for`, and `limited` is treated as before. Show the words as sent and draw the headline; draw a quota badge only for `"quota"` | yes |
+| `limited` | parked behind a provider usage limit (account recovery), or its next turn is held while the runtime drains for an update (`headline` "Waiting for the Pod update", `turn_id` and `turn_started_ms` null). On a Rust Host also a turn that waits for this machine's network to come back after its tool lost its connection (`headline` "Waiting for the network"). Tell them apart by `waits_for` (from Rust Host contract 188, feature `waits_for`), never by the words: `"quota"` is a usage limit, `"network"` is not. Rust Hosts of contracts 188 to 193 also sent `"machine"`, for a start held while the machine was under pressure; from contract 194 no turn is held for it. Key on the feature: without it (an older Host, or the update drain) there is no `waits_for`, and `limited` is treated as before. Show the words as sent and draw the headline; draw a quota badge only for `"quota"` | yes |
 
 State rules on the Host:
 - A tool finishing returns the state to `thinking`, not `tool`. With parallel
@@ -548,7 +548,7 @@ Each push: `apns-push-type: liveactivity`, topic `<bundle>.push-type.liveactivit
   The app computes the same content locally, so the chip does not change when
   the app wakes.
 - `persona` is the agent's display name, by the same rule as the app:
-  `clarp-memory-expert` and `CLARP-MEMORY-EXPERT` read `Clarp Memory Expert`;
+  `clarp-memory-expert` and `CLARP-MEMORY-EXPERT` read `Pod Memory Expert`;
   `ACME Rachel` stays as it is.
 - `headline` is never null. A tool reads like the live rows: `Running npm test`,
   `Editing AppModel.swift`, `Reading parser.py`, `Searching tokenize`

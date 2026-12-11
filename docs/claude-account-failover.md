@@ -191,7 +191,7 @@ each when the cap, an empty bank (`no_eligible_grant`) or an unreadable count st
   resumed process was stopped before it started its session, the message
   never arrived and is sent again. A limit met after ten quiet minutes is a
   new recovery and gets the full message.
-- Turns Clarp does not dispatch are invisible to the coordinator. A Codex
+- Turns Pod does not dispatch are invisible to the coordinator. A Codex
   goal continuation on the shared app-server is not registered with it, so
   "no other turn of the pool is running" can be true while one runs, and a
   recovery (a plan recovery included) can switch accounts under it. This was
@@ -207,7 +207,7 @@ each when the cap, an empty bank (`no_eligible_grant`) or an unreadable count st
 - A verified account resumes each unfinished request with its original model,
   effort, voice setting, trace, and native conversation ID. The continuation
   instructs the agent to inspect interrupted operations and avoid repeating
-  completed work. If the native transcript was never created, Clarp delivers
+  completed work. If the native transcript was never created, Pod delivers
   the original request as a fresh session using its already assigned ID.
 - Recovery does not re-admit the user message. Stop, deletion, or a replacement
   that releases the original turn's ownership prevents automatic continuation.

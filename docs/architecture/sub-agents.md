@@ -7,22 +7,22 @@ implemented (schema v93, Host contract 11); `pod-sub-agent start
 
 ## The question
 
-When a Clarp agent needs a helper, should it use the harness's built-in
+When a Pod agent needs a helper, should it use the harness's built-in
 sub-agents (Claude Code's Agent/Task tool, Codex's `spawn_agent`), or spawn a
-first-class Clarp agent that reports to it?
+first-class Pod agent that reports to it?
 
 ## What happens today
 
 - **Harness sub-agents are used a lot and die a lot.** Since 2026-09-12,
-  Clarp agents made 89 Claude `Agent` calls (15 agents) and 108 Codex
+  Pod agents made 89 Claude `Agent` calls (15 agents) and 108 Codex
   `spawn_agent` calls (7 agents). 66 of the 69 Claude calls that set
   `run_in_background` asked for a background worker. That is exactly the kind
-  that dies when Clarp restarts the parent session after a usage limit.
+  that dies when Pod restarts the parent session after a usage limit.
 - **They are mostly invisible.** Codex sub-agents appear only as `subagents`
   cells in the transcript (`codex_transcript.py`), which the iOS activity card
   draws. Claude sub-agent transcripts under `<session>/subagents/agent-*.jsonl`
   are never read (121 files in the last 14 days). The desktop shows neither.
-- **Clarp helpers exist but have no parent.** "Junior" agents are ordinary
+- **Pod helpers exist but have no parent.** "Junior" agents are ordinary
   agents, and the `agents` table has no parent or role column. A fork's
   source is only logged. Of 8 juniors so far, one has a traceable parent, and
   5 were left to be soft-deleted by hand. They sit as equal peers in the chat
@@ -40,20 +40,20 @@ first-class Clarp agent that reports to it?
 
 ## Recommendation
 
-Make long-running helpers first-class Clarp agents with a parent. Keep harness
+Make long-running helpers first-class Pod agents with a parent. Keep harness
 sub-agents only for short read-only lookups whose answer is needed in the
 current turn.
 
 Why:
 
-- **Survives restarts.** A Clarp agent has its own runtime row, restart
+- **Survives restarts.** A Pod agent has its own runtime row, restart
   heartbeats and transcript. A harness sub-agent dies with its parent.
 - **Inspectable.** You can open the helper's chat, see its tool calls and
   steer it. This is the transparency argument.
 - **Quota.** A helper can run on a model that is not at its limit.
 - **Mostly built.** Reporting, pair chats and tree rendering already exist.
 
-What the harness gives for free, and Clarp has to match: parallel fan-out
+What the harness gives for free, and Pod has to match: parallel fan-out
 (many helpers from one call), an isolated context, a return value to the
 caller, and cleanup when done.
 
@@ -87,7 +87,7 @@ caller, and cleanup when done.
 Two words, used the same way in the snapshot, the apps and the skills
 (Host contract 16):
 
-- A **sub-agent** is a Clarp helper agent: `role = helper` with a
+- A **sub-agent** is a Pod helper agent: `role = helper` with a
   `parent_agent_id`. It is counted from the parent's running children
   (`background_jobs.sub_agents`, equal to `running_children`).
 - A **background process** is a durable background job that is not a helper

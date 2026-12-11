@@ -7,7 +7,7 @@ This change adds two independent, default-off Car Mode settings:
 - **Oracle Mode** replaces the existing chained capture/transcribe/agent-TTS
   loop while Car Mode is visible with one OpenAI Realtime speech session.
   Oracle is the only audible voice. It delegates text-only turns to existing
-  Clarp agents and speaks their durable results with attribution.
+  Pod agents and speaks their durable results with attribution.
 - **CarPlay experience** selects the deliberately reduced, voice-first layout
   on iPhone so it can be compared with the existing favorites cockpit. The
   same state model drives a native `CPVoiceControlTemplate` scene when the
@@ -24,7 +24,7 @@ iPhone microphone <-> Oracle Realtime WebSocket proxy <-> OpenAI Realtime
                               |
                               +-- function call -> iOS Oracle coordinator
                                                        |
-                                                       +-- authenticated Clarp API
+                                                       +-- authenticated Pod API
                                                                |
                                                                +-- durable text-only agent turn
                                                                +-- durable Oracle delegation row
@@ -34,17 +34,17 @@ iPhone microphone <-> Oracle Realtime WebSocket proxy <-> OpenAI Realtime
 ```
 
 - The OpenAI API key never leaves the Computer. The iPhone connects to an
-  authenticated Clarp WebSocket; the Computer opens the upstream OpenAI
+  authenticated Pod WebSocket; the Computer opens the upstream OpenAI
   WebSocket and proxies protocol messages. All `/oracle/*` routes fail closed
   unless a full-device credential was actually validated; legacy auth-disabled
   server mode cannot expose the billable proxy or delegation authority.
 - The iPhone probes and starts Oracle only for an HTTPS Computer URL, and the
   audio socket itself must be WSS. Existing HTTP/LAN profiles remain usable by
   ordinary Car Mode but never receive Oracle credentials or microphone PCM.
-- Agent turns keep normal Clarp session, Computer, transcript, queue, and
+- Agent turns keep normal Pod session, Computer, transcript, queue, and
   idempotency authority. Oracle requests `synthesize_audio=false`, preventing
   a second voice from competing with the Realtime session.
-- One Realtime session is anchored to one HTTPS Clarp Computer. Its Oracle
+- One Realtime session is anchored to one HTTPS Pod Computer. Its Oracle
   roster, delegation tools, cancellations, and durable result polling are
   intentionally limited to agents on that Computer, so the proxy can verify
   every injected result against its own owner-scoped database. Secure
@@ -71,7 +71,7 @@ iPhone microphone <-> Oracle Realtime WebSocket proxy <-> OpenAI Realtime
    cancelling the server response through Realtime VAD.
 4. Leaving Car Mode, disabling Oracle, an audio interruption, route loss, or a
    terminal WebSocket error stops capture/output and releases the audio session.
-5. Pending agent work remains in Clarp. The next Oracle session receives every
+5. Pending agent work remains in Pod. The next Oracle session receives every
    unacknowledged result before accepting new work.
 
 ## CarPlay boundary

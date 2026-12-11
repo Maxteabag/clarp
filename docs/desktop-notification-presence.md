@@ -1,7 +1,7 @@
 # Desktop activity and mobile message alerts
 
 The desktop setting **Pause phone alerts while active on desktop** defaults on.
-It suppresses Clarp's iOS message alerts while the desktop window is foreground,
+It suppresses Pod's iOS message alerts while the desktop window is foreground,
 the current Linux logind session is active/unlocked, and input or activation
 occurred within two minutes. Minimizing, losing focus, locking, sleep, disabling
 the setting, or losing the Host connection releases activity. Resume requires

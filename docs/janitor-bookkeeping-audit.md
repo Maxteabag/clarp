@@ -2,8 +2,8 @@
 
 Status: investigation, September 2026. No code changes.
 
-Goal: a task agent should be able to work inside Clarp knowing almost nothing
-about Clarp. Everything the app needs in order to render tasks, jobs, decisions,
+Goal: a task agent should be able to work inside Pod knowing almost nothing
+about Pod. Everything the app needs in order to render tasks, jobs, decisions,
 artifacts, team feeds and labels should be observed by the Host or produced by a
 Janitor from bounded evidence. This audit lists what the Host currently asks
 agents to do for it, sorts that into what needs no model at all, what a Janitor
@@ -13,7 +13,7 @@ should own, and what genuinely belongs to the working agent.
 has to report extra bookkeeping." Today that holds only for routing and tool
 explanations. This document applies it to the rest.
 
-## 1. Where agents currently receive Clarp instructions
+## 1. Where agents currently receive Pod instructions
 
 | Surface | Injected when | What it asks for |
 |---|---|---|

@@ -1,4 +1,4 @@
-# Host not answering: shared spec (all Clarp apps)
+# Host not answering: shared spec (all Pod apps)
 
 Owner: clarp-host-down. Approved 28 Nov 2026: "Egen side når Host ikke svarer: Enig.
 La oss fikse det." UX report idea 7 (Happy's offline page is the reference).
@@ -11,7 +11,7 @@ Write every new string in English only, through the platform's normal mechanism
 `web/src/lib/i18n/en.json` + `t()` or an English literal until infra lands), with
 the semantic keys below. No Norwegian in code, no `if nb` branches. Never hand-format
 dates, durations or counts: use the platform's (relative) date/duration formatter
-with the app locale. Product names stay untranslated (Clarp, Host, Tailscale).
+with the app locale. Product names stay untranslated (Pod, Host, Tailscale).
 clarp-i18n translates afterwards and messages when each platform's catalog lands.
 The reason is classified **on the client** (the Host is down, so it cannot send
 one); the client keeps `reason` (code) and `down_since`/`last_ok` (epoch ms) and
@@ -68,8 +68,8 @@ Decide from the last failed attempt plus context. First match wins.
 |---|---|---|---|
 | `device_offline` | OS says no network | This device is offline. | (none; app-wide banner) |
 | `auth_expired` | HTTP 401/403 from the Host | This device is no longer signed in to {Host}. | Pair again |
-| `wrong_address` | DNS name not found, TLS name mismatch, or an HTTP answer that is not this Host (wrong host id / not Clarp / 404 on the health route) | {Host} isn't at this address. | Edit address |
-| `server_stopped` | connection refused (RST) | The computer is on, but Clarp isn't running on it. | (none) |
+| `wrong_address` | DNS name not found, TLS name mismatch, or an HTTP answer that is not this Host (wrong host id / not Pod / 404 on the health route) | {Host} isn't at this address. | Edit address |
+| `server_stopped` | connection refused (RST) | The computer is on, but Pod isn't running on it. | (none) |
 | `tailscale_off` | Host address is a tailnet address (100.64.0.0/10, fd7a:115c:a1e0::/48, `*.ts.net`) and the attempt timed out / no route, and either this device has no Tailscale/VPN interface (where the OS lets you check: Android VPN transport, desktop interface list) or no other tailnet Host answers either | Tailscale doesn't seem to be connected on this device. | Open Tailscale (mobile) / Check Tailscale |
 | `host_asleep` | timeout / no route while another Host on the same network (or the internet) answers | The computer seems to be off or asleep. | (none) |
 | `unknown` | anything else | {Host} isn't responding right now. | (none) |
@@ -94,10 +94,10 @@ always produced by the platform relative-time formatter in the app locale (e.g.
 Per reason (`<reason>` = device_offline, auth_expired, wrong_address, server_stopped,
 tailscale_off, host_asleep, unknown):
 
-- `host_down.device_offline.title` "This device is offline" · `.body` "Clarp will reconnect when the network is back."
+- `host_down.device_offline.title` "This device is offline" · `.body` "Pod will reconnect when the network is back."
 - `host_down.auth_expired.title` "Signed out of {host}" · `.body` "This device is no longer signed in to {host}."
 - `host_down.wrong_address.title` "{host} isn't at this address" · `.body` "The address may have changed."
-- `host_down.server_stopped.title` "{host} isn't answering" · `.body` "The computer is on, but Clarp isn't running on it."
+- `host_down.server_stopped.title` "{host} isn't answering" · `.body` "The computer is on, but Pod isn't running on it."
 - `host_down.tailscale_off.title` "{host} isn't answering" · `.body` "Tailscale doesn't seem to be connected on this device."
 - `host_down.host_asleep.title` "{host} isn't answering" · `.body` "The computer seems to be off or asleep."
 - `host_down.unknown.title` "{host} isn't answering" · `.body` "{host} isn't responding right now."
@@ -167,7 +167,7 @@ hostnames/domains, user names, e-mail, file paths, chat or agent names, message
 content. The Host is identified by its label hash only.
 
 ```
-Clarp diagnostics
+Pod diagnostics
 App: {platform} {version} ({build})
 Host: #{first 6 hex of sha256(host id or base URL)} · address kind: {tailnet|lan|loopback|public|unknown} · scheme: {http|https}
 Host version: {last known Host version} · contract {n}   (or "unknown")

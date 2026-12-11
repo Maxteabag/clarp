@@ -8,8 +8,8 @@ what revoking a paired device does to its pushes are the same for iPhones and
 Android phones: see [push-android.md](push-android.md#unregistering-and-revocation).
 
 The server is open source; the Apple Push Notification service (APNs) key for
-the Clarp app is not. A self-hosted Computer therefore does not sign pushes
-itself. It hands them to **Clarp Audio Central**, the developer-run Cloudflare
+the Pod app is not. A self-hosted Computer therefore does not sign pushes
+itself. It hands them to **Pod Audio Central**, the developer-run Cloudflare
 Worker that already provides managed voice, and the Worker signs and delivers
 them with a key held only as a Worker secret.
 
@@ -39,7 +39,7 @@ names the phone, so no device token or credential of the Host's is involved.
 
 ### Threat model (Host side)
 
-- **A stolen grant** lets its holder push Clarp notifications to that one
+- **A stolen grant** lets its holder push Pod notifications to that one
   phone, within the relay's per-grant and per-device rate limits, until the
   user unpairs the Host or the Host drops it. It does not reveal the phone's
   token, other phones, or anything on this Host. Grants are stored in the
@@ -48,7 +48,7 @@ names the phone, so no device token or credential of the Host's is involved.
 - **A leaked device token** gives nothing through grants: the relay never
   pushes to a raw token on a grant request.
 - **The relay endpoint alone** gives nothing: pushing needs a grant (made by
-  a genuine Clarp app on the phone) or a Computer credential.
+  a genuine Pod app on the phone) or a Computer credential.
 
 ## Which path a Computer uses
 
@@ -93,7 +93,7 @@ The relay contract is documented in the Audio Central repository
 (`docs/push-relay.md`).
 
 A Computer can only be claimed by an Audio Central account, which today
-starts with a Clarp Voice purchase. A Computer with no account has no
+starts with a Pod Voice purchase. A Computer with no account has no
 credential, but still reaches every phone that issued it a push grant.
 
 ## Migrating a Computer off its local `.p8`
@@ -101,7 +101,7 @@ credential, but still reaches every phone that issued it a push grant.
 1. Make sure the Computer has an Audio Central credential: `[audio_central]
    credential = "cav1.…"` in `~/.config/clarp/config.toml`. The credential is
    what Audio Central's `POST /v1/computers/claim` returns for a claim code
-   made in the Clarp app; this repository does not run that claim yet, so it
+   made in the Pod app; this repository does not run that claim yet, so it
    is placed in the config by hand.
 2. Restart the server, or wait for it to pick up the config change, and run
    `clarp-admin doctor`. It should print `push: relay via Audio Central` and

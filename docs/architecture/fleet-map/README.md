@@ -11,7 +11,7 @@ ideas, a task backlog, or an approval queue.
 | [0001](0001-procedural-visual-software.md) | Accepted | Agents develop executable visual software, not just icons. |
 | [0002](0002-compatible-evolution.md) | Accepted | Expand existing concepts; novelty does not authorize a new theme. |
 | [0003](0003-separate-views.md) | Accepted | World and side-by-side Agent cabinets are separate views. |
-| [0004](0004-agent-avatars.md) | Accepted | World agents use their existing Clarp portraits instead of boats. |
+| [0004](0004-agent-avatars.md) | Accepted | World agents use their existing Pod portraits instead of boats. |
 | [0005](0005-evidence-and-runtime.md) | Accepted | Real evidence, stable identity, deterministic rendering, isolated generation. |
 | [0006](0006-work-at-real-destinations.md) | Accepted | Agents act at real files, directories and repositories; retire action-category stations. |
 | [0007](0007-workflow-relevance-and-living-relations.md) | Accepted direction; encodings exploratory | Emphasize meaningful work, compact ownership regions, fluid interactions and persistent relationships. |

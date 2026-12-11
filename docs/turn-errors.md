@@ -49,7 +49,7 @@ An app that does not know the feature keeps showing `text` as today.
   "trace_id": "a247fdb8045c08b8",
   "resets_at_ms": 1795850820000,
   "fingerprint": "usage_limit:codex:5f1a09c2",
-  "copy_text": "A Clarp agent turn failed. Diagnose it …"
+  "copy_text": "A Pod agent turn failed. Diagnose it …"
 }
 ```
 
@@ -99,7 +99,7 @@ weekday within a week, else with the date. Backend and model names are never tra
 | `error.prompt_too_long` | This conversation has grown too long for the model. Compact it and continue. | |
 | `error.timeout` | {backend} stopped responding. Try again. | backend |
 | `error.runner_exit` | {backend} stopped unexpectedly. Try again. | backend |
-| `error.ended_from_outside` | Something outside Clarp ended the turn. Send the message again. | |
+| `error.ended_from_outside` | Something outside Pod ended the turn. Send the message again. | |
 | `error.interrupted` | The turn was cut off before it finished. Send the message again. | |
 | `error.not_started` | The Host could not start the turn. Try again. | |
 | `error.folder_missing` | This agent's folder {folder} no longer exists. Recreate it, or make a new agent in another folder. | folder |

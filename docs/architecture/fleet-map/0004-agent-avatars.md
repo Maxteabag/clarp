@@ -1,4 +1,4 @@
-# 0004 — Use the agents' Clarp avatars in World
+# 0004 — Use the agents' Pod avatars in World
 
 Status: Accepted
 
@@ -13,7 +13,7 @@ change to agent identity, not a request to replace the workshop/harbor world.
 
 ## Decision
 
-World agents use their existing Clarp portraits. Prefer the exact agent's custom
+World agents use their existing Pod portraits. Prefer the exact agent's custom
 portrait, then the shared app's bundled persona image where available. Use initials
 when an image is missing or fails to load. Do not invent a new avatar or mascot.
 

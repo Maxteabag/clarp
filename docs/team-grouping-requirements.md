@@ -28,8 +28,8 @@ the historical `teams-feature-plan.md`; the contract below is implemented by the
 ## Chats overview
 
 - Show an agent's team hierarchy in the existing team chip as a compact tag.
-  For Lena in Development beneath Clarp, display `Clarp › Development`.
-- Combine the ancestor and subteam into one path instead of separate `Clarp`
+  For Lena in Development beneath Pod, display `Pod › Development`.
+- Combine the ancestor and subteam into one path instead of separate `Pod`
   and `Development` chips for that same membership branch.
 - Keep distinct membership branches distinguishable; do not flatten unrelated
   teams into a misleading parent/child path.

@@ -1,6 +1,6 @@
 # Architecture
 
-Clarp is a Host that runs AI coding CLIs (Claude Code, Codex, Antigravity,
+Pod is a Host that runs AI coding CLIs (Claude Code, Codex, Antigravity,
 OpenCode) as agents on your machine, and the clients that talk to it: the Rust
 desktop app (`desktop-rs/`), and the native iOS and Android apps. This document
 is the map. The wire contract the clients follow is in

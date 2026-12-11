@@ -1,13 +1,13 @@
 # Top-25+ STT Auto-Detection Engine and OpenAI-Compatible Speech Adapter
 
-Clarp's speech-to-text auto-detection engine inspects what transcription software, local model caches,
+Pod's speech-to-text auto-detection engine inspects what transcription software, local model caches,
 Host-managed models, API credentials, and OS-native speech frameworks are already available on the
 Host machine, then deterministically selects the `#1` recommended ready-to-use provider without
 leaking any secrets.
 
 ## Layer Boundaries
 
-The feature follows Clarp's pure-domain / transport / host-edge split:
+The feature follows Pod's pure-domain / transport / host-edge split:
 
 1. **`clarp-heard` (pure, zero-Host, zero-Tokio)**
    - `catalog.rs`: Static curated registry `TOP_25_STT_SERVICES` (31 entries: 17 local/OS engines
@@ -38,15 +38,15 @@ independent of probe signal order or duplicate signals:
 
 | Priority | `ReadinessTier` | Base Score | What Qualifies |
 |---|---|---|---|
-| 1 | `local_ready` | 4000+ | Clarp managed local model / own worker, configured local STT server endpoint, local model weight directory on disk, local CLI binary on `PATH`, installed desktop dictation app, or local STT config |
+| 1 | `local_ready` | 4000+ | Pod managed local model / own worker, configured local STT server endpoint, local model weight directory on disk, local CLI binary on `PATH`, installed desktop dictation app, or local STT config |
 | 2 | `cloud_configured` | 3000+ | Cloud API key present in `OwnerFile` or environment, or readable cloud credentials file (e.g., Google ADC, AWS credentials) |
 | 3 | `os_native_fallback` | 2000+ | Built-in OS speech framework available (e.g., Apple SpeechAnalyzer on macOS) |
-| 4 | `one_click_local_install` | 1000+ | Local engine supported by Clarp's 1-click installer (`faster-whisper`, `cohere-transcribe`) |
+| 4 | `one_click_local_install` | 1000+ | Local engine supported by Pod's 1-click installer (`faster-whisper`, `cohere-transcribe`) |
 | 5 | `available_to_configure` | 0+ | Known catalog service not yet installed or configured |
 
 Within `local_ready`, ready-to-run local engines (managed models, local servers, binary + model
 cache) outrank passive standalone dictation app bundles. Within `cloud_configured`, engines that
-Clarp can invoke directly (`clarp_native` and `open_ai_compatible`) receive a protocol bonus over
+Pod can invoke directly (`clarp_native` and `open_ai_compatible`) receive a protocol bonus over
 unwired provider-specific REST APIs.
 
 ## Secret Safety & Latency Guarantees

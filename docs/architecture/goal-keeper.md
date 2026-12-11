@@ -52,7 +52,7 @@ One prompt per goal, at most 100 KB:
   the owner's checkpoint and the keeper's last one;
 - a fact sheet from the database: the goal's status, each helper's backend,
   state, last message to the owner and last turn-end text, and recent jobs of
-  the owner and its helpers. A Clarp helper's watcher job that ended with
+  the owner and its helpers. A Pod helper's watcher job that ended with
   `worker_vanished` reads "ended (helper watcher)", not a failure;
 - the owner's and helpers' messages since the cursor, tool calls as one line
   each, newest 40,000 characters.
