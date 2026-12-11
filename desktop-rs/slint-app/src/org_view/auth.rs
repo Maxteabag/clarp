@@ -10,7 +10,7 @@ use super::{
     persist_org_secrets, remove_org_secrets, set_busy, set_error, set_status, split_csv,
     sync_config_to_bridge,
 };
-use super::rooms::stop_room_stream;
+use super::rooms;
 
 // ---- Async actions
 
@@ -146,7 +146,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(()) => {
-                        stop_room_stream();
+                        super::cancel_managed_login(&window);
+                        rooms::clear_session(&window);
                         STATE.with(|s| {
                             let mut st = s.borrow_mut();
                             let prev_base = st.config.effective_base_url();
@@ -167,7 +168,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.on_sign_out(|| {
         let Some(window) = crate::window() else { return };
         super::cancel_managed_login(&window);
-        stop_room_stream();
+        rooms::clear_session(&window);
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             let prev_base = st.config.effective_base_url();
@@ -175,8 +176,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
                 remove_org_secrets(&app, &prev_base);
             }
-            st.rooms.clear();
-            st.room_messages.clear();
             st.agents.clear();
             st.artifacts.clear();
             st.selected_artifact = None;

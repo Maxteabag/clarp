@@ -46,6 +46,8 @@ struct OrgState {
     config: OrgConfig,
     rooms: Vec<OrgRoomSummary>,
     selected_room_id: String,
+    resume_room_id: String,
+    room_visit: u64,
     room_messages: Vec<OrgRoomMessage>,
     room_stream: Option<JoinHandle<()>>,
     managed_login: Option<(uuid::Uuid, JoinHandle<()>)>,
@@ -135,6 +137,7 @@ fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttp
         (st.config.clone(), switched)
     });
     if switched {
+        rooms::clear_session(window);
         cancel_managed_login(window);
         window.global::<OrgBridge>().set_scim_token(SharedString::new());
         sync_config_to_bridge(window, &cfg);

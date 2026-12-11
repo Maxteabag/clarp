@@ -12,13 +12,40 @@ use super::{
 
 pub(super) fn stop_room_stream() {
     STATE.with(|s| {
-        if let Some(handle) = s.borrow_mut().room_stream.take() {
+        let mut state = s.borrow_mut();
+        state.room_visit = state.room_visit.wrapping_add(1);
+        if !state.selected_room_id.is_empty() {
+            state.resume_room_id = std::mem::take(&mut state.selected_room_id);
+        }
+        if let Some(handle) = state.room_stream.take() {
             handle.abort();
         }
     });
     if let Some(window) = crate::window() {
         window.global::<OrgBridge>().set_room_stream_live(false);
     }
+}
+
+// The previous room is a suggestion for re-entry, never an active subscription.
+// The same room can be opened twice before the first history response arrives.
+fn current_visit() -> u64 {
+    STATE.with(|s| s.borrow().room_visit)
+}
+
+pub(super) fn clear_session(window: &AppWindow) {
+    stop_room_stream();
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.resume_room_id.clear();
+        state.rooms.clear();
+        state.room_messages.clear();
+    });
+    sync_rooms_model(window);
+    sync_room_messages_model(window);
+    let bridge = window.global::<OrgBridge>();
+    bridge.set_room_composer_text(SharedString::new());
+    bridge.set_room_composer_agent(SharedString::new());
+    bridge.set_active_tab("connect".into());
 }
 
 fn sync_rooms_model(window: &AppWindow) {
@@ -125,17 +152,24 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
+    let visit = current_visit();
     runtime.spawn(async move {
         let res = client.list_rooms().await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
+            if current_visit() != visit {
+                return;
+            }
             match res {
                 Ok(rooms) => {
                     let auto_select = STATE.with(|s| {
                         let mut st = s.borrow_mut();
                         st.rooms = rooms;
                         if st.selected_room_id.is_empty() {
-                            st.rooms.first().map(|r| r.room_id.clone())
+                            st.rooms.iter()
+                                .find(|room| room.room_id == st.resume_room_id)
+                                .or_else(|| st.rooms.first())
+                                .map(|room| room.room_id.clone())
                         } else {
                             None
                         }
@@ -172,12 +206,13 @@ fn run_select_room(window: &AppWindow, room_id: String) {
     let stream_rt = runtime.clone();
     let stream_client = client.clone();
     let rid_for_history = room_id.clone();
-    runtime.spawn(async move {
+    let visit = current_visit();
+    let history = runtime.spawn(async move {
         let hist = client.room_history(&rid_for_history, 0, 100).await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
             let still_selected = STATE.with(|s| s.borrow().selected_room_id == rid_for_history);
-            if !still_selected {
+            if !still_selected || current_visit() != visit {
                 return;
             }
             match hist {
@@ -196,6 +231,9 @@ fn run_select_room(window: &AppWindow, room_id: String) {
                             let target_room = rid_stream.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 let Some(window) = crate::window() else { return };
+                                if current_visit() != visit {
+                                    return;
+                                }
                                 if window.get_surface() != "organization" {
                                     stop_room_stream();
                                     return;
@@ -240,8 +278,8 @@ fn run_select_room(window: &AppWindow, room_id: String) {
             }
         });
     });
+    STATE.with(|s| s.borrow_mut().room_stream = Some(history));
 }
-
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     // ---- Rooms callbacks
@@ -327,10 +365,14 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             artifacts: Vec::new(),
         };
         b.set_room_composer_text(SharedString::new());
+        let visit = current_visit();
         runtime.spawn(async move {
             let res = client.send_room_message(&room_id, &msg).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if current_visit() != visit {
+                    return;
+                }
                 match res {
                     Ok(sent) => {
                         let target = sent.room_id.clone();
@@ -440,6 +482,22 @@ mod tests {
             body: format!("Message **{n}** with a [link](https://example.org)."),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn leaving_a_room_rejects_its_late_history() {
+        let rid_for_history = String::from("one");
+        STATE.with(|s| s.borrow_mut().selected_room_id = rid_for_history.clone());
+        let original_visit = current_visit();
+        stop_room_stream();
+        let still_selected = STATE.with(|s| s.borrow().selected_room_id == rid_for_history);
+        assert!(!still_selected, "late history could start a new stream after leaving the room");
+        STATE.with(|s| {
+            assert_eq!(s.borrow().resume_room_id, rid_for_history);
+            s.borrow_mut().selected_room_id = rid_for_history;
+        });
+        assert_ne!(current_visit(), original_visit);
+        STATE.with(|s| *s.borrow_mut() = Default::default());
     }
 
     #[test]
