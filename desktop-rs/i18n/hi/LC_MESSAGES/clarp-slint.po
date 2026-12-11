@@ -35,6 +35,12 @@ msgid_plural "+{n} more"
 msgstr[0] "+{n} और"
 msgstr[1] "+{n} और"
 
+#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
+msgid ""
+"1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
+msgstr ""
+"1/2 दायरा · ↑↓ ऊपर-नीचे · Enter बदलें · ←→ / −+ घटाएं-बढ़ाएं · ⌫ रीसेट करें · ⇧⌫ सेक्शन रीसेट करें · / खोजें · Esc वापस जाएं"
+
 #. chat, quiet line where hidden messages between agents were: more than 100 of them
 msgid "100+ messages between agents"
 msgstr "एजेंटों के बीच 100+ मैसेज"
@@ -187,6 +193,10 @@ msgstr "उन्नत ऑडियो…"
 #. Settings > Chats, collapsible disclosure row for advanced chat behaviour and experiments
 msgid "Advanced chat settings…"
 msgstr "उन्नत चैट सेटिंग्स…"
+
+#. Settings > Client & File, collapsible disclosure row for local credentials, shared filesystem, diagnostics, and settings file tools
+msgid "Advanced client & file…"
+msgstr "उन्नत क्लाइंट और फ़ाइल…"
 
 #. Settings > Host & About, collapsible disclosure row for low-level Host, security, and settings-file tools
 msgid "Advanced host & developer…"
@@ -910,6 +920,10 @@ msgstr "चैट ज़ूम"
 msgid "Chats"
 msgstr "चैट"
 
+#. Settings page, category tab under Connected Host for Host-wide chat and notification settings
+msgid "Chats & Alerts"
+msgstr "चैट और अलर्ट"
+
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -979,6 +993,10 @@ msgid ""
 "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
 msgstr ""
 "साफ़ जवाब और प्रगति; टूल की भीड़ छिपाता है और व्यस्त एजेंटों को तुरंत जवाब देने के लिए फ़ॉर्क करता है।"
+
+#. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
+msgid "Client & File"
+msgstr "क्लाइंट और फ़ाइल"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -1297,6 +1315,10 @@ msgstr "Pod Host से कनेक्ट करें"
 msgid "Connect to the Host before starting a contact"
 msgstr "कोई संपर्क शुरू करने से पहले Host से कनेक्ट करें"
 
+#. Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
+msgid "Connected Host"
+msgstr "कनेक्ट किया गया Host"
+
 #. Connection page, accessibility label of the Host this app is connected to now; {} is its name
 msgid "Connected Host {}"
 msgstr "कनेक्ट किया गया Host {}"
@@ -1554,6 +1576,12 @@ msgstr "क्रेडेंशियल ढूंढने की कमां
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional shell command run when forgetting a Host's token (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)
 msgid "Credential remove command"
 msgstr "क्रेडेंशियल हटाने की कमांड"
+
+#. Settings > Client & File, description under Advanced client & file disclosure
+msgid ""
+"Credential storage, shared filesystem override, scroll bug recorder, and settings import/export."
+msgstr ""
+"क्रेडेंशियल संग्रहण, साझा फ़ाइल सिस्टम ओवरराइड, स्क्रॉल बग रिकॉर्डर, और सेटिंग आयात/निर्यात।"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Where device tokens are kept and read from: the OS keyring, a private 0600 file, or a custom shell command
 msgid "Credential store"
@@ -2403,6 +2431,10 @@ msgstr "जब आप यह विंडो इस्तेमाल कर र
 msgid "Host & About"
 msgstr "Host और जानकारी"
 
+#. Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
+msgid "Host & Processes"
+msgstr "Host और प्रक्रियाएँ"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2761,6 +2793,10 @@ msgstr "मैसेज के बीच इस टूल को चालू �
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Keeps this tool warm between messages.
 msgid "Kept between messages"
 msgstr "मैसेज के बीच चालू रखें"
+
+#. Settings > Connected Host, collapsible disclosure row for Host-side warm tool processes and memory limits
+msgid "Kept processes & limits…"
+msgstr "चालू रखी गई प्रक्रियाएँ और सीमाएँ…"
 
 #. Key bindings editor, title (noun, plural: which keys do what)
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the editor for every keyboard shortcut.
@@ -4861,6 +4897,10 @@ msgstr "सेव किया गया Host {}"
 msgid "Saved Hosts"
 msgstr "सेव किए गए Host"
 
+#. Settings page, subtitle beside the scope tabs when viewing This Computer settings
+msgid "Saved locally on this computer"
+msgstr "इस कंप्यूटर पर स्थानीय रूप से सहेजा गया"
+
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
 msgstr "सिर्फ़ इस डिवाइस पर सेव किया गया।"
@@ -4977,6 +5017,10 @@ msgstr "{} खोजा"
 #. chat list and Running box, the kind of step running now
 msgid "Searching the web"
 msgstr "वेब पर खोज रहा है"
+
+#. Settings page, subtitle beside the scope tabs while searching across both scopes
+msgid "Searching this computer & connected Host"
+msgstr "इस कंप्यूटर और कनेक्ट किए गए Host में खोजा जा रहा है"
 
 #. chat, tool row title: what the agent is searching for now
 msgid "Searching {}"
@@ -5513,6 +5557,10 @@ msgstr "बंटे हुए पेन के बीच जगह"
 msgid "Spacious"
 msgstr "खुला-खुला"
 
+#. Settings page, category tab under Connected Host for Host voice and transcription engines
+msgid "Speech & Voice"
+msgstr "बोलना और आवाज़"
+
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "स्पीच टू टेक्स्ट"
@@ -5617,6 +5665,10 @@ msgstr "किसी दूसरे फ़ोल्डर में नई च�
 #. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
 msgid "Starts one of your idle contacts in a new session."
 msgstr "आपके किसी निष्क्रिय संपर्क को नए सेशन में शुरू करता है।"
+
+#. Settings page, category tab under Connected Host for live Host diagnostics and version
+msgid "Status"
+msgstr "स्थिति"
 
 #. chat, button on the waiting-messages line: read the waiting message into the running turn now (imperative)
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that reads the message into the running turn now (imperative)
@@ -5824,6 +5876,10 @@ msgstr "खाता बदल रहा है (इस्तेमाल की
 #. agent profile, Backend row while the model changes; {} is the model's name
 msgid "Switching to {}…"
 msgstr "{} पर स्विच हो रहा है…"
+
+#. Settings page, subtitle beside the scope tabs when viewing Connected Host settings
+msgid "Synced on the connected Host across all devices"
+msgstr "सभी डिवाइस पर कनेक्ट किए गए Host के साथ सिंक किया गया"
 
 #. Settings > Language picker, first option (noun): use the language the computer is set to
 msgid "System"
@@ -6169,6 +6225,10 @@ msgstr "सोच रहा है"
 #. chat, reasoning row title while the agent thinks; {} is the thought's own short title
 msgid "Thinking: {}"
 msgstr "सोच रहा है: {}"
+
+#. Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
+msgid "This Computer"
+msgstr "यह कंप्यूटर"
 
 #. agent profile, error moving an agent: the Host is too old to move agents
 msgid "This Host cannot move agents"
@@ -6654,6 +6714,12 @@ msgstr "अभी जगाएं"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the chat's snooze: it is back in Needs you if it waits for you.
 msgid "Wake snoozed chat"
 msgstr "स्नूज़ की गई चैट जगाएं"
+
+#. Settings > Connected Host, description under Kept processes & limits disclosure
+msgid ""
+"Warm tool processes kept running on the Host between messages, memory caps, and live load."
+msgstr ""
+"संदेशों के बीच Host पर चालू रहने वाली टूल प्रक्रियाएँ, मेमोरी सीमाएँ और लाइव लोड।"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of warnings and stopped answers
 msgid "Warning"
@@ -9424,6 +9490,18 @@ msgstr "कनेक्ट नहीं हो सका ({})"
 msgctxt "select text"
 msgid "You"
 msgstr "आप"
+
+#. Settings search result badge (noun): setting belongs to this desktop computer
+#. context: settings scope
+msgctxt "settings scope"
+msgid "Client"
+msgstr "क्लाइंट"
+
+#. Settings search result badge (noun): setting belongs to the connected Pod Host
+#. context: settings scope
+msgctxt "settings scope"
+msgid "Host"
+msgstr "Host"
 
 #. shortcut bar, action label before its key chord; keep {}, localize the colon spacing
 #. context: shortcut label

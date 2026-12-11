@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use clarp_core::tr;
 use clarp_presenter::settings_layout::{
-    self, SettingPlacement, disclosure_copy, disclosure_detail, disclosures_for_section,
-    placement_for, section_in_category,
+    self, SCOPE_CLIENT, SettingPlacement, SettingScope, disclosure_copy, disclosure_detail,
+    disclosures_for_section, placement_for, scope_for, section_in_scope_category,
+    sections_for_scope,
 };
 use serde_json::Value;
 use slint::Model;
@@ -45,7 +46,12 @@ pub fn collapse_all_disclosures() {
     EXPANDED.with(|set| set.borrow_mut().clear());
 }
 
-fn disclosure_row(disclosure_id: &str, count: usize, expanded: bool) -> SettingRow {
+fn disclosure_row(
+    disclosure_id: &str,
+    count: usize,
+    expanded: bool,
+    scope: SettingScope,
+) -> SettingRow {
     let (label, description) = disclosure_copy(disclosure_id);
     SettingRow {
         kind: "disclosure".into(),
@@ -54,6 +60,8 @@ fn disclosure_row(disclosure_id: &str, count: usize, expanded: bool) -> SettingR
         description: description.into(),
         detail: disclosure_detail(disclosure_id, count, expanded).into(),
         on: expanded,
+        scope: scope.wire().into(),
+        scope_label: scope.badge_label().into(),
         ..SettingRow::default()
     }
 }
@@ -62,12 +70,20 @@ fn disclosure_row(disclosure_id: &str, count: usize, expanded: bool) -> SettingR
 fn section(name: &str) -> SettingRow {
     SettingRow { kind: "section".into(), id: String::new().into(), label: crate::catalogue::section_title(name).into(), ..SettingRow::default() }
 }
-fn info(label: &str, detail: &str) -> SettingRow {
-    SettingRow { kind: "info".into(), id: String::new().into(), label: label.into(), detail: detail.into(), ..SettingRow::default() }
+fn info(label: &str, detail: &str, scope: SettingScope) -> SettingRow {
+    SettingRow {
+        kind: "info".into(),
+        id: String::new().into(),
+        label: label.into(),
+        detail: detail.into(),
+        scope: scope.wire().into(),
+        scope_label: scope.badge_label().into(),
+        ..SettingRow::default()
+    }
 }
 
 /// A registered setting as a row: its label, description and value.
-fn row(app: &App, setting: &crate::catalogue::Setting) -> SettingRow {
+fn row(app: &App, setting: &crate::catalogue::Setting, scope: SettingScope) -> SettingRow {
     let kind = setting.kind();
     let row = SettingRow {
         kind: kind.into(),
@@ -76,6 +92,8 @@ fn row(app: &App, setting: &crate::catalogue::Setting) -> SettingRow {
         description: setting.description(app).into(),
         detail: if kind == "toggle" { String::new() } else { setting.value(app) }.into(),
         on: setting.on(app),
+        scope: scope.wire().into(),
+        scope_label: scope.badge_label().into(),
         ..SettingRow::default()
     };
     match crate::look::pref_of(setting.id()) {
@@ -113,12 +131,16 @@ fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> Sett
     }
 }
 
-/// What a section shows below its settings: the Host's status, the keys.
-fn information(app: &App, section: &str) -> Vec<SettingRow> {
+/// What a section shows below its settings: the Host's status, the keys, versions.
+fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow> {
     let engine = app.engine.borrow();
-    match section {
-        "EXPERIMENTS" => vec![info(&narrator_level_description(engine.narrator_level_description()), &engine.narrator_status())],
-        "HOST STATUS" => {
+    match (section, scope) {
+        ("EXPERIMENTS", SettingScope::Client) => vec![info(
+            &narrator_level_description(engine.narrator_level_description()),
+            &engine.narrator_status(),
+            SettingScope::Client,
+        )],
+        ("HOST STATUS", SettingScope::Host) => {
             let diagnostics = engine.diagnostics_health();
             let transcription = engine.transcription_capabilities();
             let caps = engine.parsed_transcription_capabilities();
@@ -143,13 +165,21 @@ fn information(app: &App, section: &str) -> Vec<SettingRow> {
                 tr!("Unavailable")
             };
             let model = clarp_presenter::settings::format_transcription_engine_detail(caps);
+            let host_version = if engine.server_version().is_empty() {
+                // i18n: Settings > About, the Host version row's value when the Host has not said its version
+                tr!("Unknown")
+            } else {
+                engine.server_version().to_owned()
+            };
             let mut rows = vec![
+                // i18n: Settings > About, information row label (noun): the version of the Pod Host this window talks to
+                info(&tr!("Host version"), &host_version, SettingScope::Host),
                 // i18n: Settings > Host status, information row label (noun): the Host's health checks
-                info(&tr!("Diagnostics"), &diagnostics_state),
+                info(&tr!("Diagnostics"), &diagnostics_state, SettingScope::Host),
                 // i18n: Settings > Host status, information row label (noun): the Host's speech recognition
-                info(&tr!("Speech to text"), &speech),
+                info(&tr!("Speech to text"), &speech, SettingScope::Host),
                 // i18n: Settings > Host status, information row label (noun): the model the Host transcribes speech with
-                info(&tr!("Transcription model"), &model),
+                info(&tr!("Transcription model"), &model, SettingScope::Host),
             ];
             if caps.live_streaming_supported {
                 let live_state = if caps.live_streaming_enabled {
@@ -160,62 +190,60 @@ fn information(app: &App, section: &str) -> Vec<SettingRow> {
                     tr!("Off")
                 };
                 // i18n: Settings > Host status, information row label (noun): whether live streaming dictation is active
-                rows.push(info(&tr!("Live transcription"), &live_state));
+                rows.push(info(&tr!("Live transcription"), &live_state, SettingScope::Host));
             }
             rows.push(info(
                 // i18n: Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
                 &tr!("TTS queue"),
                 // i18n: Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
                 &tr!("{0} pending · {1} in flight", count("pending"), count("in_flight")),
+                SettingScope::Host,
             ));
             rows
         }
-        "KEYBOARD" => {
+        ("KEYBOARD", SettingScope::Client) => {
             // The keys as the user bound them.
             let overrides = crate::commands::overrides_of(&engine);
             let key = |action: &str| crate::keymap::shown("pane", action, &overrides).unwrap_or_default();
             vec![
                 // i18n: Settings > Keyboard, information row label (noun): the key that opens Settings; the value is the key
-                info(&tr!("Settings"), &key("settings")),
+                info(&tr!("Settings"), &key("settings"), SettingScope::Client),
                 info(
                     // i18n: Settings > Keyboard, information row label (an action): the keys that move around the settings page
                     &tr!("Navigate settings"),
                     // i18n: Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
                     &tr!("↑↓ / Tab · Home / End · / search · Delete default"),
+                    SettingScope::Client,
                 ),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that opens the agent's CLI in a terminal
-                info(&tr!("Open agent terminal"), &key("agent-terminal")),
+                info(&tr!("Open agent terminal"), &key("agent-terminal"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that starts one of your idle contacts
-                info(&tr!("Start idle contact"), &key("new-contact")),
+                info(&tr!("Start idle contact"), &key("new-contact"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that shows or hides the sidebar
-                info(&tr!("Show / hide sidebar"), &key("sidebar")),
+                info(&tr!("Show / hide sidebar"), &key("sidebar"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the keys that move between panes
-                info(&tr!("Move between panes"), "Ctrl+Alt+Arrow"),
+                info(&tr!("Move between panes"), "Ctrl+Alt+Arrow", SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (actions); the value is the keys that split a pane to the right or down
-                info(&tr!("Split right / down"), "Ctrl+Alt+V / S"),
+                info(&tr!("Split right / down"), "Ctrl+Alt+V / S", SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (actions: zoom a pane, close it, make panes the same size); the value is the keys
-                info(&tr!("Zoom / close / balance"), "Ctrl+Alt+Z / X / ="),
+                info(&tr!("Zoom / close / balance"), "Ctrl+Alt+Z / X / =", SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action, verb): the key that queues a message to send after the running turn
-                info(&tr!("Queue message"), "Ctrl+Enter"),
+                info(&tr!("Queue message"), "Ctrl+Enter", SettingScope::Client),
             ]
         }
-        crate::catalogue::lanes::SECTION => {
-            crate::catalogue::lanes::information(app).iter().map(|(label, detail)| info(label, detail)).collect()
+        (s, SettingScope::Host) if s == crate::catalogue::lanes::SECTION => {
+            crate::catalogue::lanes::information(app)
+                .iter()
+                .map(|(label, detail)| info(label, detail, SettingScope::Host))
+                .collect()
         }
-        "ABOUT" => vec![
-            info(
-                // i18n: Settings > About, information row label (noun): this desktop app; the value is its version
-                &tr!("Desktop client"),
-                // i18n: Settings > About, the desktop app's version; {} is the version number
-                &tr!("Pod Desktop {}", env!("CARGO_PKG_VERSION")),
-            ),
-            info(
-                // i18n: Settings > About, information row label (noun): the version of the Pod Host this window talks to
-                &tr!("Host version"),
-                // i18n: Settings > About, the Host version row's value when the Host has not said its version
-                &if engine.server_version().is_empty() { tr!("Unknown") } else { engine.server_version().to_owned() },
-            ),
-        ],
+        ("ABOUT", SettingScope::Client) => vec![info(
+            // i18n: Settings > About, information row label (noun): this desktop app; the value is its version
+            &tr!("Desktop client"),
+            // i18n: Settings > About, the desktop app's version; {} is the version number
+            &tr!("Pod Desktop {}", env!("CARGO_PKG_VERSION")),
+            SettingScope::Client,
+        )],
         _ => Vec::new(),
     }
 }
@@ -238,50 +266,75 @@ fn narrator_level_description(english: &str) -> String {
     }
 }
 
-/// Every active setting row across all disclosures (used by Ctrl+K command
-/// palette so power users can jump directly to collapsed settings).
+/// Every active setting row across BOTH Client and Host scopes, with all
+/// disclosures expanded (used by Ctrl+K command palette and unified search).
 pub fn rows(app: &App) -> Vec<SettingRow> {
-    rows_for_category(app, "all", true)
+    let mut all = rows_for_scope(app, SettingScope::Client, "all", true);
+    all.extend(rows_for_scope(app, SettingScope::Host, "all", true));
+    all
 }
 
-/// The Settings page rows for `category` with collapsed disclosures respected.
+/// The Settings page rows for `scope` and `category` with collapsed disclosures respected.
 #[allow(dead_code)]
-pub fn page_rows(app: &App, category: &str) -> Vec<SettingRow> {
-    rows_for_category(app, category, false)
+pub fn page_rows(app: &App, scope: SettingScope, category: &str) -> Vec<SettingRow> {
+    rows_for_scope(app, scope, category, false)
 }
 
-fn rows_for_category(app: &App, category: &str, expand_all: bool) -> Vec<SettingRow> {
+fn ordered_sections(scope: SettingScope) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = sections_for_scope(scope).to_vec();
+    for section in crate::catalogue::sections() {
+        if !out.contains(&section) {
+            out.push(section);
+        }
+    }
+    out
+}
+
+fn rows_for_scope(
+    app: &App,
+    scope: SettingScope,
+    category: &str,
+    expand_all: bool,
+) -> Vec<SettingRow> {
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
-    // The settings file's problems, an export's or import's result.
-    let notices = crate::look::notices();
-    if !notices.is_empty() && section_in_category("SETTINGS FILE", category) {
-        rows.push(section("SETTINGS FILE"));
-        rows.extend(notices.iter().map(|line| info(line, "")));
+    // The settings file's problems, an export's or import's result (Client-only).
+    if scope == SettingScope::Client {
+        let notices = crate::look::notices();
+        if !notices.is_empty() && section_in_scope_category(scope, "SETTINGS FILE", category) {
+            rows.push(section("SETTINGS FILE"));
+            rows.extend(notices.iter().map(|line| info(line, "", SettingScope::Client)));
+        }
     }
 
-    // Partition visible settings into primary rows per section vs collapsed
-    // disclosure groups so Day-1 Settings stays focused while search finds all.
+    // Partition visible settings in `scope` into primary rows per section vs
+    // collapsed disclosure groups so Day-1 Settings stays focused while search finds all.
     let mut primary_by_section: HashMap<&'static str, Vec<SettingRow>> = HashMap::new();
     let mut collapsed_by_disclosure: HashMap<&'static str, Vec<SettingRow>> = HashMap::new();
     for s in settings.iter() {
         if !app.features.borrow().is_settings_section_allowed(s.section) || !s.is_shown(app) {
             continue;
         }
+        let item_scope = scope_for(s.id(), s.section);
+        if item_scope != scope {
+            continue;
+        }
         match placement_for(s.id(), s.section) {
             SettingPlacement::Omitted => {}
             SettingPlacement::Primary => {
-                primary_by_section.entry(s.section).or_default().push(row(app, s));
+                primary_by_section.entry(s.section).or_default().push(row(app, s, item_scope));
             }
             SettingPlacement::Collapsed(disclosure_id) => {
-                collapsed_by_disclosure.entry(disclosure_id).or_default().push(row(app, s));
+                collapsed_by_disclosure.entry(disclosure_id).or_default().push(row(app, s, item_scope));
             }
         }
     }
     // Attach KEPT PROCESSES status rows under Host Advanced and EXPERIMENTS
     // narrator status under Chats Advanced so they appear with their controls.
-    if app.features.borrow().is_settings_section_allowed(crate::catalogue::lanes::SECTION) {
-        let lane_info = information(app, crate::catalogue::lanes::SECTION);
+    if scope == SettingScope::Host
+        && app.features.borrow().is_settings_section_allowed(crate::catalogue::lanes::SECTION)
+    {
+        let lane_info = information(app, crate::catalogue::lanes::SECTION, SettingScope::Host);
         if !lane_info.is_empty() {
             collapsed_by_disclosure
                 .entry(settings_layout::DISCLOSURE_HOST_ADVANCED)
@@ -289,8 +342,10 @@ fn rows_for_category(app: &App, category: &str, expand_all: bool) -> Vec<Setting
                 .extend(lane_info);
         }
     }
-    if app.features.borrow().is_settings_section_allowed("EXPERIMENTS") {
-        let exp_info = information(app, "EXPERIMENTS");
+    if scope == SettingScope::Client
+        && app.features.borrow().is_settings_section_allowed("EXPERIMENTS")
+    {
+        let exp_info = information(app, "EXPERIMENTS", SettingScope::Client);
         if !exp_info.is_empty() {
             collapsed_by_disclosure
                 .entry(settings_layout::DISCLOSURE_CHATS_ADVANCED)
@@ -299,8 +354,8 @@ fn rows_for_category(app: &App, category: &str, expand_all: bool) -> Vec<Setting
         }
     }
 
-    for name in crate::catalogue::sections() {
-        if !section_in_category(name, category) {
+    for name in ordered_sections(scope) {
+        if !section_in_scope_category(scope, name, category) {
             continue;
         }
         if !app.features.borrow().is_settings_section_allowed(name) {
@@ -308,7 +363,7 @@ fn rows_for_category(app: &App, category: &str, expand_all: bool) -> Vec<Setting
         }
         let mut part = primary_by_section.remove(name).unwrap_or_default();
         if name != "EXPERIMENTS" && name != crate::catalogue::lanes::SECTION {
-            part.extend(information(app, name));
+            part.extend(information(app, name, scope));
         }
         for &disclosure_id in disclosures_for_section(name) {
             let Some(children) = collapsed_by_disclosure.remove(disclosure_id) else {
@@ -322,7 +377,7 @@ fn rows_for_category(app: &App, category: &str, expand_all: bool) -> Vec<Setting
             } else {
                 let expanded = is_disclosure_expanded(disclosure_id);
                 let actionable_count = children.iter().filter(|r| actionable(r)).count().max(children.len());
-                part.push(disclosure_row(disclosure_id, actionable_count, expanded));
+                part.push(disclosure_row(disclosure_id, actionable_count, expanded, scope));
                 if expanded {
                     part.extend(children);
                 }
@@ -377,17 +432,27 @@ fn actionable(row: &SettingRow) -> bool {
     row.kind != "section" && row.kind != "info"
 }
 
-/// Shows the rows again (a setting, the search or the Host status
-/// changed), the current row kept by its id.
+/// Shows the rows again (a setting, the scope/category, the search or the
+/// Host status changed), the current row kept by its id.
 pub fn show(app: &App, window: &AppWindow) {
     if window.get_surface() != "settings" {
         return;
     }
+    {
+        let engine = app.engine.borrow();
+        window.set_settings_host_label(engine.server_name().into());
+        window.set_settings_host_connected(engine.connection_state() == "connected");
+    }
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();
     let searching = !query.trim().is_empty();
-    let category = if searching { "all".to_owned() } else { window.get_settings_category().to_string() };
-    let rows = filter(rows_for_category(app, &category, searching), &query);
+    let rows = if searching {
+        filter(rows(app), &query)
+    } else {
+        let scope = SettingScope::from_wire(&window.get_settings_scope());
+        let category = window.get_settings_category().to_string();
+        rows_for_scope(app, scope, &category, false)
+    };
     let current = rows
         .iter()
         .position(|r| !before.is_empty() && r.id == before.as_str())
@@ -397,13 +462,14 @@ pub fn show(app: &App, window: &AppWindow) {
     window.set_setting_current(current);
 }
 
-/// Opens the surface on its first actionable row and asks the Host how it is.
+/// Opens the surface on its first actionable row (This Computer scope) and asks the Host how it is.
 pub fn open(app: &App, window: &AppWindow) {
     collapse_all_disclosures();
     window.set_surface("settings".into());
     crate::updates_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);
+    window.set_settings_scope(SCOPE_CLIENT.into());
     window.set_settings_query("".into());
     window.set_settings_category("all".into());
     app.engine.borrow_mut().load_host_status();
@@ -454,6 +520,18 @@ fn watch_pressure() {
         }
     });
     PRESSURE_READ.with(|t| *t.borrow_mut() = Some(timer));
+}
+
+/// Top-level scope tab chosen ("client" = This Computer, "host" = Connected Host).
+pub fn scope_chosen(app: &App, window: &AppWindow, scope: &str) {
+    let normalized = SettingScope::from_wire(scope).wire();
+    window.set_settings_scope(normalized.into());
+    if !window.get_settings_query().is_empty() {
+        window.set_settings_query("".into());
+    }
+    window.set_settings_category("all".into());
+    window.set_setting_current(-1);
+    show(app, window);
 }
 
 /// Category pill clicked in Standard mode.
@@ -536,7 +614,8 @@ pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
 pub fn reset(app: &Rc<App>, window: &AppWindow, id: &str, whole_section: bool) {
     let Some(setting) = crate::catalogue::setting(id) else { return };
     if whole_section {
-        crate::catalogue::reset_section(app, window, setting.section);
+        let scope = scope_for(setting.id(), setting.section);
+        crate::catalogue::reset_section_in_scope(app, window, setting.section, scope);
     } else if !setting.reset(app, window) {
         eprintln!("clarp-slint: {id} has no default to go back to");
     }

@@ -24,6 +24,42 @@ export struct SettingRow {
     swatch: color,
     // A colour below the readability rules.
     warning: string,
+    // "client" or "host" (empty on section headers).
+    scope: string,
+    // Short localized scope tag shown beside matches during unified search.
+    scope-label: string,
+}
+
+component CategoryPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 28px;
+    width: pill-lbl.preferred-width + 20px;
+    border-radius: Look.r-chip;
+    border-width: 1px;
+    border-color: root.selected ? Palette.accent : Palette.border;
+    background: root.selected ? Palette.accent.with-alpha(0.16)
+        : pill-touch.pressed ? Palette.control.darker(0.12)
+        : pill-touch.has-hover ? Palette.hover : Palette.control;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+    pill-lbl := Text {
+        text: root.label;
+        color: root.selected ? Palette.accent : Palette.chrome-text;
+        font-size: 12 * Look.unit;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    pill-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
 }
 
 // SettingsPanel.qml: sections of switches and choices. Up/Down (or Tab)
@@ -39,9 +75,13 @@ export component Settings inherits Rectangle {
     callback adjusted(string, int);
     callback moved(int);
     callback searched(string);
+    callback scope-chosen(string);
     callback category-chosen(string);
     callback close();
     in property <string> query;
+    in property <string> scope: "client";
+    in property <string> host-label;
+    in property <bool> host-connected;
     in property <string> category: "all";
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
@@ -92,6 +132,16 @@ export component Settings inherits Rectangle {
                 if (root.actionable(root.current)) { root.reset(root.rows[root.current].id, event.modifiers.shift); }
                 return accept;
             }
+            if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+                if (event.text == "1" || event.text == "[") {
+                    root.scope-chosen("client");
+                    return accept;
+                }
+                if (event.text == "2" || event.text == "]") {
+                    root.scope-chosen("host");
+                    return accept;
+                }
+            }
             reject
         }
         VerticalLayout {
@@ -122,8 +172,8 @@ export component Settings inherits Rectangle {
                         text: search.has-focus
                             // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
                             ? @tr("↓ / Enter results · Esc clear")
-                            // i18n: Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
-                            : @tr("↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back");
+                            // i18n: Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
+                            : @tr("1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back");
                         color: Palette.muted;
                         font-size: 11 * Look.unit;
                         vertical-alignment: center;
@@ -158,6 +208,140 @@ export component Settings inherits Rectangle {
                     padding-top: 14px;
                     padding-bottom: 16px;
                     spacing: 10px;
+            // Segmented 2-tab scope switcher: This Computer (client) vs Connected Host (server).
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Rectangle {
+                    height: Look.keyboard-focus ? 30px : 36px;
+                    width: scope-track.preferred-width;
+                    border-radius: Look.keyboard-focus ? 4px : 9px;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    background: Palette.sunken;
+                    scope-track := HorizontalLayout {
+                        padding: 3px;
+                        spacing: 3px;
+                        // Tab 1: This Computer (client-local settings.json)
+                        client-tab := Rectangle {
+                            property <bool> selected: root.scope != "host";
+                            height: parent.height - 6px;
+                            width: client-seg.preferred-width + 20px;
+                            border-radius: Look.keyboard-focus ? 3px : 6px;
+                            border-width: 1px;
+                            border-color: self.selected ? Palette.accent : transparent;
+                            background: self.selected ? Palette.accent.with-alpha(0.16)
+                                : client-touch.pressed ? Palette.control.darker(0.12)
+                                : client-touch.has-hover ? Palette.hover : transparent;
+                            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            accessible-role: tab;
+                            // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
+                            accessible-label: @tr("This Computer");
+                            accessible-item-selected: self.selected;
+                            accessible-action-default => { root.scope-chosen("client"); keys.focus(); }
+                            client-seg := HorizontalLayout {
+                                spacing: 6px;
+                                alignment: center;
+                                if Look.keyboard-focus: Text {
+                                    text: "1";
+                                    color: client-tab.selected ? Palette.accent : Palette.faint;
+                                    font-size: 10.5 * Look.unit;
+                                    font-family: Palette.code-family;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
+                                    text: @tr("This Computer");
+                                    color: client-tab.selected ? Palette.accent : Palette.chrome-text;
+                                    font-size: 12.5 * Look.unit;
+                                    font-weight: client-tab.selected ? 600 : 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            client-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.scope-chosen("client"); keys.focus(); }
+                            }
+                        }
+                        // Tab 2: Connected Host (server-wide settings & status)
+                        host-tab := Rectangle {
+                            property <bool> selected: root.scope == "host";
+                            height: parent.height - 6px;
+                            width: Math.min(host-seg.preferred-width + 20px, 320px);
+                            border-radius: Look.keyboard-focus ? 3px : 6px;
+                            border-width: 1px;
+                            border-color: self.selected ? Palette.accent : transparent;
+                            background: self.selected ? Palette.accent.with-alpha(0.16)
+                                : host-touch.pressed ? Palette.control.darker(0.12)
+                                : host-touch.has-hover ? Palette.hover : transparent;
+                            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            accessible-role: tab;
+                            // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
+                            accessible-label: @tr("Connected Host");
+                            accessible-item-selected: self.selected;
+                            accessible-action-default => { root.scope-chosen("host"); keys.focus(); }
+                            host-seg := HorizontalLayout {
+                                spacing: 6px;
+                                alignment: center;
+                                if Look.keyboard-focus: Text {
+                                    text: "2";
+                                    color: host-tab.selected ? Palette.accent : Palette.faint;
+                                    font-size: 10.5 * Look.unit;
+                                    font-family: Palette.code-family;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 3px;
+                                    background: root.host-connected ? Palette.success : Palette.muted;
+                                }
+                                Text {
+                                    // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
+                                    text: @tr("Connected Host");
+                                    color: host-tab.selected ? Palette.accent : Palette.chrome-text;
+                                    font-size: 12.5 * Look.unit;
+                                    font-weight: host-tab.selected ? 600 : 500;
+                                    vertical-alignment: center;
+                                }
+                                if root.host-label != "": Text {
+                                    text: "· " + root.host-label;
+                                    color: host-tab.selected ? Palette.accent.with-alpha(0.8) : Palette.muted;
+                                    font-size: 11.5 * Look.unit;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                            host-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.scope-chosen("host"); keys.focus(); }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.query != ""
+                        // i18n: Settings page, subtitle beside the scope tabs while searching across both scopes
+                        ? @tr("Searching this computer & connected Host")
+                        : root.scope == "host"
+                            // i18n: Settings page, subtitle beside the scope tabs when viewing Connected Host settings
+                            ? @tr("Synced on the connected Host across all devices")
+                            // i18n: Settings page, subtitle beside the scope tabs when viewing This Computer settings
+                            : @tr("Saved locally on this computer");
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
             search := Field {
                 height: 36px;
                 search-icon: true;
@@ -171,45 +355,48 @@ export component Settings inherits Rectangle {
                 accessible-label: @tr("Search settings");
                 edited(text) => { root.searched(text); }
             }
-            if !Look.keyboard-focus && root.query == "": HorizontalLayout {
+            if !Look.keyboard-focus && root.query == "" && root.scope != "host": HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
                 for cat in [
+                    // i18n: Settings page, category tab showing every setting in the active scope
                     { id: "all", label: @tr("All") },
+                    // i18n: Settings page, category tab under This Computer for chat preferences
                     { id: "chats", label: @tr("Chats") },
+                    // i18n: Settings page, category tab under This Computer for theme and visual appearance
                     { id: "appearance", label: @tr("Appearance") },
+                    // i18n: Settings page, category tab under This Computer for typography and reading layout
                     { id: "reading", label: @tr("Reading") },
+                    // i18n: Settings page, category tab under This Computer for local audio and desktop notifications
                     { id: "audio", label: @tr("Audio & Alerts") },
+                    // i18n: Settings page, category tab under This Computer for keyboard focus mode and key bindings
                     { id: "keyboard", label: @tr("Keyboard") },
-                    { id: "host", label: @tr("Host & About") },
-                ]: Rectangle {
-                    property <bool> selected: root.category == cat.id || (root.category == "" && cat.id == "all");
-                    height: 28px;
-                    width: cat-lbl.preferred-width + 20px;
-                    border-radius: Look.r-chip;
-                    border-width: 1px;
-                    border-color: self.selected ? Palette.accent : Palette.border;
-                    background: self.selected ? Palette.accent.with-alpha(0.16)
-                        : cat-touch.pressed ? Palette.control.darker(0.12)
-                        : cat-touch.has-hover ? Palette.hover : Palette.control;
-                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    accessible-role: tab;
-                    accessible-label: cat.label;
-                    accessible-item-selected: self.selected;
-                    accessible-action-default => { root.category-chosen(cat.id); }
-                    cat-lbl := Text {
-                        text: cat.label;
-                        color: parent.selected ? Palette.accent : Palette.chrome-text;
-                        font-size: 12 * Look.unit;
-                        font-weight: parent.selected ? 600 : 500;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    cat-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.category-chosen(cat.id); }
-                    }
+                    // i18n: Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
+                    { id: "client", label: @tr("Client & File") },
+                ]: CategoryPill {
+                    label: cat.label;
+                    selected: root.category == cat.id || (root.category == "" && cat.id == "all");
+                    clicked => { root.category-chosen(cat.id); }
+                }
+            }
+            if !Look.keyboard-focus && root.query == "" && root.scope == "host": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for cat in [
+                    // i18n: Settings page, category tab showing every setting in the active scope
+                    { id: "all", label: @tr("All") },
+                    // i18n: Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
+                    { id: "processes", label: @tr("Host & Processes") },
+                    // i18n: Settings page, category tab under Connected Host for Host-wide chat and notification settings
+                    { id: "chats", label: @tr("Chats & Alerts") },
+                    // i18n: Settings page, category tab under Connected Host for Host voice and transcription engines
+                    { id: "speech", label: @tr("Speech & Voice") },
+                    // i18n: Settings page, category tab under Connected Host for live Host diagnostics and version
+                    { id: "status", label: @tr("Status") },
+                ]: CategoryPill {
+                    label: cat.label;
+                    selected: root.category == cat.id || (root.category == "" && cat.id == "all");
+                    clicked => { root.category-chosen(cat.id); }
                 }
             }
             if root.query != "" && root.rows.length == 0: Text {
@@ -274,6 +461,23 @@ export component Settings inherits Rectangle {
                             HorizontalLayout {
                                 spacing: 8px;
                                 Text { font-size: 13.5 * Look.unit; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; }
+                                if root.query != "" && row.scope-label != "": Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    height: 18px;
+                                    width: scope-tag-lbl.preferred-width + 12px;
+                                    border-radius: Look.r-chip;
+                                    border-width: 1px;
+                                    border-color: row.scope == "host" ? Palette.accent.with-alpha(0.4) : Palette.border;
+                                    background: row.scope == "host" ? Palette.accent.with-alpha(0.12) : Palette.control;
+                                    scope-tag-lbl := Text {
+                                        text: row.scope-label;
+                                        color: row.scope == "host" ? Palette.accent : Palette.muted;
+                                        font-size: 10.5 * Look.unit;
+                                        font-weight: row.scope == "host" ? 600 : 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
                                 if Look.keyboard-focus && row.key != "": Text {
                                     text: row.key;
                                     color: Palette.faint;
@@ -448,7 +652,7 @@ export component Settings inherits Rectangle {
                     }
                 }
             }
-            if root.category == "host" || (Look.keyboard-focus && root.query == ""): Rectangle {
+            if root.scope != "host" && root.query == "" && (root.category == "client" || Look.keyboard-focus): Rectangle {
                 height: 76px;
                 border-radius: Look.keyboard-focus ? 3px : 8px;
                 border-width: 1px;

@@ -456,6 +456,11 @@ fn wire_settings_and_switcher(window: &AppWindow) {
             settings_view::searched(&app, &window, &text);
         }
     });
+    window.on_settings_scope_chosen(|scope| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            settings_view::scope_chosen(&app, &window, &scope);
+        }
+    });
     window.on_settings_category_chosen(|cat| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::category_chosen(&app, &window, &cat);

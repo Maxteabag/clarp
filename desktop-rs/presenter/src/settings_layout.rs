@@ -1,11 +1,16 @@
-//! Pure Settings page decluttering rules: which settings appear directly on
-//! Day 1, which sit behind collapsed Advanced / Customize disclosures, and
-//! which duplicate or ephemeral entries stay off the Settings page while
-//! preserving `settings.json` persistence and `:set` compatibility.
+//! Pure Settings page decluttering and Client vs Host scope rules: which
+//! settings belong to This Computer (`settings.json`) vs the Connected Host
+//! (server-wide), which appear directly on Day 1, which sit behind collapsed
+//! Advanced / Customize disclosures, and which duplicate or ephemeral entries
+//! stay off the Settings page while preserving `settings.json` persistence and
+//! `:set` compatibility.
 
 use clarp_core::tr;
 
 // i18n-screen: settings
+
+pub const SCOPE_CLIENT: &str = "client";
+pub const SCOPE_HOST: &str = "host";
 
 pub const DISCLOSURE_THEME_COLORS: &str = "disclosure:theme-colors";
 pub const DISCLOSURE_CHATS_ADVANCED: &str = "disclosure:chats-advanced";
@@ -13,7 +18,129 @@ pub const DISCLOSURE_APPEARANCE_LAYOUT: &str = "disclosure:appearance-layout";
 pub const DISCLOSURE_READING_ADVANCED: &str = "disclosure:reading-advanced";
 pub const DISCLOSURE_AUDIO_ADVANCED: &str = "disclosure:audio-advanced";
 pub const DISCLOSURE_KEYBOARD_ADVANCED: &str = "disclosure:keyboard-advanced";
+pub const DISCLOSURE_CLIENT_ADVANCED: &str = "disclosure:client-advanced";
 pub const DISCLOSURE_HOST_ADVANCED: &str = "disclosure:host-advanced";
+
+/// Which side a setting changes: only this desktop app (`settings.json`) or
+/// the connected Pod Host server-wide (shared across devices).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingScope {
+    /// Stored locally on this computer (`settings.json`, keymap, credentials).
+    Client,
+    /// Stored on or served by the connected Pod Host across all devices.
+    Host,
+}
+
+impl SettingScope {
+    pub fn from_wire(scope: &str) -> Self {
+        match scope {
+            SCOPE_HOST => Self::Host,
+            _ => Self::Client,
+        }
+    }
+
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Client => SCOPE_CLIENT,
+            Self::Host => SCOPE_HOST,
+        }
+    }
+
+    /// Short localized tag shown beside rows during cross-scope search.
+    pub fn badge_label(self) -> String {
+        match self {
+            // i18n: Settings search result badge (noun): setting belongs to this desktop computer
+            Self::Client => tr!("settings scope" => "Client"),
+            // i18n: Settings search result badge (noun): setting belongs to the connected Pod Host
+            Self::Host => tr!("settings scope" => "Host"),
+        }
+    }
+}
+
+/// Ordered canonical sections for each top-level Settings scope.
+pub const CLIENT_SECTIONS: &[&str] = &[
+    "CHATS",
+    "BEHAVIOUR",
+    "EXPERIMENTS",
+    "APPEARANCE",
+    "TYPOGRAPHY",
+    "LAYOUT",
+    "COLOURS",
+    "VOICE & AUDIO",
+    "NOTIFICATIONS",
+    "KEYBOARD",
+    "DIAGNOSTICS",
+    "ALL SETTINGS",
+    "ABOUT",
+];
+
+pub const HOST_SECTIONS: &[&str] = &[
+    "HOST",
+    "CHATS",
+    "VOICE & AUDIO",
+    "NOTIFICATIONS",
+    "KEPT PROCESSES",
+    "HOST STATUS",
+];
+
+/// Returns the ordered canonical sections for `scope`.
+pub fn sections_for_scope(scope: SettingScope) -> &'static [&'static str] {
+    match scope {
+        SettingScope::Client => CLIENT_SECTIONS,
+        SettingScope::Host => HOST_SECTIONS,
+    }
+}
+
+/// Classifies a setting row (by catalogue ID and section) into `Client`
+/// (saved locally on this computer) vs `Host` (calls a Host REST API or
+/// reflects live connected-Host state).
+pub fn scope_for(id: &str, section: &str) -> SettingScope {
+    if matches!(section, "KEPT PROCESSES" | "HOST STATUS") {
+        return SettingScope::Host;
+    }
+    // Host-wide per-event notification toggles (`POST /notification-settings`).
+    if id.starts_with("notify-") {
+        return SettingScope::Host;
+    }
+    // Explicit Host-backed settings & Host connection / routing dialogs:
+    // - `send-while-working`: POST /send-settings
+    // - `agent-messages`: POST /coordination-settings
+    // - `tool-explanations`: POST /tool-explanations/settings
+    // - `voice-provider`, `voice-fallback`: POST /tts/providers
+    // - `transcription-engine`, `live-transcription`: POST /transcription-settings
+    // - `connection`: connected Host pairing / switching dialog
+    // - `orchestrator`: Host auto-routing settings API
+    if matches!(
+        id,
+        "send-while-working"
+            | "agent-messages"
+            | "tool-explanations"
+            | "voice-provider"
+            | "voice-fallback"
+            | "transcription-engine"
+            | "live-transcription"
+            | "connection"
+            | "orchestrator"
+    ) {
+        return SettingScope::Host;
+    }
+    // Client-local overrides that historically lived near HOST:
+    if matches!(
+        id,
+        "shared-filesystem"
+            | "credentialsbackend"
+            | "credentialscommand"
+            | "credentialsstorecommand"
+            | "credentialsremovecommand"
+            | "credentialsfile"
+    ) {
+        return SettingScope::Client;
+    }
+    if section == "HOST" {
+        return SettingScope::Host;
+    }
+    SettingScope::Client
+}
 
 /// Where a registered setting appears on the Settings page when not searching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +176,14 @@ pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
         return SettingPlacement::Collapsed(DISCLOSURE_THEME_COLORS);
     }
 
-    // DESK-071 / DESK-072 / DESK-074 / DESK-078 / DESK-079: Host & developer advanced settings.
-    if section == "KEPT PROCESSES"
-        || section == "ALL SETTINGS"
+    // Host-side kept processes & limits under Host Advanced disclosure.
+    if section == "KEPT PROCESSES" {
+        return SettingPlacement::Collapsed(DISCLOSURE_HOST_ADVANCED);
+    }
+
+    // DESK-071 / DESK-072 / DESK-074 / DESK-078 / DESK-079: Client-local file,
+    // credentials, shared-filesystem override, and diagnostics settings.
+    if section == "ALL SETTINGS"
         || section == "DIAGNOSTICS"
         || matches!(
             id,
@@ -68,7 +200,7 @@ pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
                 | "pref-reset-all"
         )
     {
-        return SettingPlacement::Collapsed(DISCLOSURE_HOST_ADVANCED);
+        return SettingPlacement::Collapsed(DISCLOSURE_CLIENT_ADVANCED);
     }
 
     // DESK-024 / DESK-027 / DESK-030: Optional chrome bars & portrait size.
@@ -98,7 +230,7 @@ pub fn placement_for(id: &str, section: &str) -> SettingPlacement {
         return SettingPlacement::Collapsed(DISCLOSURE_READING_ADVANCED);
     }
 
-    // DESK-058: Backup TTS provider.
+    // DESK-058: Backup TTS provider (Host-side).
     if id == "voice-fallback" {
         return SettingPlacement::Collapsed(DISCLOSURE_AUDIO_ADVANCED);
     }
@@ -143,8 +275,9 @@ pub fn disclosure_section(disclosure_id: &str) -> &'static str {
         DISCLOSURE_READING_ADVANCED => "LAYOUT",
         DISCLOSURE_AUDIO_ADVANCED => "VOICE & AUDIO",
         DISCLOSURE_KEYBOARD_ADVANCED => "KEYBOARD",
-        DISCLOSURE_HOST_ADVANCED => "HOST",
-        _ => "HOST",
+        DISCLOSURE_CLIENT_ADVANCED => "ALL SETTINGS",
+        DISCLOSURE_HOST_ADVANCED => "KEPT PROCESSES",
+        _ => "ALL SETTINGS",
     }
 }
 
@@ -156,7 +289,8 @@ pub fn disclosures_for_section(section: &str) -> &'static [&'static str] {
         "LAYOUT" => &[DISCLOSURE_READING_ADVANCED],
         "VOICE & AUDIO" => &[DISCLOSURE_AUDIO_ADVANCED],
         "KEYBOARD" => &[DISCLOSURE_KEYBOARD_ADVANCED],
-        "HOST" => &[DISCLOSURE_HOST_ADVANCED],
+        "ALL SETTINGS" => &[DISCLOSURE_CLIENT_ADVANCED],
+        "KEPT PROCESSES" => &[DISCLOSURE_HOST_ADVANCED],
         _ => &[],
     }
 }
@@ -200,11 +334,17 @@ pub fn disclosure_copy(disclosure_id: &str) -> (String, String) {
             // i18n: Settings > Keyboard, description under Advanced keyboard disclosure
             tr!("Jump badges, sidebar arrow preview, scroll step speed, and double-press timing."),
         ),
+        DISCLOSURE_CLIENT_ADVANCED => (
+            // i18n: Settings > Client & File, collapsible disclosure row for local credentials, shared filesystem, diagnostics, and settings file tools
+            tr!("Advanced client & file…"),
+            // i18n: Settings > Client & File, description under Advanced client & file disclosure
+            tr!("Credential storage, shared filesystem override, scroll bug recorder, and settings import/export."),
+        ),
         DISCLOSURE_HOST_ADVANCED => (
-            // i18n: Settings > Host & About, collapsible disclosure row for low-level Host, security, and settings-file tools
-            tr!("Advanced host & developer…"),
-            // i18n: Settings > Host & About, description under Advanced host & developer disclosure
-            tr!("Shared filesystem override, kept processes, credential storage, scroll bug recorder, and settings import/export."),
+            // i18n: Settings > Connected Host, collapsible disclosure row for Host-side warm tool processes and memory limits
+            tr!("Kept processes & limits…"),
+            // i18n: Settings > Connected Host, description under Kept processes & limits disclosure
+            tr!("Warm tool processes kept running on the Host between messages, memory caps, and live load."),
         ),
         _ => (String::new(), String::new()),
     }
@@ -222,23 +362,38 @@ pub fn is_credential_sub_visible(id: &str, backend: &str) -> bool {
     }
 }
 
-/// Maps a Settings section to the top-level category tabs in Standard mode.
-pub fn section_in_category(section: &str, category: &str) -> bool {
-    match category {
-        "" | "all" => true,
-        "chats" => matches!(
+/// Maps a Settings section to the top-level category tabs within `scope`.
+pub fn section_in_scope_category(scope: SettingScope, section: &str, category: &str) -> bool {
+    match (scope, category) {
+        (_, "" | "all") => true,
+        (SettingScope::Client, "chats") => matches!(
             section,
             "CHATS" | "AGENT IDENTITY" | "BEHAVIOUR" | "EXPERIMENTS" | "STARTUP"
         ),
-        "appearance" => matches!(section, "APPEARANCE" | "COLOURS"),
-        "reading" => matches!(section, "TYPOGRAPHY" | "LAYOUT"),
-        "audio" => matches!(section, "VOICE & AUDIO" | "NOTIFICATIONS"),
-        "keyboard" => matches!(section, "KEYBOARD"),
+        (SettingScope::Client, "appearance") => matches!(section, "APPEARANCE" | "COLOURS"),
+        (SettingScope::Client, "reading") => matches!(section, "TYPOGRAPHY" | "LAYOUT"),
+        (SettingScope::Client, "audio") => matches!(section, "VOICE & AUDIO" | "NOTIFICATIONS"),
+        (SettingScope::Client, "keyboard") => matches!(section, "KEYBOARD"),
+        (SettingScope::Client, "client") => {
+            matches!(section, "ALL SETTINGS" | "ABOUT" | "SETTINGS FILE" | "DIAGNOSTICS")
+        }
+        (SettingScope::Host, "processes") => matches!(section, "HOST" | "KEPT PROCESSES"),
+        (SettingScope::Host, "chats") => matches!(section, "CHATS" | "NOTIFICATIONS"),
+        (SettingScope::Host, "speech") => matches!(section, "VOICE & AUDIO"),
+        (SettingScope::Host, "status") => matches!(section, "HOST STATUS"),
+        _ => true,
+    }
+}
+
+/// Legacy single-scope category matcher (retained for compatibility with
+/// callers filtering Client sections without an explicit scope).
+pub fn section_in_category(section: &str, category: &str) -> bool {
+    match category {
         "host" => matches!(
             section,
-            "HOST" | "KEPT PROCESSES" | "HOST STATUS" | "ALL SETTINGS" | "ABOUT" | "SETTINGS FILE" | "DIAGNOSTICS"
+            "HOST" | "KEPT PROCESSES" | "HOST STATUS"
         ),
-        _ => true,
+        other => section_in_scope_category(SettingScope::Client, section, other),
     }
 }
 

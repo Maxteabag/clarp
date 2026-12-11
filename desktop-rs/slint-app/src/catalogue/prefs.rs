@@ -15,7 +15,7 @@ use crate::look;
 /// The page's section and the catalogue group of a preference section.
 fn section_of(spec: &prefs::Spec) -> (&'static str, &'static str) {
     if spec.key.starts_with("credentials/") {
-        return ("HOST", "host");
+        return ("ALL SETTINGS", "settings");
     }
     if spec.name == "scrollspeed" {
         return ("KEYBOARD", "keyboard");

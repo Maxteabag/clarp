@@ -134,3 +134,94 @@ fn duplicate_vim_setting_is_removed_and_theme_colors_are_collapsed_by_default() 
     crate::settings_view::collapse_all_disclosures();
     assert!(!crate::settings_view::is_disclosure_expanded(DISCLOSURE_THEME_COLORS));
 }
+
+#[test]
+fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_search_finds_both() {
+    use clarp_presenter::settings_layout::{SettingScope, scope_for};
+
+    clarp_core::i18n::set_current("en");
+
+    // Verify client-local vs host-backed catalogue placement on real registered settings.
+    for id in [
+        "timestamps",
+        "reading-theme",
+        "font",
+        "font-size",
+        "language",
+        "spoken-replies",
+        "desktop-notifications",
+        "notification-sound",
+        "pause-mobile-push",
+        "interaction-mode",
+        "shared-filesystem",
+        "credentialsbackend",
+        "scroll-dashcam",
+        "pref-edit-file",
+    ] {
+        let s = setting(id).unwrap_or_else(|| panic!("{id} must be registered"));
+        assert_eq!(scope_for(s.id(), s.section), SettingScope::Client, "{id} must be Client");
+    }
+    assert_eq!(setting("shared-filesystem").unwrap().section, "ALL SETTINGS");
+    assert_eq!(setting("credentialsbackend").unwrap().section, "ALL SETTINGS");
+
+    for id in [
+        "send-while-working",
+        "agent-messages",
+        "tool-explanations",
+        "voice-provider",
+        "voice-fallback",
+        "transcription-engine",
+        "live-transcription",
+        "notify-reply",
+        "connection",
+        "orchestrator",
+        "kept-most",
+    ] {
+        let s = setting(id).unwrap_or_else(|| panic!("{id} must be registered"));
+        assert_eq!(scope_for(s.id(), s.section), SettingScope::Host, "{id} must be Host");
+    }
+
+    // Build synthetic SettingRows spanning both scopes and verify unified search finds both
+    // and preserves each row's scope badge.
+    let all_rows: Vec<crate::SettingRow> = settings()
+        .iter()
+        .map(|s| {
+            let scope = scope_for(s.id(), s.section);
+            crate::SettingRow {
+                kind: s.kind().into(),
+                id: s.id().into(),
+                label: s.entry.label_text().into(),
+                description: s.entry.description_text().into(),
+                scope: scope.wire().into(),
+                scope_label: scope.badge_label().into(),
+                ..crate::SettingRow::default()
+            }
+        })
+        .collect();
+
+    let gemini_hits = crate::settings_view::filter(all_rows.clone(), "gemini");
+    assert!(
+        gemini_hits
+            .iter()
+            .any(|r| r.id == "transcription-engine" && r.scope == "host" && r.scope_label == "Host"),
+        "searching 'gemini' must surface Host transcription-engine with Host badge"
+    );
+
+    let theme_hits = crate::settings_view::filter(all_rows.clone(), "theme");
+    assert!(
+        theme_hits
+            .iter()
+            .any(|r| r.id == "reading-theme" && r.scope == "client" && r.scope_label == "Client"),
+        "searching 'theme' must surface Client reading-theme with Client badge"
+    );
+
+    let voice_hits = crate::settings_view::filter(all_rows, "voice");
+    assert!(
+        voice_hits.iter().any(|r| r.id == "spoken-replies" && r.scope == "client"),
+        "searching 'voice' must find Client spoken-replies"
+    );
+    assert!(
+        voice_hits.iter().any(|r| r.id == "voice-provider" && r.scope == "host"),
+        "searching 'voice' must find Host voice-provider"
+    );
+}

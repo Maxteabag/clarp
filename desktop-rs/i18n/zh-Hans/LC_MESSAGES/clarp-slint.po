@@ -32,6 +32,11 @@ msgid "+{n} more"
 msgid_plural "+{n} more"
 msgstr[0] "还有 {n} 行"
 
+#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
+msgid ""
+"1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
+msgstr "1/2 范围 · ↑↓ 移动 · Enter 更改 · ←→ / −+ 调整 · ⌫ 重置 · ⇧⌫ 重置本节 · / 搜索 · Esc 返回"
+
 #. chat, quiet line where hidden messages between agents were: more than 100 of them
 msgid "100+ messages between agents"
 msgstr "100 多条智能体之间的消息"
@@ -182,6 +187,10 @@ msgstr "高级音频…"
 #. Settings > Chats, collapsible disclosure row for advanced chat behaviour and experiments
 msgid "Advanced chat settings…"
 msgstr "高级聊天设置…"
+
+#. Settings > Client & File, collapsible disclosure row for local credentials, shared filesystem, diagnostics, and settings file tools
+msgid "Advanced client & file…"
+msgstr "高级客户端与文件…"
 
 #. Settings > Host & About, collapsible disclosure row for low-level Host, security, and settings-file tools
 msgid "Advanced host & developer…"
@@ -892,6 +901,10 @@ msgstr "聊天缩放"
 msgid "Chats"
 msgstr "聊天"
 
+#. Settings page, category tab under Connected Host for Host-wide chat and notification settings
+msgid "Chats & Alerts"
+msgstr "聊天与提醒"
+
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -959,6 +972,10 @@ msgstr "简洁聊天"
 msgid ""
 "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
 msgstr "简洁的回复与进度；隐藏工具杂项，并在代理忙碌时分叉以立即回复。"
+
+#. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
+msgid "Client & File"
+msgstr "客户端与文件"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -1277,6 +1294,10 @@ msgstr "连接到 Pod Host"
 msgid "Connect to the Host before starting a contact"
 msgstr "请先连接到 Host，再启动联系人"
 
+#. Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
+msgid "Connected Host"
+msgstr "已连接的 Host"
+
 #. Connection page, accessibility label of the Host this app is connected to now; {} is its name
 msgid "Connected Host {}"
 msgstr "已连接的 Host {}"
@@ -1534,6 +1555,11 @@ msgstr "凭据查询命令"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional shell command run when forgetting a Host's token (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)
 msgid "Credential remove command"
 msgstr "凭据删除命令"
+
+#. Settings > Client & File, description under Advanced client & file disclosure
+msgid ""
+"Credential storage, shared filesystem override, scroll bug recorder, and settings import/export."
+msgstr "凭据存储、共享文件系统覆盖、滚动问题记录器以及设置导入/导出。"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Where device tokens are kept and read from: the OS keyring, a private 0600 file, or a custom shell command
 msgid "Credential store"
@@ -2373,6 +2399,10 @@ msgstr "使用此窗口期间暂缓手机通知。"
 msgid "Host & About"
 msgstr "Host 与关于"
 
+#. Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
+msgid "Host & Processes"
+msgstr "Host 与进程"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2725,6 +2755,10 @@ msgstr "在消息之间保持此工具常驻。"
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Keeps this tool warm between messages.
 msgid "Kept between messages"
 msgstr "在消息之间保持常驻"
+
+#. Settings > Connected Host, collapsible disclosure row for Host-side warm tool processes and memory limits
+msgid "Kept processes & limits…"
+msgstr "保留进程与限制…"
 
 #. Key bindings editor, title (noun, plural: which keys do what)
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the editor for every keyboard shortcut.
@@ -4803,6 +4837,10 @@ msgstr "已保存的 Host {}"
 msgid "Saved Hosts"
 msgstr "已保存的 Host"
 
+#. Settings page, subtitle beside the scope tabs when viewing This Computer settings
+msgid "Saved locally on this computer"
+msgstr "仅保存在此电脑本地"
+
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
 msgstr "仅保存在此设备上。"
@@ -4918,6 +4956,10 @@ msgstr "已搜索 {}"
 #. chat list and Running box, the kind of step running now
 msgid "Searching the web"
 msgstr "正在搜索网页"
+
+#. Settings page, subtitle beside the scope tabs while searching across both scopes
+msgid "Searching this computer & connected Host"
+msgstr "正在此电脑和已连接的 Host 中搜索"
 
 #. chat, tool row title: what the agent is searching for now
 msgid "Searching {}"
@@ -5446,6 +5488,10 @@ msgstr "拆分窗格之间的间距"
 msgid "Spacious"
 msgstr "宽松"
 
+#. Settings page, category tab under Connected Host for Host voice and transcription engines
+msgid "Speech & Voice"
+msgstr "语音与听写"
+
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "语音转文字"
@@ -5550,6 +5596,10 @@ msgstr "在另一个文件夹中开始新聊天。"
 #. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
 msgid "Starts one of your idle contacts in a new session."
 msgstr "在新会话中启动一个空闲的联系人。"
+
+#. Settings page, category tab under Connected Host for live Host diagnostics and version
+msgid "Status"
+msgstr "状态"
 
 #. chat, button on the waiting-messages line: read the waiting message into the running turn now (imperative)
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that reads the message into the running turn now (imperative)
@@ -5754,6 +5804,10 @@ msgstr "正在切换账号（用量上限）"
 #. agent profile, Backend row while the model changes; {} is the model's name
 msgid "Switching to {}…"
 msgstr "正在切换到 {}…"
+
+#. Settings page, subtitle beside the scope tabs when viewing Connected Host settings
+msgid "Synced on the connected Host across all devices"
+msgstr "在已连接的 Host 上跨所有设备同步"
 
 #. Settings > Language picker, first option (noun): use the language the computer is set to
 msgid "System"
@@ -6095,6 +6149,10 @@ msgstr "思考中"
 #. chat, reasoning row title while the agent thinks; {} is the thought's own short title
 msgid "Thinking: {}"
 msgstr "思考中：{}"
+
+#. Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
+msgid "This Computer"
+msgstr "此电脑"
 
 #. agent profile, error moving an agent: the Host is too old to move agents
 msgid "This Host cannot move agents"
@@ -6578,6 +6636,11 @@ msgstr "立即恢复"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the chat's snooze: it is back in Needs you if it waits for you.
 msgid "Wake snoozed chat"
 msgstr "结束聊天免打扰"
+
+#. Settings > Connected Host, description under Kept processes & limits disclosure
+msgid ""
+"Warm tool processes kept running on the Host between messages, memory caps, and live load."
+msgstr "在消息之间保持于 Host 运行的工具进程、内存上限及实时负载。"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of warnings and stopped answers
 msgid "Warning"
@@ -9269,6 +9332,18 @@ msgstr "无法连接（{}）"
 msgctxt "select text"
 msgid "You"
 msgstr "你"
+
+#. Settings search result badge (noun): setting belongs to this desktop computer
+#. context: settings scope
+msgctxt "settings scope"
+msgid "Client"
+msgstr "客户端"
+
+#. Settings search result badge (noun): setting belongs to the connected Pod Host
+#. context: settings scope
+msgctxt "settings scope"
+msgid "Host"
+msgstr "Host"
 
 #. shortcut bar, action label before its key chord; keep {}, localize the colon spacing
 #. context: shortcut label
