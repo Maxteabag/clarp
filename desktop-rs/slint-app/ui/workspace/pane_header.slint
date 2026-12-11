@@ -3,6 +3,7 @@ import { MentionBridge, TipButton } from "../composer.slint";
 import { ProfileBridge } from "../profile.slint";
 import { AgentAvatar } from "../avatar.slint";
 import { ArtifactPanelBridge } from "../artifact_panel.slint";
+import { SkillsInspectorBridge } from "../skills_inspector.slint";
 import { ChatMenu, PaneView } from "models.slint";
 
 // Agent chat header bar: avatar, name, org policy badge, artifacts pill, and action buttons.
@@ -12,11 +13,12 @@ export component PaneHeader inherits Rectangle {
     callback toggle-sidebar();
     callback open-terminal();
     property <bool> compact-artifacts: self.width < 430px;
+    property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= 380px;
     property <bool> show-profile-icon: !Look.keyboard-focus && self.width >= 355px;
-    property <bool> show-terminal-icon: !Look.keyboard-focus && self.width >= 305px;
+    property <bool> show-terminal-icon: !Look.keyboard-focus && !root.pane.managed-host && self.width >= 305px;
     property <length> right-icons-width: Look.keyboard-focus ? 8px
         : (42px + (self.show-terminal-icon ? 36px : 0px) + (self.show-profile-icon ? 36px : 0px));
-    property <length> actions-width: self.right-icons-width + header-artifacts.width + 12px;
+    property <length> actions-width: self.right-icons-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + 6px : 0px) + 12px;
     if !Look.keyboard-focus: TipButton {
       x: 8px;
       y: (parent.height - self.height) / 2;
@@ -134,6 +136,65 @@ export component PaneHeader inherits Rectangle {
       accessible-role: text;
       accessible-id: "pane-subtitle:" + root.pane.id;
       accessible-label: root.header-info;
+    }
+    header-skills := Rectangle {
+      visible: root.show-skills-pill;
+      property <bool> lit: skills-touch.has-hover;
+      x: Math.max(header-avatar.x + header-avatar.width + 8px, header-artifacts.x - self.width - 4px);
+      y: (parent.height - self.height) / 2;
+      width: root.show-skills-pill ? header-skills-row.preferred-width : 0px;
+      height: 28px;
+      border-radius: self.lit ? Look.r-control : 0px;
+      border-width: self.lit ? 1px : 0px;
+      border-color: self.lit ? Palette.border : transparent;
+      background: skills-touch.pressed ? Palette.control.darker(0.08) : skills-touch.has-hover ? Palette.hover : transparent;
+      animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+      accessible-role: button;
+      accessible-id: "pane-skills:" + root.pane.id;
+      // i18n: chat header, button that opens the Loaded Skills & Tools inspector
+      accessible-label: @tr("Loaded skills & tools");
+      accessible-action-default => { SkillsInspectorBridge.open-for-session(root.pane.session); }
+      header-skills-row := HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 5px;
+        Image {
+          y: (parent.height - self.height) / 2;
+          source: @image-url("../icons/work.svg");
+          width: 13px;
+          height: 13px;
+          colorize: header-skills.lit ? Palette.chrome-text : Palette.muted;
+        }
+        if !root.compact-artifacts: Text {
+          // i18n: chat header, compact label for the Loaded Skills & Tools button (noun)
+          text: @tr("Skills");
+          color: header-skills.lit ? Palette.chrome-text : Palette.muted;
+          font-size: 11 * Look.unit;
+          font-weight: 500;
+          vertical-alignment: center;
+        }
+        if root.pane.skills-count > 0: Rectangle {
+          y: (parent.height - self.height) / 2;
+          height: 16px;
+          width: Math.max(16px, skills-badge.preferred-width + 8px);
+          border-radius: 8px;
+          background: Palette.control;
+          border-width: 1px;
+          border-color: Palette.rule;
+          skills-badge := Text {
+            text: root.pane.skills-count;
+            color: Palette.muted;
+            font-size: 10 * Look.unit;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+          }
+        }
+      }
+      skills-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { SkillsInspectorBridge.open-for-session(root.pane.session); }
+      }
     }
     header-artifacts := Rectangle {
       property <bool> compact: parent.compact-artifacts;

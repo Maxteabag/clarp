@@ -74,7 +74,7 @@ impl Engine {
                     }
                     Change::RosterFreshness => out.push(Change::RosterFreshness),
                     Change::Updates => updates_changed = true,
-                    Change::Processes | Change::Avatars | Change::Media | Change::Publications | Change::Search | Change::Narrator => out.push(change),
+                    Change::Processes | Change::Avatars | Change::Media | Change::Publications | Change::Search | Change::Narrator | Change::LoadedSkills => out.push(change),
                     // The primary's alone: its selection, panes, saved Hosts,
                     // audio endpoint, voice, launch, Teams and settings.
                     _ => {}
@@ -108,8 +108,11 @@ impl Engine {
     fn peer_identified(&mut self, index: usize) {
         let Some(peer) = self.peers.list.get(index) else { return };
         let (url, name, id) = (peer.url.clone(), peer.engine.server_name().to_owned(), peer.server_id.clone());
+        let mode = peer.engine.host_mode().as_str();
+        let org_name = peer.engine.managed_org_name().unwrap_or("").to_owned();
         let before = clarp_core::hosts::list(&self.settings);
         clarp_core::hosts::set_identity(&mut self.settings, &url, &name, &id);
+        clarp_core::hosts::set_mode(&mut self.settings, &url, mode, &org_name);
         if clarp_core::hosts::list(&self.settings) != before {
             self.changes.push(Change::Hosts);
         }
@@ -150,7 +153,7 @@ impl Engine {
         match saved {
             Some(host) if !host.name.is_empty() => host.label(),
             _ if !fallback.is_empty() => fallback.to_owned(),
-            _ => clarp_core::hosts::SavedHost { url: url.to_owned(), name: String::new(), server_id: String::new() }.label(),
+            _ => clarp_core::hosts::SavedHost { url: url.to_owned(), ..Default::default() }.label(),
         }
     }
 

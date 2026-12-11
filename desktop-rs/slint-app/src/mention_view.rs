@@ -263,11 +263,16 @@ pub fn sync_model_pill(app: &App, window: &AppWindow) {
     }
     let session = engine.selected_session();
     let label = match engine.roster().find(session) {
-        Some(agent) => presenter::short_model_label(&*engine, &agent.backend, &agent.model, &agent.effort),
+        Some(agent) => presenter::short_model_label_for_session(&*engine, session, &agent.backend, &agent.model, &agent.effort),
+        None if engine.is_managed_host() => presenter::short_model_label_for_session(&*engine, "", "gateway", "", ""),
         None => String::new(),
     };
     if bridge.get_model_pill_label() != label.as_str() {
         bridge.set_model_pill_label(label.into());
+    }
+    let managed = engine.is_managed_session(session);
+    if bridge.get_managed_mode() != managed {
+        bridge.set_managed_mode(managed);
     }
 }
 
@@ -292,8 +297,9 @@ pub fn open_model_popover(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
         }
     };
 
-    let vm = presenter::project_model_popover(&*engine, instant, &backend, &model, &effort);
+    let vm = presenter::project_model_popover_for_session(&*engine, &session, instant, &backend, &model, &effort);
     let bridge = window.global::<MentionBridge>();
+    bridge.set_managed_mode(vm.managed_mode);
     bridge.set_can_switch_backend(vm.can_switch_backend);
     bridge.set_backend_labels(strings(vm.backend_labels));
     bridge.set_backend_index(vm.backend_index);
@@ -356,12 +362,16 @@ pub fn pick_model(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) 
     }
     let effort = {
         let engine = app.engine.borrow();
-        let current_effort = engine
-            .roster()
-            .find(&session)
-            .map(|a| a.effort.clone())
-            .unwrap_or_default();
-        presenter::resolve_effort_for_model(&*engine, &backend, &model, &current_effort)
+        if engine.is_managed_session(&session) {
+            String::new()
+        } else {
+            let current_effort = engine
+                .roster()
+                .find(&session)
+                .map(|a| a.effort.clone())
+                .unwrap_or_default();
+            presenter::resolve_effort_for_model(&*engine, &backend, &model, &current_effort)
+        }
     };
     app.engine.borrow_mut().set_agent_llm(&session, &model, &effort);
     pump_now(app);

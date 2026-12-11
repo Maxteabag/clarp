@@ -141,6 +141,7 @@ impl Engine {
         self.reset_render_specs();
         self.reset_roster_rows();
         self.reset_host_status();
+        self.reset_loaded_skills();
         self.api.set_endpoint(endpoint, &self.token);
         self.changes.push(Change::Endpoint);
         self.set_error("");

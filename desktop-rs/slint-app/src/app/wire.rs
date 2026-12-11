@@ -15,8 +15,8 @@ use crate::{
     find_view, font_view, form_view, host_down_view, intentions_view, keymap, keymap_view,
     launch_view, link_hints, look, mention_view, motion, orchestrator_view, org_view, panes,
     platform, playback, processes_view, profile_view, publications_view, quick_summon,
-    scroll_journal, select_text, settings_view, stories_view, table_fit, teams_view, triage,
-    updates_view, view, voice_view,
+    scroll_journal, select_text, settings_view, skills_inspector_view, stories_view, table_fit,
+    teams_view, triage, updates_view, view, voice_view,
 };
 
 use super::events::{pump_now, with_window};
@@ -603,6 +603,11 @@ fn wire_bridges(window: &AppWindow) {
             pump_now(app);
         })
     });
+    conn.on_add_managed_host(|domain| {
+        with_window(|app, window| {
+            org_view::add_managed_host_from_connection(app, window, &domain);
+        })
+    });
 
     let report = window.global::<ReportBridge>();
     report.on_open_link(updates_view::open_report_link);
@@ -662,4 +667,5 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     launch_view::wire(window);
     agent_dialogs_view::wire(window);
     quick_summon::wire(window);
+    skills_inspector_view::wire(window);
 }

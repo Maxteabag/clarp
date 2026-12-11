@@ -1,0 +1,136 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge } from "../kit/chips.slint";
+import { Field } from "../fields.slint";
+import { OrgBridge, OrgCard } from "models.slint";
+import { OrgGovBridge } from "enterprise_models.slint";
+
+// i18n-screen: org managed hosts
+
+export component OrgManagedHostsTab inherits VerticalLayout {
+    min-width: 0px;
+    ScrollView {
+        vertical-stretch: 1;
+        min-width: 0px;
+        VerticalLayout {
+            spacing: 14px;
+            padding-right: 8px;
+            padding-bottom: 20px;
+
+            // Registered Managed Hosts List
+            OrgCard {
+                // i18n: Organization Managed Hosts tab card title (noun phrase)
+                title: @tr("Registered Managed Hosts");
+                // i18n: Organization Managed Hosts tab card subtitle
+                subtitle: @tr("Assign managed Pod Hosts per user, per group, or as the organization default.");
+
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        // i18n: Organization Managed Hosts tab refresh button (verb)
+                        text: @tr("Refresh");
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgGovBridge.refresh-managed-hosts(); }
+                    }
+                }
+
+                if OrgGovBridge.managed-hosts.length == 0: Text {
+                    // i18n: Organization Managed Hosts tab empty state
+                    text: @tr("No managed hosts registered yet.");
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                }
+
+                for mh in OrgGovBridge.managed-hosts: Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: mh.host-name;
+                                color: Palette.text;
+                                font-size: 13 * Look.unit;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Badge { label: mh.target-label; tone: "accent"; }
+                            Badge { label: mh.host-mode; tone: "good"; }
+                            TextButton {
+                                // i18n: Organization Managed Hosts tab row button to remove a managed host (verb)
+                                text: @tr("Remove");
+                                danger: true;
+                                clicked => { OrgGovBridge.delete-managed-host(mh.id); }
+                            }
+                        }
+                        Text {
+                            text: mh.host-url + (mh.updated-label != "" ? " · " + mh.updated-label : "");
+                            color: Palette.muted;
+                            font-family: Palette.code-family;
+                            font-size: 11.5 * Look.unit;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            // Register Managed Host Form
+            OrgCard {
+                // i18n: Organization Managed Hosts tab form card title (verb phrase)
+                title: @tr("Register Managed Host");
+                // i18n: Organization Managed Hosts tab form subtitle explaining assignment precedence
+                subtitle: @tr("Leave User ID and Group slug blank to set the organization default managed host.");
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> OrgGovBridge.mh-name;
+                        // i18n: Organization Managed Hosts form placeholder for display name
+                        placeholder-text: @tr("Host name (e.g. EU Managed Host)");
+                    }
+                    Field {
+                        text <=> OrgGovBridge.mh-url;
+                        // i18n: Organization Managed Hosts form placeholder for HTTPS URL
+                        placeholder-text: @tr("Host URL (https://pod-eu.company.com)");
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> OrgGovBridge.mh-user-id;
+                        // i18n: Organization Managed Hosts form placeholder for optional User ID assignment
+                        placeholder-text: @tr("User ID (optional)");
+                    }
+                    Field {
+                        text <=> OrgGovBridge.mh-group-slug;
+                        // i18n: Organization Managed Hosts form placeholder for optional Group slug assignment
+                        placeholder-text: @tr("Group slug (optional)");
+                    }
+                }
+                Field {
+                    text <=> OrgGovBridge.mh-token;
+                    input-type: password;
+                    // i18n: Organization Managed Hosts form placeholder for optional host token
+                    placeholder-text: @tr("Host token / scoped secret (optional)");
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        // i18n: Organization Managed Hosts form submit button (verb phrase)
+                        text: @tr("Register Managed Host");
+                        primary: true;
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgGovBridge.create-managed-host(); }
+                    }
+                }
+            }
+        }
+    }
+}

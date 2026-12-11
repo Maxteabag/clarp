@@ -7,6 +7,7 @@
 //! in-memory fakes with zero Slint and zero Tokio overhead.
 
 use clarp_core::dashboards::{DashboardDetail, DashboardSummary};
+use clarp_core::host_mode::RoutingProfile;
 use clarp_core::hosts::SavedHost;
 use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionsSummary};
 use clarp_core::json::Object;
@@ -140,6 +141,14 @@ pub trait MentionDataPort {
     fn backend_options(&self) -> Vec<Value>;
     fn models_for_backend(&self, backend: &str) -> Vec<Value>;
     fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value>;
+    /// True when the Host owning `session` runs in `managed` mode.
+    fn is_managed_host(&self, _session: &str) -> bool {
+        false
+    }
+    /// Abstract routing profiles advertised by the Host owning `session`.
+    fn routing_profiles(&self, _session: &str) -> Vec<RoutingProfile> {
+        Vec::new()
+    }
 }
 
 /// Read-only port for New Session Hub, Start Agent dialog, and Instant New Chat Canvas.

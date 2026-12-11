@@ -17,6 +17,8 @@ pub struct SavedHostVm {
     pub url: String,
     pub name: String,
     pub current: bool,
+    pub managed: bool,
+    pub org_name: String,
 }
 
 /// Projects the six most recent saved Hosts, always including the active Host,
@@ -38,6 +40,8 @@ pub fn project_saved_hosts(port: &(impl SavedHostsPort + ?Sized)) -> Vec<SavedHo
             url: host.url.clone(),
             name: host.label(),
             current: host.url == current,
+            managed: host.is_managed(),
+            org_name: host.org_name.clone(),
         })
         .collect()
 }
@@ -127,6 +131,7 @@ pub struct RefreshPlan {
     pub profile_surface: bool,
     pub publications_surface: bool,
     pub artifact_clock: bool,
+    pub skills_inspector: bool,
 }
 
 impl RefreshPlan {
@@ -154,7 +159,9 @@ impl RefreshPlan {
                     plan.connection_chrome = true;
                     plan.switcher = true;
                     plan.settings_page = true;
+                    plan.model_pill = true;
                     plan.policy_badge = true;
+                    plan.skills_inspector = true;
                 }
                 Change::Selection => {
                     plan.selection = true;
@@ -169,6 +176,7 @@ impl RefreshPlan {
                     plan.artifacts_panel = true;
                     plan.launch_overlays = true;
                     plan.artifact_clock = true;
+                    plan.skills_inspector = true;
                     non_portrait_list_change = true;
                 }
                 Change::Roster => {
@@ -224,6 +232,10 @@ impl RefreshPlan {
                 }
                 Change::Dashboards => {
                     plan.dashboards_surface = true;
+                }
+                Change::LoadedSkills => {
+                    plan.skills_inspector = true;
+                    plan.settings_page = true;
                 }
                 Change::Profile | Change::Voices | Change::Orchestrator => {
                     plan.profile_surface = true;
@@ -350,6 +362,7 @@ impl RefreshPlan {
         self.profile_surface |= other.profile_surface;
         self.publications_surface |= other.publications_surface;
         self.artifact_clock |= other.artifact_clock;
+        self.skills_inspector |= other.skills_inspector;
     }
 
     /// True when `chats_changed` was triggered solely by `Change::Selection`

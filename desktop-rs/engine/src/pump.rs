@@ -137,6 +137,7 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
             Change::Teams => take_bit(&mut unit_mask, 21),
             Change::Intentions => take_bit(&mut unit_mask, 30),
             Change::Dashboards => take_bit(&mut unit_mask, 31),
+            Change::LoadedSkills => take_bit(&mut unit_mask, 32),
             Change::Profile => take_bit(&mut unit_mask, 22),
             Change::Voices => take_bit(&mut unit_mask, 23),
             Change::Media => take_bit(&mut unit_mask, 24),

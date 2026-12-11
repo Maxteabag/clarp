@@ -1,0 +1,158 @@
+// Enterprise governance models & bridge for Organization Skills, MCP Servers,
+// Model Routing, Managed Hosts, and "Add Managed Host" discovery/OIDC flow.
+
+export struct OrgGovSkillItem {
+    id: string,
+    name: string,
+    description: string,
+    version: string,
+    scope: string,
+    scope-tone: string,
+    policy: string,
+    locked: bool,
+    enabled: bool,
+    content: string,
+    sha-short: string,
+}
+
+export struct OrgGovMcpItem {
+    id: string,
+    name: string,
+    description: string,
+    transport: string,
+    url: string,
+    command: string,
+    endpoint-label: string,
+    scope: string,
+    scope-tone: string,
+    policy: string,
+    locked: bool,
+    enabled: bool,
+    auth-mode: string,
+    allowed-tools: string,
+    approval-tools: string,
+}
+
+export struct OrgRoutingProfileItem {
+    id: string,
+    label: string,
+    description: string,
+    upstream-model: string,
+    is-default: bool,
+    local-only: bool,
+}
+
+export struct OrgManagedHostItem {
+    id: string,
+    host-name: string,
+    host-url: string,
+    target-label: string,
+    host-mode: string,
+    updated-label: string,
+}
+
+export global OrgGovBridge {
+    // Role-based gating (org_owner / org_admin / group_admin)
+    in property <bool> is-org-admin;
+    in property <bool> is-governance-admin;
+
+    // Add Managed Host discovery & provisioning flow
+    in-out property <string> managed-domain;
+    in property <string> discovered-org-name;
+    in property <bool> discovered-managed-mode;
+    in property <bool> discovered-oidc-enabled;
+    in property <string> discovered-profiles-summary;
+    in property <string> managed-host-status;
+    in property <bool> managed-host-busy;
+
+    // Skills Governance Tab
+    in-out property <string> skills-scope-filter: "all";
+    in-out property <string> skills-group-filter;
+    in-out property <string> skills-search;
+    in property <[OrgGovSkillItem]> gov-skills;
+    in-out property <string> skill-edit-id;
+    in-out property <string> skill-name;
+    in-out property <string> skill-description;
+    in-out property <string> skill-version: "1.0.0";
+    in-out property <string> skill-scope: "org";
+    in-out property <string> skill-policy: "approved";
+    in-out property <bool> skill-enabled: true;
+    in-out property <string> skill-content;
+
+    // MCP Servers Governance Tab
+    in-out property <string> mcp-scope-filter: "all";
+    in-out property <string> mcp-group-filter;
+    in-out property <string> mcp-search;
+    in property <[OrgGovMcpItem]> gov-mcp-servers;
+    in-out property <string> mcp-edit-id;
+    in-out property <string> mcp-id;
+    in-out property <string> mcp-name;
+    in-out property <string> mcp-description;
+    in-out property <string> mcp-transport: "streamable_http";
+    in-out property <string> mcp-url;
+    in-out property <string> mcp-command;
+    in-out property <string> mcp-scope: "org";
+    in-out property <string> mcp-policy: "approved";
+    in-out property <string> mcp-auth-mode: "obo_entra";
+    in-out property <bool> mcp-enabled: true;
+    in-out property <string> mcp-allowed-tools;
+    in-out property <string> mcp-approval-tools;
+    in-out property <string> mcp-auth-header;
+
+    // Model Routing Tab
+    in-out property <string> routing-scope: "org";
+    in-out property <string> routing-group-slug;
+    in-out property <bool> routing-managed-mode;
+    in-out property <string> routing-gateway-url;
+    in-out property <bool> routing-allow-raw-models;
+    in-out property <string> routing-dlp-fallback: "pod-private";
+    in property <[OrgRoutingProfileItem]> routing-profiles;
+    in-out property <string> prof-id;
+    in-out property <string> prof-label;
+    in-out property <string> prof-description;
+    in-out property <string> prof-upstream;
+    in-out property <bool> prof-default;
+    in-out property <bool> prof-local-only;
+
+    // Managed Hosts Admin Tab
+    in property <[OrgManagedHostItem]> managed-hosts;
+    in-out property <string> mh-name;
+    in-out property <string> mh-url;
+    in-out property <string> mh-user-id;
+    in-out property <string> mh-group-slug;
+    in-out property <string> mh-token;
+
+    // Callbacks: Add Managed Host
+    callback discover-and-add-managed-host(string);
+    callback provision-managed-host();
+    callback start-oidc-login();
+
+    // Callbacks: Skills Governance
+    callback refresh-gov-skills();
+    callback filter-gov-skills();
+    callback edit-gov-skill(string);
+    callback clear-skill-form();
+    callback save-gov-skill();
+    callback delete-gov-skill(string);
+
+    // Callbacks: MCP Governance
+    callback refresh-gov-mcp();
+    callback filter-gov-mcp();
+    callback edit-gov-mcp(string);
+    callback clear-mcp-form();
+    callback save-gov-mcp();
+    callback delete-gov-mcp(string);
+
+    // Callbacks: Model Routing
+    callback load-routing();
+    callback save-routing();
+    callback edit-routing-profile(string);
+    callback upsert-routing-profile();
+    callback remove-routing-profile(string);
+    callback reset-default-profiles();
+
+    // Callbacks: Managed Hosts Admin
+    callback refresh-managed-hosts();
+    callback create-managed-host();
+    callback delete-managed-host(string);
+}

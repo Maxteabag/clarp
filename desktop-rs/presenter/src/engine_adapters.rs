@@ -1,6 +1,7 @@
 //! Adapters implementing presenter read ports for `clarp_engine::Engine`.
 
 use clarp_core::dashboards::{DashboardDetail, DashboardSummary};
+use clarp_core::host_mode::RoutingProfile;
 use clarp_core::hosts::SavedHost;
 use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionsSummary};
 use clarp_core::json::Object;
@@ -368,6 +369,14 @@ impl MentionDataPort for Engine {
 
     fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value> {
         Engine::efforts_for_model(self, backend, model)
+    }
+
+    fn is_managed_host(&self, session: &str) -> bool {
+        Engine::is_managed_session(self, session)
+    }
+
+    fn routing_profiles(&self, session: &str) -> Vec<RoutingProfile> {
+        Engine::routing_profiles_for_session(self, session)
     }
 }
 

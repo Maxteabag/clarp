@@ -56,6 +56,7 @@ pub struct SkillItem {
 /// Projected view-model for the inline Model & Effort popover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelPopoverProjection {
+    pub managed_mode: bool,
     pub can_switch_backend: bool,
     pub backend_ids: Vec<String>,
     pub backend_labels: Vec<String>,
@@ -498,6 +499,27 @@ pub fn short_model_label(
     model: &str,
     effort: &str,
 ) -> String {
+    short_model_label_for_session(port, port.selected_session(), backend, model, effort)
+}
+
+pub fn short_model_label_for_session(
+    port: &dyn MentionDataPort,
+    session: &str,
+    backend: &str,
+    model: &str,
+    effort: &str,
+) -> String {
+    if port.is_managed_host(session) {
+        let profiles = port.routing_profiles(session);
+        if let Some(matched) = profiles.iter().find(|p| p.id == model) {
+            return matched.label.clone();
+        }
+        if let Some(default_p) = profiles.iter().find(|p| p.default).or_else(|| profiles.first()) {
+            return default_p.label.clone();
+        }
+        // i18n: composer model button fallback label when a managed Host exposes no routing profiles yet (noun)
+        return tr!("model" => "Standard");
+    }
     let models = model_choices(port, backend);
     let efforts = effort_choices(port, backend, model);
     let model_name = if model.is_empty() || model == "model not reported" {
@@ -534,6 +556,59 @@ pub fn project_model_popover(
     model: &str,
     effort: &str,
 ) -> ModelPopoverProjection {
+    project_model_popover_for_session(port, port.selected_session(), instant, backend, model, effort)
+}
+
+pub fn project_model_popover_for_session(
+    port: &dyn MentionDataPort,
+    session: &str,
+    instant: bool,
+    backend: &str,
+    model: &str,
+    effort: &str,
+) -> ModelPopoverProjection {
+    if port.is_managed_host(session) {
+        let profiles = port.routing_profiles(session);
+        let model_ids: Vec<String> = profiles.iter().map(|p| p.id.clone()).collect();
+        let model_labels: Vec<String> = profiles
+            .iter()
+            .map(|p| {
+                if p.description.is_empty() {
+                    p.label.clone()
+                } else {
+                    format!("{} · {}", p.label, p.description)
+                }
+            })
+            .collect();
+        let default_idx = profiles
+            .iter()
+            .position(|p| p.default)
+            .unwrap_or(0);
+        let model_index = if profiles.is_empty() {
+            -1
+        } else {
+            model_ids
+                .iter()
+                .position(|id| id == model)
+                .unwrap_or(default_idx) as i32
+        };
+        let pill_label = short_model_label_for_session(port, session, "gateway", model, "");
+        return ModelPopoverProjection {
+            managed_mode: true,
+            can_switch_backend: false,
+            backend_ids: vec!["gateway".to_owned()],
+            backend_labels: Vec::new(),
+            backend_index: 0,
+            model_ids,
+            model_labels,
+            model_index,
+            effort_ids: Vec::new(),
+            effort_labels: Vec::new(),
+            effort_index: -1,
+            pill_label,
+        };
+    }
+
     let backends = backend_choices(port);
     let models = model_choices(port, backend);
     let efforts = effort_choices(port, backend, model);
@@ -564,9 +639,10 @@ pub fn project_model_popover(
         .iter()
         .position(|id| *id == effort)
         .map_or(0, |i| i as i32);
-    let pill_label = short_model_label(port, backend, model, effort);
+    let pill_label = short_model_label_for_session(port, session, backend, model, effort);
 
     ModelPopoverProjection {
+        managed_mode: false,
         can_switch_backend: instant,
         backend_labels: backends.iter().map(|(_, l)| l.clone()).collect(),
         backend_ids: backends.into_iter().map(|(id, _)| id).collect(),

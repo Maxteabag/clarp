@@ -653,10 +653,27 @@ fn host() -> Vec<Setting> {
             "HOST",
             run_command("orchestrator"),
         )
+        .when(|app| !app.engine.borrow().is_managed_host())
         // i18n: Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
         .label_from(|_| tr!("Auto-routing"))
         // i18n: Settings > Host, the auto-routing row's value, a button-like word (verb): opens the auto-routing settings
         .detail(|_| tr!("verb" => "Open")),
+        Setting::action(
+            entry::LOADED_SKILLS,
+            "SKILLS & TOOLS",
+            run_command("loaded-skills"),
+        )
+        .detail(|app| {
+            let engine = app.engine.borrow();
+            let count = engine.loaded_skills_count_for_session(engine.selected_session());
+            if count > 0 {
+                // i18n: Settings > Connected Host > Skills & Tools, count of loaded skills and MCP servers; {} is the count
+                tr!("{} loaded", count)
+            } else {
+                // i18n: Settings > Connected Host > Skills & Tools, action button label to open the inspector (verb)
+                tr!("verb" => "Open")
+            }
+        }),
         Setting::toggle(
             entry::SHARED_FILESYSTEM,
             "ALL SETTINGS",

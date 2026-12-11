@@ -8,15 +8,20 @@
 
 mod agents;
 mod auth;
+mod enterprise_gov;
 mod governance;
+mod managed_host;
 mod rooms;
+
+pub use managed_host::add_managed_host_from_connection;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use clarp_core::host_mode::RoutingProfile;
 use clarp_core::org_client::{
-    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig, OrgRoomMessage,
-    OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
+    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig, OrgMcpServer,
+    OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgSkill, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
 use clarp_presenter::org::{
@@ -25,11 +30,15 @@ use clarp_presenter::org::{
 use slint::{ComponentHandle, SharedString};
 use tokio::task::JoinHandle;
 
-use crate::{App, AppWindow, OrgBridge};
+use crate::{App, AppWindow, OrgBridge, OrgGovBridge};
 
 use self::agents::{run_refresh_agents, run_refresh_artifacts};
 use self::auth::run_check_health;
-use self::governance::{run_refresh_audit, run_refresh_mcp, run_refresh_policies};
+use self::enterprise_gov::{
+    run_load_routing, run_refresh_gov_mcp, run_refresh_gov_skills, run_refresh_managed_hosts,
+    sync_governance_roles,
+};
+use self::governance::{run_refresh_audit, run_refresh_policies};
 use self::rooms::{run_refresh_rooms, stop_room_stream};
 
 #[derive(Default)]
@@ -45,6 +54,9 @@ struct OrgState {
     artifacts: Vec<OrgArtifactSummary>,
     selected_artifact: Option<OrgArtifactDetail>,
     bundle_etag: Option<String>,
+    gov_skills: Vec<OrgSkill>,
+    gov_mcp_servers: Vec<OrgMcpServer>,
+    routing_profiles: Vec<RoutingProfile>,
 }
 
 thread_local! {
@@ -141,6 +153,7 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     bridge.set_user_id(cfg.user_id.clone().into());
     bridge.set_user_role(cfg.role.clone().into());
     bridge.set_device_id(cfg.device_id.clone().into());
+    sync_governance_roles(window, &cfg.role, &[]);
     if cfg.scim_token.is_empty() {
         bridge.set_scim_token(SharedString::new());
     } else if bridge.get_scim_token().is_empty() {
@@ -156,6 +169,7 @@ fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
     bridge.set_user_role(profile.role.clone().into());
     bridge.set_user_groups_label(profile.groups.join(", ").into());
     bridge.set_user_admin_groups_label(profile.admin_groups.join(", ").into());
+    sync_governance_roles(window, &profile.role, &profile.admin_groups);
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.config.user_id = profile.id.clone();
@@ -200,7 +214,10 @@ pub fn wire(window: &AppWindow) {
             "agents" => run_refresh_agents(&window),
             "artifacts" => run_refresh_artifacts(&window),
             "policies" => run_refresh_policies(&window),
-            "mcp" => run_refresh_mcp(&window),
+            "skills" => run_refresh_gov_skills(&window),
+            "mcp" => run_refresh_gov_mcp(&window),
+            "routing" => run_load_routing(&window),
+            "managed-hosts" => run_refresh_managed_hosts(&window),
             "audit" => run_refresh_audit(&window),
             _ => {}
         }
@@ -219,6 +236,9 @@ pub fn wire(window: &AppWindow) {
     rooms::wire(&bridge);
     agents::wire(&bridge);
     governance::wire(&bridge);
+    let gov = window.global::<OrgGovBridge>();
+    managed_host::wire(&gov);
+    enterprise_gov::wire(&gov);
 }
 
 /// Stops background room streaming when leaving the Organization surface.
@@ -239,7 +259,10 @@ pub fn refresh_active(window: &AppWindow) {
         "agents" => run_refresh_agents(window),
         "artifacts" => run_refresh_artifacts(window),
         "policies" => run_refresh_policies(window),
-        "mcp" => run_refresh_mcp(window),
+        "skills" => run_refresh_gov_skills(window),
+        "mcp" => run_refresh_gov_mcp(window),
+        "routing" => run_load_routing(window),
+        "managed-hosts" => run_refresh_managed_hosts(window),
         "audit" => run_refresh_audit(window),
         _ => run_check_health(window),
     }

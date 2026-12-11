@@ -140,6 +140,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // The selected agent's background work, or every job on Updates.
         "agent-processes" => crate::processes_view::toggle(app, window),
         "orchestrator" => crate::orchestrator_view::open(app, window),
+        "loaded-skills" => crate::skills_inspector_view::open(app, window, None),
         "agent-profile" => crate::profile_view::open(app, window, &selected),
         // The profile's and overview's Relaunch: the Start dialog, replacing
         // the agent (Main.qml opens it the same way).

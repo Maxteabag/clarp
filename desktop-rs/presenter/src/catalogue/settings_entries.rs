@@ -416,6 +416,16 @@ pub const ORCHESTRATOR: Entry = e(
     &["orchestrator", "orchestrator settings", "routing", "router", "dispatch", "hands-free"],
 );
 
+pub const LOADED_SKILLS: Entry = e(
+    "loaded-skills",
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected Host
+    en::tr!("Loaded skills & tools"),
+    "host",
+    // i18n: Settings page and Ctrl+K, the line under the setting “Loaded skills & tools” saying what it does
+    en::tr!("Inspect active Organization, Group, Personal skills and MCP tools on the connected Host."),
+    &["loaded skills", "skills", "mcp", "tools", "loaded tools", "plugins"],
+);
+
 pub const SHARED_FILESYSTEM: Entry = e(
     "shared-filesystem",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Auto-enabled for local loopback Hosts; lets Pod open Host files directly on disk.
@@ -531,6 +541,7 @@ pub const ALL: &[Entry] = &[
     PAUSE_MOBILE_PUSH,
     CONNECTION,
     ORCHESTRATOR,
+    LOADED_SKILLS,
     SHARED_FILESYSTEM,
     INTERACTION_MODE,
     IN_PANEL_WEBVIEW,

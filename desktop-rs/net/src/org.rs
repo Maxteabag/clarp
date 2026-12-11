@@ -36,7 +36,7 @@ pub enum OrgRoomStreamSignal {
 pub struct OrgHttpClient {
     http: reqwest::Client,
     stream_http: reqwest::Client,
-    api: OrgApiBuilder,
+    pub(crate) api: OrgApiBuilder,
 }
 
 impl OrgHttpClient {
@@ -96,7 +96,7 @@ impl OrgHttpClient {
         Ok((status, etag, body))
     }
 
-    async fn send_object(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, Object), String> {
+    pub(crate) async fn send_object(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, Object), String> {
         let (status, etag, body) = self.send_raw(req).await?;
         if !(200..300).contains(&status) {
             return Err(org_client::format_api_error(status, &body));

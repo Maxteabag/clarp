@@ -101,6 +101,10 @@ msgstr "एजेंट की पहचान"
 msgid "AGENTS"
 msgstr "एजेंट"
 
+#. Organization Model Routing tab placeholder for AI gateway URL
+msgid "AI Gateway URL (e.g. https://gateway.company.com/v1)"
+msgstr "AI गेटवे URL (उदा. https://gateway.company.com/v1)"
+
 #. Orchestrator dialog, accessibility label of the switch that turns AI routing on (noun: an AI model picks which agent gets a request)
 #. Orchestrator dialog, label beside the switch that turns AI routing on (noun)
 msgid "AI routing"
@@ -146,6 +150,10 @@ msgstr "Slint के बारे में"
 msgid "About a minute"
 msgstr "लगभग एक मिनट"
 
+#. Organization Model Routing tab card title for abstract routing profiles
+msgid "Abstract Routing Profiles"
+msgstr "अमूर्त रूटिंग प्रोफ़ाइल"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of highlights, the cursor, switches and section titles
 msgid "Accent"
 msgstr "ऐक्सेंट"
@@ -181,9 +189,23 @@ msgstr "ऐक्टिविटी बार"
 msgid "Add"
 msgstr "जोड़ें"
 
+#. Connection page, button (verb phrase): discover and add an organization-managed Host
+#. Organization Overview tab card title for adding an organization-managed Host
+#. Organization Add Managed Host button to discover and connect (verb phrase)
+msgid "Add Managed Host"
+msgstr "प्रबंधित Host जोड़ें"
+
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Add Managed Host (Organization)"
+msgstr "प्रबंधित Host जोड़ें (संगठन)"
+
 #. key-binding editor, shortcut bar: Enter adds a key to the action (verb phrase)
 msgid "Add key"
 msgstr "की जोड़ें"
+
+#. Organization Model Routing tab sub-heading above the add/edit profile inputs
+msgid "Add or Update Profile"
+msgstr "प्रोफ़ाइल जोड़ें या अपडेट करें"
 
 #. Teams page, accessibility label of the "+ member" button after the member chips (an action: add an agent to the team)
 #. Add team member dialog, title
@@ -330,6 +352,10 @@ msgstr "एजेंट की आवाज़"
 msgid "All"
 msgstr "सभी"
 
+#. Loaded Skills & Tools inspector filter chip showing all skills and MCP tools; {} is the count
+msgid "All ({})"
+msgstr "सभी ({})"
+
 #. navigation rail, tooltip of the button that shows every agent at once (the overview)
 msgid "All agents"
 msgstr "सभी एजेंट"
@@ -348,6 +374,10 @@ msgid "All {n} shown"
 msgid_plural "All {n} shown"
 msgstr[0] "सभी {n} दिख रहे हैं"
 msgstr[1] "सभी {n} दिख रहे हैं"
+
+#. Organization MCP form placeholder for comma-separated allowed tool names
+msgid "Allowed tools (comma-separated, empty = all)"
+msgstr "अनुमत टूल (अल्पविराम से अलग, खाली = सभी)"
 
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 msgid "Already stopped"
@@ -477,6 +507,18 @@ msgid ""
 msgstr ""
 "Pod से एक्सपोर्ट की गई सेटिंग्स फ़ाइल की सही सेटिंग्स लागू करता है और बाकी के बारे में बताता है।"
 
+#. Organization Model Routing profile editor button to apply profile to list (verb phrase)
+msgid "Apply Profile"
+msgstr "प्रोफ़ाइल लागू करें"
+
+#. Organization MCP approval card Approve button (verb)
+msgid "Approve"
+msgstr "स्वीकृत करें"
+
+#. Organization MCP tab card subtitle for pending approvals
+msgid "Approve or deny gated tool requests."
+msgstr "नियंत्रित टूल अनुरोधों को स्वीकृत या अस्वीकृत करें।"
+
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
 msgstr "संग्रहित करें"
@@ -528,6 +570,12 @@ msgstr "असाइन करें"
 #. Assign contact dialog, title at the top: the dialog picks which agent contact runs this chat (verb phrase)
 msgid "Assign contact"
 msgstr "संपर्क असाइन करें"
+
+#. Organization Managed Hosts tab card subtitle
+msgid ""
+"Assign managed Pod Hosts per user, per group, or as the organization default."
+msgstr ""
+"प्रति उपयोगकर्ता, प्रति समूह या संगठन डिफ़ॉल्ट के रूप में प्रबंधित Pod Host असाइन करें।"
 
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
@@ -591,6 +639,10 @@ msgstr "ऑडियो प्लेयर: {}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "ऑडियो उपलब्ध नहीं है"
+
+#. Organization MCP form label for auth mode chips (noun)
+msgid "Auth:"
+msgstr "प्रमाणीकरण:"
 
 msgid "Auto"
 msgstr "ऑटो"
@@ -816,6 +868,11 @@ msgstr "इस टर्न को दिशा नहीं दी जा स�
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the link numbers
 msgid "Cancel"
 msgstr "रद्द करें"
+
+#. Organization MCP form button to cancel editing (verb phrase)
+#. Organization Skills form button to cancel editing and clear the form (verb)
+msgid "Cancel Edit"
+msgstr "संपादन रद्द करें"
 
 #. Updates page, background job row, button (verb phrase): stop the job
 msgid "Cancel background job"
@@ -1210,6 +1267,10 @@ msgstr "आरामदायक"
 msgid "Comfortable default"
 msgstr "आरामदायक डिफ़ॉल्ट"
 
+#. Organization MCP form placeholder for stdio command
+msgid "Command (for stdio)"
+msgstr "कमांड (stdio के लिए)"
+
 #. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
 #. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
 #. Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
@@ -1285,6 +1346,12 @@ msgstr "भरोसे का स्तर"
 #. Orchestrator dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
 msgid "Confidence  {}"
 msgstr "भरोसे का स्तर  {}"
+
+#. Organization Model Routing tab card subtitle
+msgid ""
+"Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
+msgstr ""
+"प्रबंधित मोड, AI गेटवे एंडपॉइंट, DLP फ़ॉलबैक प्रोफ़ाइल और अमूर्त प्रोफ़ाइल कॉन्फ़िगर करें।"
 
 msgid "Confirm"
 msgstr "पुष्टि करें"
@@ -1569,6 +1636,10 @@ msgstr "काउंटडाउन उपलब्ध नहीं है"
 msgid "Create"
 msgstr "बनाएं"
 
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Create Skill"
+msgstr "कौशल बनाएँ"
+
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
 msgstr "सेशन बनाएं"
@@ -1654,6 +1725,10 @@ msgstr "डायग्नोस्टिक्स"
 msgid "DIRECTORY"
 msgstr "डायरेक्टरी"
 
+#. Organization Model Routing tab placeholder for DLP fallback routing profile ID
+msgid "DLP fallback profile (pod-private)"
+msgstr "DLP फ़ॉलबैक प्रोफ़ाइल (pod-private)"
+
 #. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
 msgid "DOC"
 msgstr "डॉक"
@@ -1705,6 +1780,11 @@ msgstr "{} सहायक को सौंपा"
 msgid "Delegating {}"
 msgstr "{} सहायक को सौंप रहा है"
 
+#. Organization MCP tab row button to delete a server (verb)
+#. Organization Skills tab row button to delete a skill (verb)
+msgid "Delete"
+msgstr "हटाएँ"
+
 #. key-binding editor, shortcut bar: Del removes a key from the action (verb phrase)
 msgid "Delete key"
 msgstr "की मिटाएं"
@@ -1736,6 +1816,14 @@ msgstr "हटाया जा रहा है…"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
 msgstr "डेंसिटी"
+
+#. Organization MCP approval card Deny button (verb)
+msgid "Deny"
+msgstr "अस्वीकृत करें"
+
+#. Organization MCP server form placeholder for description
+msgid "Description (optional)"
+msgstr "विवरण (वैकल्पिक)"
 
 #. Settings > About, information row label (noun): this desktop app; the value is its version
 msgid "Desktop client"
@@ -1772,6 +1860,11 @@ msgstr "हार्टबीट बंद करें"
 #. Teams page, selected team's header, icon button tooltip (an action): stops prompting the team leader to act on new team activity or stalled work
 msgid "Disable leader nudging"
 msgstr "लीडर को याद दिलाना बंद करें"
+
+#. Organization MCP form toggle chip for whether server is enabled
+#. Organization Skills form toggle chip for whether the skill is enabled
+msgid "Disabled"
+msgstr "अक्षम"
 
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It discards the card under the keyboard
 msgid "Discard"
@@ -1862,6 +1955,14 @@ msgstr "EXPLORER"
 msgid "Edit"
 msgstr "बदलाव करें"
 
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Edit MCP Server"
+msgstr "MCP सर्वर संपादित करें"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Edit Skill"
+msgstr "कौशल संपादित करें"
+
 #. Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
 #. Edit team dialog, title
 msgid "Edit team"
@@ -1914,6 +2015,11 @@ msgstr "लीडर को याद दिलाना चालू करे�
 msgid "Enable push alerts"
 msgstr "पुश सूचनाएं चालू करें"
 
+#. Organization MCP form toggle chip for whether server is enabled
+#. Organization Skills form toggle chip for whether the skill is enabled
+msgid "Enabled"
+msgstr "सक्षम"
+
 #. Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
 msgid ""
 "Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints."
@@ -1923,6 +2029,12 @@ msgstr ""
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
 msgstr "End नवीनतम"
+
+#. Organization Model Routing tab card subtitle explaining abstract profiles
+msgid ""
+"End users on Managed Hosts choose these profiles instead of raw provider or CLI names."
+msgstr ""
+"प्रबंधित Host के उपयोगकर्ता कच्चे प्रदाता या CLI नामों के बजाय इन प्रोफ़ाइलों को चुनते हैं।"
 
 #. Ctrl+K command palette, the line under the command “Wake snoozed chat” saying what it does
 msgid "Ends the chat's snooze: it is back in Needs you if it waits for you."
@@ -1945,6 +2057,12 @@ msgstr "Pod सर्वर का सही URL डालें"
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
 msgstr "एक बार इस्तेमाल होने वाला पेयरिंग कोड डालें"
+
+#. Organization Overview tab card subtitle explaining discovery and provisioning
+msgid ""
+"Enter your organization domain or URL to discover sign-in and connect your managed Pod Host."
+msgstr ""
+"साइन-इन खोजने और अपने प्रबंधित Pod Host से जुड़ने के लिए अपने संगठन का डोमेन या URL दर्ज करें।"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind error banners
 msgid "Error background"
@@ -2151,6 +2269,14 @@ msgstr "फ़ाइलें"
 msgid "Fills the window with the active pane, or restores the split."
 msgstr "सक्रिय पेन को पूरी विंडो में दिखाता है, या बंटा हुआ लेआउट वापस लाता है।"
 
+#. Organization MCP tab search field placeholder
+msgid "Filter MCP servers…"
+msgstr "MCP सर्वर फ़िल्टर करें…"
+
+#. Organization Skills tab search input placeholder
+msgid "Filter skills…"
+msgstr "कौशल फ़िल्टर करें…"
+
 #. Ctrl+K command palette, the line under the command “Search messages” saying what it does
 msgid ""
 "Finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message."
@@ -2307,12 +2433,35 @@ msgstr "दादी-नानी"
 msgid "Graphite"
 msgstr "ग्रेफ़ाइट"
 
+#. Organization MCP tab filter chip for group-scoped servers (noun)
+#. Organization Skills tab filter chip for group-scoped skills (noun)
+msgid "Group"
+msgstr "समूह"
+
+#. Loaded Skills & Tools inspector filter chip for Group-scoped skills; {} is the count
+msgid "Group ({})"
+msgstr "समूह ({})"
+
+#. Organization Model Routing tab scope chip for group-level routing
+msgid "Group Routing"
+msgstr "समूह रूटिंग"
+
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
 #. Tool activity choice: older tool calls fold, the newest stay shown (imperative-like setting name)
 msgid "Group old"
 msgstr "पुराने ग्रुप करें"
+
+#. Organization Model Routing tab placeholder for target group slug
+msgid "Group slug (e.g. sales)"
+msgstr "समूह स्लग (उदा. sales)"
+
+#. Organization Managed Hosts form placeholder for optional Group slug assignment
+#. Organization MCP tab placeholder to filter by group slug
+#. Organization Skills tab input placeholder to narrow by a specific group slug
+msgid "Group slug (optional)"
+msgstr "समूह स्लग (वैकल्पिक)"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
 #. Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
@@ -2463,6 +2612,10 @@ msgstr "Host और जानकारी"
 msgid "Host & Processes"
 msgstr "Host और प्रक्रियाएँ"
 
+#. Organization Managed Hosts form placeholder for HTTPS URL
+msgid "Host URL (https://pod-eu.company.com)"
+msgstr "Host URL (https://pod-eu.company.com)"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2477,6 +2630,18 @@ msgstr "Host कनेक्शन…"
 msgid "Host explanation request failed. Toggle off/on to retry."
 msgstr ""
 "Host से व्याख्या का अनुरोध पूरा नहीं हो सका। फिर से कोशिश करने के लिए बंद करके चालू करें।"
+
+#. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
+msgid "Host mode"
+msgstr "Host मोड"
+
+#. Organization Managed Hosts form placeholder for display name
+msgid "Host name (e.g. EU Managed Host)"
+msgstr "Host नाम (उदा. EU Managed Host)"
+
+#. Organization Managed Hosts form placeholder for optional host token
+msgid "Host token / scoped secret (optional)"
+msgstr "Host टोकन / स्कोप किया गया सीक्रेट (वैकल्पिक)"
 
 #. chat list and chat header, the Host is installing an update (Host is the product name)
 msgid "Host updating"
@@ -2646,6 +2811,11 @@ msgstr "Insert"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `focus-composer`
 msgid "Insert (type)"
 msgstr "Insert (टाइप करें)"
+
+#. Settings page and Ctrl+K, the line under the setting “Loaded skills & tools” saying what it does
+msgid ""
+"Inspect active Organization, Group, Personal skills and MCP tools on the connected Host."
+msgstr "कनेक्टेड Host पर सक्रिय संगठन, समूह, व्यक्तिगत कौशल और MCP टूल की जाँच करें।"
 
 #. Connection page accessibility label for the copyable install command
 #. First-run onboarding accessibility label for the copyable install command
@@ -2942,6 +3112,12 @@ msgstr "लेआउट बार और साइडबार विकल्�
 msgid "Leader"
 msgstr "Leader"
 
+#. Organization Managed Hosts tab form subtitle explaining assignment precedence
+msgid ""
+"Leave User ID and Group slug blank to set the organization default managed host."
+msgstr ""
+"संगठन का डिफ़ॉल्ट प्रबंधित Host सेट करने के लिए उपयोगकर्ता ID और समूह स्लग खाली छोड़ दें।"
+
 #. media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
 msgid "Leave fullscreen (F or Esc)"
 msgstr "फ़ुलस्क्रीन से बाहर निकलें (F या Esc)"
@@ -3043,11 +3219,26 @@ msgstr "लाइव स्ट्रीमिंग ट्रांसक्र�
 msgid "Live transcription"
 msgstr "लाइव ट्रांसक्रिप्शन"
 
+#. Organization Model Routing tab button to load routing policy from server (verb)
+msgid "Load"
+msgstr "लोड करें"
+
+#. Organization Model Routing tab button to populate the 4 standard default profiles
+msgid "Load Standard Profiles"
+msgstr "मानक प्रोफ़ाइल लोड करें"
+
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
 msgid "Load older"
 msgstr "पुराने लोड करें"
+
+#. Loaded Skills & Tools inspector modal title (noun phrase)
+#. chat's ⋯ menu, item that opens the Loaded Skills & Tools inspector for this chat
+#. chat header, button that opens the Loaded Skills & Tools inspector
+#. Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected Host
+msgid "Loaded skills & tools"
+msgstr "लोड किए गए कौशल और टूल"
 
 #. three pulsing dots shown while something loads, accessibility label (a state: something is loading)
 msgid "Loading"
@@ -3079,9 +3270,18 @@ msgstr "लोड हो रहा है…"
 msgid "Loads the open chat again from the Host."
 msgstr "खुली चैट को Host से फिर से लोड करता है।"
 
+#. Settings > Connected Host, tag marking a local-only routing profile (adjective)
+msgid "Local"
+msgstr "स्थानीय"
+
 #. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
 msgid "Local on Host"
 msgstr "Host पर लोकल"
+
+#. Organization Model Routing profile badge marking a local-only profile
+#. Organization Model Routing profile editor toggle for local-only profile
+msgid "Local only"
+msgstr "केवल स्थानीय"
 
 #. process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
 msgid "Log"
@@ -3101,9 +3301,22 @@ msgstr "कम"
 msgid "Lower pane"
 msgstr "नीचे वाला पेन"
 
+#. Settings page, section heading in capitals: organization-managed Host status and routing profiles
+msgid "MANAGED ORGANIZATION"
+msgstr "प्रबंधित संगठन"
+
 #. agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
 msgid "MCP SERVERS"
 msgstr "MCP सर्वर"
+
+#. Organization MCP tab card title for managed MCP servers
+#. Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
+msgid "MCP Servers"
+msgstr "MCP सर्वर"
+
+#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
+msgid "MCP Tools ({})"
+msgstr "MCP टूल ({})"
 
 #. Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
 msgid "MCP servers"
@@ -3130,6 +3343,18 @@ msgstr "हर पेन को एक जैसे साइज़ का ब�
 msgid "Manage"
 msgstr "मैनेज करें"
 
+#. Organization MCP tab card subtitle for org and group MCP servers
+msgid ""
+"Manage org-wide and group-scoped MCP servers, authentication modes, and allowed tools."
+msgstr ""
+"संगठन-व्यापी और समूह-स्तरीय MCP सर्वर, प्रमाणीकरण मोड और अनुमत टूल प्रबंधित करें।"
+
+#. Organization Skills governance tab card subtitle
+msgid ""
+"Manage org-wide and group-scoped skills with required, approved, or denied policies."
+msgstr ""
+"अनिवार्य, स्वीकृत या अस्वीकृत नीतियों के साथ संगठन-व्यापी और समूह-स्तरीय कौशल प्रबंधित करें।"
+
 #. agent profile, shortcut bar label: opens the waiting messages (imperative)
 msgid "Manage queue"
 msgstr "कतार मैनेज करें"
@@ -3137,6 +3362,24 @@ msgstr "कतार मैनेज करें"
 #. chat, accessibility label of the Manage link beside the waiting-messages capsule (an action: open the list to edit or send the waiting messages)
 msgid "Manage waiting messages"
 msgstr "इंतज़ार कर रहे मैसेज मैनेज करें"
+
+#. Organization discovery result badge showing managed mode is enabled
+#. Loaded Skills & Tools inspector badge indicating the connected Host is organization-managed
+#. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
+msgid "Managed"
+msgstr "प्रबंधित"
+
+#. Organization navigation tab for Managed Hosts registry (noun phrase)
+msgid "Managed Hosts"
+msgstr "प्रबंधित Host"
+
+#. Organization Model Routing tab toggle for managed mode
+msgid "Managed Mode: Off"
+msgstr "प्रबंधित मोड: बंद"
+
+#. Organization Model Routing tab toggle for managed mode
+msgid "Managed Mode: On"
+msgstr "प्रबंधित मोड: चालू"
 
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
@@ -3245,6 +3488,14 @@ msgstr "माइनस या प्लस से बदलें"
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the model
 msgid "Model"
 msgstr "मॉडल"
+
+#. Organization navigation tab for Org & Group Model Routing governance (noun phrase)
+msgid "Model Routing"
+msgstr "मॉडल रूटिंग"
+
+#. Organization Model Routing tab card title (noun phrase)
+msgid "Model Routing Policy"
+msgstr "मॉडल रूटिंग नीति"
 
 #. Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
 #. Orchestrator dialog, accessibility label of the model override field (noun)
@@ -3522,6 +3773,10 @@ msgstr "AI के बिना"
 msgid "No Host endpoint is configured"
 msgstr "कोई Host एंडपॉइंट सेट नहीं है"
 
+#. Organization MCP tab empty state when no MCP servers exist
+msgid "No MCP servers configured yet."
+msgstr "अभी तक कोई MCP सर्वर कॉन्फ़िगर नहीं है।"
+
 #. agent conversations list, empty state when agents have not talked to each other yet
 msgid "No agent conversations"
 msgstr "एजेंटों की कोई बातचीत नहीं"
@@ -3634,6 +3889,10 @@ msgstr "स्क्रीन पर कोई लिंक नहीं"
 msgid "No log available ({})."
 msgstr "कोई लॉग उपलब्ध नहीं ({})।"
 
+#. Organization Managed Hosts tab empty state
+msgid "No managed hosts registered yet."
+msgstr "अभी तक कोई प्रबंधित Host पंजीकृत नहीं है।"
+
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
 msgid "No matching agent or contact"
@@ -3647,9 +3906,17 @@ msgstr "कोई मिलता-जुलता विकल्प नही�
 msgid "No matching directories"
 msgstr "कोई मिलती-जुलती डायरेक्टरी नहीं"
 
+#. Loaded Skills & Tools inspector empty state when no skills or MCP tools match the filter/search
+msgid "No matching skills or MCP tools."
+msgstr "कोई मेल खाने वाला कौशल या MCP टूल नहीं।"
+
 #. dictation error: this computer has no microphone
 msgid "No microphone is available"
 msgstr "कोई माइक्रोफ़ोन उपलब्ध नहीं है"
+
+#. Organization Skills tab empty state when no skills match
+msgid "No organization or group skills found."
+msgstr "कोई संगठन या समूह कौशल नहीं मिला।"
 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other agents yet"
@@ -3658,6 +3925,10 @@ msgstr "अभी तक कोई दूसरा एजेंट नहीं"
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
 msgstr "इस एजेंट का और कुछ नहीं"
+
+#. Organization MCP tab empty state when no approvals are pending
+msgid "No pending approvals."
+msgstr "कोई लंबित स्वीकृति नहीं।"
 
 #. agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
 msgid "No prompts yet"
@@ -4169,6 +4440,10 @@ msgid "Optional command run when pairing to save a device token from standard in
 msgstr ""
 "पेयरिंग के समय मानक इनपुट से डिवाइस टोकन सहेजने के लिए चलाया जाने वाला वैकल्पिक कमांड"
 
+#. Organization MCP tab placeholder for optional approval note
+msgid "Optional note"
+msgstr "वैकल्पिक टिप्पणी"
+
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
 "Optional path for the private 0600 token file when Credential store is Private file (defaults to credentials.json in the config folder)"
@@ -4207,9 +4482,43 @@ msgstr "ऑर्केस्ट्रेटर"
 msgid "Orchestrator settings"
 msgstr "ऑर्केस्ट्रेटर सेटिंग्स"
 
+#. Organization MCP tab filter chip for org-wide servers (noun)
+#. Organization Skills tab filter chip for organization-wide skills (noun)
+msgid "Org"
+msgstr "संगठन"
+
+#. Organization Model Routing tab scope chip for organization-level routing
+msgid "Org Routing"
+msgstr "संगठन रूटिंग"
+
+#. Organization Skills tab form subtitle explaining scope and policy enforcement
+msgid "Org-wide required or denied policies take precedence over group overrides."
+msgstr ""
+"संगठन-व्यापी अनिवार्य या अस्वीकृत नीतियाँ समूह ओवरराइड पर प्राथमिकता रखती हैं।"
+
 #. Workspace menu / NavRail / command palette label for Organization
 msgid "Organization"
 msgstr "संगठन"
+
+#. Organization Skills governance tab card title (noun phrase)
+msgid "Organization & Group Skills"
+msgstr "संगठन और समूह कौशल"
+
+#. Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
+msgid "Organization ({})"
+msgstr "संगठन ({})"
+
+#. Settings > Connected Host, value when a Managed Host uses the organization's default routing profile
+msgid "Organization default"
+msgstr "संगठन डिफ़ॉल्ट"
+
+#. Connection page, accessibility label for organization domain input
+msgid "Organization domain"
+msgstr "संगठन डोमेन"
+
+#. Connection page, placeholder for organization domain or URL to discover a Managed Host
+msgid "Organization domain or URL (e.g. acme.com)"
+msgstr "संगठन डोमेन या URL (उदा. acme.com)"
 
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
@@ -4289,6 +4598,14 @@ msgstr "डेस्कटॉप पर सक्रिय रहते सम�
 #. audio card, state (past participle) and its button (imperative verb)
 msgid "Paused"
 msgstr "पॉज़ है"
+
+#. Organization MCP tab card title for pending tool approval cards
+msgid "Pending Approvals"
+msgstr "लंबित स्वीकृतियाँ"
+
+#. Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
+msgid "Personal ({})"
+msgstr "व्यक्तिगत ({})"
 
 #. Settings > Appearance, description of the "Hacker" reading theme (font and product names stay as they are)
 msgid ""
@@ -4378,6 +4695,11 @@ msgstr "Pod प्रीव्यू वर्शन"
 #. the system media controls' title while Clarp reads a reply aloud
 msgid "Pod voice reply"
 msgstr "Pod का आवाज़ में जवाब"
+
+#. Organization MCP form label for policy chips (noun)
+#. Organization Skills form label for policy chips (noun)
+msgid "Policy:"
+msgstr "नीति:"
 
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
@@ -4504,10 +4826,18 @@ msgstr "प्रोसेस"
 msgid "Profile JSON"
 msgstr "प्रोफ़ाइल JSON"
 
+#. Organization Model Routing profile editor placeholder for profile description
+msgid "Profile description"
+msgstr "प्रोफ़ाइल विवरण"
+
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
 msgid "Provider"
 msgstr "प्रोवाइडर"
+
+#. Organization Add Managed Host button to provision a managed Host using the active org session
+msgid "Provision My Host"
+msgstr "मेरा Host प्रावधान करें"
 
 #. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
 msgid "Publications"
@@ -4567,6 +4897,10 @@ msgstr "रिपोर्ट"
 msgid "RESEARCH"
 msgstr "रिसर्च"
 
+#. composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
+msgid "ROUTING PROFILE"
+msgstr "रूटिंग प्रोफ़ाइल"
+
 #. Start agent dialog, placeholder of the name field: an example agent name; a common first name in the language may replace it
 msgid "Rachel"
 msgstr "Rachel"
@@ -4582,6 +4916,14 @@ msgstr "{} चलाया"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Raw (no AI)"
 msgstr "मूल (AI के बिना)"
+
+#. Organization Model Routing tab toggle for allowing raw provider models
+msgid "Raw Models: Allowed"
+msgstr "कच्चे मॉडल: अनुमत"
+
+#. Organization Model Routing tab toggle for allowing raw provider models
+msgid "Raw Models: Hidden"
+msgstr "कच्चे मॉडल: छिपे हुए"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -4682,6 +5024,13 @@ msgstr "मोशन कम करें"
 msgid "Reduce motion"
 msgstr "मोशन कम करें"
 
+#. Organization Managed Hosts tab refresh button (verb)
+#. Organization MCP tab refresh button (verb)
+#. Organization Skills tab refresh button (verb)
+#. Loaded Skills & Tools inspector, button to reload skills and MCP tools from the Host (verb)
+msgid "Refresh"
+msgstr "रीफ़्रेश करें"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fetches the agent list from the Host now, also while it is retrying after a failure.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fetches the agent list from the Host now, also while it is retrying after a failure.
 msgid "Refresh agents"
@@ -4710,6 +5059,23 @@ msgstr "एजेंट सूची एक बार रीफ़्रेश �
 #. chat list, tooltip of the stale-list note: how many refreshes failed; {0} is the count (2 or more), {1} the reason
 msgid "Refreshing the agent list failed {0} times: {1}"
 msgstr "एजेंट सूची {0} बार रीफ़्रेश नहीं हो सकी: {1}"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Register MCP Server"
+msgstr "MCP सर्वर पंजीकृत करें"
+
+#. Organization Managed Hosts tab form card title (verb phrase)
+#. Organization Managed Hosts form submit button (verb phrase)
+msgid "Register Managed Host"
+msgstr "प्रबंधित Host पंजीकृत करें"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Register Server"
+msgstr "सर्वर पंजीकृत करें"
+
+#. Organization Managed Hosts tab card title (noun phrase)
+msgid "Registered Managed Hosts"
+msgstr "पंजीकृत प्रबंधित Host"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Regular"
@@ -4923,6 +5289,10 @@ msgstr "रोल आउट हो रहा है"
 msgid "Roundness of pane outlines, bubbles and cards; 0 is square"
 msgstr "पेन की आउटलाइन, बबल और कार्ड की गोलाई; 0 पर चौकोर"
 
+#. Settings > Connected Host, information row label for active model routing profiles (noun phrase)
+msgid "Routing profiles"
+msgstr "रूटिंग प्रोफ़ाइल"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "रेखाएं और विभाजक"
@@ -4953,6 +5323,10 @@ msgstr "सेटिंग्स"
 msgid "SETTINGS FILE"
 msgstr "सेटिंग्स फ़ाइल"
 
+#. Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
+msgid "SKILLS & TOOLS"
+msgstr "कौशल और टूल"
+
 #. Settings page, section heading in capitals: what happens when the app opens (noun)
 msgid "STARTUP"
 msgstr "स्टार्टअप"
@@ -4962,6 +5336,14 @@ msgstr "स्टार्टअप"
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "सेव करें"
+
+#. Organization Model Routing tab button to save routing policy (verb phrase)
+msgid "Save Routing Policy"
+msgstr "रूटिंग नीति सहेजें"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Save Skill"
+msgstr "कौशल सहेजें"
 
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
@@ -5070,6 +5452,10 @@ msgstr "संपर्क खोजें"
 msgid "Search in chat"
 msgstr "चैट में खोजें"
 
+#. Loaded Skills & Tools inspector, accessibility label of the search field
+msgid "Search loaded skills and tools"
+msgstr "लोड किए गए कौशल और टूल खोजें"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
 msgid "Search messages"
@@ -5086,6 +5472,10 @@ msgstr "सेटिंग्स खोजें"
 #. Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
 msgid "Search settings (/): hide, theme, voice…"
 msgstr "सेटिंग्स खोजें (/): छिपाएं, थीम, आवाज़…"
+
+#. Loaded Skills & Tools inspector, placeholder text in the search field
+msgid "Search skills, descriptions, or MCP tools…"
+msgstr "कौशल, विवरण या MCP टूल खोजें…"
 
 #. Keys help (?), in the chat (vim mode): what a key does, beside the key "/  n  N"
 #. Vim mode, the which-key panel: what the keys "/" do in the chat
@@ -5271,6 +5661,10 @@ msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
 msgstr ""
 "शेल कमांड जो क्रेडेंशियल स्टोर 'कस्टम कमांड' होने पर डिवाइस टोकन प्रिंट करती है ({url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST इस्तेमाल करती है)"
+
+#. Organization Skills form placeholder for 1-line skill description
+msgid "Short description of what this skill provides"
+msgstr "यह कौशल क्या प्रदान करता है इसका संक्षिप्त विवरण"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
@@ -5523,6 +5917,10 @@ msgstr "साइडबार"
 msgid "Sidebar width"
 msgstr "साइडबार चौड़ाई"
 
+#. Organization Add Managed Host button to sign in with SSO / OIDC
+msgid "Sign in with SSO"
+msgstr "SSO से साइन इन करें"
+
 #. Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
 msgid "Simple"
 msgstr "सरल"
@@ -5561,6 +5959,20 @@ msgstr "मौजूदा रीडिंग थीम के लिए चै�
 #. Settings page and Ctrl+K, the line under the preference “Agent picture size” saying what it does.
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "एक्सप्लोरर, कॉम्पैक्ट लाइनों और कार्ड में एजेंटों के पोर्ट्रेट का साइज़"
+
+#. Organization Skills form label above the markdown content editor
+msgid "Skill Markdown (SKILL.md)"
+msgstr "कौशल मार्कडाउन (SKILL.md)"
+
+#. Organization Skills form placeholder for skill name
+msgid "Skill name (e.g. sales-rfp)"
+msgstr "कौशल नाम (उदा. sales-rfp)"
+
+#. composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
+#. Organization navigation tab for Org & Group Skills governance (noun)
+#. chat header, compact label for the Loaded Skills & Tools button (noun)
+msgid "Skills"
+msgstr "कौशल"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
@@ -6324,6 +6736,10 @@ msgstr "यह कंप्यूटर"
 msgid "This Host cannot move agents"
 msgstr "यह Host एजेंटों को दूसरी जगह नहीं ले जा सकता"
 
+#. Loaded Skills & Tools inspector notice when talking to an older Host without /skills/loaded
+msgid "This Host does not report loaded skills yet."
+msgstr "यह Host अभी लोड किए गए कौशल की रिपोर्ट नहीं करता।"
+
 #. form card, note: the Host is too old for this app's answers
 msgid "This Host does not take form answers from the desktop yet."
 msgstr "यह Host अभी डेस्कटॉप से फ़ॉर्म के जवाब नहीं लेता।"
@@ -6458,6 +6874,10 @@ msgstr "टूल की व्याख्या (Host)"
 msgid "Tools"
 msgstr "टूल"
 
+#. Organization MCP form placeholder for tools requiring approval
+msgid "Tools requiring approval (comma-separated)"
+msgstr "स्वीकृति की आवश्यकता वाले टूल (अल्पविराम से अलग)"
+
 #. Vim mode, the which-key panel: what the keys "g g" do in the chat and the explorer: jumps to the top or bottom
 msgid "Top"
 msgstr "सबसे ऊपर"
@@ -6495,6 +6915,10 @@ msgstr "व्याख्या लिखी जा रही है · {}"
 #. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
 msgid "Translating · {} queued"
 msgstr "व्याख्या लिखी जा रही है · {} कतार में"
+
+#. Organization MCP form label for transport chips (noun)
+msgid "Transport:"
+msgstr "ट्रांसपोर्ट:"
 
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
@@ -6599,6 +7023,14 @@ msgstr "ऊर्ध्वाधर: {}"
 msgid "Update Pod to answer this kind of question"
 msgstr "इस तरह के सवाल का जवाब देने के लिए Pod अपडेट करें"
 
+#. Organization MCP form primary save button (verb phrase)
+msgid "Update Server"
+msgstr "सर्वर अपडेट करें"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Update Skill"
+msgstr "कौशल अपडेट करें"
+
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
 msgstr "अपडेट उपलब्ध है"
@@ -6627,6 +7059,10 @@ msgstr "अपडेट"
 msgid "Updating the plan {}"
 msgstr "प्लान अपडेट कर रहा है {}"
 
+#. Loaded Skills & Tools inspector explanation under the unsupported-Host notice
+msgid "Upgrade the connected Pod Host to inspect active skills and MCP tools."
+msgstr "सक्रिय कौशल और MCP टूल की जाँच के लिए कनेक्टेड Pod Host को अपग्रेड करें।"
+
 #. composer, error banner: the Host's answer to an upload lacked the file's place
 msgid "Upload completed without a file path"
 msgstr "अपलोड पूरा हुआ, लेकिन फ़ाइल का पाथ नहीं मिला"
@@ -6636,6 +7072,18 @@ msgstr "अपलोड पूरा हुआ, लेकिन फ़ाइल 
 #. Vim mode, the which-key panel: what the keys "<Space> w k" do in the chat and the explorer
 msgid "Upper pane"
 msgstr "ऊपर वाला पेन"
+
+#. Organization MCP form placeholder for write-only Authorization header
+msgid "Upstream Authorization header (write-only)"
+msgstr "अपस्ट्रीम Authorization हेडर (केवल लेखन)"
+
+#. Organization MCP form placeholder for streamable_http server URL
+msgid "Upstream URL (for streamable_http)"
+msgstr "अपस्ट्रीम URL (streamable_http के लिए)"
+
+#. Organization Model Routing profile editor placeholder for optional upstream model name
+msgid "Upstream model (optional, hidden from users)"
+msgstr "अपस्ट्रीम मॉडल (वैकल्पिक, उपयोगकर्ताओं से छिपा हुआ)"
 
 #. chat list and chat header, the agent's account hit its usage limit
 msgid "Usage limit reached"
@@ -6658,6 +7106,10 @@ msgstr "इस्तेमाल हुआ"
 #. voice picker, a voice another agent has; {} is that agent's name
 msgid "Used by {}"
 msgstr "{} इस्तेमाल कर रहा है"
+
+#. Organization Managed Hosts form placeholder for optional User ID assignment
+msgid "User ID (optional)"
+msgstr "उपयोगकर्ता ID (वैकल्पिक)"
 
 #. Settings > Tool detail, the line beside the other levels: an AI model writes the explanations
 msgid "Uses AI"
@@ -7041,6 +7493,10 @@ msgstr "ज़ूम {}"
 msgid "a message will likely fail"
 msgstr "मैसेज का जवाब शायद नहीं मिलेगा"
 
+#. Organization Add Managed Host placeholder for org domain or URL
+msgid "acme.com or https://org.acme.com"
+msgstr "acme.com या https://org.acme.com"
+
 #. chat list, when the agent is expected back; {} is a clock time ("14:05")
 msgid "back at {}"
 msgstr "{} पर वापस"
@@ -7252,6 +7708,10 @@ msgstr "ऑफ़लाइन"
 #. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
 msgid "on or off · default {}"
 msgstr "चालू या बंद · डिफ़ॉल्ट {}"
+
+#. Organization Skills form placeholder for scope (org or group:<slug>)
+msgid "org or group:sales"
+msgstr "org या group:sales"
 
 #. status bar, connection state: a pairing code is being exchanged with the Host (a state)
 msgid "pairing"
@@ -7972,6 +8432,10 @@ msgstr "मैसेज के बीच {} चालू रखें"
 #. composer meter: the backend's usage limit is used up; {} is the backend's name (Codex, Claude)
 msgid "{} limit reached"
 msgstr "{} की सीमा पूरी हो गई"
+
+#. Settings > Connected Host > Skills & Tools, count of loaded skills and MCP servers; {} is the count
+msgid "{} loaded"
+msgstr "{} लोड किए गए"
 
 #. Settings, a time value; {} is the number, "min" is minutes (abbreviated)
 msgid "{} min"
@@ -8753,6 +9217,12 @@ msgstr "रोका गया"
 msgctxt "model"
 msgid "Default"
 msgstr "डिफ़ॉल्ट"
+
+#. composer model button fallback label when a managed Host exposes no routing profiles yet (noun)
+#. context: model
+msgctxt "model"
+msgid "Standard"
+msgstr "मानक"
 
 #. desktop notification, button (verb): marks the chat read without opening it
 #. context: notify.action.mark_read

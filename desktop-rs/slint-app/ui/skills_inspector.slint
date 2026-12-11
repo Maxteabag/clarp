@@ -1,0 +1,341 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "theme.slint";
+import { Field } from "fields.slint";
+import { TextButton, IconButton } from "kit/buttons.slint";
+import { Chip } from "kit/chips.slint";
+import { Modal } from "dialogs.slint";
+
+// i18n-screen: skills inspector
+
+export struct LoadedSkillRow {
+    id: string,
+    kind: string,
+    name: string,
+    description: string,
+    version: string,
+    source: string,
+    badge-label: string,
+    badge-tone: string,
+    locked: bool,
+    policy: string,
+    meta: string,
+}
+
+export global SkillsInspectorBridge {
+    in property <string> host-label;
+    in property <string> session-label;
+    in property <bool> managed-host;
+    in property <bool> loading;
+    in property <bool> supported: true;
+    in property <string> error;
+    in-out property <string> filter: "all";
+    in-out property <string> query;
+    in property <int> all-count;
+    in property <int> org-count;
+    in property <int> group-count;
+    in property <int> personal-count;
+    in property <int> mcp-count;
+    in property <[LoadedSkillRow]> rows;
+
+    callback open-for-session(string);
+    callback set-filter(string);
+    callback set-query(string);
+    callback refresh();
+    callback close();
+}
+
+component ProvenanceBadge inherits Rectangle {
+    in property <string> label;
+    in property <string> tone: "muted";
+    property <color> tone-color:
+        root.tone == "accent" ? Palette.accent
+        : root.tone == "indigo" ? #6366f1
+        : root.tone == "emerald" ? #10b981
+        : root.tone == "amber" ? #d97706
+        : Palette.muted;
+    height: 20px;
+    width: lbl.preferred-width + 14px;
+    border-radius: 10px;
+    background: self.tone-color.with-alpha(0.16);
+    border-width: 1px;
+    border-color: self.tone-color.with-alpha(0.45);
+    lbl := Text {
+        text: root.label;
+        color: root.tone-color;
+        font-size: 10.5 * Look.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component SkillsInspector inherits Modal {
+    public function focus-search() { search.focus(); }
+    card-width: 720px;
+    card-height: 620px;
+    dismissed => { SkillsInspectorBridge.close(); }
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+
+        // Header
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        // i18n: Loaded Skills & Tools inspector modal title (noun phrase)
+                        text: @tr("Loaded skills & tools");
+                        color: Palette.text;
+                        font-size: 16 * Look.unit;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    if SkillsInspectorBridge.managed-host: ProvenanceBadge {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: Loaded Skills & Tools inspector badge indicating the connected Host is organization-managed
+                        label: @tr("Managed");
+                        tone: "emerald";
+                    }
+                }
+                Text {
+                    text: SkillsInspectorBridge.session-label != ""
+                        ? SkillsInspectorBridge.host-label + " · " + SkillsInspectorBridge.session-label
+                        : SkillsInspectorBridge.host-label;
+                    color: Palette.muted;
+                    font-size: 11.5 * Look.unit;
+                    overflow: elide;
+                }
+            }
+            TextButton {
+                y: (parent.height - self.height) / 2;
+                // i18n: Loaded Skills & Tools inspector, button to reload skills and MCP tools from the Host (verb)
+                text: SkillsInspectorBridge.loading ? @tr("Loading…") : @tr("Refresh");
+                enabled: !SkillsInspectorBridge.loading;
+                clicked => { SkillsInspectorBridge.refresh(); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 28px;
+                icon: @image-url("icons/close.svg");
+                // i18n: Loaded Skills & Tools inspector, close button (verb)
+                tip: @tr("Close");
+                clicked => { SkillsInspectorBridge.close(); }
+            }
+        }
+
+        // Search input
+        search := Field {
+            text <=> SkillsInspectorBridge.query;
+            // i18n: Loaded Skills & Tools inspector, placeholder text in the search field
+            placeholder-text: @tr("Search skills, descriptions, or MCP tools…");
+            // i18n: Loaded Skills & Tools inspector, accessibility label of the search field
+            accessible-label: @tr("Search loaded skills and tools");
+            edited(t) => { SkillsInspectorBridge.set-query(t); }
+        }
+
+        // Filter chips: All, Organization, Group, Personal, MCP Tools
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Chip {
+                chip-height: 28px;
+                chip-radius: Look.r-chip;
+                label-size: 11.5 * Look.unit;
+                pad-x: 10px;
+                // i18n: Loaded Skills & Tools inspector filter chip showing all skills and MCP tools; {} is the count
+                label: @tr("All ({})", SkillsInspectorBridge.all-count);
+                active: SkillsInspectorBridge.filter == "all";
+                clicked => { SkillsInspectorBridge.set-filter("all"); }
+            }
+            Chip {
+                chip-height: 28px;
+                chip-radius: Look.r-chip;
+                label-size: 11.5 * Look.unit;
+                pad-x: 10px;
+                // i18n: Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
+                label: @tr("Organization ({})", SkillsInspectorBridge.org-count);
+                active: SkillsInspectorBridge.filter == "org";
+                clicked => { SkillsInspectorBridge.set-filter("org"); }
+            }
+            Chip {
+                chip-height: 28px;
+                chip-radius: Look.r-chip;
+                label-size: 11.5 * Look.unit;
+                pad-x: 10px;
+                // i18n: Loaded Skills & Tools inspector filter chip for Group-scoped skills; {} is the count
+                label: @tr("Group ({})", SkillsInspectorBridge.group-count);
+                active: SkillsInspectorBridge.filter == "group";
+                clicked => { SkillsInspectorBridge.set-filter("group"); }
+            }
+            Chip {
+                chip-height: 28px;
+                chip-radius: Look.r-chip;
+                label-size: 11.5 * Look.unit;
+                pad-x: 10px;
+                // i18n: Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
+                label: @tr("Personal ({})", SkillsInspectorBridge.personal-count);
+                active: SkillsInspectorBridge.filter == "personal";
+                clicked => { SkillsInspectorBridge.set-filter("personal"); }
+            }
+            Chip {
+                chip-height: 28px;
+                chip-radius: Look.r-chip;
+                label-size: 11.5 * Look.unit;
+                pad-x: 10px;
+                // i18n: Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
+                label: @tr("MCP Tools ({})", SkillsInspectorBridge.mcp-count);
+                active: SkillsInspectorBridge.filter == "mcp";
+                clicked => { SkillsInspectorBridge.set-filter("mcp"); }
+            }
+        }
+
+        if SkillsInspectorBridge.error != "": Rectangle {
+            border-radius: Look.r-control;
+            background: Palette.danger-surface;
+            border-width: 1px;
+            border-color: Palette.danger.with-alpha(0.45);
+            HorizontalLayout {
+                padding: 10px;
+                Text {
+                    text: SkillsInspectorBridge.error;
+                    color: Palette.danger;
+                    font-size: 12 * Look.unit;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if !SkillsInspectorBridge.supported: Rectangle {
+            border-radius: Look.r-control;
+            background: Palette.sunken;
+            border-width: 1px;
+            border-color: Palette.rule;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 4px;
+                Text {
+                    // i18n: Loaded Skills & Tools inspector notice when talking to an older Host without /skills/loaded
+                    text: @tr("This Host does not report loaded skills yet.");
+                    color: Palette.text;
+                    font-size: 13 * Look.unit;
+                    font-weight: 600;
+                }
+                Text {
+                    // i18n: Loaded Skills & Tools inspector explanation under the unsupported-Host notice
+                    text: @tr("Upgrade the connected Pod Host to inspect active skills and MCP tools.");
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Scrollable rows
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 8px;
+                padding-right: 6px;
+                padding-bottom: 8px;
+
+                if SkillsInspectorBridge.supported && !SkillsInspectorBridge.loading && SkillsInspectorBridge.rows.length == 0: Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    VerticalLayout {
+                        padding: 18px;
+                        Text {
+                            // i18n: Loaded Skills & Tools inspector empty state when no skills or MCP tools match the filter/search
+                            text: @tr("No matching skills or MCP tools.");
+                            color: Palette.muted;
+                            font-size: 12.5 * Look.unit;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                for item in SkillsInspectorBridge.rows: Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: item.locked ? Palette.accent.with-alpha(0.35) : Palette.rule;
+                    VerticalLayout {
+                        padding: 11px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    text: item.kind == "mcp" ? "⚡ " + item.name : item.name;
+                                    color: Palette.text;
+                                    font-size: 13 * Look.unit;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                if item.version != "": Text {
+                                    text: "v" + item.version;
+                                    color: Palette.faint;
+                                    font-family: Palette.code-family;
+                                    font-size: 11 * Look.unit;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if item.locked: Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 20px;
+                                width: req-row.preferred-width + 12px;
+                                border-radius: 10px;
+                                background: Palette.accent.with-alpha(0.14);
+                                border-width: 1px;
+                                border-color: Palette.accent.with-alpha(0.45);
+                                req-row := HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 4px;
+                                    Text { text: "🔒"; font-size: 10 * Look.unit; vertical-alignment: center; }
+                                    Text {
+                                        // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
+                                        text: @tr("Required");
+                                        color: Palette.accent;
+                                        font-size: 10.5 * Look.unit;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            ProvenanceBadge {
+                                y: (parent.height - self.height) / 2;
+                                label: item.badge-label;
+                                tone: item.badge-tone;
+                            }
+                        }
+                        if item.description != "": Text {
+                            text: item.description;
+                            color: Palette.chrome-text;
+                            font-size: 12 * Look.unit;
+                            overflow: elide;
+                        }
+                        if item.meta != "": Text {
+                            text: item.meta;
+                            color: Palette.muted;
+                            font-family: Palette.code-family;
+                            font-size: 11 * Look.unit;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

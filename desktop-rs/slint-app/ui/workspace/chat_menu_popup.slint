@@ -67,7 +67,14 @@ export component ChatMenuPopup inherits Rectangle {
           text: @tr("Artifacts");
           clicked => { ChatMenu.artifacts(); }
       }
-      if ChatMenu.submenu == "" && !Look.keyboard-focus && root.session != "": ChatMenuItem {
+      if ChatMenu.submenu == "": ChatMenuItem {
+          id: "chat-menu-skills";
+          // i18n: chat's ⋯ menu, item that opens the Loaded Skills & Tools inspector for this chat
+          text: @tr("Loaded skills & tools");
+          value: ChatMenu.skills-count > 0 ? "" + ChatMenu.skills-count : "";
+          clicked => { ChatMenu.loaded-skills(); }
+      }
+      if ChatMenu.submenu == "" && !Look.keyboard-focus && !ChatMenu.managed-host && root.session != "": ChatMenuItem {
           id: "chat-menu-terminal";
           // i18n: chat's ⋯ menu, item that opens the agent's terminal
           text: @tr("Open terminal");

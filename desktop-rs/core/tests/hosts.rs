@@ -39,15 +39,15 @@ fn the_list_is_capped_and_ignores_bad_rows() {
     assert_eq!(hosts::list(&settings).len(), MAX);
     assert_eq!(hosts::list(&settings)[0].url, format!("http://h{}:1", MAX + 4), "the newest is kept");
     settings.set(hosts::KEY, json!([{"url": ""}, {"name": "no url"}, 7, {"url": "http://x/"}, {"url": "http://x"}]));
-    assert_eq!(hosts::list(&settings), [SavedHost { url: "http://x".into(), name: String::new(), server_id: String::new() }]);
+    assert_eq!(hosts::list(&settings), [SavedHost { url: "http://x".into(), ..SavedHost::default() }]);
     hosts::remember(&mut settings, "  ", "nothing");
     assert_eq!(hosts::list(&settings).len(), 1, "an empty address is never saved");
 }
 
 #[test]
 fn a_row_shows_the_name_else_the_address() {
-    assert_eq!(SavedHost { url: "http://studio.tail:7682".into(), name: String::new(), server_id: String::new() }.label(), "studio.tail:7682");
-    assert_eq!(SavedHost { url: "https://clarp.example".into(), name: "Home".into(), server_id: String::new() }.label(), "Home");
+    assert_eq!(SavedHost { url: "http://studio.tail:7682".into(), ..SavedHost::default() }.label(), "studio.tail:7682");
+    assert_eq!(SavedHost { url: "https://clarp.example".into(), name: "Home".into(), ..SavedHost::default() }.label(), "Home");
 }
 
 #[test]
@@ -63,4 +63,21 @@ fn a_hosts_identity_is_kept_in_place() {
     assert_eq!(hosts::list(&settings)[0].server_id, "srv-a", "switching to it keeps its server id");
     hosts::set_identity(&mut settings, "http://missing", "M", "srv-m");
     assert_eq!(hosts::list(&settings).len(), 2, "a Host not saved is not added");
+}
+
+#[test]
+fn managed_host_mode_and_org_name_persist_without_affecting_self_hosted() {
+    let mut settings = Settings::in_memory();
+    hosts::remember(&mut settings, "http://self:7690", "Local");
+    hosts::remember_with_mode(&mut settings, "https://eu.acme.com", "Acme EU", "managed", "Acme Corp");
+    let rows = hosts::list(&settings);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].is_managed());
+    assert_eq!(rows[0].org_name, "Acme Corp");
+    assert!(!rows[1].is_managed());
+    assert!(rows[1].org_name.is_empty());
+    // Reconnecting keeps managed mode and org_name.
+    hosts::remember(&mut settings, "https://eu.acme.com", "");
+    assert!(hosts::list(&settings)[0].is_managed());
+    assert_eq!(hosts::list(&settings)[0].org_name, "Acme Corp");
 }

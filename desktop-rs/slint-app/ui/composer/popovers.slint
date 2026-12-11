@@ -195,7 +195,7 @@ export component ComposerModelMenuBody inherits Rectangle {
     VerticalLayout {
         padding: 6px;
         spacing: 6px;
-        if MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
+        if !MentionBridge.managed-mode && MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
             spacing: 4px;
             // i18n: composer model popover caption: AI harness / provider
             Text { text: @tr("HARNESS"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
@@ -228,8 +228,8 @@ export component ComposerModelMenuBody inherits Rectangle {
         }
         if MentionBridge.model-labels.length > 0: VerticalLayout {
             spacing: 2px;
-            // i18n: composer model popover caption: AI model list
-            Text { text: @tr("MODEL"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
+            // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
+            Text { text: MentionBridge.managed-mode ? @tr("ROUTING PROFILE") : @tr("MODEL"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
             for m-label[mi] in MentionBridge.model-labels: Rectangle {
                 height: 28px;
                 border-radius: Look.r-chip;
@@ -269,7 +269,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                 }
             }
         }
-        if MentionBridge.effort-labels.length > 0: VerticalLayout {
+        if !MentionBridge.managed-mode && MentionBridge.effort-labels.length > 0: VerticalLayout {
             spacing: 4px;
             // i18n: composer model popover caption: reasoning effort
             Text { text: @tr("EFFORT"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }

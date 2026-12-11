@@ -5,6 +5,7 @@
 //! `clarp_net::org::OrgHttpClient` executes these requests and streams room events.
 
 
+mod enterprise;
 mod http;
 mod http_rooms;
 mod models;
@@ -12,6 +13,7 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
+pub use enterprise::*;
 pub use http::OrgApiBuilder;
 pub use models::*;
 pub use parse::*;

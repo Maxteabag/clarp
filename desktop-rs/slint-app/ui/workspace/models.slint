@@ -45,10 +45,15 @@ export global ChatMenu {
     // Snooze (triage.rs): "Off" or until when, and its choices.
     in property <string> snooze-label;
     in property <[ChatChoice]> snooze-choices;
+    // Managed Host mode & loaded skills/MCP count for this chat's Host.
+    in property <bool> managed-host;
+    in property <int> skills-count;
     callback opened(string);
     callback pick(string, string);
     // Opens the chat's agent's artifacts (its profile's Artifacts).
     callback artifacts();
+    // Opens the Loaded Skills & Tools inspector for this chat.
+    callback loaded-skills();
     // Opens the find bar in the menu's pane (find_bar.slint).
     callback search-in-chat();
 }
@@ -216,6 +221,10 @@ export struct PaneView {
     scroll-kind: string,
     // Number of artifacts in this chat (shown as a badge on the header's Artifacts button).
     artifact-count: int,
+    // True when this pane's Host runs in managed mode (hides developer-only chrome).
+    managed-host: bool,
+    // Total loaded skills + active MCP servers on this pane's Host.
+    skills-count: int,
     // True when this pane hosts the first-class Artifact / Living Canvas view.
     is-artifact: bool,
 }

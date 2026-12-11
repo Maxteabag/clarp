@@ -247,6 +247,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> Option<bool> {
         }
         "agent-terminal" => {
             let selected = app.engine.borrow().selected_session().to_owned();
+            if app.engine.borrow().is_managed_session(&selected) {
+                return Some(false);
+            }
             app.engine.borrow_mut().open_agent_terminal(&selected);
             pump_now(app);
         }
