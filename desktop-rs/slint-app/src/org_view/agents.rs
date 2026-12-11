@@ -59,6 +59,31 @@ fn sync_agents_model(window: &AppWindow) {
     }
 }
 
+/// Keep an unsent draft with its recipient. A filter change can remove that
+/// recipient altogether, in which case sending must follow the visible row.
+fn select_agent(window: &AppWindow, next: String) {
+    let bridge = window.global::<OrgBridge>();
+    let draft = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        if state.selected_agent_id == next {
+            return None;
+        }
+        let previous = std::mem::replace(&mut state.selected_agent_id, next.clone());
+        let body = bridge.get_agent_turn_body();
+        if !previous.is_empty() && !body.is_empty() {
+            state.agent_drafts.insert(previous, body.to_string());
+        }
+        state.agent_turns.clear();
+        Some(state.agent_drafts.remove(&next).unwrap_or_default())
+    });
+    if let Some(body) = draft {
+        bridge.set_agent_turn_body(body.into());
+        sync_agent_turns_model(window);
+        set_busy(window, false);
+    }
+    sync_agents_model(window);
+}
+
 fn sync_agent_turns_model(window: &AppWindow) {
     let rows: Vec<OrgAgentTurnItem> = STATE.with(|s| {
         s.borrow()
@@ -114,23 +139,31 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
         return;
     }
     let filter = window.global::<OrgBridge>().get_agents_group_filter().to_string();
+    let request = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.agent_list_request = state.agent_list_request.wrapping_add(1);
+        state.agent_list_request
+    });
     set_busy(window, true);
     super::session::spawn(runtime, move |login| async move {
         let slug = filter.trim();
         let res = client.list_agents((!slug.is_empty()).then_some(slug)).await;
         login.deliver(move |window| {
+            if STATE.with(|s| s.borrow().agent_list_request != request) {
+                return;
+            }
             match res {
                 Ok(agents) => {
-                    STATE.with(|s| {
-                        let mut st = s.borrow_mut();
-                        st.agents = agents;
-                        if st.selected_agent_id.is_empty()
-                            && let Some(first) = st.agents.first()
-                        {
-                            st.selected_agent_id = first.agent_id.clone();
-                        }
+                    let selected = STATE.with(|s| {
+                        let mut state = s.borrow_mut();
+                        state.agents = agents;
+                        state.agents.iter()
+                            .find(|agent| agent.agent_id == state.selected_agent_id)
+                            .or_else(|| state.agents.first())
+                            .map(|agent| agent.agent_id.clone())
+                            .unwrap_or_default()
                     });
-                    sync_agents_model(&window);
+                    select_agent(&window, selected);
                     set_busy(&window, false);
                 }
                 Err(err) => set_error(&window, err),
@@ -187,13 +220,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.on_select_agent(|agent_id| {
         let Some(window) = crate::window() else { return };
-        STATE.with(|s| {
-            let mut st = s.borrow_mut();
-            st.selected_agent_id = agent_id.to_string();
-            st.agent_turns.clear();
-        });
-        sync_agents_model(&window);
-        sync_agent_turns_model(&window);
+        if STATE.with(|s| s.borrow().agents.iter().any(|a| a.agent_id == agent_id.as_str())) {
+            select_agent(&window, agent_id.to_string());
+        }
     });
 
     bridge.on_send_agent_turn(|| {
@@ -212,6 +241,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         super::session::spawn(runtime, move |login| async move {
             let res = client.send_agent_turn(&agent_id, &body).await;
             login.deliver(move |window| {
+                if STATE.with(|s| s.borrow().selected_agent_id != agent_id) {
+                    // The acknowledgement belongs to the original recipient.
+                    if let Err(err) = res {
+                        set_error(&window, err);
+                    }
+                    return;
+                }
                 match res {
                     Ok(turn) => {
                         STATE.with(|s| s.borrow_mut().agent_turns.push(turn));
@@ -309,10 +345,18 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         let art_id = id.to_string();
+        let request = STATE.with(|s| {
+            let mut state = s.borrow_mut();
+            state.artifact_request = state.artifact_request.wrapping_add(1);
+            state.artifact_request
+        });
         set_busy(&window, true);
         super::session::spawn(runtime, move |login| async move {
             let res = client.get_artifact(&art_id).await;
             login.deliver(move |window| {
+                if STATE.with(|s| s.borrow().artifact_request != request) {
+                    return;
+                }
                 match res {
                     Ok(detail) => {
                         let b = window.global::<OrgBridge>();

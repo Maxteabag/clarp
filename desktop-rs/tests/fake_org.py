@@ -39,6 +39,18 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == "/v1/agents":
+            return self.reply({"agents": [{"agent_id": name, "name": name} for name in ("a", "b")]})
+        if self.path == "/v1/agents?group_slug=other":
+            return self.reply({"agents": [{"agent_id": "c", "name": "Third"}]})
+        if self.path == "/v1/artifacts/first":
+            (scratch / "first-requested").touch()
+            await_marker("send-first")
+            self.reply({"id": "first", "content": "earlier"})
+            (scratch / "first-sent").touch()
+            return
+        if self.path == "/v1/artifacts/second":
+            return self.reply({"id": "second", "content": "latest"})
         if self.path == "/healthz":
             return self.reply({"ok": True, "org_id": "example", "org_name": "Example Studio"})
         if self.path == "/v1/me":
@@ -55,6 +67,12 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/agents/a/turns":
+            (scratch / "turn-requested").touch()
+            await_marker("send-turn")
+            self.reply({"agent_id": "a", "turn_id": "one", "attributed_prompt": "example"})
+            (scratch / "turn-sent").touch()
+            return
         if self.path == "/v1/auth/join" and body.get("code") == "example":
             return self.reply({
                 "user": profile, "device_id": "sample-desktop",

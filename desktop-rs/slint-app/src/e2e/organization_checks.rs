@@ -140,3 +140,73 @@ pub fn storage_check() {
     ];
     run_stages(stages);
 }
+
+pub fn selection_check() {
+    use slint::Model;
+    let stages: Vec<Stage> = vec![
+        ("owner", Box::new(|_, window, _| {
+            crate::org_view::open(&super::app_now(), window);
+            start_join(window);
+            true
+        })),
+        ("load agents", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if !bridge.get_signed_in() || bridge.get_busy() { return false; }
+            bridge.invoke_select_tab("agents".into());
+            true
+        })),
+        ("send", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_selected_agent_id() != "a" { return false; }
+            bridge.set_agent_turn_body("example".into());
+            bridge.invoke_send_agent_turn();
+            true
+        })),
+        ("switch agent", Box::new(|_, window, _| {
+            if !marker("turn-requested").exists() { return false; }
+            let bridge = window.global::<OrgBridge>();
+            bridge.set_agent_turn_body("draft for a".into());
+            bridge.invoke_select_agent("b".into());
+            check(bridge.get_agent_turn_body().is_empty(), "a draft cannot follow a different recipient");
+            signal("send-turn");
+            true
+        })),
+        ("different recipient", Box::new(|_, window, elapsed| {
+            if !marker("turn-sent").exists() || elapsed < Duration::from_millis(500) { return false; }
+            let bridge = window.global::<OrgBridge>();
+            check(bridge.get_selected_agent_id() == "b" && bridge.get_agent_turns().row_count() == 0,
+                "late acknowledgement stays out of another agent's conversation");
+            bridge.invoke_select_agent("a".into());
+            check(bridge.get_agent_turn_body() == "draft for a", "returning to the original agent restores the draft");
+            bridge.set_agents_group_filter("other".into());
+            bridge.invoke_refresh_agents();
+            true
+        })),
+        ("filter changed", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_shared_agents().row_count() != 1 { return false; }
+            check(bridge.get_selected_agent_id() == "c" && bridge.get_agent_turns().row_count() == 0,
+                "selection follows visible membership when the group changes");
+            bridge.invoke_select_artifact("first".into());
+            true
+        })),
+        ("second artifact", Box::new(|_, window, _| {
+            if !marker("first-requested").exists() { return false; }
+            window.global::<OrgBridge>().invoke_select_artifact("second".into());
+            true
+        })),
+        ("return older detail", Box::new(|_, window, _| {
+            if window.global::<OrgBridge>().get_selected_artifact_id() != "second" { return false; }
+            signal("send-first");
+            true
+        })),
+        ("latest detail wins", Box::new(|_, window, elapsed| {
+            if !marker("first-sent").exists() || elapsed < Duration::from_millis(500) { return false; }
+            let bridge = window.global::<OrgBridge>();
+            check(bridge.get_selected_artifact_id() == "second"
+                && bridge.get_selected_artifact_content() == "latest", "older detail cannot replace a newer selection");
+            true
+        })),
+    ];
+    run_stages(stages);
+}
