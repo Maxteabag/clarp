@@ -112,20 +112,71 @@ export component Block inherits VerticalLayout {
     // Forces prose, headings, and quotes to render as selectable TextInputs
     // in place (e.g. when toggled on a rich message or in the side panel).
     in property <bool> selectable: false;
+    // Renders a single-block system/stopped closing line as a centered hairline pill
+    // without wrapping `for block` in a conditional VerticalLayout inside ListView.
+    in property <bool> editorial-system: false;
+    in property <length> max-pill-width: 320px;
     callback link-clicked(string);
     // A right-click on a code block: the message's own (its work).
     callback secondary-clicked();
     property <bool> direct-prose: !root.measuring && (root.block.plain || root.selectable);
+    if root.editorial-system: HorizontalLayout {
+        spacing: 12px * ChatText.scale;
+        padding-top: 4px * ChatText.scale;
+        padding-bottom: 4px * ChatText.scale;
+        alignment: center;
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 1px;
+            y: (parent.height - self.height) / 2;
+            background: Palette.rule.with-alpha(0.7);
+        }
+        Rectangle {
+            height: 24px * ChatText.scale;
+            width: Math.min(sys-pill-row.preferred-width, Math.max(80px, root.max-pill-width));
+            border-radius: 12px * ChatText.scale;
+            background: Palette.raised.with-alpha(0.65);
+            border-width: 1px;
+            border-color: Palette.rule;
+            sys-pill-row := HorizontalLayout {
+                padding-left: 10px * ChatText.scale;
+                padding-right: 11px * ChatText.scale;
+                spacing: 6px * ChatText.scale;
+                Rectangle {
+                    width: 5px * ChatText.scale;
+                    height: 5px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 1.5px * ChatText.scale;
+                    background: Palette.warning.with-alpha(0.80);
+                }
+                Text {
+                    text: root.block.text;
+                    color: Palette.muted;
+                    font-family: Palette.chrome-family;
+                    font-size: ChatText.note;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 1px;
+            y: (parent.height - self.height) / 2;
+            background: Palette.rule.with-alpha(0.7);
+        }
+    }
     // Measure plain coalesced prose with Text (matching TextInput's line
     // breaks and height) without instantiating off-screen TextInputs.
-    if root.block.kind == "prose" && root.measuring && root.block.plain: Text {
+    if !root.editorial-system && root.block.kind == "prose" && root.measuring && root.block.plain: Text {
         text: root.block.text;
         wrap: word-wrap;
         font-family: Palette.body-family;
         font-size: root.body-size;
         color: root.body-color;
     }
-    if root.block.kind == "prose" && !root.direct-prose && !(root.measuring && root.block.plain): StyledText {
+    if !root.editorial-system && root.block.kind == "prose" && !root.direct-prose && !(root.measuring && root.block.plain): StyledText {
         text: root.block.styled;
         default-color: root.body-color;
         default-font-size: root.body-size;
@@ -133,7 +184,7 @@ export component Block inherits VerticalLayout {
         link-color: Palette.link;
         link-clicked(url) => { root.link-clicked(url); }
     }
-    if root.block.kind == "prose" && root.direct-prose: TextInput {
+    if !root.editorial-system && root.block.kind == "prose" && root.direct-prose: TextInput {
         text: root.block.text;
         read-only: true;
         text-cursor-width: 0px;

@@ -73,7 +73,7 @@ export component TranscriptRow inherits HorizontalLayout {
     // Hover actions appear in a sleek floating pill when hovered;
     // exclude activity, system, live, error, receipt, and pure tool-call fold rows.
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "system" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "" && root.message.blocks.length > 0;
-    property <bool> editorial-system: !Look.keyboard-focus && root.message.author == "system" && root.message.blocks.length == 1 && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
+    property <bool> editorial-system: !Look.keyboard-focus && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose" && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
     property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 28px * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
     // The space round a message's content: its bubble's, sized with its text.
@@ -244,68 +244,24 @@ export component TranscriptRow inherits HorizontalLayout {
                 accessible-id: root.measuring ? "" : "spoken:" + root.message.id;
                 accessible-label: self.text;
             }
-            // Editorial understated hairline divider for system / stopped-turn closing lines.
-            if root.editorial-system: HorizontalLayout {
-                spacing: 12px * ChatText.scale;
-                padding-top: 4px * ChatText.scale;
-                padding-bottom: 4px * ChatText.scale;
-                alignment: center;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    height: 1px;
-                    y: (parent.height - self.height) / 2;
-                    background: Palette.rule.with-alpha(0.7);
-                }
-                Rectangle {
-                    height: 24px * ChatText.scale;
-                    width: Math.min(sys-pill-row.preferred-width, Math.max(80px, content-width - 48px * ChatText.scale));
-                    border-radius: 12px * ChatText.scale;
-                    background: Palette.raised.with-alpha(0.65);
-                    border-width: 1px;
-                    border-color: Palette.rule;
-                    sys-pill-row := HorizontalLayout {
-                        padding-left: 10px * ChatText.scale;
-                        padding-right: 11px * ChatText.scale;
-                        spacing: 6px * ChatText.scale;
-                        Rectangle {
-                            width: 5px * ChatText.scale;
-                            height: 5px * ChatText.scale;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 1.5px * ChatText.scale;
-                            background: Palette.warning.with-alpha(0.80);
-                        }
-                        Text {
-                            text: root.message.blocks[0].text;
-                            color: Palette.muted;
-                            font-family: Palette.chrome-family;
-                            font-size: ChatText.note;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    height: 1px;
-                    y: (parent.height - self.height) / 2;
-                    background: Palette.rule.with-alpha(0.7);
-                }
-            }
-            if !root.editorial-system: VerticalLayout {
-                spacing: Look.paragraph-spacing * Look.zoom;
-                for block in root.message.blocks: Block {
-                    block: block;
-                    view-top: root.view-top;
-                    view-bottom: root.view-bottom;
-                    measuring: root.measuring;
-                    selectable: root.inline-select;
-                    body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;
-                    body-color: root.message.author == "activity" || root.message.author == "system" ? Palette.muted : Palette.text;
-                    link-clicked(url) => { root.link-clicked(url); }
-                    secondary-clicked => {
-                        if (root.message.work-key != "" && !root.measuring) { ArtifactBridge.open(root.message.work-key); }
-                    }
+            // IMPORTANT: Never wrap `for block in root.message.blocks` in a conditional
+            // `if ...: VerticalLayout` — Slint's ListView measures conditional layouts at
+            // their unwrapped one-line width, collapsing multi-line row heights and drawing
+            // subsequent rows on top of wrapped text. `editorial-system` is rendered inside
+            // `Block` directly so normal message blocks stay directly in this VerticalLayout.
+            for block in root.message.blocks: Block {
+                block: block;
+                view-top: root.view-top;
+                view-bottom: root.view-bottom;
+                measuring: root.measuring;
+                selectable: root.inline-select;
+                editorial-system: root.editorial-system;
+                max-pill-width: Math.max(80px, content-width - 48px * ChatText.scale);
+                body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;
+                body-color: root.message.author == "activity" || root.message.author == "system" ? Palette.muted : Palette.text;
+                link-clicked(url) => { root.link-clicked(url); }
+                secondary-clicked => {
+                    if (root.message.work-key != "" && !root.measuring) { ArtifactBridge.open(root.message.work-key); }
                 }
             }
             // A stopped/interrupted answer carries an understated editorial pill underneath.
