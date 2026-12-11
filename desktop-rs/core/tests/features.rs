@@ -85,7 +85,6 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
         sidebar_footer,
         vec![
             ("nav.updates", "sidebar-updates"),
-            ("nav.teams", "sidebar-teams"),
             ("nav.settings", "sidebar-settings"),
         ]
     );

@@ -368,7 +368,7 @@ fn teams_descriptor() -> FeatureDescriptor {
             action: NavRailAction::Surface("teams"),
             badge: None,
             shortcut: Some("Ctrl+3"),
-            in_sidebar_footer: true,
+            in_sidebar_footer: false,
             sidebar_label: "Teams",
             sidebar_accessible_id: "sidebar-teams",
         }),
