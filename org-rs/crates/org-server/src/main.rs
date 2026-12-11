@@ -7,7 +7,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  pod-org-host --version\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
+        "Usage:\n  pod-org-host --version\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN> | --bootstrap-token-file <FILE>]"
     );
 }
 
@@ -50,9 +50,33 @@ async fn main() -> ExitCode {
                 i += 1;
                 org_name = args.get(i).cloned();
             }
-            "--bootstrap-token" => {
+            "--bootstrap-token" | "--bootstrap-token-file" => {
+                let from_file = args[i] == "--bootstrap-token-file";
                 i += 1;
-                bootstrap_token = args.get(i).cloned();
+                let Some(value) = args.get(i).filter(|v| !v.starts_with("--")) else {
+                    eprintln!("missing bootstrap token or file");
+                    return ExitCode::from(2);
+                };
+                if bootstrap_token.is_some() {
+                    eprintln!("provide only one source for the bootstrap token");
+                    return ExitCode::from(2);
+                }
+                let token = if from_file {
+                    match std::fs::read_to_string(value) {
+                        Ok(text) => text.trim_end_matches(['\r', '\n']).to_owned(),
+                        Err(err) => {
+                            eprintln!("cannot read bootstrap token file: {err}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    value.clone()
+                };
+                if token.trim().is_empty() || token.contains(['\r', '\n']) {
+                    eprintln!("expected a single non-empty bootstrap token");
+                    return ExitCode::from(2);
+                }
+                bootstrap_token = Some(token);
             }
             "--help" | "-h" => {
                 print_usage();
@@ -82,7 +106,9 @@ async fn main() -> ExitCode {
             }
         };
 
-    if let Some(token) = plain_bootstrap {
+    // Interactive first boot has no other channel for a generated token.
+    // A supplied secret is already known to its owner and must stay out of logs.
+    if let Some(token) = plain_bootstrap.filter(|_| bootstrap_token.is_none()) {
         println!("BOOTSTRAP_TOKEN={token}");
     }
 
