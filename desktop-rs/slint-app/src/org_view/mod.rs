@@ -13,7 +13,7 @@ mod governance;
 mod managed_host;
 mod rooms;
 
-pub use managed_host::add_managed_host_from_connection;
+pub use managed_host::{add_managed_host_from_connection, cancel_managed_login};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -48,6 +48,7 @@ struct OrgState {
     selected_room_id: String,
     room_messages: Vec<OrgRoomMessage>,
     room_stream: Option<JoinHandle<()>>,
+    managed_login: Option<(uuid::Uuid, JoinHandle<()>)>,
     agents: Vec<OrgSharedAgent>,
     selected_agent_id: String,
     agent_turns: Vec<OrgAgentTurnResult>,
@@ -134,6 +135,7 @@ fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttp
         (st.config.clone(), switched)
     });
     if switched {
+        cancel_managed_login(window);
         window.global::<OrgBridge>().set_scim_token(SharedString::new());
         sync_config_to_bridge(window, &cfg);
     }

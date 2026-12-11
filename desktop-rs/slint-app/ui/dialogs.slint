@@ -2,6 +2,7 @@ import { ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
+import { OrgGovBridge } from "org/enterprise_models.slint";
 import { HostDownBridge } from "host_down.slint";
 
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
@@ -316,6 +317,7 @@ export component ConnectionPage inherits Modal {
     private property <string> switch-from;
     private property <string> org-domain-text;
     function submit(pairing: bool) {
+        if (OrgGovBridge.managed-host-busy) { return; }
         if (root.repair-target != "") {
             root.repair(root.repair-target, server.text, pairing ? code.text : token.text, pairing);
         } else if (pairing) { root.pair(server.text, code.text); }
@@ -349,7 +351,7 @@ export component ConnectionPage inherits Modal {
                 spacing: 8px;
                 Text {
                     // i18n: Connection page first-run card heading above one-line install command
-                    text: @tr("New to Pod? Install the Host on this computer:");
+                    text: @tr("Self-hosted · Install Pod on this computer");
                     color: Palette.chrome-text;
                     font-size: 12 * Look.unit;
                     font-weight: 600;
@@ -469,23 +471,33 @@ export component ConnectionPage inherits Modal {
         }
         if root.repair-target == "" && root.switch-from == "": Rectangle { height: 1px; background: Palette.border; }
         // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
-        if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Add Managed Host (Organization)"); color: Palette.muted; font-size: 11 * Look.unit; }
+        if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Managed · Sign in with your work account to get your assigned Host"); color: Palette.muted; font-size: 11 * Look.unit; }
         if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
             spacing: 8px;
             Field {
                 text <=> root.org-domain-text;
+                enabled: !OrgGovBridge.managed-host-busy;
                 // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
                 placeholder-text: @tr("Organization domain or URL (e.g. acme.com)");
                 // i18n: Connection page, accessibility label for organization domain input
                 accessible-label: @tr("Organization domain");
-                accepted => { if (root.org-domain-text != "") { root.add-managed(root.org-domain-text); } }
+                accepted => { if (!root.connecting && !OrgGovBridge.managed-host-busy && root.org-domain-text != "") { root.add-managed(root.org-domain-text); } }
             }
             TextButton {
                 // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
-                text: @tr("Add Managed Host");
-                enabled: root.org-domain-text != "" && !root.connecting;
-                clicked => { root.add-managed(root.org-domain-text); }
+                text: OrgGovBridge.managed-host-busy ? @tr("Cancel") : @tr("Add Managed Host");
+                enabled: OrgGovBridge.managed-host-busy || (root.org-domain-text != "" && !root.connecting);
+                clicked => {
+                    if (OrgGovBridge.managed-host-busy) { OrgGovBridge.cancel-managed-login(); }
+                    else { root.add-managed(root.org-domain-text); }
+                }
             }
+        }
+        if OrgGovBridge.managed-host-busy: Text {
+            text: OrgGovBridge.managed-host-status;
+            color: Palette.muted;
+            font-size: 11 * Look.unit;
+            wrap: word-wrap;
         }
         if root.error != "": Text { text: root.error; color: Palette.danger; font-size: 11 * Look.unit; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }

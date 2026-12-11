@@ -77,6 +77,7 @@ export component OrgConnectTab inherits VerticalLayout {
                 spacing: 8px;
                 Field {
                     text <=> OrgGovBridge.managed-domain;
+                    enabled: !OrgGovBridge.managed-host-busy;
                     // i18n: Organization Add Managed Host placeholder for org domain or URL
                     placeholder-text: @tr("acme.com or https://org.acme.com");
                     accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
@@ -87,6 +88,10 @@ export component OrgConnectTab inherits VerticalLayout {
                     primary: true;
                     enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
                     clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+                }
+                if OrgGovBridge.managed-host-busy: TextButton {
+                    text: @tr("Cancel");
+                    clicked => { OrgGovBridge.cancel-managed-login(); }
                 }
                 if OrgBridge.signed-in: TextButton {
                     // i18n: Organization Add Managed Host button to provision a managed Host using the active org session

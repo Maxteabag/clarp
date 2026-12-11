@@ -459,6 +459,9 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
     crate::artifact_panel::on_overlay_closed(window, &closed);
     crate::artifact_panel::sync_webview(app, window);
     crate::motion::sync(app, window);
+    if closed == "connection" {
+        crate::org_view::cancel_managed_login(window);
+    }
     if closed == "connection" && !window.get_repair_target().is_empty() {
         app.engine.borrow_mut().cancel_peer_repair(&window.get_repair_target());
     }

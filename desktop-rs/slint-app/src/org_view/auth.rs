@@ -166,6 +166,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.on_sign_out(|| {
         let Some(window) = crate::window() else { return };
+        super::cancel_managed_login(&window);
         stop_room_stream();
         STATE.with(|s| {
             let mut st = s.borrow_mut();
