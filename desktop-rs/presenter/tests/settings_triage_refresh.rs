@@ -142,9 +142,9 @@ fn settings_numeric_stepping_and_detail_formatters() {
 fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_advanced() {
     use clarp_presenter::settings_layout::{
         DISCLOSURE_APPEARANCE_LAYOUT, DISCLOSURE_AUDIO_ADVANCED, DISCLOSURE_CHATS_ADVANCED,
-        DISCLOSURE_HOST_ADVANCED, DISCLOSURE_KEYBOARD_ADVANCED, DISCLOSURE_READING_ADVANCED,
-        DISCLOSURE_THEME_COLORS, SettingPlacement, disclosure_copy, disclosure_detail,
-        is_credential_sub_visible, placement_for, section_in_category,
+        DISCLOSURE_CLIENT_ADVANCED, DISCLOSURE_HOST_ADVANCED, DISCLOSURE_KEYBOARD_ADVANCED,
+        DISCLOSURE_READING_ADVANCED, DISCLOSURE_THEME_COLORS, SettingPlacement, disclosure_copy,
+        disclosure_detail, is_credential_sub_visible, placement_for, section_in_category,
     };
 
     clarp_core::i18n::set_current("en");
@@ -178,7 +178,7 @@ fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_adv
         );
     }
 
-    // DESK-071 / DESK-072 / DESK-074 / DESK-078 / DESK-079 under collapsed Host Advanced.
+    // DESK-071 / DESK-072 / DESK-074 / DESK-078 / DESK-079 under collapsed Client Advanced.
     for id in [
         "shared-filesystem",
         "credentialsbackend",
@@ -191,16 +191,17 @@ fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_adv
         "pref-reset-all",
     ] {
         assert_eq!(
-            placement_for(id, "HOST"),
-            SettingPlacement::Collapsed(DISCLOSURE_HOST_ADVANCED),
+            placement_for(id, "ALL SETTINGS"),
+            SettingPlacement::Collapsed(DISCLOSURE_CLIENT_ADVANCED),
             "{id}"
         );
     }
+    // Host-side kept processes stay behind collapsed Host Advanced.
     assert_eq!(
         placement_for("kept-tool-1", "KEPT PROCESSES"),
         SettingPlacement::Collapsed(DISCLOSURE_HOST_ADVANCED)
     );
-    assert!(section_in_category("DIAGNOSTICS", "host"));
+    assert!(section_in_category("DIAGNOSTICS", "client"));
 
     // DESK-071: conditional credential sub-fields.
     assert!(!is_credential_sub_visible("credentialsfile", "keyring"));
@@ -224,7 +225,135 @@ fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_adv
     assert!(!desc.is_empty());
     assert_eq!(disclosure_detail(DISCLOSURE_THEME_COLORS, 20, false), "20 colors");
     assert_eq!(disclosure_detail(DISCLOSURE_THEME_COLORS, 20, true), "Hide");
-    assert_eq!(disclosure_detail(DISCLOSURE_HOST_ADVANCED, 8, false), "8 settings");
+    assert_eq!(disclosure_detail(DISCLOSURE_CLIENT_ADVANCED, 8, false), "8 settings");
+    assert_eq!(disclosure_detail(DISCLOSURE_HOST_ADVANCED, 5, false), "5 settings");
+}
+
+#[test]
+fn settings_client_vs_host_scope_classification_and_categories() {
+    use clarp_presenter::settings_layout::{
+        DISCLOSURE_CLIENT_ADVANCED, DISCLOSURE_HOST_ADVANCED, SCOPE_CLIENT, SCOPE_HOST,
+        SettingScope, disclosure_copy, disclosure_section, disclosures_for_section, scope_for,
+        section_in_scope_category, sections_for_scope,
+    };
+
+    clarp_core::i18n::set_current("en");
+
+    // Scope wire round-trip and search badges.
+    assert_eq!(SettingScope::from_wire("client"), SettingScope::Client);
+    assert_eq!(SettingScope::from_wire("host"), SettingScope::Host);
+    assert_eq!(SettingScope::from_wire(""), SettingScope::Client);
+    assert_eq!(SettingScope::Client.wire(), SCOPE_CLIENT);
+    assert_eq!(SettingScope::Host.wire(), SCOPE_HOST);
+    assert_eq!(SettingScope::Client.badge_label(), "Client");
+    assert_eq!(SettingScope::Host.badge_label(), "Host");
+
+    // Client-local settings (`settings.json`, keymap, local credentials, shared-fs override).
+    for (id, section) in [
+        ("timestamps", "CHATS"),
+        ("show-when-ready", "CHATS"),
+        ("activity", "CHATS"),
+        ("clean-chat", "CHATS"),
+        ("agent-messages-line", "CHATS"),
+        ("all-hosts", "CHATS"),
+        ("host-badges", "CHATS"),
+        ("new-agent-on-startup", "CHATS"),
+        ("anonymous-agents", "CHATS"),
+        ("narration", "EXPERIMENTS"),
+        ("tool-detail", "EXPERIMENTS"),
+        ("reading-theme", "APPEARANCE"),
+        ("font", "APPEARANCE"),
+        ("font-size", "APPEARANCE"),
+        ("language", "APPEARANCE"),
+        ("color.text", "COLOURS"),
+        ("spoken-replies", "VOICE & AUDIO"),
+        ("desktop-notifications", "NOTIFICATIONS"),
+        ("notification-sound", "NOTIFICATIONS"),
+        ("pause-mobile-push", "NOTIFICATIONS"),
+        ("interaction-mode", "KEYBOARD"),
+        ("double-press", "KEYBOARD"),
+        ("key-bindings", "KEYBOARD"),
+        ("shared-filesystem", "ALL SETTINGS"),
+        ("shared-filesystem", "HOST"),
+        ("credentialsbackend", "ALL SETTINGS"),
+        ("credentialsfile", "HOST"),
+        ("scroll-dashcam", "DIAGNOSTICS"),
+        ("pref-edit-file", "ALL SETTINGS"),
+        ("pref-export", "ALL SETTINGS"),
+        ("pref-import", "ALL SETTINGS"),
+        ("pref-reset-all", "ALL SETTINGS"),
+    ] {
+        assert_eq!(scope_for(id, section), SettingScope::Client, "{id} in {section}");
+    }
+
+    // Host-wide settings & server status (calls Host REST API or reflects connected Host).
+    for (id, section) in [
+        ("send-while-working", "CHATS"),
+        ("agent-messages", "CHATS"),
+        ("tool-explanations", "CHATS"),
+        ("voice-provider", "VOICE & AUDIO"),
+        ("voice-fallback", "VOICE & AUDIO"),
+        ("transcription-engine", "VOICE & AUDIO"),
+        ("live-transcription", "VOICE & AUDIO"),
+        ("notify-reply", "NOTIFICATIONS"),
+        ("notify-needs-you", "NOTIFICATIONS"),
+        ("notify-failed", "NOTIFICATIONS"),
+        ("notify-job-done", "NOTIFICATIONS"),
+        ("connection", "HOST"),
+        ("orchestrator", "HOST"),
+        ("kept-tool-1", "KEPT PROCESSES"),
+        ("kept-most", "KEPT PROCESSES"),
+        ("kept-memory", "KEPT PROCESSES"),
+        ("kept-idle", "KEPT PROCESSES"),
+        ("", "HOST STATUS"),
+    ] {
+        assert_eq!(scope_for(id, section), SettingScope::Host, "{id} in {section}");
+    }
+
+    // Section ordering per scope.
+    assert_eq!(sections_for_scope(SettingScope::Host)[0], "HOST");
+    assert!(sections_for_scope(SettingScope::Host).contains(&"HOST STATUS"));
+    assert!(sections_for_scope(SettingScope::Host).contains(&"KEPT PROCESSES"));
+    assert!(!sections_for_scope(SettingScope::Host).contains(&"APPEARANCE"));
+    assert!(!sections_for_scope(SettingScope::Host).contains(&"ABOUT"));
+
+    assert_eq!(sections_for_scope(SettingScope::Client)[0], "CHATS");
+    assert!(sections_for_scope(SettingScope::Client).contains(&"APPEARANCE"));
+    assert!(sections_for_scope(SettingScope::Client).contains(&"ALL SETTINGS"));
+    assert!(sections_for_scope(SettingScope::Client).contains(&"ABOUT"));
+    assert!(!sections_for_scope(SettingScope::Client).contains(&"HOST STATUS"));
+    assert!(!sections_for_scope(SettingScope::Client).contains(&"KEPT PROCESSES"));
+
+    // Category filtering per scope.
+    assert!(section_in_scope_category(SettingScope::Client, "CHATS", "chats"));
+    assert!(section_in_scope_category(SettingScope::Client, "APPEARANCE", "appearance"));
+    assert!(section_in_scope_category(SettingScope::Client, "TYPOGRAPHY", "reading"));
+    assert!(section_in_scope_category(SettingScope::Client, "VOICE & AUDIO", "audio"));
+    assert!(section_in_scope_category(SettingScope::Client, "NOTIFICATIONS", "audio"));
+    assert!(section_in_scope_category(SettingScope::Client, "KEYBOARD", "keyboard"));
+    assert!(section_in_scope_category(SettingScope::Client, "ALL SETTINGS", "client"));
+    assert!(section_in_scope_category(SettingScope::Client, "DIAGNOSTICS", "client"));
+    assert!(section_in_scope_category(SettingScope::Client, "ABOUT", "client"));
+    assert!(!section_in_scope_category(SettingScope::Client, "HOST STATUS", "client"));
+
+    assert!(section_in_scope_category(SettingScope::Host, "HOST", "processes"));
+    assert!(section_in_scope_category(SettingScope::Host, "KEPT PROCESSES", "processes"));
+    assert!(!section_in_scope_category(SettingScope::Host, "HOST STATUS", "processes"));
+    assert!(section_in_scope_category(SettingScope::Host, "CHATS", "chats"));
+    assert!(section_in_scope_category(SettingScope::Host, "NOTIFICATIONS", "chats"));
+    assert!(section_in_scope_category(SettingScope::Host, "VOICE & AUDIO", "speech"));
+    assert!(section_in_scope_category(SettingScope::Host, "HOST STATUS", "status"));
+    assert!(!section_in_scope_category(SettingScope::Host, "HOST", "status"));
+
+    // Split disclosures live on their respective sections with non-empty localized copy.
+    assert_eq!(disclosure_section(DISCLOSURE_CLIENT_ADVANCED), "ALL SETTINGS");
+    assert_eq!(disclosure_section(DISCLOSURE_HOST_ADVANCED), "KEPT PROCESSES");
+    assert_eq!(disclosures_for_section("ALL SETTINGS"), &[DISCLOSURE_CLIENT_ADVANCED]);
+    assert_eq!(disclosures_for_section("KEPT PROCESSES"), &[DISCLOSURE_HOST_ADVANCED]);
+    let (client_title, client_desc) = disclosure_copy(DISCLOSURE_CLIENT_ADVANCED);
+    let (host_title, host_desc) = disclosure_copy(DISCLOSURE_HOST_ADVANCED);
+    assert!(!client_title.is_empty() && !client_desc.is_empty());
+    assert!(!host_title.is_empty() && !host_desc.is_empty());
 }
 
 // ---- Hot-path RefreshPlan & sidebar projection tests ------------------------

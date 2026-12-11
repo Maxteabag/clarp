@@ -659,7 +659,7 @@ fn host() -> Vec<Setting> {
         .detail(|_| tr!("verb" => "Open")),
         Setting::toggle(
             entry::SHARED_FILESYSTEM,
-            "HOST",
+            "ALL SETTINGS",
             |app| app.engine.borrow().shared_filesystem(),
             |app, _, on| app.engine.borrow_mut().set_shared_filesystem(on),
         ),

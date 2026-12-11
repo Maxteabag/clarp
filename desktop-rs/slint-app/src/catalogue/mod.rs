@@ -390,8 +390,26 @@ impl Setting {
 }
 
 /// Puts every setting in `section` back to its default; how many changed.
+#[allow(dead_code)]
 pub fn reset_section(app: &Rc<App>, window: &AppWindow, section: &str) -> usize {
     settings().iter().filter(|s| s.section == section).filter(|s| s.reset(app, window)).count()
+}
+
+/// Puts every setting in `section` belonging to `scope` back to its default; how many changed.
+pub fn reset_section_in_scope(
+    app: &Rc<App>,
+    window: &AppWindow,
+    section: &str,
+    scope: clarp_presenter::settings_layout::SettingScope,
+) -> usize {
+    settings()
+        .iter()
+        .filter(|s| {
+            s.section == section
+                && clarp_presenter::settings_layout::scope_for(s.id(), s.section) == scope
+        })
+        .filter(|s| s.reset(app, window))
+        .count()
 }
 
 /// Puts every setting back to its default; how many it could.

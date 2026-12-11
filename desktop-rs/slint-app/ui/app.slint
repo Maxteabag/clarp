@@ -199,10 +199,14 @@ export component AppWindow inherits Window {
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);
     in-out property <string> settings-query;
+    in-out property <string> settings-scope: "client";
+    in property <string> settings-host-label;
+    in property <bool> settings-host-connected;
     in-out property <string> settings-category: "all";
     out property <bool> settings-search-focused: settings.search-focused;
     public function focus-settings-search() { settings.focus-search(); }
     callback settings-searched(string);
+    callback settings-scope-chosen(string);
     callback settings-category-chosen(string);
     callback setting-reset(string, bool);
     callback surface-chosen(string);
@@ -448,8 +452,12 @@ export component AppWindow inherits Window {
                         activated(id) => { root.setting-changed(id, 0); }
                         adjusted(id, delta) => { root.setting-changed(id, delta); }
                         query: root.settings-query;
+                        scope: root.settings-scope;
+                        host-label: root.settings-host-label;
+                        host-connected: root.settings-host-connected;
                         category: root.settings-category;
                         searched(text) => { root.settings-searched(text); }
+                        scope-chosen(scope) => { root.settings-scope-chosen(scope); }
                         category-chosen(cat) => { root.settings-category-chosen(cat); }
                         reset(id, section) => { root.setting-reset(id, section); }
                         close => { root.surface-chosen("chats"); }

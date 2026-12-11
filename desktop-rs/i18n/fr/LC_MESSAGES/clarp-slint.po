@@ -35,6 +35,12 @@ msgid_plural "+{n} more"
 msgstr[0] "+{n} ligne"
 msgstr[1] "+{n} lignes"
 
+#. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
+msgid ""
+"1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
+msgstr ""
+"1/2 portée · ↑↓ naviguer · Enter modifier · ←→ / −+ ajuster · ⌫ réinitialiser · ⇧⌫ section · / rechercher · Esc retour"
+
 #. chat, quiet line where hidden messages between agents were: more than 100 of them
 msgid "100+ messages between agents"
 msgstr "Plus de 100 messages entre agents"
@@ -188,6 +194,10 @@ msgstr "Audio avancé…"
 #. Settings > Chats, collapsible disclosure row for advanced chat behaviour and experiments
 msgid "Advanced chat settings…"
 msgstr "Paramètres avancés de discussion…"
+
+#. Settings > Client & File, collapsible disclosure row for local credentials, shared filesystem, diagnostics, and settings file tools
+msgid "Advanced client & file…"
+msgstr "Client et fichier avancés…"
 
 #. Settings > Host & About, collapsible disclosure row for low-level Host, security, and settings-file tools
 msgid "Advanced host & developer…"
@@ -914,6 +924,10 @@ msgstr "Zoom de la discussion"
 msgid "Chats"
 msgstr "Discussions"
 
+#. Settings page, category tab under Connected Host for Host-wide chat and notification settings
+msgid "Chats & Alerts"
+msgstr "Discussions et alertes"
+
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -985,6 +999,10 @@ msgid ""
 "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
 msgstr ""
 "Réponses claires et progression ; masque le bruit des outils et bifurque les agents occupés pour répondre immédiatement."
+
+#. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
+msgid "Client & File"
+msgstr "Client et fichier"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -1308,6 +1326,10 @@ msgstr "Se connecter à Pod Host"
 msgid "Connect to the Host before starting a contact"
 msgstr "Connectez-vous au Host avant de démarrer un contact"
 
+#. Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
+msgid "Connected Host"
+msgstr "Host connecté"
+
 #. Connection page, accessibility label of the Host this app is connected to now; {} is its name
 msgid "Connected Host {}"
 msgstr "Host connecté {}"
@@ -1566,6 +1588,12 @@ msgstr "Commande de lecture des identifiants"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional shell command run when forgetting a Host's token (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)
 msgid "Credential remove command"
 msgstr "Commande de suppression des identifiants"
+
+#. Settings > Client & File, description under Advanced client & file disclosure
+msgid ""
+"Credential storage, shared filesystem override, scroll bug recorder, and settings import/export."
+msgstr ""
+"Stockage des identifiants, remplacement du système de fichiers partagé, enregistreur de défilement et import/export des paramètres."
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Where device tokens are kept and read from: the OS keyring, a private 0600 file, or a custom shell command
 msgid "Credential store"
@@ -2425,6 +2453,10 @@ msgstr ""
 msgid "Host & About"
 msgstr "Host et À propos"
 
+#. Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
+msgid "Host & Processes"
+msgstr "Host et processus"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2794,6 +2826,10 @@ msgstr "Garde cet outil actif entre les messages."
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Keeps this tool warm between messages.
 msgid "Kept between messages"
 msgstr "Conservé entre les messages"
+
+#. Settings > Connected Host, collapsible disclosure row for Host-side warm tool processes and memory limits
+msgid "Kept processes & limits…"
+msgstr "Processus maintenus et limites…"
 
 #. Key bindings editor, title (noun, plural: which keys do what)
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the editor for every keyboard shortcut.
@@ -4906,6 +4942,10 @@ msgstr "Host enregistré {}"
 msgid "Saved Hosts"
 msgstr "Hosts enregistrés"
 
+#. Settings page, subtitle beside the scope tabs when viewing This Computer settings
+msgid "Saved locally on this computer"
+msgstr "Enregistré localement sur cet ordinateur"
+
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
 msgstr "Enregistré sur cet appareil uniquement."
@@ -5023,6 +5063,10 @@ msgstr "A recherché {}"
 #. chat list and Running box, the kind of step running now
 msgid "Searching the web"
 msgstr "Recherche sur le web"
+
+#. Settings page, subtitle beside the scope tabs while searching across both scopes
+msgid "Searching this computer & connected Host"
+msgstr "Recherche sur cet ordinateur et sur le Host connecté"
 
 #. chat, tool row title: what the agent is searching for now
 msgid "Searching {}"
@@ -5574,6 +5618,10 @@ msgstr "Espace entre les volets divisés"
 msgid "Spacious"
 msgstr "Aéré"
 
+#. Settings page, category tab under Connected Host for Host voice and transcription engines
+msgid "Speech & Voice"
+msgstr "Voix et dictée"
+
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "Reconnaissance vocale"
@@ -5681,6 +5729,10 @@ msgstr "Démarre une nouvelle discussion dans un autre dossier."
 #. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
 msgid "Starts one of your idle contacts in a new session."
 msgstr "Démarre l’un de vos contacts inactifs dans une nouvelle session."
+
+#. Settings page, category tab under Connected Host for live Host diagnostics and version
+msgid "Status"
+msgstr "État"
 
 #. chat, button on the waiting-messages line: read the waiting message into the running turn now (imperative)
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that reads the message into the running turn now (imperative)
@@ -5890,6 +5942,10 @@ msgstr "Changement de compte (limite d’utilisation)"
 #. agent profile, Backend row while the model changes; {} is the model's name
 msgid "Switching to {}…"
 msgstr "Changement pour {}…"
+
+#. Settings page, subtitle beside the scope tabs when viewing Connected Host settings
+msgid "Synced on the connected Host across all devices"
+msgstr "Synchronisé sur le Host connecté sur tous les appareils"
 
 #. Settings > Language picker, first option (noun): use the language the computer is set to
 msgid "System"
@@ -6246,6 +6302,10 @@ msgstr "Réflexion en cours"
 #. chat, reasoning row title while the agent thinks; {} is the thought's own short title
 msgid "Thinking: {}"
 msgstr "Réflexion : {}"
+
+#. Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
+msgid "This Computer"
+msgstr "Cet ordinateur"
 
 #. agent profile, error moving an agent: the Host is too old to move agents
 msgid "This Host cannot move agents"
@@ -6733,6 +6793,12 @@ msgstr "Réveiller maintenant"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the chat's snooze: it is back in Needs you if it waits for you.
 msgid "Wake snoozed chat"
 msgstr "Réveiller la discussion reportée"
+
+#. Settings > Connected Host, description under Kept processes & limits disclosure
+msgid ""
+"Warm tool processes kept running on the Host between messages, memory caps, and live load."
+msgstr ""
+"Processus d'outils maintenus actifs sur le Host entre les messages, limites de mémoire et charge en direct."
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of warnings and stopped answers
 msgid "Warning"
@@ -9513,6 +9579,18 @@ msgstr "injoignable ({})"
 msgctxt "select text"
 msgid "You"
 msgstr "Vous"
+
+#. Settings search result badge (noun): setting belongs to this desktop computer
+#. context: settings scope
+msgctxt "settings scope"
+msgid "Client"
+msgstr "Client"
+
+#. Settings search result badge (noun): setting belongs to the connected Pod Host
+#. context: settings scope
+msgctxt "settings scope"
+msgid "Host"
+msgstr "Host"
 
 #. shortcut bar, action label before its key chord; keep {}, localize the colon spacing
 #. context: shortcut label
