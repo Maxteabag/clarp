@@ -4,10 +4,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     image: pod-org-host:local
-    container_name: pod-org-host
     restart: unless-stopped
     ports:
-      - "${POD_ORG_PORT:-8787}:8787"
+      - "127.0.0.1:${POD_ORG_PORT:-8787}:8787"
     volumes:
       - pod_org_data:/var/lib/pod-org-host
     command:
@@ -18,6 +17,10 @@ services:
       - 0.0.0.0:8787
       - --org-name
       - ${POD_ORG_NAME:-My Organization}
+      - --bootstrap-token-file
+      - /run/secrets/org_bootstrap
+    secrets:
+      - org_bootstrap
     environment:
       RUST_LOG: ${RUST_LOG:-info}
     security_opt:
@@ -31,3 +34,7 @@ services:
 
 volumes:
   pod_org_data:
+
+secrets:
+  org_bootstrap:
+    file: ${POD_ORG_BOOTSTRAP_FILE:-./secrets/bootstrap}

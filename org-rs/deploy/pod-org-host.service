@@ -1,6 +1,6 @@
 [Unit]
 Description=Pod Org Host — Self-Hosted Organization Control Plane
-Documentation=https://github.com/Maxteabag/clarp
+Documentation=https://github.com/Maxteabag/pod
 After=network-online.target
 Wants=network-online.target
 

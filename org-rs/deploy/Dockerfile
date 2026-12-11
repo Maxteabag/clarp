@@ -2,15 +2,16 @@
 # Build from the repository root:
 #   docker build -f org-rs/deploy/Dockerfile -t pod-org-host:latest org-rs
 
-FROM rust:1.86-bookworm AS builder
+FROM rust:1.99.1-slim-bookworm AS builder
 
 WORKDIR /src
 
 # Cache dependency compilation by copying manifests first.
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
-RUN cargo build --release --bin pod-org-host --bin pod-bridge-mcp && \
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev binutils && \
+    cargo build --locked --release --bin pod-org-host --bin pod-bridge-mcp && \
     strip target/release/pod-org-host target/release/pod-bridge-mcp
 
 FROM debian:bookworm-slim AS runtime

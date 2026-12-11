@@ -31,7 +31,6 @@ services:
       context: ../..
       dockerfile: deploy/Dockerfile
     image: pod-org-host:local
-    container_name: pod-org-server
     restart: unless-stopped
     ports:
       - "${POD_ORG_BIND:-127.0.0.1:8787}:8787"
@@ -45,8 +44,10 @@ services:
       - 0.0.0.0:8787
       - --org-name
       - ${POD_ORG_NAME:-Acme Enterprise}
-      - --bootstrap-token
-      - ${POD_ORG_BOOTSTRAP_TOKEN:-change-me-before-first-boot}
+      - --bootstrap-token-file
+      - /run/secrets/org_bootstrap
+    secrets:
+      - org_bootstrap
     environment:
       RUST_LOG: ${RUST_LOG:-info}
     networks:
@@ -61,12 +62,17 @@ services:
       start_period: 5s
 
   bifrost:
+    profiles: [gateway, managed-hosts]
     image: ${BIFROST_IMAGE:-maximhq/bifrost:latest}
-    container_name: pod-ai-gateway-bifrost
     restart: unless-stopped
     # ZERO public ports: Bifrost is reachable ONLY by managed Pod Hosts on ai_gateway_internal.
     volumes:
-      - ./bifrost-config.json:/app/config/config.json:ro
+      - type: bind
+        source: ./bifrost-config.json
+        target: /app/config/config.json
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       BIFROST_CONFIG_PATH: /app/config/config.json
       BIFROST_PORT: "8080"
@@ -94,8 +100,8 @@ services:
   # with distinct volumes, bind ports / ingress routes, and scoped host tokens.
   # ---------------------------------------------------------------------------
   pod-host-user1:
-    image: ${POD_HOST_IMAGE:-ghcr.io/maxteabag/pod-host:latest}
-    container_name: pod-host-user1
+    # Supply a Host adapter image implementing the environment contract below.
+    image: ${POD_HOST_IMAGE:-pod-host-adapter:local}
     restart: unless-stopped
     profiles:
       - managed-hosts
@@ -112,7 +118,7 @@ services:
     environment:
       POD_HOST_MODE: managed
       POD_ORG_URL: http://pod-org-server:8787
-      POD_ORG_HOST_TOKEN: ${PILOT_USER1_HOST_TOKEN:-replace-with-scoped-host-token}
+      POD_ORG_HOST_TOKEN: ${PILOT_USER1_HOST_TOKEN:-}
       # Route all LLM calls through private Bifrost; never pass cloud provider keys into Pod Hosts.
       POD_AI_GATEWAY_URL: http://bifrost:8080/v1
       POD_AI_GATEWAY_KEY: ${BIFROST_VIRTUAL_KEY_DEFAULT:-}
@@ -129,3 +135,7 @@ volumes:
   pod_org_data:
   pod_host_user1_data:
   pod_host_user1_workspace:
+
+secrets:
+  org_bootstrap:
+    file: ${POD_ORG_BOOTSTRAP_FILE:-./secrets/bootstrap}

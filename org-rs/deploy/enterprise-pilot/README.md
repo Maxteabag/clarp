@@ -1,10 +1,10 @@
 # Pod Enterprise Pilot Deploy Kit
 
-Self-hosted, vendor-agnostic Enterprise Control Plane for **Pod Organizations**:
+Use [the base deployment guide](../README.md) for storage, backups and first-owner setup. The following components can run separately.
 
 - **Pod Org Control Plane (`pod-org-server`)**: OIDC SSO (Entra ID, Okta, Google Workspace, Keycloak), SCIM 2.0 provisioning/revocation, Managed Host registry & zero-touch user provisioning (`POST /v1/me/host`), Org > Group model routing profiles, Org > Group skills & MCP governance, Ed25519-signed policy bundles (`GET /v1/bundle`), and SHA-256 hash-chained audit logs.
 - **Private AI Gateway (`bifrost`)**: Apache-2.0 Go gateway running strictly inside the internal Docker network (`ai_gateway_internal`) with **zero public ports**. Maps abstract profiles (`pod-fast`, `pod-standard`, `pod-deep`, `pod-private`) to EU-sovereign cloud models (Azure AI Foundry Sweden Central EU, Google Vertex AI `eu`, Amazon Bedrock EU) and local vLLM GPUs.
-- **Isolated Per-User Managed Pod Hosts**: Each pilot user receives a dedicated `pod-host` container with isolated storage and scoped credentials; no raw cloud API keys ever enter user devices or Pod Hosts.
+- **Isolated Per-User Managed Pod Hosts**: The optional profile illustrates one user. Supply a compatible Host image and provision a distinct credential and storage volume for each user. The control plane does not create these containers.
 
 ---
 
@@ -13,10 +13,9 @@ Self-hosted, vendor-agnostic Enterprise Control Plane for **Pod Organizations**:
 ```bash
 cd org-rs/deploy/enterprise-pilot
 cp .env.example .env
-cp bifrost-config.example.json bifrost-config.json
-# Edit .env with your org name, random bootstrap token, and EU provider keys.
-
-docker compose up -d pod-org-server bifrost
+../prepare-bootstrap
+# Edit the organization display name and bind address in .env.
+docker compose up --build -d pod-org-server
 ```
 
 Verify health and public org discovery:
@@ -34,18 +33,17 @@ Place a TLS reverse proxy (Caddy, Nginx, Envoy, or Azure Application Gateway) in
 
 ```bash
 ORG_URL="https://org.pod.example.com"
-
-OWNER_TOKEN=$(curl -sS -X POST "$ORG_URL/v1/auth/bootstrap" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "bootstrap_token": "'"$POD_ORG_BOOTSTRAP_TOKEN"'",
-    "display_name": "Org Owner",
-    "email": "owner@example.com",
-    "device_name": "bootstrap-cli"
-  }' | jq -r '.access_token')
+# The setup request and response contain credentials. Pass them over pipes.
+OWNER_TOKEN=$(jq -n --rawfile secret secrets/bootstrap \
+  '{bootstrap_token:($secret|rtrimstr("\n")),display_name:"Org Owner",email:"owner@example.com",device_name:"bootstrap-cli"}' |
+  curl -fsS "$ORG_URL/v1/auth/bootstrap" -H "Content-Type: application/json" --data-binary @- |
+  jq -er '.access_token')
 ```
 
----
+Keep the owner session private and clear it after setup. The requests below
+illustrate payload shapes. Feed real client credentials from your secret store.
+Do not paste live secrets into commands, run with shell tracing or save response
+bodies to a shared log.
 
 ## 3. Configure OIDC SSO (Entra ID, Okta, Google, or Keycloak)
 
@@ -155,7 +153,23 @@ Notice that `GET /.well-known/pod-org.json` exposes only the safe public summary
 
 ## 5. Register 3–5 Pilot Users' Managed Hosts
 
-Start isolated per-user `pod-host` containers (`docker compose --profile managed-hosts up -d`) and register each host in the control plane:
+First supply a compatible adapter image via `POD_HOST_IMAGE`. The sample expects
+an entry point that reads the environment shown in Compose, including the listen
+address, data directory, gateway and scoped token. A stock Host executable does
+not interpret all these settings. Check the adapter on a disposable instance,
+including the actual device token handshake. The registry can also point to
+existing Hosts without running this profile.
+
+For the optional gateway, copy `bifrost-config.example.json` to
+`bifrost-config.json`, remove unused providers and supply only the credentials
+required by the selected providers. Pin a tested gateway image by digest in
+`BIFROST_IMAGE`. Run `docker compose --profile gateway up -d bifrost` for the
+gateway alone. For the full example set the adapter token and scoped gateway key
+and run `docker compose --profile managed-hosts up -d`. Container environment
+values are visible to Docker administrators. Use a secret-aware adapter for
+production. Verify that the gateway has no published ports.
+
+Register each verified Host in the control plane.
 
 ```bash
 # Assign a dedicated managed host to a specific user_id (or group_slug, or omit both for org default):
@@ -181,4 +195,6 @@ When a pilot user signs in on Pod Desktop or Pod iOS via OIDC, the client calls:
 
 ## 6. Air-Gapped / Local-Only Option
 
-To run a 100% air-gapped pilot using only on-prem vLLM GPUs, remove `ai_upstream_egress` from the `bifrost` service in `docker-compose.yml` and attach your local `vllm-local` container to `ai_gateway_internal`.
+For a local model pilot, remove `ai_upstream_egress` from the `bifrost` service in `docker-compose.yml` and attach your local `vllm-local` container to `ai_gateway_internal`.
+
+Also restrict egress at the infrastructure boundary and verify outbound traffic for each service. A private gateway bridge alone does not isolate every service.

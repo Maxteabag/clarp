@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+secrets/
+bifrost-config.json
+*.tfstate*
+*.tfvars
+*.tfplan
+.terraform/
+azure/main.json

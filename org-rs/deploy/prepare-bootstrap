@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run from the directory containing docker-compose.yml. The directory keeps
+# other users out. Compose mounts the single file for the unprivileged process.
+set -eu
+umask 077
+mkdir -p secrets
+if [ -L secrets ] || [ "$(stat -c %u secrets)" != "$(id -u)" ]; then
+    echo "Use a local secrets directory owned by this user." >&2
+    exit 1
+fi
+chmod 700 secrets
+candidate=$(mktemp secrets/.bootstrap.XXXXXX)
+trap 'rm -f "$candidate"' EXIT
+openssl rand -hex 32 >"$candidate"
+chmod 444 "$candidate"
+# Atomic publication without replacing another operator's pending setup.
+ln -T "$candidate" secrets/bootstrap
+echo "Created secrets/bootstrap. Keep it private until the owner has signed in."
