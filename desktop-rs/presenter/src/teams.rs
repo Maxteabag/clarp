@@ -177,6 +177,7 @@ pub fn project_teams_surface(
             let latest = text(&team, "latest_message");
             // i18n: Teams list, a team's member count; {n} is the count
             let line = if latest.is_empty() {
+                // i18n: Teams, count of member items. Keep {n} for the number.
                 tr!("{n} member" | "{n} members" % members_of(&team).len())
             } else {
                 latest
@@ -185,6 +186,7 @@ pub fn project_teams_surface(
             let subtitle = if text(&team, "parent_team_id").is_empty() {
                 line
             } else {
+                // i18n: Teams, label for a team within a larger team.
                 format!("{} · {line}", tr!("Subteam"))
             };
             TeamRowVm {
@@ -226,6 +228,7 @@ pub fn project_teams_surface(
                 .collect();
             // i18n: Teams, a team without a name (noun)
             (
+                // i18n: Teams, label for the parent team.
                 first_or(&text(team, "name"), &tr!("Team")),
                 subtitle,
                 views,

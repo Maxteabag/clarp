@@ -404,6 +404,7 @@ pub fn rebind(app: &App, window: &AppWindow, action: &str) {
             editor.deleting = false;
             editor.error.clear();
             let context = context_of(&editor);
+            // i18n: Shortcut editor, rebind prompt. {0} is the action, {1} the keyboard context.
             editor.status = tr!("Press a key for {0} in {1}", label(action), keymap::context_name(context));
         }
     });

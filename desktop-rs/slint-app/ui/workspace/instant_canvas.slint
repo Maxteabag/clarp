@@ -83,6 +83,7 @@ export component InstantCanvas inherits Rectangle {
                 border-color: Palette.rule;
                 accessible-role: button;
                 accessible-id: "instant-persona-pill";
+                // i18n: New chat, screen reader label for the auto persona control.
                 accessible-label: LaunchHub.instant-persona != "" ? LaunchHub.instant-persona : @tr("Auto persona");
                 inst-per-row := HorizontalLayout {
                     padding-left: 10px;
@@ -90,6 +91,7 @@ export component InstantCanvas inherits Rectangle {
                     spacing: 5px;
                     Image { source: @image-url("../icons/agent.svg"); width: 13px; height: 13px; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
                     Text {
+                        // i18n: New chat, automatic choice, abbreviated to fit the control.
                         text: LaunchHub.instant-persona != "" ? LaunchHub.instant-persona : @tr("Auto");
                         color: Palette.muted;
                         font-size: 11.5 * Look.unit;
@@ -115,6 +117,7 @@ export component InstantCanvas inherits Rectangle {
                 // i18n: Instant New Chat Canvas button that opens the full advanced New Session dialog
                 accessible-label: @tr("More options…");
                 inst-more-txt := Text {
+                    // i18n: New chat, explanation below the main control.
                     text: @tr("More options…");
                     color: inst-more-touch.has-hover ? Palette.text : Palette.muted;
                     font-size: 11.5 * Look.unit;
@@ -129,6 +132,7 @@ export component InstantCanvas inherits Rectangle {
                 icon: @image-url("../icons/rail-close.svg");
                 // i18n: Instant New Chat Canvas close button (returns to active chat)
                 label: @tr("Back to chat");
+                // i18n: New chat, tooltip for the back to chat · esc action.
                 tip: @tr("Back to chat · Esc");
                 tip-below: true;
                 accessible-id: "instant-close";
@@ -190,13 +194,16 @@ export component InstantCanvas inherits Rectangle {
                     border-color: s1-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
                     accessible-role: button;
                     accessible-id: "instant-starter-1";
+                    // i18n: New chat, screen reader label for the review current repo changes control.
                     accessible-label: @tr("Review current repo changes");
                     VerticalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
                         alignment: center;
                         spacing: 3px;
+                        // i18n: New chat, action to review current repo changes (verb).
                         Text { text: @tr("Review current repo changes"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
+                        // i18n: New chat, starter subtitle about reviewing work before a commit.
                         Text { text: @tr("Check uncommitted diff for bugs & edge cases"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
                     }
                     s1-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Review the uncommitted changes in this repository and flag any bugs or edge cases."); } }
@@ -211,13 +218,16 @@ export component InstantCanvas inherits Rectangle {
                     border-color: s2-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
                     accessible-role: button;
                     accessible-id: "instant-starter-2";
+                    // i18n: New chat, screen reader label for the summarize & plan a feature control.
                     accessible-label: @tr("Summarize & plan a feature");
                     VerticalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
                         alignment: center;
                         spacing: 3px;
+                        // i18n: New chat, action to summarize & plan a feature (verb).
                         Text { text: @tr("Summarize & plan a feature"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
+                        // i18n: New chat, starter subtitle about planning the design of a feature.
                         Text { text: @tr("Scope milestones and architecture step by step"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
                     }
                     s2-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me scope and plan this feature step by step before writing code."); } }
@@ -235,13 +245,16 @@ export component InstantCanvas inherits Rectangle {
                     border-color: s3-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
                     accessible-role: button;
                     accessible-id: "instant-starter-3";
+                    // i18n: New chat, screen reader label for the debug a failing build or log control.
                     accessible-label: @tr("Debug a failing build or log");
                     VerticalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
                         alignment: center;
                         spacing: 3px;
+                        // i18n: New chat, action to debug a failing build or log (verb).
                         Text { text: @tr("Debug a failing build or log"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
+                        // i18n: New chat, starter subtitle about diagnosing a failure.
                         Text { text: @tr("Pinpoint root causes and propose a clean fix"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
                     }
                     s3-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me diagnose this failing build or error log and pinpoint the root cause."); } }
@@ -256,13 +269,16 @@ export component InstantCanvas inherits Rectangle {
                     border-color: s4-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
                     accessible-role: button;
                     accessible-id: "instant-starter-4";
+                    // i18n: New chat, screen reader label for the draft a report or email control.
                     accessible-label: @tr("Draft a report or email");
                     VerticalLayout {
                         padding-left: 14px;
                         padding-right: 14px;
                         alignment: center;
                         spacing: 3px;
+                        // i18n: New chat, action to draft a report or email (verb).
                         Text { text: @tr("Draft a report or email"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
+                        // i18n: New chat, starter subtitle about the length and structure of a draft.
                         Text { text: @tr("Write a concise summary with clear next steps"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
                     }
                     s4-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me draft a clear, concise summary report with key takeaways and next steps."); } }
@@ -277,6 +293,7 @@ export component InstantCanvas inherits Rectangle {
                 background: sn1-touch.has-hover ? Palette.hover : Palette.raised;
                 border-width: 1px;
                 border-color: Palette.rule;
+                // i18n: New chat, action to review current repo changes (verb).
                 Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Review current repo changes"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
                 sn1-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Review the uncommitted changes in this repository and flag any bugs or edge cases."); } }
             }
@@ -286,6 +303,7 @@ export component InstantCanvas inherits Rectangle {
                 background: sn2-touch.has-hover ? Palette.hover : Palette.raised;
                 border-width: 1px;
                 border-color: Palette.rule;
+                // i18n: New chat, action to summarize & plan a feature (verb).
                 Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Summarize & plan a feature"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
                 sn2-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me scope and plan this feature step by step before writing code."); } }
             }
@@ -295,6 +313,7 @@ export component InstantCanvas inherits Rectangle {
                 background: sn3-touch.has-hover ? Palette.hover : Palette.raised;
                 border-width: 1px;
                 border-color: Palette.rule;
+                // i18n: New chat, action to debug a failing build or log (verb).
                 Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Debug a failing build or log"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
                 sn3-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me diagnose this failing build or error log and pinpoint the root cause."); } }
             }
@@ -304,6 +323,7 @@ export component InstantCanvas inherits Rectangle {
                 background: sn4-touch.has-hover ? Palette.hover : Palette.raised;
                 border-width: 1px;
                 border-color: Palette.rule;
+                // i18n: New chat, action to draft a report or email (verb).
                 Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Draft a report or email"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
                 sn4-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me draft a clear, concise summary report with key takeaways and next steps."); } }
             }

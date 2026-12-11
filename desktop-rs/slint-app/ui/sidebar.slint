@@ -448,12 +448,14 @@ export component Sidebar inherits Rectangle {
                     border-color: Palette.accent.with-alpha(0.4);
                     accessible-role: button;
                     accessible-id: root.scope == "unread" ? "scope-unread" : "scope-done";
+                    // i18n: Chat sidebar, switch between showing unread items and dismissing that filter.
                     accessible-label: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
                     extra-scope-row := HorizontalLayout {
                         padding-left: 9px;
                         padding-right: 8px;
                         spacing: 6px;
                         Text {
+                            // i18n: Chat sidebar, switch between showing unread items and dismissing that filter.
                             text: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
                             color: Palette.chrome-text;
                             font-size: 11 * Look.unit;

@@ -262,6 +262,7 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
     }
     let connected = app.engine.borrow().connected();
     if !connected {
+        // i18n: New chat, instruction when no server is connected.
         instant(|s| s.error = tr!("Connect to the Host before starting a chat"));
         show_instant(app, window);
         return;
@@ -302,6 +303,7 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
             s.submitting = false;
             s.pending_prompt = None;
             s.error = if err.is_empty() {
+                // i18n: New chat, error after a session failed to start.
                 tr!("Could not start a new session.")
             } else {
                 err

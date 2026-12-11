@@ -84,6 +84,7 @@ pub fn project_card_hints(
         hints.push(hint(
             &format!("{}/{}", key_for("artifact-back"), key_for("artifact-forward"))
                 .replace("Left/Right", "←/→"),
+            // i18n: Artifact details, media playback action to move to a different time (verb).
             &tr!("verb" => "Seek"),
             "seek",
         ));
@@ -157,6 +158,7 @@ pub fn goal_history_lines(plan: &Value, hydration: Hydration) -> Vec<String> {
         // i18n: plan viewer, goal history: how many older events are not listed; {n} is the count
         lines.push(format!(
             "- *{}*",
+            // i18n: Artifact details, count of earlier revisions.
             tr!("{n} earlier" | "{n} earlier" % (history.len() - HISTORY_SHOWN))
         ));
     }
@@ -190,6 +192,7 @@ pub fn project_artifact_detail(
             let summary = [
                 text(plan, "title"),
                 goal_summary,
+                // i18n: Artifact details, progress indicator with a completed count.
                 tr!("{} done", card.progress_count),
             ]
             .into_iter()
@@ -286,6 +289,7 @@ pub fn project_artifact_detail(
                 if build.is_empty() {
                     card.revision.clone()
                 } else {
+                    // i18n: Artifact details, version label with release name and build number.
                     tr!("{0} · build {1}", card.revision, build)
                 },
                 parts.join("\n\n"),

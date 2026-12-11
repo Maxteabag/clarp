@@ -24,6 +24,7 @@ A key is the English text, or `context` + U+0004 + text when there is a context
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 from dataclasses import dataclass, field
@@ -324,10 +325,22 @@ def read_po(path: Path) -> list[Translation]:
 
 def write_po(lang: str, entries: list[Translation]) -> None:
     forms, _ = PLURAL_FORMS[lang]
+    path = po_path(lang)
+    # A repeated import of the same catalog must produce byte-identical output.
+    existing = path.read_text(encoding="utf-8") if path.is_file() else ""
+    prior = re.search(r'^"PO-Revision-Date: (.+?)\\n"$', existing, re.M)
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M%z")
+    revision = prior.group(1) if prior else now
     out = [
-        "# Clarp desktop: " + lang + ". Edit with tools/i18n-import; see docs/i18n.md.",
+        "# Pod desktop (" + lang + "). Edit with tools/i18n-import. See docs/i18n.md.",
         'msgid ""',
         'msgstr ""',
+        '"Project-Id-Version: Pod Desktop\\n"',
+        f'"PO-Revision-Date: {revision}\\n"',
+        '"Last-Translator: Pod contributors\\n"',
+        f'"Language-Team: {lang}\\n"',
+        '"MIME-Version: 1.0\\n"',
+        '"Content-Transfer-Encoding: 8bit\\n"',
         '"Content-Type: text/plain; charset=UTF-8\\n"',
         f'"Language: {lang}\\n"',
         f'"Plural-Forms: {forms}\\n"',
@@ -348,6 +361,7 @@ def write_po(lang: str, entries: list[Translation]) -> None:
         else:
             out.append(f"msgstr {_po_string(e.msgstr)}")
         out.append("")
-    path = po_path(lang)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(out), encoding="utf-8")
+    rendered = "\n".join(out)
+    if rendered != existing:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rendered.replace(f"PO-Revision-Date: {revision}", f"PO-Revision-Date: {now}", 1), encoding="utf-8")

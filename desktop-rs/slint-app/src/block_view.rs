@@ -82,6 +82,7 @@ pub fn bind(window: &AppWindow) {
                 let prompt = format_plan_action_prompt(true, &edited_steps);
                 app.engine.borrow_mut().send_to(&session, &prompt, true);
                 crate::pump_now(&app);
+                // i18n: Chat plan, confirmation after the plan was accepted.
                 crate::artifact_panel::show_save_toast(&window, &clarp_core::tr!("Plan approved"));
             }
         }

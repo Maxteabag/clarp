@@ -1,6 +1,12 @@
-# Clarp desktop: fr. Edit with tools/i18n-import; see docs/i18n.md.
+# Pod desktop (fr). Edit with tools/i18n-import. See docs/i18n.md.
 msgid ""
 msgstr ""
+"Project-Id-Version: Pod Desktop\n"
+"PO-Revision-Date: 2026-12-11 22:24+0000\n"
+"Last-Translator: Pod contributors\n"
+"Language-Team: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: fr\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
@@ -35,6 +41,10 @@ msgid_plural "+{n} more"
 msgstr[0] "+{n} ligne"
 msgstr[1] "+{n} lignes"
 
+#. video overlay, badge when 1 agent voice clip is queued to play
+msgid "1 audio clip waiting"
+msgstr "1 extrait audio en attente"
+
 #. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
 msgid ""
 "1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
@@ -57,6 +67,10 @@ msgstr "12 heures (6:10 PM)"
 #. Settings > Time format, an option: how times are written; keep the example time as it is
 msgid "24-hour (18:10)"
 msgstr "24 heures (18:10)"
+
+#. terminal tab launch interactive agent terminal button
+msgid ">_ Interactive terminal"
+msgstr ">_ Terminal interactif"
 
 #. Key-binding editor and keymap import, error: a double press must be the same key twice (e.g. Right Right); {} is what was typed
 msgid "A double press is one key twice: {}"
@@ -167,6 +181,12 @@ msgstr "Horizontal : {}"
 msgid "Action"
 msgstr "Action"
 
+#. Intention search results, empty state explaining automatic capture and how to reset the filter.
+msgid ""
+"Actionable requests sent to your agents are captured here automatically with source prompts, checkpoints, and completion evidence."
+msgstr ""
+"Les demandes de travail envoyées à vos agents sont consignées ici avec les instructions d’origine, les points de contrôle et les preuves d’achèvement."
+
 #. Settings > Experiments, the line describing the Tool detail level "Technical"
 #. Settings > Experiments, tool explanations at the Technical level: what it shows
 msgid "Actions with commands and paths."
@@ -176,6 +196,16 @@ msgstr "Actions avec commandes et chemins."
 #. Settings > Experiments, tool explanations at the Balanced level: what it shows
 msgid "Actions with key technical details."
 msgstr "Actions avec les détails techniques essentiels."
+
+#. Intentions, filter for requests still in progress.
+#. Intention lifecycle, filter for requests that are still in progress.
+#. Directory user badge, current account state (active or deactivated).
+msgid "Active"
+msgstr "Actives"
+
+#. Active policies, heading above the effective policy summary.
+msgid "Active Policies"
+msgstr "Politiques actives"
 
 #. chat, title of an activity cell that has none (noun)
 msgid "Activity"
@@ -190,6 +220,14 @@ msgstr "Barre d’activité"
 msgid "Add"
 msgstr "Ajouter"
 
+#. App registration, heading above the add connected app controls.
+msgid "Add Connected App"
+msgstr "Ajouter une application connectée"
+
+#. Group membership, heading above the add group member controls.
+msgid "Add Group Member"
+msgstr "Ajouter un membre au groupe"
+
 #. Connection page, button (verb phrase): discover and add an organization-managed Host
 #. Organization Overview tab card title for adding an organization-managed Host
 #. Organization Add Managed Host button to discover and connect (verb phrase)
@@ -199,6 +237,19 @@ msgstr "Ajouter un Host géré"
 #. Connection page, section heading for adding an organization-managed Host by domain or URL
 msgid "Add Managed Host (Organization)"
 msgstr "Ajouter un Host géré (organisation)"
+
+#. Group membership, action to add member (verb).
+msgid "Add Member"
+msgstr "Ajouter un membre"
+
+#. composer, accessibility label of the universal "+" context menu
+msgid "Add context or mode"
+msgstr "Ajouter du contexte ou un mode"
+
+#. composer, accessibility label and tooltip of the universal "+" context menu button
+#. Message composer, tooltip for the add context, files, or modes action.
+msgid "Add context, files, or modes"
+msgstr "Ajouter du contexte, des fichiers ou des modes"
 
 #. key-binding editor, shortcut bar: Enter adds a key to the action (verb phrase)
 msgid "Add key"
@@ -212,6 +263,10 @@ msgstr "Ajouter ou mettre à jour le profil"
 #. Add team member dialog, title
 msgid "Add team member"
 msgstr "Ajouter un membre"
+
+#. Canvas, label for added to composer.
+msgid "Added to composer"
+msgstr "Ajouté à la zone de saisie"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -306,10 +361,23 @@ msgstr "Taille des images des agents"
 msgid "Agent profile"
 msgstr "Profil de l’agent"
 
+#. composer model popover footer link to full Agent Profile
+#. Composer options, explanation below the main control.
+msgid "Agent profile…"
+msgstr "Profil de l’agent…"
+
 #. quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
 #. Ctrl+K command palette, placeholder of the search field: what it finds
 msgid "Agent, contact, setting or command"
 msgstr "Agent, contact, paramètre ou commande"
+
+#. Organization overview, tab for agents.
+msgid "Agents"
+msgstr "Agents"
+
+#. Shared agents, instructions below the card heading.
+msgid "Agents shared with your groups."
+msgstr "Agents partagés avec vos groupes."
 
 #. composer, accessibility label of the list of agents that pop up while typing @ (to mention one)
 msgid "Agents to mention"
@@ -360,6 +428,10 @@ msgstr "Tout ({})"
 #. navigation rail, tooltip of the button that shows every agent at once (the overview)
 msgid "All agents"
 msgstr "Tous les agents"
+
+#. artifact side panel, button to return to the chat's artifacts list
+msgid "All artifacts"
+msgstr "Tous les artefacts"
 
 #. agent profile, Publications section, button that opens everything this agent has published
 #. agent profile, shortcut bar label: opens everything the agent published
@@ -440,6 +512,10 @@ msgstr "Agents anonymes"
 msgid "Anonymous agents by default"
 msgstr "Agents anonymes par défaut"
 
+#. connection dialog, validation error when a replacement address belongs to another saved Host
+msgid "Another Host already uses this address."
+msgstr "Un autre Host utilise déjà cette adresse."
+
 #. dictation error: another window records already
 msgid "Another Pod window is recording. Stop that recording before starting here."
 msgstr ""
@@ -509,6 +585,10 @@ msgid ""
 msgstr ""
 "Applique les préférences valides d’un fichier de paramètres exporté de Pod et signale les autres."
 
+#. font picker, apply/done button
+msgid "Apply"
+msgstr "Appliquer"
+
 #. Organization Model Routing profile editor button to apply profile to list (verb phrase)
 msgid "Apply Profile"
 msgstr "Appliquer le profil"
@@ -516,6 +596,15 @@ msgstr "Appliquer le profil"
 #. Organization MCP approval card Approve button (verb)
 msgid "Approve"
 msgstr "Approuver"
+
+#. pre-flight plan card primary button to approve and run
+#. Plan card, button to approve the plan and start work (two verbs).
+msgid "Approve & Run"
+msgstr "Approuver et exécuter"
+
+#. Device approval, button to confirm a pending device enrollment (verb).
+msgid "Approve Code"
+msgstr "Approuver le code"
 
 #. Organization MCP tab card subtitle for pending approvals
 msgid "Approve or deny gated tool requests."
@@ -539,6 +628,10 @@ msgstr "Agents archivés"
 msgid "Artifact"
 msgstr "Artefact"
 
+#. Publishing a shared artifact, input hint for artifact title.
+msgid "Artifact title"
+msgstr "Titre de l’artefact"
+
 #. chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
 msgid "Artifacts"
 msgstr "Artefacts"
@@ -551,6 +644,28 @@ msgstr ""
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
 msgid "Artifacts search"
 msgstr "Recherche d’artefacts"
+
+#. living canvas steering input accessibility label
+msgid "Ask agent to revise selection"
+msgstr "Demander à l’agent de réviser la sélection"
+
+#. living canvas steering input placeholder
+msgid "Ask agent to revise selection or artifact…"
+msgstr "Demandez à l’agent de réviser la sélection ou l’artefact…"
+
+#. quick-summon prompt input placeholder
+msgid "Ask an agent anything…"
+msgstr "Posez une question à un agent…"
+
+#. Dashboards, hint explaining how to add live content to an empty dashboard.
+msgid ""
+"Ask any Pod agent to populate its spec or wire a live data generator command."
+msgstr ""
+"Demandez à un agent Pod de compléter sa spécification ou de connecter une commande qui génère des données en direct."
+
+#. Dashboards, empty state hint about creating a dashboard.
+msgid "Ask any agent to create a native or HTML dashboard on this Host."
+msgstr "Demandez à un agent de créer un tableau de bord natif ou HTML sur ce Host."
 
 #. Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
 msgid ""
@@ -578,6 +693,10 @@ msgid ""
 "Assign managed Pod Hosts per user, per group, or as the organization default."
 msgstr ""
 "Attribuez des Pod Hosts gérés par utilisateur, par groupe ou par défaut pour l'organisation."
+
+#. Shared runner enrollment, field label for assigned groups.
+msgid "Assigned Groups"
+msgstr "Groupes attribués"
 
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
@@ -623,9 +742,33 @@ msgstr ""
 msgid "Attach"
 msgstr "Joindre"
 
+#. quick-summon button to capture and attach a screenshot of the active window
+msgid "Attach active window screenshot"
+msgstr "Joindre une capture de la fenêtre active"
+
+#. Composer options, screen reader label for the attach file control.
+msgid "Attach file"
+msgstr "Joindre un fichier"
+
 #. composer, title of the system file dialog for attaching files (imperative)
 msgid "Attach files"
 msgstr "Joindre des fichiers"
+
+#. composer "+" menu item: attach a folder or workspace path
+msgid "Attach folder / workspace"
+msgstr "Joindre un dossier ou un espace de travail"
+
+#. composer "+" menu, title of the native folder chooser
+msgid "Attach folder or workspace"
+msgstr "Joindre un dossier ou un espace de travail"
+
+#. Composer options, screen reader label for the attach folder or workspace path control.
+msgid "Attach folder or workspace path"
+msgstr "Joindre un dossier ou un chemin d’espace de travail"
+
+#. quick-summon screenshot capture chip label (while capturing vs idle)
+msgid "Attach window screenshot"
+msgstr "Joindre une capture de la fenêtre"
 
 #. artifacts gallery, filter chip: audio files (noun)
 msgid "Audio"
@@ -646,8 +789,22 @@ msgstr "Audio indisponible"
 msgid "Auth:"
 msgstr "Authentification :"
 
+#. Organization SSO settings, input hint for authorization endpoint.
+msgid "Authorization Endpoint"
+msgstr "Point de terminaison d’autorisation"
+
 msgid "Auto"
 msgstr "Automatique"
+
+#. Settings > Numbered jump badges (Ctrl+J), option name
+#. Settings > Attention queue numbers, an option: shown in Keyboard focus mode, hidden in Standard mode
+msgid "Auto (Keyboard focus)"
+msgstr "Automatique (mode clavier)"
+
+#. Settings > Open reports inside Pod, option name
+#. Settings > In-panel HTML preview, an option: enabled in Standard mode, disabled in Keyboard focus mode
+msgid "Auto (Standard mode)"
+msgstr "Automatique (mode standard)"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
 msgid "Auto assign"
@@ -656,6 +813,10 @@ msgstr "Attribution auto"
 #. Settings page and Ctrl+K, the line under the setting “Limits” saying what it does
 msgid "Auto follows free memory; fixed uses the limits below."
 msgstr "Auto suit la mémoire libre ; fixe utilise les limites ci-dessous."
+
+#. New chat, screen reader label for the auto persona control.
+msgid "Auto persona"
+msgstr "Profil automatique"
 
 #. Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
 msgid ""
@@ -699,6 +860,14 @@ msgstr "COMPORTEMENT"
 #. backend picker, tooltip of the close icon on a later step: goes back one step (verb)
 msgid "Back"
 msgstr "Retour"
+
+#. Instant New Chat Canvas close button (returns to active chat)
+msgid "Back to chat"
+msgstr "Retour à la discussion"
+
+#. New chat, tooltip for the back to chat · esc action.
+msgid "Back to chat · Esc"
+msgstr "Retour à la discussion · Échap"
 
 #. agent conversations list, row at the top that goes back to the normal chat list (verb phrase)
 #. archived chats list, row at the bottom that goes back to the normal chat list (verb phrase)
@@ -744,6 +913,12 @@ msgstr "Tâches en arrière-plan"
 msgid "Background processes"
 msgstr "Processus en arrière-plan"
 
+#. auxiliary jobs tab empty hint
+msgid ""
+"Background tasks, watchers, and helper agents for this session show live progress here."
+msgstr ""
+"Suivez ici la progression des tâches d’arrière-plan, des surveillances et des agents auxiliaires de cette session."
+
 #. Settings > Audio & Alerts, description under Advanced audio disclosure
 msgid "Backup text-to-speech engine when the primary provider is unavailable."
 msgstr ""
@@ -774,6 +949,18 @@ msgstr "Équilibré"
 msgid "Bar chart"
 msgstr "Diagramme en barres"
 
+#. Intention lifecycle, stage indicator for the request (blocked).
+msgid "Blocked"
+msgstr "Bloquée"
+
+#. First owner setup, action to create the first organization owner (verb).
+msgid "Bootstrap Owner"
+msgstr "Créer le propriétaire"
+
+#. First owner setup, field label for bootstrap token.
+msgid "Bootstrap Token"
+msgstr "Jeton d’initialisation"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around panes that do not have the keyboard
 msgid "Border thickness"
 msgstr "Épaisseur des bordures"
@@ -789,6 +976,10 @@ msgstr "Bas"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
 msgstr "Bref"
+
+#. Agent sharing, input hint for brief handoff summary for teammates.
+msgid "Brief handoff summary for teammates"
+msgstr "Bref résumé pour les membres de l’équipe"
 
 #. Ctrl+K command palette, the line under the command “Artifacts” saying what it does
 msgid "Browse reports, plans, decisions, media, and files across all agents."
@@ -821,6 +1012,10 @@ msgstr "ACTIONS DE LA DISCUSSION"
 msgid "CHATS"
 msgstr "DISCUSSIONS"
 
+#. New Session dialog, directory picker heading
+msgid "CHOOSE DIRECTORY"
+msgstr "CHOISIR UN DOSSIER"
+
 #. artifact card kind label, small capitals: a change to code
 msgid "CODE CHANGE"
 msgstr "MODIFICATION DE CODE"
@@ -848,6 +1043,10 @@ msgstr "COMPTE À REBOURS"
 #. agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
 msgid "CURRENT PLAN"
 msgstr "PLAN ACTUEL"
+
+#. Gateway test, action to call gateway (verb).
+msgid "Call Gateway"
+msgstr "Appeler la passerelle"
 
 #. agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
 msgid "Can't carry a conversation there yet"
@@ -883,6 +1082,10 @@ msgstr "Annuler la modification"
 msgid "Cancel background job"
 msgstr "Annuler la tâche en arrière-plan"
 
+#. composer, link beside the transcribing notice (an action: cancel the transcription)
+msgid "Cancel transcription"
+msgstr "Annuler la transcription"
+
 #. New Session dialog, accessibility label and tooltip of the close button (verb: cancel); Esc is the key name and stays untranslated
 msgid "Cancel · Esc"
 msgstr "Annuler · Esc"
@@ -906,6 +1109,28 @@ msgstr "Impossible de lire l’état audio partagé"
 #. vim mode, message line after :set failed; {} is what was typed
 msgid "Cannot set {}"
 msgstr "Impossible de définir {}"
+
+#. auxiliary side panel tab for active artifact / editable canvas
+#. Composer mode chip, name of the editing surface, used as a noun.
+#. composer mode chip: Canvas mode
+msgid "Canvas"
+msgstr "Canevas"
+
+#. Composer options, screen reader label for the canvas mode control.
+msgid "Canvas mode"
+msgstr "Mode canevas"
+
+#. Artifact panel, link to edit content in the canvas or open the cited source externally. Keep the arrow.
+msgid "Canvas →"
+msgstr "Canevas →"
+
+#. Intention lifecycle, stage indicator for the request (captured).
+msgid "Captured"
+msgstr "Enregistrée"
+
+#. quick-summon screenshot capture chip label (while capturing vs idle)
+msgid "Capturing…"
+msgstr "Capture en cours…"
 
 #. shortcut bar in the composer, the keys that move the keyboard onto the chat's cards (noun: the artifact cards)
 #. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "J / K"
@@ -998,6 +1223,14 @@ msgstr "Discussions"
 msgid "Chats & Alerts"
 msgstr "Discussions et alertes"
 
+#. Organization address, button to test the server connection (verb).
+msgid "Check Health"
+msgstr "Tester la connexion"
+
+#. New chat, starter subtitle about reviewing work before a commit.
+msgid "Check uncommitted diff for bugs & edge cases"
+msgstr "Chercher les erreurs et cas limites dans les modifications non validées"
+
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -1056,13 +1289,25 @@ msgid ""
 msgstr ""
 "Choisissez les sections actives de l'application (Simple : discussions ; Standard : discussions et mises à jour ; Tout : tous les onglets)"
 
+#. Instant New Chat Canvas, title of the native folder picker
+msgid "Choose working directory"
+msgstr "Choisir le dossier de travail"
+
 #. form card in the chat, accessibility description of the button the user pressed as their answer (past participle: this one was chosen)
 msgid "Chosen"
 msgstr "Choisi"
 
+#. sources drawer default header title
+msgid "Cited Sources"
+msgstr "Sources citées"
+
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
 msgstr "Discussion épurée"
+
+#. Agent sharing, choice to omit the original transcript.
+msgid "Clean handoff"
+msgstr "Sans historique"
 
 #. Settings > Chats > Chat view, 1-line description of Conversation mode
 msgid ""
@@ -1070,9 +1315,25 @@ msgid ""
 msgstr ""
 "Réponses claires et progression ; masque le bruit des outils et bifurque les agents occupés pour répondre immédiatement."
 
+#. text input clear button accessibility label
+msgid "Clear"
+msgstr "Effacer"
+
+#. living canvas quick rewrite preset
+msgid "Clearer"
+msgstr "Plus clair"
+
+#. Key bindings editor, subtle hover hint on an action row
+msgid "Click to rebind"
+msgstr "Cliquer pour modifier le raccourci"
+
 #. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
 msgid "Client & File"
 msgstr "Client et fichier"
+
+#. Organization SSO settings, input hint for client ID.
+msgid "Client ID"
+msgstr "Identifiant client"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -1096,6 +1357,14 @@ msgstr "Fermer"
 msgid "Close (Esc)"
 msgstr "Fermer (Esc)"
 
+#. Shared artifact search, button to open or close the publishing form.
+msgid "Close Form"
+msgstr "Fermer le formulaire"
+
+#. Intention detail, action to close details (verb).
+msgid "Close details"
+msgstr "Fermer les détails"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes the active pane.
 #. Keys help (?), in the chat: what a key does, beside the keys of `close-pane`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
@@ -1103,6 +1372,10 @@ msgstr "Fermer (Esc)"
 #. Vim mode, the which-key panel: what the keys "<Space> w q" do in the chat and the explorer
 msgid "Close pane"
 msgstr "Fermer le volet"
+
+#. story viewer, close button
+msgid "Close stories"
+msgstr "Fermer les stories"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes this workspace tab; its chats stay in the explorer.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes this workspace tab; its chats stay in the explorer.
@@ -1113,6 +1386,10 @@ msgstr "Fermer l’onglet"
 #. preview versions window, button (verb): close the window; "Esc" is the key that does the same, a key name left as is
 msgid "Close · Esc"
 msgstr "Fermer · Esc"
+
+#. Intention lifecycle, stage indicator for the request (closed).
+msgid "Closed"
+msgstr "Fermée"
 
 #. decision card: the user's chat message answered it instead
 msgid "Closed by your reply"
@@ -1308,6 +1585,11 @@ msgstr ""
 msgid "Commands"
 msgstr "Commandes"
 
+#. auxiliary terminal tab empty hint
+msgid "Commands run by the agent and their output stream appear here."
+msgstr ""
+"Les commandes lancées par l’agent et leurs résultats s’affichent ici au fil de l’exécution."
+
 #. Settings > Density, an option (adjective): how tightly rows are spaced
 msgid "Compact"
 msgstr "Compact"
@@ -1359,6 +1641,14 @@ msgstr "Seuil de confiance"
 msgid "Confidence  {}"
 msgstr "Seuil de confiance  {}"
 
+#. quiet org policy badge in composer/header when confidential_local policy is active
+msgid "Confidential · Local"
+msgstr "Confidentiel · Local"
+
+#. Organization sign-in settings, describes mapping identity provider groups to roles.
+msgid "Configure OIDC sign-in and group-to-role mapping."
+msgstr "Configurez la connexion OIDC et l’association entre groupes et rôles."
+
 #. Organization Model Routing tab card subtitle
 msgid ""
 "Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
@@ -1406,9 +1696,29 @@ msgstr "Se connecter à Pod"
 msgid "Connect to Pod Host"
 msgstr "Se connecter à Pod Host"
 
+#. quick-summon inline warning when no Host is connected
+msgid "Connect to a Host before sending"
+msgstr "Connectez-vous à un Host avant l’envoi"
+
+#. New chat, instruction when no server is connected.
+msgid "Connect to the Host before starting a chat"
+msgstr "Connectez-vous au Host avant de démarrer une discussion"
+
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
 msgstr "Connectez-vous au Host avant de démarrer un contact"
+
+#. Organization sign-in, explains which server address to enter.
+msgid "Connect to your organization server."
+msgstr "Connectez-vous au serveur de votre organisation."
+
+#. Organization overview, badge for an authenticated session.
+msgid "Connected"
+msgstr "Connecté"
+
+#. Connected apps, heading above the organization’s shared integrations.
+msgid "Connected Apps"
+msgstr "Applications connectées"
 
 #. Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
 msgid "Connected Host"
@@ -1417,6 +1727,10 @@ msgstr "Host connecté"
 #. Connection page, accessibility label of the Host this app is connected to now; {} is its name
 msgid "Connected Host {}"
 msgstr "Host connecté {}"
+
+#. Room conversation, label for connecting.
+msgid "Connecting"
+msgstr "Connexion"
 
 #. Connection page, main button while connecting (a state)
 msgid "Connecting…"
@@ -1443,6 +1757,12 @@ msgstr "Contexte {}"
 msgid "Controls"
 msgstr "Commandes"
 
+#. Settings > Keyboard Focus Mode (Vim), description of Standard mode
+msgid ""
+"Conventional desktop UI with direct typing, clean hover controls, and proportional typography."
+msgstr ""
+"Interface de bureau classique avec saisie directe, commandes au survol et polices proportionnelles."
+
 #. Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a plain conversation, the agent's work hidden
 msgid "Conversation"
@@ -1455,6 +1775,10 @@ msgstr "Conversation / Session"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it.
 msgid "Conversation or Session view"
 msgstr "Vue Conversation ou Session"
+
+#. Citations panel, heading with the number of sources in this chat.
+msgid "Conversation sources ({})"
+msgstr "Sources de la discussion ({})"
 
 #. Connection page button after copying the install command (past participle)
 #. First-run onboarding button after copying the install command (past participle)
@@ -1487,6 +1811,10 @@ msgstr "Copier le code"
 msgid "Copy message"
 msgstr "Copier le message"
 
+#. Artifact panel, button to copy the selected command output (verb).
+msgid "Copy output"
+msgstr "Copier la sortie"
+
 #. full-screen viewer, accessibility label of the copy icon button (actions): copy the code, or copy the table as Markdown text
 msgid "Copy table"
 msgstr "Copier le tableau"
@@ -1503,6 +1831,10 @@ msgstr "Copier le message"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Roundness of pane outlines, bubbles and cards; 0 is square
 msgid "Corner radius"
 msgstr "Rayon des angles"
+
+#. Quick summon, error when the active window could not be captured.
+msgid "Could not capture window screenshot"
+msgstr "Impossible de capturer la fenêtre"
 
 #. error banner: the chat's messages-between-agents choice was not saved; {} is the Host's reason
 msgid "Could not change messages between agents: {}"
@@ -1569,9 +1901,17 @@ msgstr "Impossible de lire la réponse d’association : {}"
 msgid "Could not read {}"
 msgstr "Impossible de lire {}"
 
+#. error banner when saving an assistant message as an artifact failed; {} is the reason
+msgid "Could not save artifact: {}"
+msgstr "Impossible d’enregistrer l’artefact : {}"
+
 #. form card, note above Send: the answers did not reach the Host
 msgid "Could not send. Check the connection and try again."
 msgstr "Impossible d’envoyer. Vérifiez la connexion et réessayez."
+
+#. New chat, error after a session failed to start.
+msgid "Could not start a new session."
+msgstr "Impossible de démarrer une nouvelle session."
 
 #. error banner: the computer's terminal app could not be started for the agent's terminal
 msgid "Could not start the default terminal"
@@ -1592,6 +1932,10 @@ msgstr "Vérification impossible"
 #. agent profile, Backend picker: the Host could not check this backend; {} is its error, as it said it
 msgid "Couldn't check: {}"
 msgstr "Vérification impossible : {}"
+
+#. PDF preview, status or section label. The placeholder supplies the current value.
+msgid "Couldn't download PDF: {}"
+msgstr "Impossible de télécharger le PDF : {}"
 
 #. artifact card status: the file could not be downloaded from the Host; {} is the reason
 msgid "Couldn't download it: {}"
@@ -1649,9 +1993,29 @@ msgstr "Compte à rebours indisponible"
 msgid "Create"
 msgstr "Créer"
 
+#. Group creation, group creation heading and submit action (verb).
+msgid "Create Group"
+msgstr "Créer un groupe"
+
+#. Member invitation, action to create invite (verb).
+msgid "Create Invite"
+msgstr "Créer une invitation"
+
+#. Room creation, action to create room (verb).
+msgid "Create Room"
+msgstr "Créer le salon"
+
+#. Shared runner enrollment, action to create runner token (verb).
+msgid "Create Runner Token"
+msgstr "Créer un jeton d’exécuteur"
+
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 msgid "Create Skill"
 msgstr "Créer une compétence"
+
+#. New Session dialog, confirm button: start a new chat (imperative)
+msgid "Create chat"
+msgstr "Créer une discussion"
 
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
@@ -1721,6 +2085,10 @@ msgstr "Personnaliser les raccourcis clavier"
 msgid "Customize theme colors…"
 msgstr "Personnaliser les couleurs du thème…"
 
+#. Dashboards, page title in compact and standard layouts. Preserve the capitalization of each variant.
+msgid "DASHBOARDS"
+msgstr "TABLEAUX DE BORD"
+
 #. artifact card kind label, small capitals: a table or chart (noun)
 msgid "DATA"
 msgstr "DONNÉES"
@@ -1762,6 +2130,19 @@ msgstr "Tableaux de bord"
 msgid "Data"
 msgstr "Données"
 
+#. Directory synchronization, action to revoke or restore the user’s access.
+msgid "Deactivate"
+msgstr "Désactiver"
+
+#. Directory user badge, current account state (active or deactivated).
+msgid "Deactivated"
+msgstr "Désactivé"
+
+#. New chat, screen reader label for the debug a failing build or log control.
+#. New chat, action to debug a failing build or log (verb).
+msgid "Debug a failing build or log"
+msgstr "Analyser un échec de compilation ou un journal"
+
 #. artifacts gallery, a tile's kind: a decision to make (noun)
 #. updates, a decision without a title (noun)
 msgid "Decision"
@@ -1770,6 +2151,19 @@ msgstr "Décision"
 #. artifacts gallery, filter chip: decision cards (plural noun)
 msgid "Decisions"
 msgstr "Décisions"
+
+#. font picker, button that decreases the font size
+msgid "Decrease font size"
+msgstr "Réduire la taille du texte"
+
+#. Composer mode chip, label for deep research.
+#. composer mode chip: Deep Research mode
+msgid "Deep Research"
+msgstr "Recherche approfondie"
+
+#. Composer options, screen reader label for the deep research mode control.
+msgid "Deep Research mode"
+msgstr "Mode de recherche approfondie"
 
 #. Orchestrator dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
 msgid "Default"
@@ -1799,9 +2193,22 @@ msgstr "Délégation de {}"
 msgid "Delete"
 msgstr "Supprimer"
 
+#. chat artifact card, accessibility label of the trash button (verb phrase)
+#. publications panel, trash button on a row (verb phrase)
+msgid "Delete artifact"
+msgstr "Supprimer l’artefact"
+
+#. Dashboards, action to delete dashboard (verb).
+msgid "Delete dashboard"
+msgstr "Supprimer le tableau de bord"
+
 #. key-binding editor, shortcut bar: Del removes a key from the action (verb phrase)
 msgid "Delete key"
 msgstr "Supprimer la touche"
+
+#. Delete team dialog, destructive delete button
+msgid "Delete team"
+msgstr "Supprimer l’équipe"
 
 #. Delete team dialog, title: asks to confirm deleting the team
 msgid "Delete team?"
@@ -1827,6 +2234,14 @@ msgstr "Supprimer {}"
 msgid "Deleting…"
 msgstr "Suppression…"
 
+#. Policy editor, input hint for denied domains (comma-separated).
+msgid "Denied domains (comma-separated)"
+msgstr "Domaines bloqués (séparés par des virgules)"
+
+#. Policy editor, input hint for denied tools (comma-separated).
+msgid "Denied tools (comma-separated)"
+msgstr "Outils bloqués (séparés par des virgules)"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
 msgstr "Densité"
@@ -1851,6 +2266,15 @@ msgstr "Détails"
 msgid "Developer"
 msgstr "Développeur"
 
+#. Device approval, heading for linking a personal Pod Host with a one-time code.
+msgid "Device Code Approval (Personal Pod Host)"
+msgstr "Approbation du code d’appareil (Pod Host personnel)"
+
+#. First owner setup, field label for device name.
+#. Join by invitation, label for device name.
+msgid "Device Name"
+msgstr "Nom de l’appareil"
+
 #. Connection page, placeholder of the optional device token field (not required for local Hosts)
 msgid "Device token (optional for local Host)"
 msgstr "Jeton d'appareil (facultatif pour un Host local)"
@@ -1859,9 +2283,29 @@ msgstr "Jeton d'appareil (facultatif pour un Host local)"
 msgid "Diagnostics"
 msgstr "Diagnostics"
 
+#. artifact side panel, version diff tab
+msgid "Diff"
+msgstr "Différence"
+
+#. auxiliary side panel tab for workspace file diffs
+msgid "Diffs"
+msgstr "Différences"
+
+#. Room creation, room type for a direct conversation.
+msgid "Direct"
+msgstr "Direct"
+
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the folder the agent works in
 msgid "Directory"
 msgstr "Dossier"
+
+#. Group membership, list heading. Selecting a member fills in their user ID.
+msgid "Directory (click a member to fill User ID)"
+msgstr "Annuaire (cliquez sur un membre pour remplir l’identifiant)"
+
+#. Directory synchronization, heading above the directory sync (SCIM) controls.
+msgid "Directory Sync (SCIM)"
+msgstr "Synchronisation de l’annuaire (SCIM)"
 
 #. Settings page and Ctrl+K, the line under the setting “Reduce Motion” saying what it does
 msgid "Disable animations and shimmer."
@@ -1900,6 +2344,23 @@ msgstr "Ignorer l’erreur de conversation"
 msgid "Dismiss layout warning"
 msgstr "Ignorer l’avertissement de disposition"
 
+#. Dashboards, action to dismiss message (verb).
+msgid "Dismiss message"
+msgstr "Fermer le message"
+
+#. Intention status, action to dismiss notice (verb).
+msgid "Dismiss notice"
+msgstr "Fermer l’avis"
+
+#. First owner setup, field label for display name.
+#. Member invitation, input hint for display name.
+msgid "Display Name"
+msgstr "Nom affiché"
+
+#. artifact side panel, exit fullscreen back to side panel
+msgid "Dock to side"
+msgstr "Ancrer sur le côté"
+
 #. artifacts gallery, filter chip: documents (plural noun)
 msgid "Documents"
 msgstr "Documents"
@@ -1909,6 +2370,11 @@ msgstr "Documents"
 #. key-binding editor, shortcut bar while typing a filter: Enter ends the filtering (OS term "Done")
 msgid "Done"
 msgstr "OK"
+
+#. pre-flight plan card toggle button to edit steps inline
+#. Plan card, toggle between editing plan steps and finishing the edit.
+msgid "Done editing"
+msgstr "Terminer la modification"
 
 #. agent profile, beside the Heartbeat switch: the heartbeat is set but sleeping (adjective)
 msgid "Dormant"
@@ -1926,6 +2392,15 @@ msgstr "Bas"
 #. artifact card status while its file downloads from the Host
 msgid "Downloading…"
 msgstr "Téléchargement…"
+
+#. New chat, screen reader label for the draft a report or email control.
+#. New chat, action to draft a report or email (verb).
+msgid "Draft a report or email"
+msgstr "Rédiger un rapport ou un e-mail"
+
+#. composer mode chip subtitle for Canvas mode
+msgid "Draft in side panel"
+msgstr "Rédiger dans le volet latéral"
 
 #. Ctrl+K command palette, the line under the command “Reset zoom” saying what it does
 msgid "Draws the chats at 100% again."
@@ -1950,6 +2425,12 @@ msgstr "Affiche toute la fenêtre un cran plus grande, discussions comprises."
 msgid "Draws the whole window one step smaller, the chats included."
 msgstr "Affiche toute la fenêtre un cran plus petite, discussions comprises."
 
+#. Dashboards, instructions for installing a dashboard. Keep JSON, HTML and Pod unchanged.
+msgid ""
+"Drop JSON specs or HTML dashboards into your Host's dashboards directory, or ask any Pod agent to build a live dashboard for you."
+msgstr ""
+"Déposez des spécifications JSON ou des tableaux HTML dans le dossier dashboards du Host ou demandez à un agent Pod de créer un tableau de bord en direct."
+
 #. decision card, when the answer is due ("Due Nov 26 at 14:05"); {0} is the day, {1} the time
 msgid "Due {0} at {1}"
 msgstr "Échéance : {0} à {1}"
@@ -1957,6 +2438,14 @@ msgstr "Échéance : {0} à {1}"
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Dusk"
 msgstr "Crépuscule"
+
+#. composer model popover caption: reasoning effort
+msgid "EFFORT"
+msgstr "EFFORT"
+
+#. Completion evidence, status or section label. The placeholder supplies the current value.
+msgid "EVIDENCE ({})"
+msgstr "PREUVES ({})"
 
 #. Settings page, section heading in capitals: features still being tried (noun)
 msgid "EXPERIMENTS"
@@ -1978,6 +2467,20 @@ msgstr "Modifier le serveur MCP"
 msgid "Edit Skill"
 msgstr "Modifier la compétence"
 
+#. empty state of version diff view
+msgid "Edit and save or receive a new revision to compare changes here."
+msgstr ""
+"Modifiez et enregistrez le contenu ou attendez une nouvelle version pour comparer les changements ici."
+
+#. editable pre-flight plan card text editor
+msgid "Edit plan steps"
+msgstr "Modifier les étapes du plan"
+
+#. pre-flight plan card toggle button to edit steps inline
+#. Plan card, toggle between editing plan steps and finishing the edit.
+msgid "Edit steps"
+msgstr "Modifier les étapes"
+
 #. Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
 #. Edit team dialog, title
 msgid "Edit team"
@@ -1987,9 +2490,17 @@ msgstr "Modifier l’équipe"
 msgid "Edit the settings file"
 msgstr "Modifier le fichier de paramètres"
 
+#. Canvas, badge for unsaved edits.
+msgid "Edited"
+msgstr "Modifié"
+
 #. chat, tool row title: a file the agent edited (past tense)
 msgid "Edited {}"
 msgstr "A modifié {}"
+
+#. living canvas edit toggle button
+msgid "Editing"
+msgstr "Modification en cours"
 
 #. chat list and Running box, the kind of step running now
 msgid "Editing files"
@@ -2004,6 +2515,10 @@ msgid "Editing {}: saved changes apply at once"
 msgstr ""
 "Modification de {} : les modifications enregistrées s’appliquent immédiatement"
 
+#. New Session dialog, button beside the model summary (verb: open the model and effort editor)
+msgid "Edit…"
+msgstr "Modifier…"
+
 #. New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
 #. Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
 #. Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
@@ -2014,6 +2529,10 @@ msgstr ""
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
 msgid "Effort"
 msgstr "Effort"
+
+#. First owner setup, field label for email.
+msgid "Email"
+msgstr "Adresse e-mail"
 
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
 msgid "Enable auto-routing"
@@ -2042,6 +2561,17 @@ msgid ""
 msgstr ""
 "Active la navigation modale Vim (Esc / Insert), les touches leader, une interface clavier compacte et les indications de raccourcis."
 
+#. Ctrl+K command palette, the line under the command “Switch to Standard mode” saying what it does
+msgid ""
+"Enables conventional desktop controls, direct typing and proportional typography."
+msgstr ""
+"Active les commandes classiques du bureau, la saisie directe et les polices proportionnelles."
+
+#. Ctrl+K command palette, the line under the command “Switch to Keyboard focus mode” saying what it does
+msgid "Enables modal Esc/Insert navigation, leader keys and inline shortcut hints."
+msgstr ""
+"Active la navigation modale avec Échap et Inser, les touches de préfixe et les indications de raccourcis."
+
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
 msgstr "End plus récent"
@@ -2069,6 +2599,11 @@ msgstr "Agrandir"
 #. pairing dialog, error: the Host address is not a web address
 msgid "Enter a valid Pod server URL"
 msgstr "Saisissez une URL de serveur Pod valide"
+
+#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr ""
+"Entrée envoyer · Tab changer d’agent · Ctrl+Entrée ouvrir dans Pod · Échap fermer"
 
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
@@ -2224,6 +2759,10 @@ msgstr "Exporter les paramètres"
 msgid "Exported to {}"
 msgstr "Exporté vers {}"
 
+#. Room conversation, label for external.
+msgid "External"
+msgstr "Externe"
+
 #. an opened form or report page, corner box: the page may reach no outside address
 msgid "External connections blocked"
 msgstr "Connexions externes bloquées"
@@ -2275,6 +2814,11 @@ msgstr "Récupération de {}"
 msgid "File"
 msgstr "Fichier"
 
+#. auxiliary diffs tab empty hint
+msgid "File edits and code change artifacts appear here as the agent works."
+msgstr ""
+"Les modifications de fichiers et les artefacts de code s’affichent ici pendant que l’agent travaille."
+
 #. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
 msgid "File unavailable · {}"
 msgstr "Fichier indisponible · {}"
@@ -2290,6 +2834,26 @@ msgstr "Remplit la fenêtre avec le volet actif, ou rétablit la division."
 #. Organization MCP tab search field placeholder
 msgid "Filter MCP servers…"
 msgstr "Filtrer les serveurs MCP…"
+
+#. Key bindings editor, search field placeholder
+msgid "Filter actions…"
+msgstr "Filtrer les actions…"
+
+#. Shared agents, input hint for filter by group slug (optional).
+msgid "Filter by group slug (optional)"
+msgstr "Filtrer par identifiant court du groupe (facultatif)"
+
+#. chat list, icon button beside New chat that toggles the chat filter box
+msgid "Filter chats"
+msgstr "Filtrer les discussions"
+
+#. Intentions list, input hint for filter intentions, owners, prompts….
+msgid "Filter intentions, owners, prompts…"
+msgstr "Filtrer les intentions, responsables et instructions…"
+
+#. Key bindings editor, search field accessibility label
+msgid "Filter key bindings"
+msgstr "Filtrer les raccourcis"
 
 #. Organization Skills tab search input placeholder
 msgid "Filter skills…"
@@ -2315,6 +2879,14 @@ msgstr "Terminez les tâches en cours avant de changer de version."
 msgid "First / last"
 msgstr "Premier / dernier"
 
+#. First owner setup, explains the one-time token used on a new server.
+msgid "First-time setup using the one-time token from your server."
+msgstr "Pour la première configuration, utilisez le jeton à usage unique du serveur."
+
+#. living canvas quick rewrite preset
+msgid "Fix issues"
+msgstr "Corriger les problèmes"
+
 #. Settings > Kept processes > Limits, the line under the option "Fixed"
 msgid "Fixed process and memory cap"
 msgstr "Plafond fixe de processus et de mémoire"
@@ -2322,6 +2894,16 @@ msgstr "Plafond fixe de processus et de mémoire"
 #. Teams page, header button showing the current layout of the team list: all teams in one plain list (adjective); clicking switches to Grouped
 msgid "Flat"
 msgstr "À plat"
+
+#. Ctrl+K command palette, a command's name. Flips the active split between horizontal and vertical.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
+msgid "Flip split"
+msgstr "Inverser le sens de la division"
+
+#. Ctrl+K command palette, the line under the command “Flip split” saying what it does
+msgid "Flips the active split between side-by-side and top-to-bottom."
+msgstr "Alterne entre des volets côte à côte et superposés."
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around the pane that has the keyboard
 msgid "Focused border thickness"
@@ -2407,6 +2989,10 @@ msgstr "Mémoire libre"
 msgid "Fresh"
 msgstr "Nouvelle session"
 
+#. Directory synchronization, input hint for full name.
+msgid "Full Name"
+msgstr "Nom complet"
+
 #. Settings > Line length, the value shown for 0: lines use the pane's full width
 msgid "Full width"
 msgstr "Pleine largeur"
@@ -2418,6 +3004,14 @@ msgstr "Plein écran"
 #. media player, tooltip of the fullscreen button (verb sense: show the video fullscreen); F is its key, a key name left as is
 msgid "Fullscreen (F)"
 msgstr "Plein écran (F)"
+
+#. Directory synchronization, action to generate token (verb).
+msgid "Generate Token"
+msgstr "Générer un jeton"
+
+#. Member invitation, explains why the link can be used only once.
+msgid "Generate a single-use invite code and link."
+msgstr "Générez un code et un lien d’invitation à usage unique."
 
 #. Vim mode, the which-key panel: the group of keys after g (verb, as in "go to")
 msgid "Go"
@@ -2460,6 +3054,26 @@ msgstr "Groupe"
 msgid "Group ({})"
 msgstr "Groupe ({})"
 
+#. Group membership, switch that grants or removes the group administrator role.
+msgid "Group Admin: No"
+msgstr "Administrateur du groupe : non"
+
+#. Group membership, switch that grants or removes the group administrator role.
+msgid "Group Admin: Yes"
+msgstr "Administrateur du groupe : oui"
+
+#. Organization SSO settings, input hint for group claim (groups).
+msgid "Group Claim (groups)"
+msgstr "Attribut de groupe (groups)"
+
+#. Policy editor, label for group policy.
+msgid "Group Policy"
+msgstr "Politique du groupe"
+
+#. Organization SSO settings, field example. Preserve the literal role values, comma and equals signs.
+msgid "Group Role Map (e.g. Sales=member, Platform-Admins=org_admin)"
+msgstr "Groupes et rôles (ex. Sales=member, Platform-Admins=org_admin)"
+
 #. Organization Model Routing tab scope chip for group-level routing
 msgid "Group Routing"
 msgstr "Routage de groupe"
@@ -2470,6 +3084,11 @@ msgstr "Routage de groupe"
 #. Tool activity choice: older tool calls fold, the newest stay shown (imperative-like setting name)
 msgid "Group old"
 msgstr "Regrouper les anciens tours"
+
+#. Group membership, input hint for the group’s short machine-readable identifier.
+#. Policy editor, input hint for the group’s short machine-readable identifier.
+msgid "Group slug"
+msgstr "Identifiant court du groupe"
 
 #. Organization Model Routing tab placeholder for target group slug
 msgid "Group slug (e.g. sales)"
@@ -2489,6 +3108,10 @@ msgstr "Identifiant de groupe (facultatif)"
 msgid "Grouped"
 msgstr "Regroupée"
 
+#. Member invitation, input hint for groups (comma-separated, e.g. sales,eng).
+msgid "Groups (comma-separated, e.g. sales,eng)"
+msgstr "Groupes séparés par des virgules (ex. sales,eng)"
+
 #. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
 msgid "Guide current reply"
 msgstr "Guider la réponse en cours"
@@ -2496,6 +3119,10 @@ msgstr "Guider la réponse en cours"
 #. description under the Guide current reply choice: the message guides the active reply
 msgid "Guides the active reply, or restarts if unsupported."
 msgstr "Guide la réponse en cours ou relance si ce n'est pas pris en charge."
+
+#. composer model popover caption: AI harness / provider
+msgid "HARNESS"
+msgstr "OUTIL"
 
 #. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
 msgid "HOST"
@@ -2580,6 +3207,10 @@ msgstr ""
 msgid "Hide tools"
 msgstr "Masquer les outils"
 
+#. Intention filters, status or section label. The placeholder supplies the current value.
+msgid "Hide unlinked ({})"
+msgstr "Masquer les éléments sans lien ({})"
+
 #. agent profile, "Tool activity" drop-down, option: tool steps disappear once the agent's turn is finished
 #. Settings > Tool activity, option: tool calls are hidden once the turn is finished
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2661,6 +3292,10 @@ msgstr "Mode du Host"
 #. Organization Managed Hosts form placeholder for display name
 msgid "Host name (e.g. EU Managed Host)"
 msgstr "Nom du Host (ex. EU Managed Host)"
+
+#. Device approval, input hint for host name to start code.
+msgid "Host name to start code"
+msgstr "Nom du Host pour obtenir un code"
 
 #. Organization Managed Hosts form placeholder for optional host token
 msgid "Host token / scoped secret (optional)"
@@ -2765,6 +3400,10 @@ msgstr "IMG"
 msgid "INSERT"
 msgstr "INSERT"
 
+#. Intentions list, page title in compact and standard layouts. Preserve the capitalization of each variant.
+msgid "INTENTIONS"
+msgstr "INTENTIONS"
+
 #. artifact card kind label, small capitals: anything else (noun)
 msgid "ITEM"
 msgstr "ÉLÉMENT"
@@ -2826,6 +3465,14 @@ msgstr "En mémoire uniquement"
 msgid "In progress"
 msgstr "En cours"
 
+#. quick-summon active window context toggle chip accessibility label
+msgid "Include active window context"
+msgstr "Inclure le contexte de la fenêtre active"
+
+#. font picker, button that increases the font size
+msgid "Increase font size"
+msgstr "Agrandir le texte"
+
 #. chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
 #. Vim mode, the which-key panel: what the keys "i" do in the chat and the explorer: goes to the composer to type (as vim's insert)
 #. Vim mode, the which-key panel: what the keys "a" do in the chat and the explorer: goes to the composer to type (as vim's insert)
@@ -2840,6 +3487,14 @@ msgstr "Saisie"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `focus-composer`
 msgid "Insert (type)"
 msgstr "Saisir du texte"
+
+#. composer "+" menu item: open "/" skills picker
+msgid "Insert / Skill"
+msgstr "Insérer / Compétence"
+
+#. Composer options, screen reader label for the insert skill control.
+msgid "Insert skill"
+msgstr "Insérer une compétence"
 
 #. Settings page and Ctrl+K, the line under the setting “Loaded skills & tools” saying what it does
 msgid ""
@@ -2864,6 +3519,14 @@ msgstr ""
 #. Workspace menu / NavRail / command palette label for Intentions
 msgid "Intentions"
 msgstr "Intentions"
+
+#. Key-binding editor and Keys help, the name of a key context (where a key works): intentions search field
+msgid "Intentions search"
+msgstr "Recherche d’intentions"
+
+#. Dashboards, label for interactive HTML.
+msgid "Interactive HTML"
+msgstr "HTML interactif"
 
 #. card in the chat for an interactive HTML form, shown when this app cannot show the form
 #. Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
@@ -2902,6 +3565,18 @@ msgstr "Réponse d’explication du Host non valide."
 msgid "Invalid Host explanation text."
 msgstr "Texte d’explication du Host non valide."
 
+#. Join by invitation, input label. Keep pod://org-join as a literal link prefix.
+msgid "Invite Code or pod://org-join Link"
+msgstr "Code d’invitation ou lien pod://org-join"
+
+#. Member invitation, heading above the invite member controls.
+msgid "Invite Member"
+msgstr "Inviter un membre"
+
+#. Organization SSO settings, input hint for issuer URL (https://login.example.com).
+msgid "Issuer URL (https://login.example.com)"
+msgstr "URL de l’émetteur (https://login.example.com)"
+
 #. agent profile, error moving an agent: nothing would change
 msgid "It already runs on that backend and model"
 msgstr "Il utilise déjà ce backend et ce modèle"
@@ -2931,6 +3606,10 @@ msgstr "Son journal est vide pour l’instant."
 msgid "Its log is outside the folders Pod may read."
 msgstr "Son journal se trouve hors des dossiers que Pod peut lire."
 
+#. Organization SSO settings, input hint for JWKS URI.
+msgid "JWKS URI"
+msgstr "URI JWKS"
+
 #. Settings > Appearance, description of the "Terminal" reading theme (font and product names stay as they are)
 msgid "JetBrains Mono on the dark palette. The default."
 msgstr "JetBrains Mono sur la palette sombre. Le thème par défaut."
@@ -2951,6 +3630,14 @@ msgstr "Tâches"
 msgid "Jobs and helpers"
 msgstr "Tâches et assistants"
 
+#. Join by invitation, button to redeem an invitation (verb).
+msgid "Join Organization"
+msgstr "Rejoindre l’organisation"
+
+#. Sign-in heading for an invited member.
+msgid "Join via Invite or Link"
+msgstr "Rejoindre par invitation ou lien"
+
 #. description under the Steer now choice: the message joins the running turn
 msgid "Joins current turn."
 msgstr "Rejoint le tour en cours."
@@ -2970,6 +3657,11 @@ msgstr "Aller au dernier message"
 msgid "Jump to latest, new messages below"
 msgstr "Aller au dernier message, nouveaux messages en dessous"
 
+#. Settings page and Ctrl+K, the line under the preference “Scroll to bottom on send” saying what it does.
+msgid "Jump to the bottom of the chat when you send a message while scrolled up"
+msgstr ""
+"Aller en bas de la discussion à l’envoi d’un message si vous êtes remonté dans l’historique"
+
 #. relative time for something under a minute ago, shown alone as a timestamp
 msgid "Just now"
 msgstr "À l’instant"
@@ -2985,6 +3677,10 @@ msgstr "CLAVIER"
 #. shortcut bar, the keyboard mode badge in capitals while the key-binding editor is open
 msgid "KEYS"
 msgstr "KEYS"
+
+#. settings value editor, main button (verb): keep the typed value; "Enter" is the key that does the same, a key name left as is
+msgid "Keep"
+msgstr "Conserver"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -3102,6 +3798,14 @@ msgstr "Type"
 msgid "LAYOUT"
 msgstr "DISPOSITION"
 
+#. Intention lifecycle, label for lifecycle status.
+msgid "LIFECYCLE STATUS"
+msgstr "ÉTAT DU CYCLE DE VIE"
+
+#. Dashboards, label for live content preview.
+msgid "LIVE CONTENT PREVIEW"
+msgstr "APERÇU DU CONTENU EN DIRECT"
+
 #. Settings > Appearance, row label (noun): the setting that picks the app's language
 msgid "Language"
 msgstr "Langue"
@@ -3118,14 +3822,26 @@ msgstr "Plus grand"
 msgid "Larger interface"
 msgstr "Agrandir l’interface"
 
+#. quick-summon target selector subtitle for the currently active agent
+msgid "Last active"
+msgstr "Dernière activité"
+
 #. Orchestrator dialog, line at the bottom; {} is what the routing model decided last (which agent it picked and why)
 msgid "Last decision: {}"
 msgstr "Dernière décision : {}"
+
+#. chat menu and row menu, Snooze choice: quiet until later today; {} is a clock time such as "18:00"
+msgid "Later today, {}"
+msgstr "Plus tard aujourd’hui, {}"
 
 #. chat, tooltip of the round button that scrolls to the newest message (short: the latest message)
 #. shortcut bar label: jumps to the newest log lines (adjective used as a short hint)
 msgid "Latest"
 msgstr "Derniers messages"
+
+#. Intention assignment, label for latest checkpoint.
+msgid "Latest checkpoint"
+msgstr "Dernier point de contrôle"
 
 #. preview versions window, button: switch to the newest version and turn automatic updates back on
 msgid "Latest · resume updates"
@@ -3203,6 +3919,15 @@ msgstr "Lien {0} : {1}"
 msgid "Links"
 msgstr "Liens"
 
+#. sources drawer empty hint
+msgid "Links and file references from assistant replies open here."
+msgstr ""
+"Les liens et références de fichiers des réponses de l’assistant s’ouvrent ici."
+
+#. Directory synchronization, action to list users (verb).
+msgid "List Users"
+msgstr "Afficher les utilisateurs"
+
 #. Settings page and Ctrl+K, the line under the setting “Show chats from all Hosts” saying what it does
 msgid "List chats from all paired Hosts."
 msgstr "Lister les discussions de tous les Hosts associés."
@@ -3210,6 +3935,10 @@ msgstr "Lister les discussions de tous les Hosts associés."
 #. chat, tool row title: a folder the agent listed (past tense)
 msgid "Listed {}"
 msgstr "A listé {}"
+
+#. video overlay, badge while voice dictation is recording
+msgid "Listening…"
+msgstr "Écoute…"
 
 #. First-run onboarding note below the install command
 msgid ""
@@ -3235,6 +3964,10 @@ msgid ""
 msgstr ""
 "Literata sur papier sépia chaud, comme dans la liseuse CloudEpub. Clair et peu éblouissant."
 
+#. Dashboards, activity status and its live detail.
+msgid "Live command"
+msgstr "Commande en direct"
+
 #. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "p"
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `toggle-preview`
 msgid "Live preview"
@@ -3256,9 +3989,17 @@ msgstr "Transcription en flux continu"
 msgid "Live transcription"
 msgstr "Transcription en direct"
 
+#. Dashboards, activity status and its live detail.
+msgid "Live · {}"
+msgstr "En direct · {}"
+
 #. Organization Model Routing tab button to load routing policy from server (verb)
 msgid "Load"
 msgstr "Charger"
+
+#. Organization SSO settings, action to load config (verb).
+msgid "Load Config"
+msgstr "Charger la configuration"
 
 #. Organization Model Routing tab button to populate the 4 standard default profiles
 msgid "Load Standard Profiles"
@@ -3281,9 +4022,25 @@ msgstr "Compétences et outils chargés"
 msgid "Loading"
 msgstr "Chargement"
 
+#. PDF preview, status while fetching the document.
+msgid "Loading PDF…"
+msgstr "Chargement du PDF…"
+
 #. Artifacts Library, shown while the cross-agent artifacts feed loads
 msgid "Loading artifacts…"
 msgstr "Chargement des artefacts…"
+
+#. Intention search results, progress message while the list is fetched.
+msgid "Loading intentions…"
+msgstr "Chargement des intentions…"
+
+#. Dashboards, progress message during a live data refresh.
+msgid "Loading live dashboard data…"
+msgstr "Chargement des données en direct…"
+
+#. story viewer, shown while story media downloads
+msgid "Loading media…"
+msgstr "Chargement du média…"
 
 #. agent profile, Current plan section, shown in place of the plan's title while it loads
 msgid "Loading plan…"
@@ -3310,6 +4067,22 @@ msgstr "Recharge la discussion ouverte depuis le Host."
 #. Settings > Connected Host, tag marking a local-only routing profile (adjective)
 msgid "Local"
 msgstr "Local"
+
+#. quiet org policy badge when local STT is required
+msgid "Local STT"
+msgstr "Transcription locale"
+
+#. quiet org policy badge when local STT and external sharing restrictions apply
+msgid "Local STT · Internal"
+msgstr "Transcription locale · Interne"
+
+#. Policy editor, switch showing whether local speech recognition is mandatory.
+msgid "Local STT: Optional"
+msgstr "Transcription locale facultative"
+
+#. Policy editor, switch showing whether local speech recognition is mandatory.
+msgid "Local STT: Required"
+msgstr "Transcription locale obligatoire"
 
 #. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
 msgid "Local on Host"
@@ -3372,6 +4145,10 @@ msgstr "MODÈLE"
 msgid "MODEL & EFFORT"
 msgstr "MODÈLE ET EFFORT"
 
+#. composer "+" menu section caption for mode toggle chips
+msgid "MODES"
+msgstr "MODES"
+
 #. Ctrl+K command palette, the line under the command “Balance panes” saying what it does
 msgid "Makes every pane the same size."
 msgstr "Donne la même taille à tous les volets."
@@ -3419,6 +4196,18 @@ msgstr "Mode géré : désactivé"
 msgid "Managed Mode: On"
 msgstr "Mode géré : activé"
 
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Managed · Sign in with your work account to get your assigned Host"
+msgstr "Géré · Utilisez votre compte professionnel pour accéder au Host attribué"
+
+#. Policy editor, input hint for mandatory rule text (optional).
+msgid "Mandatory rule text (optional)"
+msgstr "Texte de la règle obligatoire (facultatif)"
+
+#. Intention status, action to mark done anyway (verb).
+msgid "Mark Done Anyway"
+msgstr "Marquer comme terminée quand même"
+
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
 msgstr "Nombre maximal de processus persistants, tous outils confondus."
@@ -3446,6 +4235,10 @@ msgstr "Moyen"
 msgid "Medium · 44 px"
 msgstr "Moyenne · 44 px"
 
+#. Audit log, column heading for the person who performed the action.
+msgid "Member"
+msgstr "Membre"
+
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Minimum free memory kept in auto mode.
 msgid "Memory kept free"
 msgstr "Mémoire gardée libre"
@@ -3453,6 +4246,11 @@ msgstr "Mémoire gardée libre"
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Total memory budget for kept processes.
 msgid "Memory limit"
 msgstr "Limite de mémoire"
+
+#. Room conversation, input hint for room is paused.
+#. Shared chat, input hint for message.
+msgid "Message"
+msgstr "Message"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open chat's queue of waiting messages
 msgid "Message queue"
@@ -3469,6 +4267,10 @@ msgstr "Texte des messages"
 #. composer, accessibility label of the message editor; {} is the agent's name
 msgid "Message to {}"
 msgstr "Message à {}"
+
+#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
+msgid "Message {}…"
+msgstr "Écrire à {}…"
 
 #. Settings, description under the Clean chat row
 msgid "Messages and replies only."
@@ -3539,6 +4341,10 @@ msgstr "Politique de routage des modèles"
 msgid "Model override"
 msgstr "Modèle personnalisé"
 
+#. composer, accessibility label of the inline model & effort selector pill
+msgid "Model: {}"
+msgstr "Modèle : {}"
+
 #. font picker, accessibility label of the checkbox that lists only fixed-width (monospace) fonts
 #. font picker, label beside the checkbox that lists only fixed-width (monospace) fonts
 #. font picker, shortcut bar label: list only fixed-width fonts
@@ -3552,6 +4358,11 @@ msgstr "Plus"
 #. artifact side panel header, open overflow menu with zoom, export, and tools
 msgid "More actions"
 msgstr "Plus d’actions"
+
+#. Instant New Chat Canvas button that opens the full advanced New Session dialog
+#. New chat, explanation below the main control.
+msgid "More options…"
+msgstr "Plus d’options…"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Maximum kept processes in auto mode.
 msgid "Most kept in auto"
@@ -3569,6 +4380,30 @@ msgstr "Déplacer"
 msgid "Move between panes"
 msgstr "Passer d’un volet à l’autre"
 
+#. Ctrl+K command palette, a command's name. Moves the active pane down in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane down in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane down in the split layout
+msgid "Move pane down"
+msgstr "Descendre le volet"
+
+#. Ctrl+K command palette, a command's name. Moves the active pane left in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane left in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane left in the split layout
+msgid "Move pane left"
+msgstr "Déplacer le volet à gauche"
+
+#. Ctrl+K command palette, a command's name. Moves the active pane right in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane right in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane right in the split layout
+msgid "Move pane right"
+msgstr "Déplacer le volet à droite"
+
+#. Ctrl+K command palette, a command's name. Moves the active pane up in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane up in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane up in the split layout
+msgid "Move pane up"
+msgstr "Monter le volet"
+
 #. agent profile, confirmation title: move the agent to another backend; {0} is the agent's name, {1} the backend (and model, "Claude · Opus 5.5")
 msgid "Move {0} to {1}?"
 msgstr "Déplacer {0} vers {1} ?"
@@ -3581,6 +4416,10 @@ msgstr "Déplacé vers {}"
 #. agent profile, Backend row while the agent moves; {} is the backend's name
 msgid "Moving to {}…"
 msgstr "Déplacement vers {}…"
+
+#. composer mode chip subtitle for Deep Research mode
+msgid "Multi-source"
+msgstr "Plusieurs sources"
 
 #. Vim mode, the which-key panel: what the keys "<Space> m" do in the chat and the explorer (verb): turns spoken replies off or on
 msgid "Mute"
@@ -3632,6 +4471,10 @@ msgstr "Naviguer"
 msgid "Navigate settings"
 msgstr "Naviguer dans les paramètres"
 
+#. chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
+msgid "Needs"
+msgstr "À traiter"
+
 #. decision card, how long answering takes: more than a quick look
 msgid "Needs a closer look"
 msgstr "À examiner de près"
@@ -3639,6 +4482,10 @@ msgstr "À examiner de près"
 #. Settings > Host status, the Diagnostics row's value: something on the Host is wrong
 msgid "Needs attention"
 msgstr "Attention requise"
+
+#. Intention filters, filter for requests awaiting verification.
+msgid "Needs check"
+msgstr "À vérifier"
 
 #. chat list, filter chip above the chats: shows the chats waiting for the user's answer or attention (a number of them may follow)
 msgid "Needs you"
@@ -3655,6 +4502,10 @@ msgstr "Jamais"
 #. Settings > Numbered jump badges (Ctrl+J), description of Off
 msgid "Never show numbered Ctrl+J jump badges in the sidebar."
 msgstr "Ne jamais afficher les badges numérotés Ctrl+J dans la barre latérale."
+
+#. Room creation, heading for creating a room (noun).
+msgid "New Room"
+msgstr "Nouveau salon"
 
 #. New Session dialog, title (noun: a new agent session to start)
 msgid "New Session"
@@ -3684,6 +4535,20 @@ msgstr "Les nouveaux agents démarrent sans nom ni identité de contact."
 msgid "New below"
 msgstr "Nouveaux en dessous"
 
+#. New Session dialog, title (noun: a new chat to start)
+#. Navigation rail, button to start a conversation (noun phrase).
+#. chat list, top button that starts a new chat (noun phrase)
+#. chat list, prominent button at the top of the sidebar that starts a new conversation
+#. Instant New Chat Canvas accessibility label
+#. empty pane welcome button that starts a new chat
+#. empty pane welcome button label
+msgid "New chat"
+msgstr "Nouvelle discussion"
+
+#. navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
+msgid "New chat (Ctrl+N)"
+msgstr "Nouvelle discussion (Ctrl+N)"
+
 #. Assign contact dialog, radio option: create a new contact with a typed name (noun phrase)
 #. New Session dialog, button above the contact cards (an action: create a new contact by typing a name)
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: creates a new contact
@@ -3699,6 +4564,10 @@ msgstr "Nouveau contact et discussion"
 msgid "New contact name"
 msgstr "Nom du nouveau contact"
 
+#. New Session dialog, button above the contact cards (an action: create a new contact by typing a name)
+msgid "New contact…"
+msgstr "Nouveau contact…"
+
 #. Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new line in the message
 msgid "New line"
 msgstr "Nouvelle ligne"
@@ -3706,6 +4575,11 @@ msgstr "Nouvelle ligne"
 #. chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
 msgid "New messages below"
 msgstr "Nouveaux messages en dessous"
+
+#. Quick summon, action to new quick chat (verb).
+#. quick-summon target option that starts a fresh quick chat
+msgid "New quick chat"
+msgstr "Nouvelle discussion rapide"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
 msgid "New session"
@@ -3759,6 +4633,10 @@ msgstr "Agent suivant"
 msgid "Next agent needing attention"
 msgstr "Prochain agent qui vous attend"
 
+#. artifact side panel, next artifact
+msgid "Next artifact"
+msgstr "Artefact suivant"
+
 #. Keys help (?), in the chat: what a key does, beside the keys of `next-attention`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
@@ -3782,6 +4660,10 @@ msgstr "Carte suivante"
 msgid "Next chat"
 msgstr "Discussion suivante"
 
+#. Key bindings editor, button that steps to the next context
+msgid "Next context"
+msgstr "Contexte suivant"
+
 #. Vim mode, the which-key panel: what the keys "n" do in the chat
 msgid "Next match"
 msgstr "Résultat suivant"
@@ -3797,6 +4679,10 @@ msgstr "Onglet suivant"
 #. Vim mode, the which-key panel: what the keys "]" do in the chat
 msgid "Next turn"
 msgstr "Tour suivant"
+
+#. Settings stepper, accessibility label for stepping forward; {} is the setting label
+msgid "Next {}"
+msgstr "{} suivant"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Night"
@@ -3814,6 +4700,14 @@ msgstr "Aucune adresse de Host n’est configurée"
 msgid "No MCP servers configured yet."
 msgstr "Aucun serveur MCP configuré pour le moment."
 
+#. auxiliary jobs tab empty state
+msgid "No active jobs or subagents"
+msgstr "Aucune tâche ni aucun sous-agent en activité"
+
+#. Audit log, empty state when the organization audit log has no entries.
+msgid "No activity recorded yet."
+msgstr "Aucune activité enregistrée."
+
 #. agent conversations list, empty state when agents have not talked to each other yet
 msgid "No agent conversations"
 msgstr "Aucune conversation entre agents"
@@ -3825,6 +4719,10 @@ msgstr "Aucun agent sélectionné"
 #. vim mode, message line: no agent has the typed name; {} is that name
 msgid "No agent {}"
 msgstr "Aucun agent {}"
+
+#. artifact side panel, empty state when the active chat has no artifacts
+msgid "No artifacts in this chat yet"
+msgstr "Aucun artefact dans cette discussion pour le moment"
 
 #. Artifacts Library, empty state title when the active filter or search matches nothing
 msgid "No artifacts match this filter"
@@ -3842,17 +4740,37 @@ msgstr "Aucun audio de cet agent"
 msgid "No audio output device is available"
 msgstr "Aucun périphérique de sortie audio disponible"
 
+#. quick-summon inline warning when a new anonymous chat could not be started
+msgid "No backend available for a new chat"
+msgstr "Aucun moteur disponible pour une nouvelle discussion"
+
 #. processes panel, empty state of all background jobs
 msgid "No background jobs."
 msgstr "Aucune tâche en arrière-plan."
+
+#. Original requests, empty state when a tracked request has no original messages.
+msgid "No captured source prompts recorded."
+msgstr "Aucune instruction d’origine enregistrée."
+
+#. empty chat pane welcome heading
+msgid "No chat selected"
+msgstr "Aucune discussion sélectionnée"
 
 #. error: this computer has no clipboard to copy to or paste from
 msgid "No clipboard is available"
 msgstr "Aucun presse-papiers disponible"
 
+#. auxiliary diffs tab empty state
+msgid "No code changes in this conversation yet"
+msgstr "Aucune modification du code dans cette discussion pour le moment"
+
 #. Vim mode, the command line was empty
 msgid "No command"
 msgstr "Aucune commande"
+
+#. Connected apps, empty state when the organization has no integrations.
+msgid "No connected apps yet."
+msgstr "Aucune application connectée pour le moment."
 
 #. New Session dialog, contact list: nothing matches what was typed
 msgid "No contact matches"
@@ -3870,6 +4788,14 @@ msgstr "Aucun contact disponible"
 msgid "No context {}"
 msgstr "Aucun contexte {}"
 
+#. Dashboards, empty state explaining that the selected Host has no personal dashboards.
+msgid "No custom dashboards on this Host yet"
+msgstr "Ce Host n’a pas encore de tableau de bord personnalisé"
+
+#. Dashboards, empty state title when there is nothing to display.
+msgid "No dashboards"
+msgstr "Aucun tableau de bord"
+
 #. artifacts gallery, empty state under the Data filter (tables and charts)
 msgid "No data from this agent"
 msgstr "Aucune donnée de cet agent"
@@ -3886,6 +4812,10 @@ msgstr "Aucune décision enregistrée pour l’instant."
 msgid "No default terminal launcher was found"
 msgstr "Aucun lanceur de terminal par défaut trouvé"
 
+#. version diff banner when there are no differences
+msgid "No differences from previous revision"
+msgstr "Aucune différence avec la version précédente"
+
 #. artifacts gallery, empty state under the Documents filter
 msgid "No documents from this agent"
 msgstr "Aucun document de cet agent"
@@ -3893,6 +4823,12 @@ msgstr "Aucun document de cet agent"
 #. vim mode, message line: ] or [ found no further turn of the chat
 msgid "No earlier turn"
 msgstr "Aucun tour précédent"
+
+#. Completion evidence, empty state explaining which items count as completion evidence.
+msgid ""
+"No evidence attached yet. Completion requires at least one commit, PR, build, screenshot, or note."
+msgstr ""
+"Aucune preuve jointe. Ajoutez au moins un commit, une PR, une compilation, une capture d’écran ou une note pour terminer."
 
 #. Settings > Voice fallback, the first option: no second voice when the main one fails
 msgid "No fallback"
@@ -3902,6 +4838,11 @@ msgstr "Aucune voix de secours"
 msgid "No idle contacts"
 msgstr "Aucun contact inactif"
 
+#. composer "+" menu notice when clipboard holds no image and no screen capture tool succeeded
+msgid "No image on clipboard; copy an image or use Attach file."
+msgstr ""
+"Le presse-papiers ne contient pas d’image. Copiez-en une ou utilisez Joindre un fichier."
+
 #. artifacts gallery, empty state under the Images filter
 msgid "No images from this agent"
 msgstr "Aucune image de cet agent"
@@ -3909,6 +4850,10 @@ msgstr "Aucune image de cet agent"
 #. font picker, empty state when no installed font matches the search
 msgid "No installed font matches"
 msgstr "Aucune police installée ne correspond"
+
+#. Intentions list, empty state when search and status filters exclude all results.
+msgid "No intentions match this filter"
+msgstr "Aucune intention ne correspond à ce filtre"
 
 #. vim mode, message line: ] or [ found no further turn of the chat
 msgid "No later turn"
@@ -3947,6 +4892,14 @@ msgstr "Aucun répertoire correspondant"
 msgid "No matching skills or MCP tools."
 msgstr "Aucune compétence ni outil MCP correspondant."
 
+#. Room conversation, empty state before selecting a room or when that room has no messages.
+msgid "No messages in this room yet."
+msgstr "Aucun message dans ce salon."
+
+#. chat list, subtitle of a chat that has no messages yet
+msgid "No messages yet"
+msgstr "Aucun message pour le moment"
+
 #. dictation error: this computer has no microphone
 msgid "No microphone is available"
 msgstr "Aucun micro disponible"
@@ -3958,6 +4911,10 @@ msgstr "Aucune compétence d'organisation ou de groupe trouvée."
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other agents yet"
 msgstr "Aucun autre agent pour l’instant"
+
+#. artifacts gallery, empty state under the Other filter
+msgid "No other artifacts from this agent"
+msgstr "Aucun autre artefact de cet agent"
 
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
@@ -3975,6 +4932,14 @@ msgstr "Aucun prompt pour l’instant"
 msgid "No queued messages"
 msgstr "Aucun message en file d’attente"
 
+#. Room list, empty state above the new room form.
+msgid "No rooms yet. Create one below."
+msgstr "Aucun salon. Créez-en un ci-dessous."
+
+#. Intention search results, empty state for a new account or an unmatched search.
+msgid "No saved intentions yet"
+msgstr "Aucune intention enregistrée"
+
 #. vim mode, message line: n pressed before any search (/ is the key)
 msgid "No search yet: / searches the chat"
 msgstr "Aucune recherche : / recherche dans la discussion"
@@ -3987,6 +4952,18 @@ msgstr "Aucune connexion sécurisée possible : {}."
 msgid "No setting matches"
 msgstr "Aucun paramètre correspondant"
 
+#. Shared agents, empty state for the current group filter.
+msgid "No shared agents visible for your groups yet."
+msgstr "Aucun agent partagé n’est visible pour vos groupes."
+
+#. Shared artifact results, empty state after filtering by title or sharing scope.
+msgid "No shared artifacts match this filter."
+msgstr "Aucun artefact partagé ne correspond à ce filtre."
+
+#. auxiliary terminal tab empty state
+msgid "No shell commands recorded in this chat yet"
+msgstr "Aucune commande shell enregistrée dans cette discussion"
+
 #. chat header, the agent has shown no activity
 msgid "No sign of life"
 msgstr "Aucun signe de vie"
@@ -3994,6 +4971,10 @@ msgstr "Aucun signe de vie"
 #. chat header, the agent has shown no activity for this long; {} is a number of minutes
 msgid "No sign of life for {} min"
 msgstr "Aucun signe de vie depuis {} min"
+
+#. sources drawer empty state
+msgid "No sources cited yet"
+msgstr "Aucune source citée pour le moment"
 
 #. Teams page, empty state in the message list when the selected team has no messages
 msgid "No team messages yet"
@@ -4062,6 +5043,10 @@ msgstr "Non connecté"
 #. media player note: the Host that holds this media is not connected
 msgid "Not connected to its Host"
 msgstr "Non connecté à son Host"
+
+#. card status: the artifact could not be deleted; {} is the reason
+msgid "Not deleted: {}"
+msgstr "Suppression impossible : {}"
 
 #. chat, status under the user's own message: the Host did not get it
 msgid "Not delivered"
@@ -4184,6 +5169,14 @@ msgstr "Badges de saut numérotés (Ctrl+J)"
 msgid "Numbers the links on screen; type a number to open one."
 msgstr "Numérote les liens à l’écran ; tapez un numéro pour en ouvrir un."
 
+#. Organization SSO settings, switch showing whether OIDC sign-in is available.
+msgid "OIDC Disabled"
+msgstr "OIDC désactivé"
+
+#. Organization SSO settings, switch showing whether OIDC sign-in is available.
+msgid "OIDC Enabled"
+msgstr "OIDC activé"
+
 #. Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
 msgid "OS keyring"
 msgstr "Trousseau du système"
@@ -4304,15 +5297,39 @@ msgstr "Ouvrir le formulaire"
 msgid "Open in GitHub"
 msgstr "Ouvrir dans GitHub"
 
+#. quick-summon toggle chip: open the chat in the main window after sending
+msgid "Open in Pod"
+msgstr "Ouvrir dans Pod"
+
+#. Shared artifact results, action to open in side panel (verb).
+msgid "Open in Side Panel"
+msgstr "Ouvrir dans le volet latéral"
+
 #. report viewer, key hint beside B (verb phrase): open the report in the web browser
 #. artifact card, key hint label (imperative)
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
 msgid "Open in browser"
 msgstr "Ouvrir dans le navigateur"
 
+#. inline PDF viewer, button opening full PDF in external viewer
+msgid "Open in external app"
+msgstr "Ouvrir dans une autre application"
+
+#. quick-summon toggle chip: open the sent conversation in the main window
+msgid "Open in main window"
+msgstr "Ouvrir dans la fenêtre principale"
+
+#. chat, accessibility label of a message's open-in-side-panel icon
+msgid "Open in side panel"
+msgstr "Ouvrir dans le volet latéral"
+
 #. Settings > Opening links, an option (an action, verb phrase): what clicking a link does
 msgid "Open in the browser"
 msgstr "Ouvrir dans le navigateur"
+
+#. Dashboards, action to open interactive view (verb).
+msgid "Open interactive view"
+msgstr "Ouvrir la vue interactive"
 
 #. report viewer, key hint beside the number keys (verb phrase): open one of the report's links by its number; the count is how many links it has
 msgid "Open link"
@@ -4418,11 +5435,21 @@ msgid ""
 msgstr ""
 "Ouvre la page complète d’un rapport HTML, images et mise en page comprises, dans une nouvelle fenêtre du navigateur ; Pod affiche les rapports simples en aperçu rapide."
 
+#. Ctrl+K command palette, the line under the command “Dashboards” saying what it does
+msgid "Opens custom native and HTML dashboards served by your Host."
+msgstr "Ouvre les tableaux de bord natifs et HTML personnalisés du Host."
+
 #. Ctrl+K command palette, the line under the command “Show work” saying what it does
 msgid ""
 "Opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box."
 msgstr ""
 "Ouvre ou replie le travail d’un tour terminé en vue Conversation (le message où se trouve le clavier, sinon le dernier tour), ou l’encadré d’exécution du tour en cours."
+
+#. Ctrl+K command palette, the line under the command “Organization” saying what it does
+msgid ""
+"Opens self-hosted organization rooms, shared agents, artifacts, policies, MCP approvals, and audit log."
+msgstr ""
+"Ouvre les salons, agents partagés, artefacts, politiques, approbations MCP et journal d’audit de l’organisation auto-hébergée."
 
 #. Settings page and Ctrl+K, the line under the setting “Edit the settings file” saying what it does
 msgid ""
@@ -4469,9 +5496,28 @@ msgid ""
 msgstr ""
 "Ouvre le profil de l’agent ouvert : ses artefacts et images, fichiers, terminal, voix, plan, historique des prompts, modèle et backend."
 
+#. Settings > Keyboard, the line under "Command palette" saying what it does
+msgid "Opens the quick command palette to search agents, settings and actions."
+msgstr ""
+"Ouvre la palette de commandes pour rechercher des agents, des paramètres et des actions."
+
 #. Ctrl+K command palette, the line under the command “Settings” saying what it does
 msgid "Opens the settings page."
 msgstr "Ouvre la page des paramètres."
+
+#. Ctrl+K command palette, the line under the command “Intentions” saying what it does
+msgid "Opens tracked user intentions, checkpoints, and evidence."
+msgstr "Ouvre les intentions suivies, les points de contrôle et les preuves."
+
+#. Dashboard browser preview, explains which interactive actions remain available.
+msgid ""
+"Opens with the live Pod dashboard bridge (actions, refresh, agent chat links) in a dedicated browser window."
+msgstr ""
+"Ouvre une fenêtre de navigateur dédiée avec la passerelle Pod pour les actions, l’actualisation et les liens vers les discussions des agents."
+
+#. Agent sharing, label for optional transcript lines (one per line).
+msgid "Optional Transcript Lines (one per line)"
+msgstr "Extraits facultatifs de la conversation (un par ligne)"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does.
 msgid "Optional command run when forgetting a paired Host's device token"
@@ -4530,6 +5576,14 @@ msgstr "Paramètres de l’orchestrateur"
 msgid "Org"
 msgstr "Org"
 
+#. quiet org policy badge when external sharing is restricted
+msgid "Org Internal"
+msgstr "Interne à l’organisation"
+
+#. Policy editor, label for org policy.
+msgid "Org Policy"
+msgstr "Politique de l’organisation"
+
 #. Organization Model Routing tab scope chip for organization-level routing
 msgid "Org Routing"
 msgstr "Routage d'organisation"
@@ -4551,6 +5605,10 @@ msgstr "Compétences d'organisation et de groupe"
 msgid "Organization ({})"
 msgstr "Organisation ({})"
 
+#. Room list, heading above the room list.
+msgid "Organization Rooms"
+msgstr "Salons de l’organisation"
+
 #. Settings > Connected Host, value when a Managed Host uses the organization's default routing profile
 msgid "Organization default"
 msgstr "Par défaut de l'organisation"
@@ -4563,10 +5621,42 @@ msgstr "Domaine de l'organisation"
 msgid "Organization domain or URL (e.g. acme.com)"
 msgstr "Domaine ou URL de l'organisation (ex. acme.com)"
 
+#. hover tooltip for the confidential_local org policy badge
+msgid ""
+"Organization policy: Confidential Local. Requires local STT and restricts external sharing."
+msgstr ""
+"La politique de confidentialité de l’organisation exige une transcription locale et limite le partage externe."
+
+#. hover tooltip when external sharing is restricted
+msgid "Organization policy: External sharing is restricted by your organization."
+msgstr "Votre organisation limite le partage externe."
+
+#. hover tooltip when both local STT and external sharing restrictions apply
+msgid ""
+"Organization policy: Local speech-to-text is required and external sharing is restricted."
+msgstr ""
+"Votre organisation exige une transcription locale et limite le partage externe."
+
+#. hover tooltip when local STT is required
+msgid "Organization policy: Speech-to-text is restricted to local processing."
+msgstr "La politique de l’organisation limite la transcription au traitement local."
+
+#. Canvas, heading for the version before revision.
+msgid "Original"
+msgstr "Original"
+
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
 msgid "Original tool calls."
 msgstr "Appels d’outils d’origine."
+
+#. Audit log, column heading for the result of the operation.
+msgid "Outcome"
+msgstr "Résultat"
+
+#. jobs tab open output button
+msgid "Output"
+msgstr "Sortie"
 
 #. Settings > Appearance, description under Customize theme colors disclosure
 msgid ""
@@ -4579,6 +5669,18 @@ msgstr ""
 msgid "Overview"
 msgstr "Agents"
 
+#. Intention assignment, label before the agent responsible for the request.
+msgid "Owner"
+msgstr "Responsable"
+
+#. First owner setup, input hint for owner name.
+msgid "Owner Name"
+msgstr "Nom du propriétaire"
+
+#. PDF preview, explanation below the main control.
+msgid "PDF file is not available from this Host."
+msgstr "Le fichier PDF n’est pas disponible sur ce Host."
+
 #. artifact card kind label, small capitals: a plan
 msgid "PLAN"
 msgstr "PLAN"
@@ -4590,6 +5692,10 @@ msgstr "HISTORIQUE DES PROMPTS"
 #. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
 msgid "PUBLICATIONS"
 msgstr "PUBLICATIONS"
+
+#. inline PDF viewer, page counter beneath each page
+msgid "Page {} of {}"
+msgstr "Page {} sur {}"
 
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
@@ -4627,9 +5733,30 @@ msgstr "Papier"
 msgid "Paragraph spacing"
 msgstr "Espacement des paragraphes"
 
+#. Join by invitation, describes supported inputs. Keep pod://org-join unchanged.
+msgid "Paste an invite code or a pod://org-join?... link to enroll this desktop."
+msgstr ""
+"Collez un code d’invitation ou un lien pod://org-join?... pour inscrire cet ordinateur."
+
+#. First owner setup, prompt for the initial one-time token supplied by the administrator.
+msgid "Paste bootstrap token"
+msgstr "Coller le jeton d’initialisation"
+
+#. composer "+" menu item: paste an image from clipboard or capture a screenshot
+msgid "Paste image / Screenshot"
+msgstr "Coller une image / Capture"
+
+#. Composer options, screen reader label for the paste image or capture screenshot control.
+msgid "Paste image or capture screenshot"
+msgstr "Coller une image ou faire une capture d’écran"
+
 #. media player, tooltip of the play/pause button while playing (verb); Space is its key, a key name left as is
 msgid "Pause (Space)"
 msgstr "Mettre en pause (Space)"
+
+#. Room conversation, toggle between resuming and pausing messages in a room.
+msgid "Pause Room"
+msgstr "Mettre le salon en pause"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Hold back phone notifications while you are active at this desktop
 msgid "Pause phone alerts"
@@ -4638,6 +5765,10 @@ msgstr "Suspendre les alertes du téléphone"
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Holds phone notifications while you are using this window.
 msgid "Pause phone alerts while active on desktop"
 msgstr "Suspendre les alertes du téléphone pendant l’activité sur l’ordinateur"
+
+#. story viewer, toggle auto-advance playback
+msgid "Pause story"
+msgstr "Suspendre la story"
 
 #. audio card, state (past participle) and its button (imperative verb)
 msgid "Paused"
@@ -4657,6 +5788,16 @@ msgid ""
 msgstr ""
 "Vert phosphore sur noir en JetBrains Mono, comme un vieux terminal. Texte vert doux (pas un #00ff00 pur) pour limiter l’éblouissement ; les couleurs d’état restent distinctes pour les daltoniens."
 
+#. empty chat pane welcome subtitle
+msgid "Pick a conversation from the sidebar or start a new one."
+msgstr ""
+"Sélectionnez une discussion dans la barre latérale ou commencez-en une nouvelle."
+
+#. Room conversation, empty state before selecting a room or when that room has no messages.
+msgid "Pick a room on the left to inspect history and live messages."
+msgstr ""
+"Choisissez un salon à gauche pour consulter l’historique et les messages en direct."
+
 #. Ctrl+K command palette, the line under the command “Choose font…” saying what it does
 msgid ""
 "Picks the chat's typeface and size for this reading theme, previewed in the chat."
@@ -4672,6 +5813,10 @@ msgstr "Graphique circulaire"
 msgid "Pinned · updates paused"
 msgstr "Épinglée · mises à jour suspendues"
 
+#. New chat, starter subtitle about diagnosing a failure.
+msgid "Pinpoint root causes and propose a clean fix"
+msgstr "Trouver la cause et proposer une correction claire"
+
 #. Settings > Tool detail, level 4 of 5: everyday language, no code or paths
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Plain English"
@@ -4686,9 +5831,27 @@ msgstr "Étapes d'outils en langage clair"
 msgid "Plain-English tools"
 msgstr "Outils en langage courant"
 
+#. Composer mode chip, name of the plan, used as a noun.
+#. composer mode chip: Plan mode
+#. Intention assignment, name of the plan, used as a noun.
+msgid "Plan"
+msgstr "Plan"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show Edit steps, Approve & Run, and Request Changes under plan cards.
+msgid "Plan approval buttons"
+msgstr "Boutons d’approbation du plan"
+
+#. Chat plan, confirmation after the plan was accepted.
+msgid "Plan approved"
+msgstr "Plan approuvé"
+
 #. plan card, note: the plan's steps could not be read
 msgid "Plan details unavailable"
 msgstr "Détails du plan indisponibles"
+
+#. Composer options, screen reader label for the plan mode control.
+msgid "Plan mode"
+msgstr "Mode plan"
 
 #. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
 msgid "Plan · {0} of {1} done"
@@ -4739,6 +5902,14 @@ msgstr "Versions préliminaires de Pod"
 #. the system media controls' title while Clarp reads a reply aloud
 msgid "Pod voice reply"
 msgstr "Réponse vocale de Pod"
+
+#. Organization overview, tab for policies.
+msgid "Policies"
+msgstr "Politiques"
+
+#. Policy editor, heading above the policy rules controls.
+msgid "Policy Rules"
+msgstr "Règles des politiques"
 
 #. Organization MCP form label for policy chips (noun)
 #. Organization Skills form label for policy chips (noun)
@@ -4826,6 +5997,10 @@ msgstr "Tour précédent / suivant"
 msgid "Previous agent"
 msgstr "Agent précédent"
 
+#. artifact side panel, previous artifact
+msgid "Previous artifact"
+msgstr "Artefact précédent"
+
 #. Keys help (?), on a card in the chat: what a key does, beside the keys of `artifact-previous`
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the card before in the agent profile
 msgid "Previous card"
@@ -4834,6 +6009,10 @@ msgstr "Carte précédente"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `agent-previous`
 msgid "Previous chat"
 msgstr "Discussion précédente"
+
+#. Key bindings editor, button that steps to the previous context
+msgid "Previous context"
+msgstr "Contexte précédent"
 
 #. Vim mode, the which-key panel: what the keys "N" do in the chat
 msgid "Previous match"
@@ -4849,6 +6028,10 @@ msgstr "Onglet précédent"
 #. Vim mode, the which-key panel: what the keys "[" do in the chat
 msgid "Previous turn"
 msgstr "Tour précédent"
+
+#. Settings stepper, accessibility label for stepping backward; {} is the setting label
+msgid "Previous {}"
+msgstr "{} précédent"
 
 msgid "Private"
 msgstr "Privé"
@@ -4871,9 +6054,21 @@ msgstr "Processus"
 msgid "Profile JSON"
 msgstr "Profil JSON"
 
+#. Key bindings editor, disclosure label over the text box holding the key profile as JSON (JSON left as is)
+msgid "Profile JSON (import / export)"
+msgstr "Profil JSON (importation / exportation)"
+
 #. Organization Model Routing profile editor placeholder for profile description
 msgid "Profile description"
 msgstr "Description du profil"
+
+#. Intention assignment, label for progress.
+msgid "Progress"
+msgstr "Progression"
+
+#. Intention card, badge for a request inferred from activity, before explicit tracking.
+msgid "Projected"
+msgstr "Déduite"
 
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
@@ -4884,9 +6079,43 @@ msgstr "Fournisseur"
 msgid "Provision My Host"
 msgstr "Provisionner mon Host"
 
+#. Directory synchronization, action to provision user (verb).
+msgid "Provision User"
+msgstr "Créer l’utilisateur"
+
+#. Shared runner enrollment, explains the purpose of the enrollment token.
+msgid "Provision a single-use enrollment token for a shared runner."
+msgstr "Créez un jeton d’inscription à usage unique pour un exécuteur partagé."
+
+#. Directory setup, explains automatic access removal on deactivation.
+msgid "Provision users and revoke access automatically on deactivation."
+msgstr ""
+"Créez des utilisateurs et révoquez automatiquement leur accès lors de la désactivation."
+
 #. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
 msgid "Publications"
 msgstr "Publications"
+
+#. Publishing a shared artifact, submit the artifact to the chosen audience (verb).
+msgid "Publish"
+msgstr "Publier"
+
+#. Shared artifact search, button to open or close the publishing form.
+msgid "Publish Artifact"
+msgstr "Publier l’artefact"
+
+#. Publishing a shared artifact, heading above the publish shared artifact controls.
+msgid "Publish Shared Artifact"
+msgstr "Publier un artefact partagé"
+
+#. Skill publishing, action to publish skill (verb).
+msgid "Publish Skill"
+msgstr "Publier la compétence"
+
+#. Skill publishing, instructions below the card heading.
+msgid "Publish reusable skills for your organization or group."
+msgstr ""
+"Publiez des compétences réutilisables pour votre organisation ou votre groupe."
 
 #. agent profile, switch label (noun): phone/desktop notifications from this agent
 msgid "Push alerts"
@@ -4917,6 +6146,18 @@ msgstr "Mettre le message en file d’attente"
 #. Queued messages dialog, accessibility label of the editable text box holding one message waiting to be sent (noun)
 msgid "Queued message"
 msgstr "Message en file d’attente"
+
+#. Queued messages dialog, title at the top (noun: the messages waiting to be sent to the agent)
+msgid "Queued messages"
+msgstr "Messages en attente"
+
+#. quick-summon floating spotlight overlay, accessibility label
+msgid "Quick summon"
+msgstr "Accès rapide"
+
+#. quick-summon prompt input accessibility label
+msgid "Quick summon prompt"
+msgstr "Message d’accès rapide"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hide the search bar and filter tabs in the sidebar.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Hide the search bar and filter tabs in the sidebar
@@ -4970,6 +6211,14 @@ msgstr "Modèles bruts : autorisés"
 #. Organization Model Routing tab toggle for allowing raw provider models
 msgid "Raw Models: Hidden"
 msgstr "Modèles bruts : masqués"
+
+#. Organization overview, badge for network availability before login.
+msgid "Reachable"
+msgstr "Accessible"
+
+#. Directory synchronization, action to revoke or restore the user’s access.
+msgid "Reactivate"
+msgstr "Réactiver"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -5037,6 +6286,10 @@ msgstr "Agents récents"
 msgid "Recent calls shown; older ones grouped."
 msgstr "Appels récents affichés ; anciens regroupés."
 
+#. terminal tab sub-header title
+msgid "Recent shell commands & output"
+msgstr "Commandes shell récentes et résultats"
+
 #. decision card in the chat, small tag after the answer option the agent recommends (adjective)
 msgid "Recommended"
 msgstr "Recommandé"
@@ -5077,6 +6330,10 @@ msgstr "Réduire les animations"
 msgid "Refresh"
 msgstr "Actualiser"
 
+#. Organization address, button to rotate the current session credential.
+msgid "Refresh Token"
+msgstr "Renouveler le jeton"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fetches the agent list from the Host now, also while it is retrying after a failure.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fetches the agent list from the Host now, also while it is retrying after a failure.
 msgid "Refresh agents"
@@ -5089,6 +6346,10 @@ msgstr "Actualiser les artefacts"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "Actualiser la conversation"
+
+#. Intentions list, action to refresh intentions (verb).
+msgid "Refresh intentions"
+msgstr "Actualiser les intentions"
 
 #. Teams page, header icon button tooltip and accessibility label: reloads the team list (an action)
 msgid "Refresh teams"
@@ -5137,6 +6398,10 @@ msgstr "Relancer"
 msgid "Relaunch agent"
 msgstr "Relancer l’agent"
 
+#. confirmation message before releasing an agent
+msgid "Release"
+msgstr "Libérer"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the open agent's session and frees its contact.
 msgid "Release agent"
 msgstr "Libérer l’agent"
@@ -5175,6 +6440,18 @@ msgstr "Temps restant"
 msgid "Remove"
 msgstr "Retirer"
 
+#. Composer mode chip, screen reader label for the remove canvas mode control.
+msgid "Remove Canvas mode"
+msgstr "Quitter le mode canevas"
+
+#. Composer mode chip, screen reader label for the remove deep research mode control.
+msgid "Remove Deep Research mode"
+msgstr "Quitter le mode de recherche approfondie"
+
+#. Composer mode chip, screen reader label for the remove plan mode control.
+msgid "Remove Plan mode"
+msgstr "Quitter le mode plan"
+
 #. Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
 msgid "Remove member {}"
 msgstr "Retirer le membre {}"
@@ -5183,9 +6460,17 @@ msgstr "Retirer le membre {}"
 msgid "Remove queued message"
 msgstr "Retirer le message de la file d’attente"
 
+#. quick-summon remove attached screenshot button accessibility label
+msgid "Remove screenshot"
+msgstr "Retirer la capture"
+
 #. composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
 msgid "Remove {}"
 msgstr "Retirer {}"
+
+#. Rename contact dialog, primary button (verb: rename the contact); "Enter" is the keyboard key that does the same, keep it as the key's name
+msgid "Rename"
+msgstr "Renommer"
 
 #. Rename contact dialog, title at the top: the dialog renames the agent contact that runs this chat
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Changes the open contact's name.
@@ -5202,6 +6487,18 @@ msgstr "Renommer · Enter"
 msgid "Renaming…"
 msgstr "Renommage…"
 
+#. PDF preview, status while rendering the next page.
+msgid "Rendering PDF…"
+msgstr "Rendu du PDF…"
+
+#. story viewer, placeholder for quick reply input; {} is the agent's name
+msgid "Reply to {}…"
+msgstr "Répondre à {}…"
+
+#. composer, placeholder of the message editor in Standard mode when no agent name is set
+msgid "Reply…"
+msgstr "Répondre…"
+
 #. report viewer, title when the report has none (noun: a written report an agent published)
 msgid "Report"
 msgstr "Rapport"
@@ -5209,6 +6506,10 @@ msgstr "Rapport"
 #. Artifacts Library, filter chip for reports, documents, and research artifacts
 msgid "Reports"
 msgstr "Rapports"
+
+#. artifact side panel, hint under the empty state
+msgid "Reports, code blocks, tables, and plans open here."
+msgstr "Les rapports, blocs de code, tableaux et plans s’ouvrent ici."
 
 #. Artifacts Library, empty state explanation when no artifacts exist yet
 msgid ""
@@ -5220,6 +6521,15 @@ msgstr ""
 #. release viewer, table row label (noun)
 msgid "Repository"
 msgstr "Dépôt"
+
+#. pre-flight plan card secondary button to request changes
+#. Plan card, button for sending a plan back for revision.
+msgid "Request Changes"
+msgstr "Demander des modifications"
+
+#. Canvas, label for requested audio overview.
+msgid "Requested Audio Overview"
+msgstr "Résumé audio demandé"
 
 #. form card in the chat, small note after a field's caption: the field must be filled in before sending (adjective)
 msgid "Required"
@@ -5276,6 +6586,10 @@ msgstr "Décision résolue"
 msgid "Resolving…"
 msgstr "Résolution…"
 
+#. Audit log, column heading for the object affected by the action.
+msgid "Resource"
+msgstr "Ressource"
+
 #. chat, status line under a running turn: the agent is writing its reply (verb, ongoing); a timer may follow
 msgid "Responding"
 msgstr "Rédaction de la réponse"
@@ -5301,6 +6615,14 @@ msgstr "Résultats"
 msgid "Resume"
 msgstr "Reprendre"
 
+#. Room conversation, toggle between resuming and pausing messages in a room.
+msgid "Resume Room"
+msgstr "Réactiver le salon"
+
+#. story viewer, toggle auto-advance playback
+msgid "Resume story"
+msgstr "Reprendre la story"
+
 #. First-run onboarding primary button (verb): probe local Host again now
 msgid "Retry"
 msgstr "Réessayer"
@@ -5317,9 +6639,22 @@ msgstr "Renvoyer le dernier message en échec"
 msgid "Returns the whole window to its usual scale."
 msgstr "Rétablit l’échelle habituelle de toute la fenêtre."
 
+#. living canvas revert unsaved edits button
+msgid "Revert"
+msgstr "Rétablir"
+
+#. New chat, screen reader label for the review current repo changes control.
+#. New chat, action to review current repo changes (verb).
+msgid "Review current repo changes"
+msgstr "Examiner les modifications du dépôt"
+
 #. release viewer, table row label: the commit (noun)
 msgid "Revision"
 msgstr "Révision"
+
+#. Organization address, button to withdraw the current device’s access.
+msgid "Revoke Device"
+msgstr "Révoquer l’accès de l’appareil"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
@@ -5330,6 +6665,23 @@ msgstr "Volet de droite"
 #. release card in the chat, state after the revision: the release is being installed now (in progress)
 msgid "Rolling out"
 msgstr "Déploiement en cours"
+
+#. Member invitation, input hint for room IDs (optional).
+msgid "Room IDs (optional)"
+msgstr "Identifiants des salons (facultatif)"
+
+#. Room conversation, input hint for room is paused.
+msgid "Room is paused"
+msgstr "Le salon est en pause"
+
+#. Room creation, input hint for room name.
+msgid "Room name"
+msgstr "Nom du salon"
+
+#. Organization overview, tab for rooms.
+#. chat list compact view switcher: agent-to-agent conversations
+msgid "Rooms"
+msgstr "Salons"
 
 #. Settings page and Ctrl+K, the line under the preference “Corner radius” saying what it does.
 msgid "Roundness of pane outlines, bubbles and cards; 0 is square"
@@ -5344,6 +6696,10 @@ msgstr "Profils de routage"
 msgid "Rules and separators"
 msgstr "Filets et séparateurs"
 
+#. Shared runner enrollment, field label for runner name.
+msgid "Runner Name"
+msgstr "Nom de l’exécuteur"
+
 #. chat list and Running box, the kind of step running now
 msgid "Running a command"
 msgstr "Exécution d’une commande"
@@ -5357,6 +6713,10 @@ msgstr "Exécution de {}"
 #. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
 msgid "SCHEDULED TASKS"
 msgstr "TÂCHES PLANIFIÉES"
+
+#. Directory synchronization, input hint for SCIM bearer token.
+msgid "SCIM Bearer Token"
+msgstr "Jeton Bearer SCIM"
 
 #. vim mode, badge in the status bar while typing a search after / (capitals)
 msgid "SEARCH"
@@ -5374,15 +6734,51 @@ msgstr "FICHIER DE PARAMÈTRES"
 msgid "SKILLS & TOOLS"
 msgstr "COMPÉTENCES ET OUTILS"
 
+#. Original requests, status or section label. The placeholder supplies the current value.
+msgid "SOURCE PROMPTS ({})"
+msgstr "INSTRUCTIONS D’ORIGINE ({})"
+
 #. Settings page, section heading in capitals: what happens when the app opens (noun)
 msgid "STARTUP"
 msgstr "DÉMARRAGE"
+
+#. Status history, label for status history.
+msgid "STATUS HISTORY"
+msgstr "HISTORIQUE DES ÉTATS"
+
+#. Updates page, section heading over agents with recent Stories (noun, plural)
+msgid "STORIES"
+msgstr "STORIES"
+
+#. artifact card kind label, small capitals: a story
+msgid "STORY"
+msgstr "STORY"
+
+#. auxiliary jobs tab subagents section heading
+msgid "SUBAGENTS"
+msgstr "SOUS-AGENTS"
 
 #. Queued messages dialog, one message's icon button: saves the edited text of the queued message (verb)
 #. Orchestrator dialog, tooltip of the save button (verb)
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "Enregistrer"
+
+#. export menu item: save as standalone HTML file
+msgid "Save .html"
+msgstr "Enregistrer en .html"
+
+#. export menu item: save as Markdown file
+msgid "Save .md"
+msgstr "Enregistrer en .md"
+
+#. Organization SSO settings, action to save OIDC config (verb).
+msgid "Save OIDC Config"
+msgstr "Enregistrer la configuration OIDC"
+
+#. Policy editor, action to save policy (verb).
+msgid "Save Policy"
+msgstr "Enregistrer la politique"
 
 #. Organization Model Routing tab button to save routing policy (verb phrase)
 msgid "Save Routing Policy"
@@ -5392,6 +6788,11 @@ msgstr "Enregistrer la politique de routage"
 msgid "Save Skill"
 msgstr "Enregistrer la compétence"
 
+#. export menu item: save the inspected chat message as an artifact
+#. chat, accessibility label of an assistant message's save-as-artifact icon
+msgid "Save as artifact"
+msgstr "Enregistrer comme artefact"
+
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
 msgstr "Host enregistré {}"
@@ -5400,6 +6801,16 @@ msgstr "Host enregistré {}"
 msgid "Saved Hosts"
 msgstr "Hosts enregistrés"
 
+#. fallback title when saving an assistant message as an artifact
+msgid "Saved answer"
+msgstr "Réponse enregistrée"
+
+#. export menu item: save the inspected chat message as an artifact
+#. chat, accessibility label of an assistant message's save-as-artifact icon
+#. toast shown after saving an assistant answer as an artifact
+msgid "Saved as artifact"
+msgstr "Enregistré comme artefact"
+
 #. Settings page, subtitle beside the scope tabs when viewing This Computer settings
 msgid "Saved locally on this computer"
 msgstr "Enregistré localement sur cet ordinateur"
@@ -5407,6 +6818,10 @@ msgstr "Enregistré localement sur cet ordinateur"
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
 msgstr "Enregistré sur cet appareil uniquement."
+
+#. Canvas, confirmation after saving. The placeholder names the saved item.
+msgid "Saved {}"
+msgstr "{} enregistré"
 
 #. decision card: the answer is kept and will reach the agent when it runs
 msgid "Saved. Waiting to deliver to the agent."
@@ -5437,6 +6852,14 @@ msgstr "Agrandir ou réduire toute l'interface de la fenêtre."
 msgid "Scheduled task"
 msgstr "Tâche planifiée"
 
+#. New chat, starter subtitle about planning the design of a feature.
+msgid "Scope milestones and architecture step by step"
+msgstr "Définir les jalons et l’architecture étape par étape"
+
+#. composer mode chip subtitle for Plan mode
+msgid "Scope steps first"
+msgstr "Définir d’abord les étapes"
+
 #. report viewer, key hint at the top beside ↑/↓ (verb): scroll the report
 msgid "Scroll"
 msgstr "Défiler"
@@ -5458,6 +6881,10 @@ msgstr "Enregistreur de défilement"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal
 msgid "Scroll speed"
 msgstr "Vitesse de défilement"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Jump to the bottom of the chat when you send a message while scrolled up
+msgid "Scroll to bottom on send"
+msgstr "Défiler vers le bas à l’envoi"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: When the chat shows its scrollbar
 msgid "Scrollbar"
@@ -5491,6 +6918,10 @@ msgstr "Rechercher des artefacts parmi tous les agents"
 msgid "Search artifacts across all agents…"
 msgstr "Rechercher des artefacts parmi tous les agents…"
 
+#. chat list (Standard mode), placeholder of the search field that filters the chats
+msgid "Search chats…"
+msgstr "Rechercher des discussions…"
+
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
 msgid "Search contacts"
@@ -5499,6 +6930,10 @@ msgstr "Rechercher des contacts"
 #. Ctrl+K command palette, a command's name (an action). What it does: opens the find bar of the open chat (Ctrl+F) to find words in its messages.
 msgid "Search in chat"
 msgstr "Rechercher dans la discussion"
+
+#. Intentions list, screen reader label for the search intentions control.
+msgid "Search intentions"
+msgstr "Rechercher des intentions"
 
 #. Loaded Skills & Tools inspector, accessibility label of the search field
 msgid "Search loaded skills and tools"
@@ -5520,6 +6955,14 @@ msgstr "Rechercher dans les paramètres"
 #. Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
 msgid "Search settings (/): hide, theme, voice…"
 msgstr "Rechercher (/) : masquer, thème, voix…"
+
+#. Settings, explanation below the main control.
+msgid "Search settings…"
+msgstr "Rechercher dans les paramètres…"
+
+#. Shared artifact search, input hint for search shared artifacts..
+msgid "Search shared artifacts..."
+msgstr "Rechercher des artefacts partagés…"
 
 #. Loaded Skills & Tools inspector, placeholder text in the search field
 msgid "Search skills, descriptions, or MCP tools…"
@@ -5571,6 +7014,14 @@ msgstr "Semble bloqué · aucun progrès depuis {} min"
 msgid "Select a conversation before pasting an image"
 msgstr "Sélectionnez une conversation avant de coller une image"
 
+#. Room conversation, heading before the user chooses a room.
+msgid "Select a room"
+msgstr "Sélectionnez un salon"
+
+#. Shared chat, empty state before choosing an agent to message.
+msgid "Select a shared agent to chat."
+msgstr "Sélectionnez un agent partagé pour discuter."
+
 #. Teams, title when no team is chosen (imperative)
 msgid "Select a team"
 msgstr "Sélectionnez une équipe"
@@ -5578,6 +7029,10 @@ msgstr "Sélectionnez une équipe"
 #. tool explanations, error: no agent chosen to explain tool calls for
 msgid "Select an agent for explanations."
 msgstr "Sélectionnez un agent pour les explications."
+
+#. Shared artifact results, empty state when the preview has no selection.
+msgid "Select an artifact to inspect"
+msgstr "Sélectionnez un artefact pour l’examiner"
 
 #. chat, accessibility label of a message's select icon (an action: shows the message as plain text to select from)
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat as plain text to select from with the mouse or Shift+arrows and copy with Ctrl+C; a message's own select icon shows just that message.
@@ -5596,6 +7051,10 @@ msgstr "Sélectionner du texte à partir du message"
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
 msgstr "Texte sélectionnable"
+
+#. Connection page first-run card heading above one-line install command
+msgid "Self-hosted · Install Pod on this computer"
+msgstr "Auto-hébergement · Installer Pod sur cet ordinateur"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Semibold"
@@ -5629,6 +7088,10 @@ msgstr "Envoyer maintenant le message en attente"
 msgid "Send while working"
 msgstr "Envoi pendant le travail"
 
+#. composer, hover tooltip on the Standard-mode Send button
+msgid "Send · right-click to steer or queue"
+msgstr "Envoyer · clic droit pour orienter ou mettre en attente"
+
 #. composer, tooltip of the send button (verb: send the typed message); {} is its key binding, e.g. Enter
 msgid "Send · {}"
 msgstr "Envoyer · {}"
@@ -5648,17 +7111,44 @@ msgstr "Renvoie le dernier message qui a échoué."
 msgid "Sends to {}"
 msgstr "Envoi à {}"
 
+#. Canvas, label for sent revision request.
+msgid "Sent revision request"
+msgstr "Demande de révision envoyée"
+
+#. quick-summon confirmation toast after sending a prompt in the background; {} is the agent's name
+#. story viewer, toast shown briefly after sending a quick reply; {} is the agent's name
+msgid "Sent to {}"
+msgstr "Envoyé à {}"
+
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Sepia"
 msgstr "Sépia"
+
+#. Audit log, compact heading for the entry’s sequence number.
+msgid "Seq"
+msgstr "Nº"
 
 #. Connection page, accessibility label of the field for the Host's address (noun)
 msgid "Server"
 msgstr "Serveur"
 
+#. Gateway test, input hint for server id to test via gateway.
+msgid "Server ID to test via gateway"
+msgstr "Identifiant du serveur à tester via la passerelle"
+
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a working session with the agent's tools and steps
 msgid "Session"
 msgstr "Session"
+
+#. Initial setup, heading for registering the first owner.
+msgid "Set Up Organization Owner"
+msgstr "Configurer le propriétaire de l’organisation"
+
+#. Policy editor, instructions below the card heading.
+msgid ""
+"Set organization or group rules for blocked tools, blocked domains, and data handling."
+msgstr ""
+"Définissez les règles de l’organisation ou du groupe sur les outils et domaines bloqués et le traitement des données."
 
 #. Vim mode, :set without a setting; the examples in brackets are commands typed as they are
 msgid "Set what? (:set novim, :set fontsize=16, :set theme=night)"
@@ -5686,9 +7176,39 @@ msgstr ""
 msgid "Settings search"
 msgstr "Recherche des paramètres"
 
+#. Agent sharing, action to share agent (verb).
+msgid "Share Agent"
+msgstr "Partager l’agent"
+
+#. Agent sharing, heading above the share local agent controls.
+msgid "Share Local Agent"
+msgstr "Partager un agent local"
+
+#. Agent sharing, instructions below the card heading.
+msgid ""
+"Share a local agent with your group. Sensitive secrets and paths are redacted automatically."
+msgstr ""
+"Partagez un agent local avec votre groupe. Les secrets et les chemins sont masqués automatiquement."
+
+#. Agent sharing, input hint for shared agent name (e.g. sales rfp helper).
+msgid "Shared Agent Name (e.g. Sales RFP Helper)"
+msgstr "Nom de l’agent partagé (ex. assistant commercial)"
+
+#. Shared agents, heading above the shared agents controls.
+msgid "Shared Agents"
+msgstr "Agents partagés"
+
 #. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
 msgid "Shared Host · Codex Spark · low"
 msgstr "Host partagé · Codex Spark · faible"
+
+#. Shared runner enrollment, heading above the shared runners controls.
+msgid "Shared Runners"
+msgstr "Exécuteurs partagés"
+
+#. Skill publishing, heading above the shared skills controls.
+msgid "Shared Skills"
+msgstr "Compétences partagées"
 
 #. voice replies error: playback cannot be shared between windows without the desktop's session bus (D-Bus)
 msgid "Shared audio requires a desktop session bus"
@@ -5704,6 +7224,10 @@ msgid ""
 msgstr ""
 "Remplacement du système de fichiers partagé, processus conservés, stockage des identifiants, enregistreur de bugs de défilement et import/export des paramètres."
 
+#. Connected apps, instructions below the card heading.
+msgid "Shared integrations managed by your organization."
+msgstr "Intégrations partagées gérées par votre organisation."
+
 #. Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does. {host}, {url} are written as they are (names the command receives)
 msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
@@ -5714,10 +7238,18 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "Courte description de ce que cette compétence apporte"
 
+#. Publishing a shared artifact, input hint for short summary.
+msgid "Short summary"
+msgstr "Résumé court"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
 msgid "Shortcut bar"
 msgstr "Barre de raccourcis"
+
+#. living canvas quick rewrite preset
+msgid "Shorter"
+msgstr "Plus court"
 
 #. agent profile, "Messages between agents" drop-down, option (verb): show the messages agents send each other in this chat
 msgid "Show"
@@ -5726,6 +7258,11 @@ msgstr "Afficher"
 #. Settings > Keyboard, information row label (an action); the value is the key that shows or hides the sidebar
 msgid "Show / hide sidebar"
 msgstr "Afficher / masquer la barre latérale"
+
+#. Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
+msgid "Show Edit steps, Approve & Run, and Request Changes under plan cards."
+msgstr ""
+"Affiche Modifier les étapes, Approuver et exécuter et Demander des modifications sous les fiches de plan."
 
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
@@ -5761,6 +7298,10 @@ msgstr "Tout afficher"
 #. Artifacts Library, button in empty state that clears active search and category filter
 msgid "Show all artifacts"
 msgstr "Afficher tous les artefacts"
+
+#. Intention search results, action to show all intentions (verb).
+msgid "Show all intentions"
+msgstr "Afficher toutes les intentions"
 
 #. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
@@ -5892,9 +7433,17 @@ msgstr "Afficher/masquer les touches"
 msgid "Show/hide queue"
 msgstr "Afficher/masquer la file d’attente"
 
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the key hints along the bottom of the window.
+msgid "Show/hide shortcut bar"
+msgstr "Afficher ou masquer la barre des raccourcis"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
 msgid "Show/hide sidebar"
 msgstr "Afficher/masquer la barre latérale"
+
+#. inline PDF viewer, summary when only a prefix of pages was rasterized
+msgid "Showing {} of {} pages"
+msgstr "{} pages affichées sur {}"
 
 #. Ctrl+K command palette, the line under the command “Archived agents” saying what it does
 msgid "Shows archived agents so you can restore them."
@@ -5980,6 +7529,14 @@ msgstr "Largeur de la barre latérale"
 msgid "Sign in with SSO"
 msgstr "Se connecter avec SSO"
 
+#. Organization overview, button to end the local session (verb).
+msgid "Sign out"
+msgstr "Se déconnecter"
+
+#. video overlay, tooltip of the button that stops queued/playing voice clips
+msgid "Silence voice queue"
+msgstr "Couper le son de la file vocale"
+
 #. Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
 msgid "Simple"
 msgstr "Simple"
@@ -5996,6 +7553,10 @@ msgstr "Explications simples, sans termes techniques."
 #. countdown card, label above the time passed since the target
 msgid "Since target"
 msgstr "Depuis l’échéance"
+
+#. Administrator heading for single sign-on. Keep SSO.
+msgid "Single Sign-On (SSO)"
+msgstr "Authentification unique (SSO)"
 
 #. Settings page and Ctrl+K, the line under the preference “Heading size” saying what it does.
 msgid ""
@@ -6036,6 +7597,10 @@ msgstr "Nom de la compétence (ex. sales-rfp)"
 msgid "Skills"
 msgstr "Compétences"
 
+#. Agent sharing, input hint for skills (comma-separated).
+msgid "Skills (comma-separated)"
+msgstr "Compétences séparées par des virgules"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
 msgid "Skip personas for new agents"
@@ -6070,6 +7635,11 @@ msgstr "Reporter la discussion d’une heure"
 msgid "Snooze chat until its next message"
 msgstr "Reporter la discussion jusqu’à son prochain message"
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the chat out of Needs you until later today. Kept on this device.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until later today. Kept on this device.
+msgid "Snooze chat until later today"
+msgstr "Reporter la discussion à plus tard aujourd’hui"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until 08:00 tomorrow. Kept on this device.
 msgid "Snooze chat until morning"
 msgstr "Reporter la discussion à demain matin"
@@ -6081,6 +7651,10 @@ msgstr "Reporter la discussion à demain matin"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Snoozes the chat until its next message, or wakes it when snoozed.
 msgid "Snooze or wake chat"
 msgstr "Reporter ou réveiller la discussion"
+
+#. chat row right-click menu header; {} is the agent's name
+msgid "Snooze {}"
+msgstr "Reporter {}"
 
 #. chat list, filter chip above the chats: shows the chats the user put off until later (adjective/state; a number may follow)
 msgid "Snoozed"
@@ -6096,6 +7670,10 @@ msgid "Snoozes the chat until its next message, or wakes it when snoozed."
 msgstr ""
 "Reporte la discussion jusqu’à son prochain message, ou la réveille si elle est reportée."
 
+#. artifact side panel, raw source tab
+msgid "Source"
+msgstr "Source"
+
 #. artifact overflow menu toggle showing the source/diff/edit toolbar
 msgid "Source & tools"
 msgstr "Source et outils"
@@ -6103,6 +7681,10 @@ msgstr "Source et outils"
 #. research viewer, heading over the list of sources (Markdown heading text)
 msgid "Sources"
 msgstr "Sources"
+
+#. Citations panel, heading with the number of sources for this answer.
+msgid "Sources ({})"
+msgstr "Sources ({})"
 
 #. Settings page and Ctrl+K, the line under the preference “Message spacing” saying what it does.
 msgid "Space between one message and the next"
@@ -6172,6 +7754,14 @@ msgstr "Mode standard"
 msgid "Start"
 msgstr "Démarrer"
 
+#. Device approval, button requesting a device enrollment code for the named Host.
+msgid "Start Code"
+msgstr "Obtenir un code"
+
+#. empty chat welcome prompt; {} is the agent's name
+msgid "Start a conversation with {}"
+msgstr "Démarrer une discussion avec {}"
+
 #. Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
 msgid "Start a new agent when Pod opens, instead of reopening the last chat"
 msgstr ""
@@ -6216,6 +7806,14 @@ msgstr "Démarrer les nouveaux agents sans identité par défaut"
 #. command palette, row that starts a saved contact (imperative); {} is the contact's name
 msgid "Start {}"
 msgstr "Démarrer {}"
+
+#. quick-summon toast while a new quick chat is being created
+msgid "Starting new chat…"
+msgstr "Démarrage d’une discussion…"
+
+#. Instant New Chat Canvas status line while creating the agent session
+msgid "Starting {} session…"
+msgstr "Démarrage de la session {}…"
 
 #. composer, notice above the editor while an agent starts; {} is the agent's name
 msgid "Starting {}…"
@@ -6285,6 +7883,11 @@ msgstr "Arrêter et envoyer"
 #. chat, error after pressing Stop: the turn did not stop
 msgid "Stop did not take effect"
 msgstr "L’arrêt n’a pas pris effet"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+#. Message composer, microphone control, stops an active recording or starts voice input.
+msgid "Stop recording"
+msgstr "Arrêter l’enregistrement"
 
 #. chat, line after a Stop to an older Host: the stop request was sent
 msgid "Stop sent"
@@ -6375,6 +7978,14 @@ msgstr "Données structurées indisponibles"
 msgid "Studio"
 msgstr "Studio"
 
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Studio Dark"
+msgstr "Studio sombre"
+
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Studio Light"
+msgstr "Studio clair"
+
 #. chat list and processes, title of a helper agent that has none of its own (noun)
 msgid "Sub-agent"
 msgstr "Sous-agent"
@@ -6391,13 +8002,38 @@ msgstr "Succès"
 msgid "Successful"
 msgstr "Réussi"
 
+#. New chat, screen reader label for the summarize & plan a feature control.
+#. New chat, action to summarize & plan a feature (verb).
+msgid "Summarize & plan a feature"
+msgstr "Résumer et planifier une fonctionnalité"
+
 #. agent profile, compact-context confirmation, explanation under the title: what compacting does
 msgid "Summarizes older messages."
 msgstr "Résume les messages plus anciens."
 
+#. Agent sharing, label for summary.
+msgid "Summary"
+msgstr "Résumé"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind code blocks and fields
 msgid "Sunken surface"
 msgstr "Surface en creux"
+
+#. Ctrl+K command palette, the line under the command “Move pane up” saying what it does
+msgid "Swaps the active pane with the pane above it."
+msgstr "Échange le volet actif avec celui du dessus."
+
+#. Ctrl+K command palette, the line under the command “Move pane down” saying what it does
+msgid "Swaps the active pane with the pane below it."
+msgstr "Échange le volet actif avec celui du dessous."
+
+#. Ctrl+K command palette, the line under the command “Move pane left” saying what it does
+msgid "Swaps the active pane with the pane to its left."
+msgstr "Échange le volet actif avec celui de gauche."
+
+#. Ctrl+K command palette, the line under the command “Move pane right” saying what it does
+msgid "Swaps the active pane with the pane to its right."
+msgstr "Échange le volet actif avec celui de droite."
 
 #. Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
 msgid ""
@@ -6415,9 +8051,21 @@ msgstr ""
 msgid "Switch focus"
 msgstr "Changer de focus"
 
+#. composer, accessibility label of the inline model & effort picker popover
+msgid "Switch model and effort"
+msgstr "Changer de modèle et de niveau d’effort"
+
 #. Teams page, accessibility label of the Grouped/Flat button (an action: switch between nested and flat team list)
 msgid "Switch team grouping"
 msgstr "Changer le regroupement des équipes"
+
+#. Ctrl+K command palette, a command's name (an action). What it does: Enables Keyboard focus mode with modal Esc/Insert navigation, leader keys and shortcut hints.
+msgid "Switch to Keyboard focus mode"
+msgstr "Passer en mode clavier"
+
+#. Ctrl+K command palette, a command's name (an action). What it does: Enables Standard desktop mode with direct typing, clean hover controls and proportional typography.
+msgid "Switch to Standard mode"
+msgstr "Passer en mode standard"
 
 #. command palette, row that switches to another saved Host (imperative); {} is the Host's name
 msgid "Switch to {}"
@@ -6426,6 +8074,10 @@ msgstr "Basculer vers {}"
 #. agent profile, confirmation title: switch the agent to another model; {0} is the agent's name, {1} the model
 msgid "Switch {0} to {1}?"
 msgstr "Changer le modèle de {0} pour {1} ?"
+
+#. Ctrl+K command palette, the line under the command “Toggle interaction mode” saying what it does
+msgid "Switches between Standard desktop mode and Keyboard focus mode."
+msgstr "Alterne entre le mode standard et le mode clavier."
 
 #. Ctrl+K command palette, the line under the command “Next tab” saying what it does
 msgid "Switches to the next workspace tab."
@@ -6504,9 +8156,19 @@ msgid ""
 msgstr ""
 "Retire la discussion de À traiter jusqu’à ce qu’elle reçoive un nouveau message. Conservé sur cet appareil."
 
+#. Ctrl+K command palette, the line under the command “Snooze chat until later today” saying what it does
+msgid ""
+"Takes the chat out of Needs you until this evening (18:00), or a few hours on late in the day. Kept on this device."
+msgstr ""
+"Retire la discussion de la section À traiter jusqu’à 18 h, ou pour quelques heures s’il est déjà tard. Ce choix reste sur cet appareil."
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Records your voice and sends it to the open agent.
 msgid "Talk"
 msgstr "Parler"
+
+#. Agent sharing, input hint for target group slug (e.g. sales).
+msgid "Target Group Slug (e.g. sales)"
+msgstr "Identifiant du groupe cible (ex. sales)"
 
 #. countdown card, label once the target time is reached; with "Now" under it
 msgid "Target reached"
@@ -6523,6 +8185,10 @@ msgstr "Pédagogique"
 #. Teams, a team without a name (noun)
 msgid "Team"
 msgstr "Équipe"
+
+#. Room creation, input hint for team group (optional).
+msgid "Team group (optional)"
+msgstr "Groupe d’équipe (facultatif)"
 
 #. Teams, error: the chosen leader is not in the team
 msgid "Team leader must already be a member"
@@ -6544,6 +8210,10 @@ msgstr "Équipes"
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Teams Dark"
 msgstr "Teams sombre"
+
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Teams dark"
+msgstr "Équipes sombre"
 
 #. Settings > Tool detail, level 2 of 5 (adjective): actions with commands and paths
 msgid "Technical"
@@ -6832,6 +8502,14 @@ msgstr "Ce Host ne propose pas ce backend"
 msgid "This Host doesn't offer that model"
 msgstr "Ce Host ne propose pas ce modèle"
 
+#. peer repair dialog when the original saved Host disappeared during editing
+msgid "This Host is no longer available."
+msgstr "Ce Host n’est plus disponible."
+
+#. connection dialog, error when an edited address answers as a different paired Host
+msgid "This address belongs to a different Host."
+msgstr "Cette adresse appartient à un autre Host."
+
 #. error banner, the artifact meant when it has no title; or its title in quotation marks (use the language's own quotation marks)
 msgid "This artifact"
 msgstr "Cet artefact"
@@ -6860,6 +8538,10 @@ msgstr "Ce formulaire est fermé."
 msgid "This form needs a newer version of Pod."
 msgstr "Ce formulaire nécessite une version plus récente de Pod."
 
+#. Dashboards, empty state for an existing dashboard with no content blocks.
+msgid "This native dashboard has no blocks yet."
+msgstr "Ce tableau de bord natif ne contient pas encore de blocs."
+
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
 msgstr "Ce processus n’a pas enregistré de journal."
@@ -6875,6 +8557,10 @@ msgstr "{0} de réflexion : {1}"
 #. chat, reasoning row title of a finished thought; {} is how long the agent thought ("12s")
 msgid "Thought for {}"
 msgstr "{} de réflexion"
+
+#. Chat transcript, heading for an agent reasoning entry. The placeholder is the elapsed time or title.
+msgid "Thought · {}"
+msgstr "Réflexion · {}"
 
 msgid "Time"
 msgstr "Heure"
@@ -6919,10 +8605,23 @@ msgstr "Aujourd’hui"
 msgid "Toggle"
 msgstr "Afficher/replier"
 
+#. Ctrl+K command palette, a command's name (an action). What it does: Switches between Standard desktop mode and Keyboard focus mode.
+msgid "Toggle interaction mode"
+msgstr "Changer de mode d’interaction"
+
+#. chat header, tooltip and accessibility label for toggling the sidebar
+#. Chat title bar, tooltip for the toggle sidebar action.
+msgid "Toggle sidebar"
+msgstr "Afficher ou masquer la barre latérale"
+
 #. Connection page, placeholder of the field for the Host's access token (noun: a secret key)
 #. Connection page, accessibility label of the access token field (noun: a secret key)
 msgid "Token"
 msgstr "Jeton"
+
+#. Organization SSO settings, input hint for token endpoint.
+msgid "Token Endpoint"
+msgstr "Point de terminaison des jetons"
 
 #. day heading for something due tomorrow
 msgid "Tomorrow"
@@ -6950,6 +8649,10 @@ msgstr "Explications des outils"
 msgid "Tool explanations (Host)"
 msgstr "Explications des outils (Host)"
 
+#. Gateway test, input hint for tool name (empty = tools/list).
+msgid "Tool name (empty = tools/list)"
+msgstr "Nom de l’outil (vide = tools/list)"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows how tool calls appear in the chat
 msgid "Tools"
 msgstr "Outils"
@@ -6970,6 +8673,14 @@ msgstr "Haut / plus récent"
 #. Settings > Kept processes, the line under the setting “Memory limit” saying what it does
 msgid "Total memory budget for kept processes."
 msgstr "Budget mémoire total des processus persistants."
+
+#. Intention card, button to start following a request as an intention (verb).
+msgid "Track"
+msgstr "Suivre"
+
+#. Intention detail, action to turn unlinked activity into a tracked request.
+msgid "Track as Intention"
+msgstr "Suivre comme intention"
 
 #. composer, notice above the editor while one voice recording is turned into text
 msgid "Transcribing…"
@@ -7001,6 +8712,10 @@ msgstr "Traduction · {} en attente"
 msgid "Transport:"
 msgstr "Transport :"
 
+#. Intention lifecycle, stage indicator for the request (triaged).
+msgid "Triaged"
+msgstr "Classée"
+
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "Réessayer"
@@ -7008,6 +8723,10 @@ msgstr "Réessayer"
 #. Artifacts Library, empty state hint when search or filter yields no matches
 msgid "Try another category or clear your search text."
 msgstr "Essayez une autre catégorie ou effacez votre recherche."
+
+#. Intentions list, empty state when search and status filters exclude all results.
+msgid "Try switching filter tabs or clearing your search text."
+msgstr "Essayez un autre filtre ou effacez votre recherche."
 
 #. agent profile, shortcut bar label on a switch: turns it off (imperative)
 msgid "Turn off"
@@ -7021,6 +8740,16 @@ msgstr "Activer"
 msgid "Turns"
 msgstr "Tours"
 
+#. quick-summon inline hint when submitting an empty prompt without a screenshot
+msgid "Type a prompt or attach a screenshot"
+msgstr "Écrivez une instruction ou joignez une capture d’écran"
+
+#. Instant New Chat Canvas subtitle below the greeting
+msgid ""
+"Type below, use / for skills or @ to mention. Your session starts when you send."
+msgstr ""
+"Écrivez ci-dessous. Utilisez / pour les compétences ou @ pour mentionner quelqu’un. La session démarre à l’envoi."
+
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "Tapez pour trouver une police"
@@ -7028,6 +8757,10 @@ msgstr "Tapez pour trouver une police"
 #. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
 msgid "UI Toolkit Attribution"
 msgstr "Attribution de la boîte à outils UI"
+
+#. Unlinked activities, label for unlinked live activity.
+msgid "UNLINKED LIVE ACTIVITY"
+msgstr "ACTIVITÉ EN DIRECT SANS LIEN"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -7063,6 +8796,10 @@ msgstr "Inconnu"
 #. release card, in place of a version or commit it does not name
 msgid "Unknown revision"
 msgstr "Révision inconnue"
+
+#. Intention filters, status or section label. The placeholder supplies the current value.
+msgid "Unlinked activity ({})"
+msgstr "Activité sans lien ({})"
 
 #. media player, tooltip of the speaker button while muted (verb); M is its key, a key name left as is
 msgid "Unmute (M)"
@@ -7124,9 +8861,17 @@ msgstr "Mettez à jour ce Host pour activer les explications partagées."
 msgid "Update {} · Ctrl+Alt+U"
 msgstr "Mettre à jour vers {} · Ctrl+Alt+U"
 
+#. Canvas, heading above the revised version.
+msgid "Updated"
+msgstr "Mis à jour"
+
 #. chat, tool row title: the agent updated its to-do plan (past tense)
 msgid "Updated the plan {}"
 msgstr "A mis à jour le plan {}"
+
+#. Intention detail, status or section label. The placeholder supplies the current value.
+msgid "Updated {}"
+msgstr "Mise à jour {}"
 
 #. navigation rail, tooltip of the button that shows the updates page (noun, plural: new things that need the user)
 #. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the updates feed.
@@ -7145,9 +8890,17 @@ msgid "Upgrade the connected Pod Host to inspect active skills and MCP tools."
 msgstr ""
 "Mettez à jour le Pod Host connecté pour inspecter les compétences actives et les outils MCP."
 
+#. composer "+" menu item: upload or attach a file
+msgid "Upload / Attach file"
+msgstr "Importer ou joindre un fichier"
+
 #. composer, error banner: the Host's answer to an upload lacked the file's place
 msgid "Upload completed without a file path"
 msgstr "Importation terminée sans chemin de fichier"
+
+#. quick-summon toast while a window screenshot is uploading to a remote Host
+msgid "Uploading screenshot…"
+msgstr "Envoi de la capture…"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
@@ -7175,6 +8928,15 @@ msgstr "Limite d’utilisation atteinte"
 msgid "Use"
 msgstr "Utiliser"
 
+#. New Session dialog, directory picker apply/use folder button
+msgid "Use folder"
+msgstr "Utiliser ce dossier"
+
+#. PDF preview, fallback hint to open the file outside Pod.
+msgid "Use the header button to open this artifact in an external application."
+msgstr ""
+"Utilisez le bouton d’en-tête pour ouvrir cet artefact dans une autre application."
+
 #. Settings page and Ctrl+K, the line under the preference “Vim mode” saying what it does.
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
@@ -7189,6 +8951,10 @@ msgstr "Utilisé"
 msgid "Used by {}"
 msgstr "Utilisée par {}"
 
+#. Group membership, input hint for the internal identifier of a member.
+msgid "User ID"
+msgstr "Identifiant utilisateur"
+
 #. Organization Managed Hosts form placeholder for optional User ID assignment
 msgid "User ID (optional)"
 msgstr "ID utilisateur (facultatif)"
@@ -7201,6 +8967,10 @@ msgstr "Utilise l’IA"
 msgid "Using a tool"
 msgstr "Utilisation d’un outil"
 
+#. composer model popover empty notice when catalog has not loaded
+msgid "Using server default model"
+msgstr "Modèle par défaut du serveur utilisé"
+
 #. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
 msgid "VID"
 msgstr "VID"
@@ -7212,6 +8982,14 @@ msgstr "VIDÉO"
 #. Settings page, section heading in capitals: spoken replies and voice settings
 msgid "VOICE & AUDIO"
 msgstr "VOIX ET AUDIO"
+
+#. Intention lifecycle, stage indicator for the request (verify).
+msgid "Verify"
+msgstr "Vérifier"
+
+#. Audit log, action to verify integrity (verb).
+msgid "Verify Integrity"
+msgstr "Vérifier l’intégrité"
 
 #. release viewer, table row label (noun)
 msgid "Version"
@@ -7253,6 +9031,10 @@ msgstr "Vidéo indisponible"
 msgid "Videos"
 msgstr "Vidéos"
 
+#. Updates page, story bubble accessibility label; {} is the agent's name
+msgid "View {}'s stories"
+msgstr "Voir les stories de {}"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
 msgid "Vim mode"
 msgstr "Mode Vim"
@@ -7274,6 +9056,31 @@ msgstr "Moteur vocal"
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The voice the Host uses when the main provider fails; opens a list.
 msgid "Voice fallback"
 msgstr "Voix de secours"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+#. Message composer, microphone control, stops an active recording or starts voice input.
+msgid "Voice input"
+msgstr "Saisie vocale"
+
+#. video overlay, badge when an agent voice clip is paused
+msgid "Voice paused"
+msgstr "Lecture vocale en pause"
+
+#. video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
+msgid "Voice paused · {} waiting"
+msgstr "Lecture vocale en pause · {} en attente"
+
+#. video overlay, badge when an agent voice clip is playing
+msgid "Voice playing"
+msgstr "Lecture vocale"
+
+#. video overlay, badge when an agent voice clip is playing and 1 clip waits
+msgid "Voice playing · 1 waiting"
+msgstr "Lecture vocale · 1 en attente"
+
+#. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
+msgid "Voice playing · {} waiting"
+msgstr "Lecture vocale · {} en attente"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The Host's text-to-speech service; opens a list to pick one.
 msgid "Voice provider"
@@ -7343,6 +9150,18 @@ msgstr "Réveiller maintenant"
 msgid "Wake snoozed chat"
 msgstr "Réveiller la discussion reportée"
 
+#. Settings > Appearance, description of the "Studio Light" reading theme
+msgid ""
+"Warm alabaster surfaces, crisp charcoal sans-serif text, and a terracotta accent for bright rooms."
+msgstr ""
+"Surfaces blanc albâtre, texte sans empattement anthracite et touches de terre cuite pour les pièces lumineuses."
+
+#. Settings > Appearance, description of the "Studio Dark" reading theme
+msgid ""
+"Warm charcoal surfaces, crisp off-white sans-serif text, and a warm terracotta accent for calm everyday reading."
+msgstr ""
+"Surfaces anthracite, texte sans empattement blanc cassé et touches de terre cuite pour une lecture agréable."
+
 #. Settings > Connected Host, description under Kept processes & limits disclosure
 msgid ""
 "Warm tool processes kept running on the Host between messages, memory caps, and live load."
@@ -7360,6 +9179,10 @@ msgstr "Tâche de surveillance"
 #. Settings page and Ctrl+K, the line under the preference “Opening links” saying what it does.
 msgid "What a click on a link (or a link hint) does"
 msgstr "Effet d’un clic sur un lien (ou un repère de lien)"
+
+#. Instant New Chat Canvas greeting heading
+msgid "What would you like to work on?"
+msgstr "Sur quoi souhaitez-vous travailler ?"
 
 #. Settings > Kept processes, information row label: when a change takes effect
 msgid "When"
@@ -7418,6 +9241,18 @@ msgid "Width of the chat sidebar on the left when expanded"
 msgstr ""
 "Largeur de la barre latérale de discussions à gauche lorsqu'elle est déployée"
 
+#. quick-summon attached screenshot chip label without dimensions
+msgid "Window screenshot"
+msgstr "Capture de fenêtre"
+
+#. quick-summon attached screenshot chip label with pixel dimensions
+msgid "Window screenshot · {}×{}"
+msgstr "Capture de fenêtre · {}×{}"
+
+#. Agent sharing, choice to include conversation history in the handoff.
+msgid "With history"
+msgstr "Avec historique"
+
 #. decision card: the agent took the question back
 msgid "Withdrawn by agent"
 msgstr "Retirée par l’agent"
@@ -7441,6 +9276,10 @@ msgstr "A travaillé pendant {0} · {1}"
 #. chat, work row title of a finished turn; {} is how long it worked ("11s")
 msgid "Worked for {}"
 msgstr "A travaillé pendant {}"
+
+#. Intention assignment, agents carrying out the task, not human employees.
+msgid "Workers"
+msgstr "Agents affectés"
 
 #. chat list, filter chip above the chats: shows the chats whose agent is busy right now (adjective/state, not a verb; a number may follow)
 #. chat list and Running box, the agent is working (verb, ongoing)
@@ -7469,6 +9308,10 @@ msgstr "Travail avec {}"
 #. chat, work row title while the turn runs; {} is the tool count ("3 tools")
 msgid "Working · {}"
 msgstr "En cours · {}"
+
+#. Organization overview, busy indicator during an organization request.
+msgid "Working..."
+msgstr "En cours…"
 
 #. chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
 msgid "Working…"
@@ -7506,6 +9349,10 @@ msgstr "Espace de travail {}"
 msgid "Wrap lines"
 msgstr "Retour à la ligne"
 
+#. New chat, starter subtitle about the length and structure of a draft.
+msgid "Write a concise summary with clear next steps"
+msgstr "Rédiger un résumé concis avec les prochaines étapes"
+
 #. decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
 #. decision card in the chat, accessibility label of the text field for an answer of the user's own
 #. answered decision card in the chat, the last option (not chosen): an answer of the user's own
@@ -7536,6 +9383,10 @@ msgstr "Oui · Enter"
 #. day heading in the transcript and chat-list stamp for a message sent yesterday
 msgid "Yesterday"
 msgstr "Hier"
+
+#. Organization profile, heading above the your profile & groups controls.
+msgid "Your Profile & Groups"
+msgstr "Votre profil et vos groupes"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind your own messages
 msgid "Your bubble"
@@ -7871,6 +9722,10 @@ msgid "the Host sent the artifact without its content"
 msgstr "le Host a envoyé l’artefact sans son contenu"
 
 #. artifact card, why a plan did not load, after "Not loaded:" (lowercase)
+msgid "the Host sent the plan without its details"
+msgstr "le Host a envoyé le plan sans détails"
+
+#. artifact card, why a plan did not load, after "Not loaded:" (lowercase)
 msgid "the Host sent the plan without its history"
 msgstr "le Host a envoyé le plan sans son historique"
 
@@ -7962,6 +9817,10 @@ msgstr "{0} et {1} sont difficiles à distinguer en cas de {2} (ΔE {3}, minimum
 #. countdown card, the target as a date and time ("Nov 26, 2026 at 14:05"); {0} is the date, {1} the time
 msgid "{0} at {1}"
 msgstr "{0} à {1}"
+
+#. chat, wide table, accessibility label of the strip under it that pages sideways; {0} is total columns, {1} first scrolled column shown (1-based), {2} last shown
+msgid "{0} columns, {1} to {2} shown"
+msgstr "{0} colonnes, de {1} à {2} affichées"
 
 #. key-binding editor, status after a reset; {0} the action's name, {1} the key context's name
 msgid "{0} is back to its default keys in {1}"
@@ -8114,6 +9973,10 @@ msgstr "{0}, {1}"
 msgid "{0}: say on or off, not {1}"
 msgstr "{0} : indiquez on ou off, pas {1}"
 
+#. chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
+msgid "{0}: snoozed until {1}"
+msgstr "{0} en attente jusqu’à {1}"
+
 #. Settings file problems and :set errors, shown on the settings page; {0} a settings-file key (code), {1} a reading theme's id that does not exist
 msgid "{0}: there is no reading theme called {1}"
 msgstr "{0} : aucun thème de lecture nommé {1}"
@@ -8135,6 +9998,10 @@ msgstr "{0} : {1}"
 #. Settings file problems and :set errors, shown on the settings page; {0} the setting's short name (code), {1} what was typed
 msgid "{0}: {1} is not a number"
 msgstr "{0} : {1} n’est pas un nombre"
+
+#. video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
+msgid "{0}: {1} · {2}/{3}"
+msgstr "{0} : {1} · {2}/{3}"
 
 #. Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the default value used instead
 msgid "{0}; using {1}"
@@ -8181,6 +10048,12 @@ msgid_plural "{n} columns, scroll sideways"
 msgstr[0] "{n} colonne, faire défiler horizontalement"
 msgstr[1] "{n} colonnes, faire défiler horizontalement"
 
+#. Dashboards, count of dashboard items. Keep {n} for the number.
+msgid "{n} dashboard"
+msgid_plural "{n} dashboards"
+msgstr[0] "{n} tableau de bord"
+msgstr[1] "{n} tableaux de bord"
+
 #. relative timestamp in lists and tooltips, how long ago something happened; {n} is the number
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
@@ -8192,6 +10065,12 @@ msgid "{n} earlier"
 msgid_plural "{n} earlier"
 msgstr[0] "{n} plus ancien"
 msgstr[1] "{n} plus anciens"
+
+#. Intention card, count of evidence items. Keep {n} for the number.
+msgid "{n} evidence"
+msgid_plural "{n} evidence"
+msgstr[0] "{n} preuve"
+msgstr[1] "{n} preuves"
 
 #. code change card: how many files changed; {n} is the count
 #. chat, explore row title part: how many files the agent read; {n} is the count
@@ -8273,6 +10152,12 @@ msgid "{n} other"
 msgid_plural "{n} others"
 msgstr[0] "{n} autre"
 msgstr[1] "{n} autres"
+
+#. Intention card, count of prompt items. Keep {n} for the number.
+msgid "{n} prompt"
+msgid_plural "{n} prompts"
+msgstr[0] "{n} instruction"
+msgstr[1] "{n} instructions"
 
 #. composer, line above the editor: how many messages wait to be sent after the running turn; {n} is the count; tapping opens the queue
 #. All agents overview, agent card, tag: {n} messages wait in the agent's queue
@@ -8385,6 +10270,12 @@ msgid_plural "{n} tool calls"
 msgstr[0] "{n} appel d’outil"
 msgstr[1] "{n} appels d’outils"
 
+#. Intentions list, count of tracked items. Keep {n} for the number.
+msgid "{n} tracked"
+msgid_plural "{n} tracked"
+msgstr[0] "{n} suivie"
+msgstr[1] "{n} suivies"
+
 #. composer, notice above the editor while several voice recordings are turned into text; {n} is how many (always 2 or more)
 msgid "{n} transcribing…"
 msgid_plural "{n} transcribing…"
@@ -8414,6 +10305,10 @@ msgstr[1] "il y a {n} ans"
 msgid "{} / unknown tokens"
 msgstr "{} jetons / total inconnu"
 
+#. artifact side panel, pager label showing active artifact index and total count
+msgid "{} / {}"
+msgstr "{} / {}"
+
 #. file card, the file's size in kilobytes; {} is the number ("12.5")
 msgid "{} KB"
 msgstr "{} Ko"
@@ -8442,6 +10337,10 @@ msgstr "{} à nouveau"
 #. processes, time since a job's last heartbeat; {} is a short duration ("8s")
 msgid "{} ago"
 msgstr "il y a {}"
+
+#. video overlay, badge when several agent voice clips are queued to play; {} is how many
+msgid "{} audio clips waiting"
+msgstr "{} extraits audio en attente"
 
 #. Settings > Processes, held line: how many of a tool's processes work now; {} is the number
 msgid "{} busy"
@@ -8586,6 +10485,10 @@ msgstr "{} s"
 msgid "{} still clashes"
 msgstr "{} est toujours en conflit"
 
+#. video overlay, badge while several voice recordings are being transcribed; {} is how many
+msgid "{} transcribing…"
+msgstr "{} en cours de transcription…"
+
 #. error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
 msgid "{} was deleted on the Host"
 msgstr "{} a été supprimé sur le Host"
@@ -8650,6 +10553,10 @@ msgstr "« {} »"
 msgid "← back to the start"
 msgstr "← retour au début"
 
+#. story viewer, keyboard hint line at bottom
+msgid "←/→ Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "←/→ Parcourir  ·  Espace Pause  ·  Échap Fermer"
+
 #. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
 msgid "↑ {n} line back · End for the latest"
 msgid_plural "↑ {n} lines back · End for the latest"
@@ -8690,6 +10597,10 @@ msgid_plural "→ {n} columns"
 msgstr[0] "→ {n} colonne"
 msgstr[1] "→ {n} colonnes"
 
+#. chat, wide table, clickable hint under it: pages sideways to more columns; {} is how many columns remain to the right; arrow points right
+msgid "→ {} more"
+msgstr "→ {} de plus"
+
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
 msgid "↓ / Enter results · Esc clear"
 msgstr "↓ / Enter résultats · Esc effacer"
@@ -8702,9 +10613,17 @@ msgstr "● En direct"
 msgid "● Recording · Ctrl+Shift+Space sends"
 msgstr "● Enregistrement · Ctrl+Shift+Space pour envoyer"
 
+#. export menu item: ask agent to generate a spoken audio overview of this artifact
+msgid "✦ Create Audio Overview"
+msgstr "✦ Créer un résumé audio"
+
 #. artifact overflow menu toggle revealing the bottom revise bar
 msgid "✦ Revise"
 msgstr "✦ Réviser"
+
+#. living canvas highlight-to-rewrite button inserting quoted selection into chat
+msgid "✦ Revise selection"
+msgstr "✦ Réviser la sélection"
 
 #. decision card, answer button that declines, when the agent names none
 #. table card, a yes/no cell
@@ -9188,11 +11107,194 @@ msgctxt "help group"
 msgid "Yours"
 msgstr "Les vôtres"
 
+#. Host-down panel, button (verb): opens the Tailscale admin page to check the connection
+#. context: host_down.action.check_tailscale
+msgctxt "host_down.action.check_tailscale"
+msgid "Check Tailscale"
+msgstr "Vérifier Tailscale"
+
+#. Host-down panel, button (verb): opens the connection page to change the Host's address
+#. context: host_down.action.edit_address
+msgctxt "host_down.action.edit_address"
+msgid "Edit address"
+msgstr "Modifier l’adresse"
+
+#. Host-down panel, button (verb): opens pairing to sign this device in to the Host again
+#. context: host_down.action.pair_again
+msgctxt "host_down.action.pair_again"
+msgid "Pair again"
+msgstr "Associer à nouveau"
+
+#. Host-down panel, button (verb): try to reach the Host again now
+#. context: host_down.action.retry
+msgctxt "host_down.action.retry"
+msgid "Try again"
+msgstr "Réessayer"
+
+#. Host-down panel, button (verb): open the list of saved Hosts to use another
+#. context: host_down.action.switch_host
+msgctxt "host_down.action.switch_host"
+msgid "Switch Host"
+msgstr "Changer de Host"
+
+#. Host-down panel, sentence under the title; {0} is the Host's name
+#. context: host_down.auth_expired.body
+msgctxt "host_down.auth_expired.body"
+msgid "This device is no longer signed in to {0}."
+msgstr "Cet appareil n’est plus connecté à {0}."
+
+#. Host-down panel title; {0} is the Host's name; this device (not the Host) was signed out and must be paired again (statement)
+#. context: host_down.auth_expired.title
+msgctxt "host_down.auth_expired.title"
+msgid "Signed out of {0}"
+msgstr "Déconnecté de {0}"
+
+#. thin banner across the top of the window when this computer has no network (statement)
+#. context: host_down.banner
+msgctxt "host_down.banner"
+msgid "This device is offline"
+msgstr "Cet appareil est hors ligne"
+
+#. Host-down panel, toast after Copy diagnostics (past participle: the report was copied)
+#. context: host_down.copied
+msgctxt "host_down.copied"
+msgid "Diagnostics copied"
+msgstr "Diagnostic copié"
+
 #. Host-down panel, button (verb): copies a short private-data-free report to the clipboard
 #. context: host_down.copy_diagnostics
 msgctxt "host_down.copy_diagnostics"
 msgid "Copy diagnostics"
 msgstr "Copier les diagnostics"
+
+#. Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
+#. context: host_down.details
+msgctxt "host_down.details"
+msgid "Details"
+msgstr "Détails"
+
+#. Host-down panel, sentence under the title when this computer has no network
+#. context: host_down.device_offline.body
+msgctxt "host_down.device_offline.body"
+msgid "Pod will reconnect when the network is back."
+msgstr "Pod se reconnectera dès le retour du réseau."
+
+#. Host-down panel title when this computer has no network at all (statement)
+#. context: host_down.device_offline.title
+msgctxt "host_down.device_offline.title"
+msgid "This device is offline"
+msgstr "Cet appareil est hors ligne"
+
+#. Host-down panel, sentence under the title: the Host's computer seems switched off or sleeping
+#. context: host_down.host_asleep.body
+msgctxt "host_down.host_asleep.body"
+msgid "The computer seems to be off or asleep."
+msgstr "L’ordinateur semble éteint ou en veille."
+
+#. Host-down panel title; {0} is the Host's name; its computer seems off or asleep (statement)
+#. context: host_down.host_asleep.title
+msgctxt "host_down.host_asleep.title"
+msgid "{0} isn't answering"
+msgstr "{0} ne répond pas"
+
+#. Host-down panel, beside the title; {0} is a relative time such as '2 hours ago'
+#. context: host_down.last_seen
+msgctxt "host_down.last_seen"
+msgid "Last answered {0}"
+msgstr "Dernière réponse {0}"
+
+#. chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
+#. context: host_down.list_row
+msgctxt "host_down.list_row"
+msgid "{0} isn't answering · {1}"
+msgstr "{0} ne répond pas · {1}"
+
+#. chat composer, note in place of sending while the chat's Host does not answer; {0} is the Host's name
+#. context: host_down.read_only
+msgctxt "host_down.read_only"
+msgid "Showing saved messages. You can send again when {0} is back."
+msgstr ""
+"Les messages enregistrés sont affichés. Vous pourrez de nouveau écrire au retour de {0}."
+
+#. Host-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
+#. context: host_down.server_stopped.body
+msgctxt "host_down.server_stopped.body"
+msgid "The computer is on, but Pod isn't running on it."
+msgstr "L’ordinateur est allumé, mais Pod n’est pas en cours d’exécution."
+
+#. Host-down panel title; {0} is the Host's name; the computer answers but Clarp is not running (statement)
+#. context: host_down.server_stopped.title
+msgctxt "host_down.server_stopped.title"
+msgid "{0} isn't answering"
+msgstr "{0} ne répond pas"
+
+#. Host-down panel, title and status line for ~2 s when the Host answers again (state, not a button)
+#. context: host_down.status.back_online
+msgctxt "host_down.status.back_online"
+msgid "Back online"
+msgstr "De nouveau en ligne"
+
+#. Host-down panel, quiet status line while the app is trying to reach the Host on its own
+#. context: host_down.status.reconnecting
+msgctxt "host_down.status.reconnecting"
+msgid "Reconnecting automatically…"
+msgstr "Reconnexion automatique…"
+
+#. Host-down panel, quiet status line; {0} is when the next automatic try is, e.g. 'in 30 seconds'
+#. context: host_down.status.retry_in
+msgctxt "host_down.status.retry_in"
+msgid "Trying again {0}"
+msgstr "Nouvelle tentative {0}"
+
+#. Host-down panel, status line, {in} in "Trying again {in}": the next automatic try is {n} seconds away
+#. context: host_down.status.retry_in.seconds
+msgctxt "host_down.status.retry_in.seconds"
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "dans {n} seconde"
+msgstr[1] "dans {n} secondes"
+
+#. Host-down panel, sentence under the title: the Tailscale VPN seems disconnected on this computer
+#. context: host_down.tailscale_off.body
+msgctxt "host_down.tailscale_off.body"
+msgid "Tailscale doesn't seem to be connected on this device."
+msgstr "Tailscale ne semble pas connecté sur cet appareil."
+
+#. Host-down panel title; {0} is the Host's name; Tailscale seems off on this device (statement)
+#. context: host_down.tailscale_off.title
+msgctxt "host_down.tailscale_off.title"
+msgid "{0} isn't answering"
+msgstr "{0} ne répond pas"
+
+#. Host-down panel, sentence under the title; {0} is the Host's name
+#. context: host_down.unknown.body
+msgctxt "host_down.unknown.body"
+msgid "{0} isn't responding right now."
+msgstr "{0} ne répond pas pour le moment."
+
+#. Host-down panel title; {0} is the Host's name; no answer for an unknown reason (statement)
+#. context: host_down.unknown.title
+msgctxt "host_down.unknown.title"
+msgid "{0} isn't answering"
+msgstr "{0} ne répond pas"
+
+#. Host-down panel and chat-list row, {when} in "Last answered {when}" / "{host} isn't answering · {when}" for under a minute ago (adverb phrase, lower case: it sits mid-sentence)
+#. context: host_down.when.now
+msgctxt "host_down.when.now"
+msgid "just now"
+msgstr "à l’instant"
+
+#. Host-down panel, sentence under the title when the Host is not at its saved address
+#. context: host_down.wrong_address.body
+msgctxt "host_down.wrong_address.body"
+msgid "The address may have changed."
+msgstr "L’adresse a peut-être changé."
+
+#. Host-down panel title; {0} is the Host's name; the saved address now leads elsewhere (statement)
+#. context: host_down.wrong_address.title
+msgctxt "host_down.wrong_address.title"
+msgid "{0} isn't at this address"
+msgstr "{0} ne se trouve pas à cette adresse"
 
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 #. context: job
@@ -10188,6 +12290,13 @@ msgstr "Petite"
 msgctxt "snooze"
 msgid "Off"
 msgstr "Désactivé"
+
+#. story viewer, button to open an external URL attached to a story
+#. Story viewer, button to open the attached external URL (verb phrase).
+#. context: story.link
+msgctxt "story.link"
+msgid "Open link"
+msgstr "Ouvrir le lien"
 
 #. Edit team dialog, label above the picker of the team's leader (noun: the member agent who leads the team)
 #. Edit team dialog, accessibility label of the leader picker (noun)

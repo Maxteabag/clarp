@@ -201,11 +201,13 @@ export component ComposerNotices inherits VerticalLayout {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "active-chip-plan";
+            // i18n: Composer mode chip, screen reader label for the remove plan mode control.
             accessible-label: @tr("Remove Plan mode");
             mp-row := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 5px;
+                // i18n: Composer mode chip, name of the plan, used as a noun.
                 Text { text: "✦ " + @tr("Plan"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
             }
@@ -221,11 +223,13 @@ export component ComposerNotices inherits VerticalLayout {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "active-chip-canvas";
+            // i18n: Composer mode chip, screen reader label for the remove canvas mode control.
             accessible-label: @tr("Remove Canvas mode");
             mc-row := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 5px;
+                // i18n: Composer mode chip, name of the editing surface, used as a noun.
                 Text { text: "◫ " + @tr("Canvas"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
             }
@@ -241,11 +245,13 @@ export component ComposerNotices inherits VerticalLayout {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "active-chip-research";
+            // i18n: Composer mode chip, screen reader label for the remove deep research mode control.
             accessible-label: @tr("Remove Deep Research mode");
             mr-row := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 5px;
+                // i18n: Composer mode chip, label for deep research.
                 Text { text: "◎ " + @tr("Deep Research"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
             }

@@ -352,6 +352,7 @@ pub fn format_model_summary(
     };
     // i18n: New Session dialog, model and effort choice: the backend's own default (noun-like choice)
     let model_label = if model.is_empty() {
+        // i18n: New session, the configured default choice, used as a noun.
         tr!("model" => "Default")
     } else {
         find_label(models, model)
@@ -397,6 +398,7 @@ pub fn project_hub(
     let loading = directory_timer_running || port.launch_directories_loading();
     // i18n: New Session dialog, folder list: nothing matches what was typed
     let directory_empty = if port.connected() && !loading && folders.is_empty() {
+        // i18n: New session, empty state when the folder filter has no matches.
         tr!("No matching directories")
     } else {
         String::new()
@@ -571,6 +573,7 @@ pub fn project_start(port: &dyn LaunchDataPort, state: &StartState) -> StartView
 }
 
 pub fn instant_persona_list(port: &dyn LaunchDataPort) -> Vec<String> {
+    // i18n: New session, automatic choice, abbreviated to fit the control.
     let mut list = vec![tr!("Auto")];
     let mut idle: Vec<String> = port
         .matching_contacts("")
@@ -627,6 +630,7 @@ pub fn project_instant(
         .filter(|l| !l.is_empty())
         .unwrap_or_else(|| {
             if resolved_backend.is_empty() {
+                // i18n: New session, the configured default choice, used as a noun.
                 tr!("Default")
             } else {
                 resolved_backend.clone()

@@ -308,6 +308,7 @@ pub fn project_profile(
                 status: text_value(item, "status"),
                 // i18n: agent profile, plan card: how many steps a task has; {n} is the count
                 steps: if steps > 0 {
+                    // i18n: Agent profile, count of step items. Keep {n} for the number.
                     tr!("{n} step" | "{n} steps" % steps)
                 } else {
                     String::new()
@@ -494,6 +495,7 @@ pub fn project_profile(
         plan_progress: format!("{}/{}", number("completed_count"), number("total_count")),
         // i18n: agent profile, beside the Heartbeat switch: the heartbeat is set but sleeping (adjective)
         heartbeat_note: if scheduled("dormant") {
+            // i18n: Agent profile, status of an inactive agent.
             tr!("Dormant")
         } else {
             String::new()

@@ -47,6 +47,7 @@ export component Intentions inherits Rectangle {
                 padding-right: 16px;
                 spacing: 10px;
                 Text {
+                    // i18n: Intentions list, page title in compact and standard layouts. Preserve the capitalization of each variant.
                     text: Look.keyboard-focus ? @tr("INTENTIONS") : @tr("Intentions");
                     color: Palette.text;
                     font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
@@ -55,6 +56,7 @@ export component Intentions inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
+                    // i18n: Intentions list, count of tracked items. Keep {n} for the number.
                     text: @tr("{n} tracked" | "{n} tracked" % IntentionsBridge.count-all);
                     color: Palette.muted;
                     font-size: 11.5 * Look.unit;
@@ -69,7 +71,9 @@ export component Intentions inherits Rectangle {
                     search-icon: true;
                     clearable: true;
                     text <=> IntentionsBridge.query;
+                    // i18n: Intentions list, input hint for filter intentions, owners, prompts….
                     placeholder-text: @tr("Filter intentions, owners, prompts…");
+                    // i18n: Intentions list, screen reader label for the search intentions control.
                     accessible-label: @tr("Search intentions");
                     edited(q) => { IntentionsBridge.set-query(q); }
                 }
@@ -83,6 +87,7 @@ export component Intentions inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     size: Look.keyboard-focus ? 26px : 30px;
                     icon: @image-url("icons/refresh.svg");
+                    // i18n: Intentions list, action to refresh intentions (verb).
                     label: @tr("Refresh intentions");
                     clicked => { IntentionsBridge.refresh(); }
                 }
@@ -90,6 +95,7 @@ export component Intentions inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     size: Look.keyboard-focus ? 26px : 30px;
                     icon: @image-url("icons/close.svg");
+                    // i18n: Intentions list, button to leave this page and return to the chat list.
                     label: @tr("Back to chats");
                     clicked => { root.close(); }
                 }
@@ -113,6 +119,7 @@ export component Intentions inherits Rectangle {
                 alignment: start;
                 FilterChip {
                     y: 8px;
+                    // i18n: Intentions, filter for requests still in progress.
                     label: @tr("Active");
                     count: IntentionsBridge.count-active;
                     selected: IntentionsBridge.filter == "active";
@@ -120,6 +127,7 @@ export component Intentions inherits Rectangle {
                 }
                 FilterChip {
                     y: 8px;
+                    // i18n: Intention filters, filter for requests awaiting verification.
                     label: @tr("Needs check");
                     count: IntentionsBridge.count-attention;
                     selected: IntentionsBridge.filter == "attention";
@@ -127,6 +135,7 @@ export component Intentions inherits Rectangle {
                 }
                 FilterChip {
                     y: 8px;
+                    // i18n: Intention filters, filter for completed requests.
                     label: @tr("Done");
                     count: IntentionsBridge.count-done;
                     selected: IntentionsBridge.filter == "done";
@@ -134,6 +143,7 @@ export component Intentions inherits Rectangle {
                 }
                 FilterChip {
                     y: 8px;
+                    // i18n: Intention filters, filter showing all items.
                     label: @tr("All");
                     count: IntentionsBridge.count-all;
                     selected: IntentionsBridge.filter == "all";
@@ -144,7 +154,9 @@ export component Intentions inherits Rectangle {
                     y: 7px;
                     height: 30px;
                     text: IntentionsBridge.show-uncaptured
+                        // i18n: Intention filters, status or section label. The placeholder supplies the current value.
                         ? @tr("Hide unlinked ({})", IntentionsBridge.count-uncaptured)
+                        // i18n: Intention filters, status or section label. The placeholder supplies the current value.
                         : @tr("Unlinked activity ({})", IntentionsBridge.count-uncaptured);
                     clicked => { IntentionsBridge.toggle-uncaptured(); }
                 }
@@ -189,6 +201,7 @@ export component Intentions inherits Rectangle {
                     y: 4px;
                     size: 26px;
                     icon: @image-url("icons/rail-close.svg");
+                    // i18n: Intention status, action to dismiss notice (verb).
                     label: @tr("Dismiss notice");
                     clicked => { IntentionsBridge.clear-notice(); }
                 }
@@ -214,11 +227,13 @@ export component Intentions inherits Rectangle {
                 TextButton {
                     height: 28px;
                     primary: true;
+                    // i18n: Intention status, action to mark done anyway (verb).
                     text: @tr("Mark Done Anyway");
                     clicked => { IntentionsBridge.force-complete(IntentionsBridge.evidence-gate-id); }
                 }
                 TextButton {
                     height: 28px;
+                    // i18n: Intention status, button to leave without applying the change (verb).
                     text: @tr("Cancel");
                     clicked => { IntentionsBridge.dismiss-evidence-gate(); }
                 }
@@ -248,6 +263,7 @@ export component Intentions inherits Rectangle {
                                 alignment: center;
                                 spacing: 8px;
                                 Text {
+                                    // i18n: Intention search results, progress message while the list is fetched.
                                     text: @tr("Loading intentions…");
                                     color: Palette.muted;
                                     font-size: 13 * Look.unit;
@@ -268,7 +284,9 @@ export component Intentions inherits Rectangle {
                                 alignment: center;
                                 Text {
                                     text: IntentionsBridge.count-all == 0
+                                        // i18n: Intention search results, empty state for a new account or an unmatched search.
                                         ? @tr("No saved intentions yet")
+                                        // i18n: Intentions list, empty state when search and status filters exclude all results.
                                         : @tr("No intentions match this filter");
                                     color: Palette.text;
                                     font-size: 15 * Look.unit;
@@ -277,7 +295,9 @@ export component Intentions inherits Rectangle {
                                 }
                                 Text {
                                     text: IntentionsBridge.count-all == 0
+                                        // i18n: Intention search results, empty state explaining automatic capture and how to reset the filter.
                                         ? @tr("Actionable requests sent to your agents are captured here automatically with source prompts, checkpoints, and completion evidence.")
+                                        // i18n: Intentions list, empty state when search and status filters exclude all results.
                                         : @tr("Try switching filter tabs or clearing your search text.");
                                     color: Palette.muted;
                                     font-size: 12.5 * Look.unit;
@@ -287,6 +307,7 @@ export component Intentions inherits Rectangle {
                                 if IntentionsBridge.count-all > 0 && IntentionsBridge.filter != "all": HorizontalLayout {
                                     alignment: center;
                                     TextButton {
+                                        // i18n: Intention search results, action to show all intentions (verb).
                                         text: @tr("Show all intentions");
                                         clicked => {
                                             IntentionsBridge.set-query("");
@@ -309,6 +330,7 @@ export component Intentions inherits Rectangle {
                             padding-top: 8px;
                             spacing: 8px;
                             Text {
+                                // i18n: Unlinked activities, label for unlinked live activity.
                                 text: @tr("UNLINKED LIVE ACTIVITY");
                                 color: Palette.muted;
                                 font-size: 11 * Look.unit;
@@ -359,6 +381,7 @@ export component Intentions inherits Rectangle {
                             IconButton {
                                 y: 10px;
                                 icon: @image-url("icons/rail-close.svg");
+                                // i18n: Intention detail, action to close details (verb).
                                 label: @tr("Close details");
                                 clicked => { IntentionsBridge.close-detail(); }
                             }
@@ -390,6 +413,7 @@ export component Intentions inherits Rectangle {
                                     wrap: word-wrap;
                                 }
                                 if IntentionsBridge.sel-updated-label != "": Text {
+                                    // i18n: Intention detail, status or section label. The placeholder supplies the current value.
                                     text: @tr("Updated {}", IntentionsBridge.sel-updated-label);
                                     color: Palette.faint;
                                     font-size: 11 * Look.unit;
@@ -402,23 +426,27 @@ export component Intentions inherits Rectangle {
                                 alignment: start;
                                 if IntentionsBridge.sel-owner-session != "": IconTextButton {
                                     icon: @image-url("icons/rail-chats.svg");
+                                    // i18n: Intention detail, action to open chat (verb).
                                     text: @tr("Open chat");
                                     primary: true;
                                     clicked => { IntentionsBridge.open-owner-chat(IntentionsBridge.sel-owner-session); }
                                 }
                                 if !IntentionsBridge.sel-tracked: TextButton {
                                     primary: true;
+                                    // i18n: Intention detail, action to turn unlinked activity into a tracked request.
                                     text: @tr("Track as Intention");
                                     enabled: !IntentionsBridge.mutating;
                                     clicked => { IntentionsBridge.promote-item(IntentionsBridge.sel-id, IntentionsBridge.sel-linked-plan-id); }
                                 }
                                 if IntentionsBridge.sel-tracked && IntentionsBridge.sel-status != "closed" && IntentionsBridge.sel-status != "dismissed": TextButton {
+                                    // i18n: Intention detail, button to hide the current item (verb).
                                     text: @tr("Dismiss");
                                     enabled: !IntentionsBridge.mutating;
                                     clicked => { IntentionsBridge.dismiss-item(IntentionsBridge.sel-id); }
                                 }
                                 if IntentionsBridge.sel-tracked: TextButton {
                                     danger: true;
+                                    // i18n: Intention detail, action to delete (verb).
                                     text: @tr("Delete");
                                     enabled: !IntentionsBridge.mutating;
                                     clicked => { IntentionsBridge.delete-item(IntentionsBridge.sel-id); }
@@ -429,6 +457,7 @@ export component Intentions inherits Rectangle {
                             if IntentionsBridge.sel-tracked: VerticalLayout {
                                 spacing: 6px;
                                 Text {
+                                    // i18n: Intention lifecycle, label for lifecycle status.
                                     text: @tr("LIFECYCLE STATUS");
                                     color: Palette.muted;
                                     font-size: 10.5 * Look.unit;
@@ -438,16 +467,23 @@ export component Intentions inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     alignment: start;
+                                    // i18n: Intention lifecycle, stage indicator for the request (captured).
                                     StatusChoiceChip { label: @tr("Captured"); status-code: "captured"; active: IntentionsBridge.sel-status == "captured"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
+                                    // i18n: Intention lifecycle, stage indicator for the request (triaged).
                                     StatusChoiceChip { label: @tr("Triaged"); status-code: "triaged"; active: IntentionsBridge.sel-status == "triaged"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
+                                    // i18n: Intention lifecycle, filter for requests that are still in progress.
                                     StatusChoiceChip { label: @tr("Active"); status-code: "active"; active: IntentionsBridge.sel-status == "active"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
+                                    // i18n: Intention lifecycle, stage indicator for the request (verify).
                                     StatusChoiceChip { label: @tr("Verify"); status-code: "verify"; active: IntentionsBridge.sel-status == "verify"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
                                     alignment: start;
+                                    // i18n: Intention lifecycle, stage indicator for the request (blocked).
                                     StatusChoiceChip { label: @tr("Blocked"); status-code: "blocked"; active: IntentionsBridge.sel-status == "blocked"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
+                                    // i18n: Intention lifecycle, filter for completed requests.
                                     StatusChoiceChip { label: @tr("Done"); status-code: "done"; active: IntentionsBridge.sel-status == "done"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
+                                    // i18n: Intention lifecycle, stage indicator for the request (closed).
                                     StatusChoiceChip { label: @tr("Closed"); status-code: "closed"; active: IntentionsBridge.sel-status == "closed"; enabled: !IntentionsBridge.mutating; picked(s) => { IntentionsBridge.set-status(IntentionsBridge.sel-id, s); } }
                                 }
                             }
@@ -463,6 +499,7 @@ export component Intentions inherits Rectangle {
                                     spacing: 8px;
                                     HorizontalLayout {
                                         spacing: 8px;
+                                        // i18n: Intention assignment, label before the agent responsible for the request.
                                         Text { text: @tr("Owner"); color: Palette.muted; font-size: 11.5 * Look.unit; width: 76px; }
                                         Text { text: IntentionsBridge.sel-owner-label; color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
                                         if IntentionsBridge.sel-live-state != "": Text {
@@ -474,17 +511,20 @@ export component Intentions inherits Rectangle {
                                     }
                                     if IntentionsBridge.sel-workers != "": HorizontalLayout {
                                         spacing: 8px;
+                                        // i18n: Intention assignment, agents carrying out the task, not human employees.
                                         Text { text: @tr("Workers"); color: Palette.muted; font-size: 11.5 * Look.unit; width: 76px; }
                                         Text { text: IntentionsBridge.sel-workers; color: Palette.chrome-text; font-size: 12 * Look.unit; wrap: word-wrap; horizontal-stretch: 1; }
                                     }
                                     if IntentionsBridge.sel-linked-plan-id != "": HorizontalLayout {
                                         spacing: 8px;
+                                        // i18n: Intention assignment, name of the plan, used as a noun.
                                         Text { text: @tr("Plan"); color: Palette.muted; font-size: 11.5 * Look.unit; width: 76px; }
                                         Text { text: IntentionsBridge.sel-linked-plan-id; color: Palette.chrome-text; font-family: Palette.code-family; font-size: 11.5 * Look.unit; overflow: elide; horizontal-stretch: 1; }
                                     }
                                     if IntentionsBridge.sel-progress >= 0: VerticalLayout {
                                         spacing: 4px;
                                         HorizontalLayout {
+                                            // i18n: Intention assignment, label for progress.
                                             Text { text: @tr("Progress"); color: Palette.muted; font-size: 11.5 * Look.unit; horizontal-stretch: 1; }
                                             Text { text: IntentionsBridge.sel-progress-label; color: Palette.text; font-size: 11.5 * Look.unit; font-weight: 600; }
                                         }
@@ -504,6 +544,7 @@ export component Intentions inherits Rectangle {
                                     }
                                     if IntentionsBridge.sel-checkpoint != "": VerticalLayout {
                                         spacing: 3px;
+                                        // i18n: Intention assignment, label for latest checkpoint.
                                         Text { text: @tr("Latest checkpoint"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 600; }
                                         Text { text: IntentionsBridge.sel-checkpoint; color: Palette.text; font-size: 12.5 * Look.unit; wrap: word-wrap; }
                                     }
@@ -514,6 +555,7 @@ export component Intentions inherits Rectangle {
                             VerticalLayout {
                                 spacing: 6px;
                                 Text {
+                                    // i18n: Original requests, status or section label. The placeholder supplies the current value.
                                     text: @tr("SOURCE PROMPTS ({})", IntentionsBridge.sel-prompts.length);
                                     color: Palette.muted;
                                     font-size: 10.5 * Look.unit;
@@ -521,6 +563,7 @@ export component Intentions inherits Rectangle {
                                     letter-spacing: 0.9px;
                                 }
                                 if IntentionsBridge.sel-prompts.length == 0: Text {
+                                    // i18n: Original requests, empty state when a tracked request has no original messages.
                                     text: @tr("No captured source prompts recorded.");
                                     color: Palette.faint;
                                     font-size: 12 * Look.unit;
@@ -552,6 +595,7 @@ export component Intentions inherits Rectangle {
                             VerticalLayout {
                                 spacing: 6px;
                                 Text {
+                                    // i18n: Completion evidence, status or section label. The placeholder supplies the current value.
                                     text: @tr("EVIDENCE ({})", IntentionsBridge.sel-evidence.length);
                                     color: Palette.muted;
                                     font-size: 10.5 * Look.unit;
@@ -559,6 +603,7 @@ export component Intentions inherits Rectangle {
                                     letter-spacing: 0.9px;
                                 }
                                 if IntentionsBridge.sel-evidence.length == 0: Text {
+                                    // i18n: Completion evidence, empty state explaining which items count as completion evidence.
                                     text: @tr("No evidence attached yet. Completion requires at least one commit, PR, build, screenshot, or note.");
                                     color: Palette.faint;
                                     font-size: 12 * Look.unit;
@@ -605,6 +650,7 @@ export component Intentions inherits Rectangle {
                             if IntentionsBridge.sel-history.length > 0: VerticalLayout {
                                 spacing: 6px;
                                 Text {
+                                    // i18n: Status history, label for status history.
                                     text: @tr("STATUS HISTORY");
                                     color: Palette.muted;
                                     font-size: 10.5 * Look.unit;

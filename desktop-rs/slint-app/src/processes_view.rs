@@ -546,8 +546,10 @@ pub fn snapshot_for_session(
                 session: text(helper, "session").into(),
                 name: text(helper, "name").into(),
                 detail: if status.is_empty() {
+                    // i18n: Background jobs, short noun describing a subordinate agent.
                     tr!("helper").into()
                 } else {
+                    // i18n: Background jobs, short noun describing a subordinate agent.
                     format!("{} · {status}", tr!("helper")).into()
                 },
             }

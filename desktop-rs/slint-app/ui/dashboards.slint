@@ -45,6 +45,7 @@ export component Dashboards inherits Rectangle {
                 padding-right: 16px;
                 spacing: 10px;
                 Text {
+                    // i18n: Dashboards, page title in compact and standard layouts. Preserve the capitalization of each variant.
                     text: Look.keyboard-focus ? @tr("DASHBOARDS") : @tr("Dashboards");
                     color: Palette.text;
                     font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
@@ -53,6 +54,7 @@ export component Dashboards inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
+                    // i18n: Dashboards, count of dashboard items. Keep {n} for the number.
                     text: @tr("{n} dashboard" | "{n} dashboards" % DashboardsBridge.dashboards.length);
                     color: Palette.muted;
                     font-size: 11.5 * Look.unit;
@@ -69,6 +71,7 @@ export component Dashboards inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     height: Look.keyboard-focus ? 24px : 30px;
                     icon: @image-url("icons/refresh.svg");
+                    // i18n: Dashboards, action to reload the current data (verb).
                     text: @tr("Refresh");
                     enabled: !DashboardsBridge.detail-loading;
                     clicked => { DashboardsBridge.refresh-active(); }
@@ -77,6 +80,7 @@ export component Dashboards inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     size: Look.keyboard-focus ? 26px : 30px;
                     icon: @image-url("icons/close.svg");
+                    // i18n: Dashboards, button to leave this page and return to the chat list.
                     label: @tr("Back to chats");
                     clicked => { root.close(); }
                 }
@@ -126,6 +130,7 @@ export component Dashboards inherits Rectangle {
                     y: 4px;
                     size: 26px;
                     icon: @image-url("icons/rail-close.svg");
+                    // i18n: Dashboards, action to dismiss message (verb).
                     label: @tr("Dismiss message");
                     clicked => { DashboardsBridge.clear-toast(); }
                 }
@@ -146,6 +151,7 @@ export component Dashboards inherits Rectangle {
                         spacing: 6px;
                         alignment: center;
                         Text {
+                            // i18n: Dashboards, empty state title when there is nothing to display.
                             text: @tr("No dashboards");
                             color: Palette.muted;
                             font-size: 13 * Look.unit;
@@ -153,6 +159,7 @@ export component Dashboards inherits Rectangle {
                             horizontal-alignment: center;
                         }
                         Text {
+                            // i18n: Dashboards, empty state hint about creating a dashboard.
                             text: @tr("Ask any agent to create a native or HTML dashboard on this Host.");
                             color: Palette.faint;
                             font-size: 11.5 * Look.unit;
@@ -207,6 +214,7 @@ export component Dashboards inherits Rectangle {
                                     }
                                     if dash.subtitle == "": Text {
                                         text: dash.has-command
+                                            // i18n: Dashboards, activity status and its live detail.
                                             ? (dash.refresh-label != "" ? @tr("Live · {}", dash.refresh-label) : @tr("Live command"))
                                             : dash.id;
                                         color: Palette.faint;
@@ -269,6 +277,7 @@ export component Dashboards inherits Rectangle {
                             if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: IconTextButton {
                                 y: 9px;
                                 icon: @image-url("icons/external-link.svg");
+                                // i18n: Dashboards, button to show this item in the system browser (verb).
                                 text: @tr("Open in browser");
                                 primary: true;
                                 clicked => { DashboardsBridge.open-html-browser(); }
@@ -277,6 +286,7 @@ export component Dashboards inherits Rectangle {
                                 y: 11px;
                                 icon: @image-url("icons/delete.svg");
                                 tint: Palette.danger;
+                                // i18n: Dashboards, action to delete dashboard (verb).
                                 label: @tr("Delete dashboard");
                                 clicked => { DashboardsBridge.request-delete(); }
                             }
@@ -286,11 +296,13 @@ export component Dashboards inherits Rectangle {
                                 TextButton {
                                     height: 30px;
                                     danger: true;
+                                    // i18n: Dashboards, button to confirm permanent removal of this dashboard.
                                     text: @tr("Confirm delete");
                                     clicked => { DashboardsBridge.confirm-delete-active(); }
                                 }
                                 TextButton {
                                     height: 30px;
+                                    // i18n: Dashboards, button to leave without applying the change (verb).
                                     text: @tr("Cancel");
                                     clicked => { DashboardsBridge.cancel-delete(); }
                                 }
@@ -337,6 +349,7 @@ export component Dashboards inherits Rectangle {
                                     spacing: 10px;
                                     alignment: center;
                                     Text {
+                                        // i18n: Dashboards, empty state explaining that the selected Host has no personal dashboards.
                                         text: @tr("No custom dashboards on this Host yet");
                                         color: Palette.text;
                                         font-size: 16 * Look.unit;
@@ -344,6 +357,7 @@ export component Dashboards inherits Rectangle {
                                         horizontal-alignment: center;
                                     }
                                     Text {
+                                        // i18n: Dashboards, instructions for installing a dashboard. Keep JSON, HTML and Pod unchanged.
                                         text: @tr("Drop JSON specs or HTML dashboards into your Host's dashboards directory, or ask any Pod agent to build a live dashboard for you.");
                                         color: Palette.muted;
                                         font-size: 13 * Look.unit;
@@ -366,6 +380,7 @@ export component Dashboards inherits Rectangle {
                                 VerticalLayout {
                                     alignment: center;
                                     Text {
+                                        // i18n: Dashboards, progress message during a live data refresh.
                                         text: @tr("Loading live dashboard data…");
                                         color: Palette.muted;
                                         font-size: 13 * Look.unit;
@@ -385,6 +400,7 @@ export component Dashboards inherits Rectangle {
                                     spacing: 12px;
                                     HorizontalLayout {
                                         spacing: 10px;
+                                        // i18n: Dashboards, label for interactive HTML.
                                         DashToneBadge { label: @tr("Interactive HTML"); tone: "accent"; }
                                         if DashboardsBridge.html-length-label != "": Text {
                                             text: DashboardsBridge.html-length-label;
@@ -395,12 +411,14 @@ export component Dashboards inherits Rectangle {
                                         Rectangle { horizontal-stretch: 1; }
                                         IconTextButton {
                                             icon: @image-url("icons/external-link.svg");
+                                            // i18n: Dashboards, action to open interactive view (verb).
                                             text: @tr("Open interactive view");
                                             primary: true;
                                             clicked => { DashboardsBridge.open-html-browser(); }
                                         }
                                     }
                                     Text {
+                                        // i18n: Dashboard browser preview, explains which interactive actions remain available.
                                         text: @tr("Opens with the live Pod dashboard bridge (actions, refresh, agent chat links) in a dedicated browser window.");
                                         color: Palette.muted;
                                         font-size: 12.5 * Look.unit;
@@ -415,6 +433,7 @@ export component Dashboards inherits Rectangle {
                                             padding: 12px;
                                             spacing: 6px;
                                             Text {
+                                                // i18n: Dashboards, label for live content preview.
                                                 text: @tr("LIVE CONTENT PREVIEW");
                                                 color: Palette.muted;
                                                 font-size: 10.5 * Look.unit;
@@ -734,12 +753,14 @@ export component Dashboards inherits Rectangle {
                                     padding: 18px;
                                     spacing: 6px;
                                     Text {
+                                        // i18n: Dashboards, empty state for an existing dashboard with no content blocks.
                                         text: @tr("This native dashboard has no blocks yet.");
                                         color: Palette.text;
                                         font-size: 14 * Look.unit;
                                         font-weight: 600;
                                     }
                                     Text {
+                                        // i18n: Dashboards, hint explaining how to add live content to an empty dashboard.
                                         text: @tr("Ask any Pod agent to populate its spec or wire a live data generator command.");
                                         color: Palette.muted;
                                         font-size: 12.5 * Look.unit;

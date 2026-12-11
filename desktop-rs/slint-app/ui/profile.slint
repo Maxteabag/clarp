@@ -456,6 +456,7 @@ export component AgentProfile inherits Modal {
                             spot: "notify-customize";
                             // i18n: contact profile, button (verb): toggles per-event notification choices
                             TextButton {
+                                // i18n: Agent profile, alternative labels for hide and customize.
                                 text: ProfileBridge.notify-customize ? @tr("Hide") : @tr("notify.settings.customize" => "Customize");
                                 clicked => { ProfileBridge.notify-customize = !ProfileBridge.notify-customize; }
                             }

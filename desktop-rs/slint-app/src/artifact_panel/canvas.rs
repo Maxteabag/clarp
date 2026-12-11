@@ -62,6 +62,7 @@ pub(super) fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: 
             history.push(CanvasRevision {
                 version: 1,
                 label: "v1".into(),
+                // i18n: Canvas, heading for the version before revision.
                 summary: clarp_core::tr!("Original"),
                 stamp,
                 text: text.to_owned(),
@@ -71,6 +72,7 @@ pub(super) fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: 
             history.push(CanvasRevision {
                 version: next_num,
                 label: format!("v{next_num}"),
+                // i18n: Canvas, heading above the revised version.
                 summary: clarp_core::tr!("Updated"),
                 stamp,
                 text: text.to_owned(),
@@ -216,6 +218,7 @@ pub(super) fn save_canvas_edit(app: &App, window: &AppWindow) {
         history.push(CanvasRevision {
             version: next_num,
             label: label.clone(),
+            // i18n: Canvas, badge for unsaved edits.
             summary: clarp_core::tr!("Edited"),
             stamp,
             text: draft.clone(),
@@ -232,6 +235,7 @@ pub(super) fn save_canvas_edit(app: &App, window: &AppWindow) {
     bridge.set_dirty(false);
     apply_canvas_text_to_view(&bridge, &draft);
     sync_version_bridge(&bridge, &key, new_idx, None);
+    // i18n: Canvas, confirmation after saving. The placeholder names the saved item.
     show_save_toast(window, &clarp_core::tr!("Saved {}", new_label));
     let _ = app;
 }
@@ -297,6 +301,7 @@ pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str,
         if !session.is_empty() {
             app.engine.borrow_mut().send_to(&session, &prompt, true);
             crate::pump_now(app);
+            // i18n: Canvas, label for sent revision request.
             show_save_toast(window, &clarp_core::tr!("Sent revision request"));
             return;
         }
@@ -305,6 +310,7 @@ pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str,
     if !pane_id.is_empty() {
         app.set_draft_at(&pane_id, &prompt, prompt.len());
         app.focus_composer();
+        // i18n: Canvas, label for added to composer.
         show_save_toast(window, &clarp_core::tr!("Added to composer"));
     }
 }
@@ -337,8 +343,10 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
                 if let Err(err) = crate::platform::clipboard::copy(&raw) {
                     app.engine
                         .borrow_mut()
+                        // i18n: Canvas, copy failure. The placeholder contains the reason.
                         .report_error(&clarp_core::tr!("Could not copy: {}", err));
                 } else {
+                    // i18n: Canvas, success notice after copying to the clipboard.
                     show_save_toast(window, &clarp_core::tr!("Copied"));
                 }
             }
@@ -355,6 +363,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             };
             let path = export_dir().join(&filename);
             match std::fs::write(&path, raw.as_bytes()) {
+                // i18n: Canvas, confirmation after saving. The placeholder names the saved item.
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
                 Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
             }
@@ -372,6 +381,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             let html_doc = clarp_presenter::artifact_panel::format_html_export_doc(&title, &raw);
             let path = export_dir().join(&filename);
             match std::fs::write(&path, html_doc.as_bytes()) {
+                // i18n: Canvas, confirmation after saving. The placeholder names the saved item.
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
                 Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
             }
@@ -388,6 +398,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             if !session.is_empty() {
                 app.engine.borrow_mut().send_to(&session, &prompt, true);
                 crate::pump_now(app);
+                // i18n: Canvas, label for requested audio overview.
                 show_save_toast(window, &clarp_core::tr!("Requested Audio Overview"));
             }
         }

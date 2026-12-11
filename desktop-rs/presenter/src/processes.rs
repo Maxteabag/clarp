@@ -332,6 +332,7 @@ pub fn project_processes_list(
         let count = format_running_count(running);
         // i18n: processes panel, empty state of all background jobs
         let empty = if jobs.is_empty() {
+            // i18n: Background jobs, empty state when the agent has no jobs.
             tr!("No background jobs.")
         } else {
             String::new()
@@ -362,8 +363,10 @@ pub fn project_processes_list(
                     name: text(helper, "name"),
                     // i18n: processes panel, a helper agent's row detail (noun, lowercase); its status may follow after " · "
                     detail: if status.is_empty() {
+                        // i18n: Background jobs, short noun describing a subordinate agent.
                         tr!("helper")
                     } else {
+                        // i18n: Background jobs, short noun describing a subordinate agent.
                         format!("{} · {status}", tr!("helper"))
                     },
                 }
@@ -427,6 +430,7 @@ pub fn project_process_output(
         Some(Err(error)) => tr!("Couldn't read its output: {}", error),
         // i18n: process output: the job has written nothing yet
         Some(Ok(_)) if json::boolean(&log, "available") && lines.is_empty() => {
+            // i18n: Background jobs, explanation below the main control.
             tr!("Its log is empty so far.")
         }
         Some(Ok(_)) if json::boolean(&log, "available") => String::new(),
@@ -446,6 +450,7 @@ pub fn project_process_output(
         title: job
             .as_ref()
             .map(job_title)
+            // i18n: Background jobs, label for background job.
             .unwrap_or_else(|| tr!("Background job")),
         status: job.as_ref().map(|j| job_timing(j, now_ms)).unwrap_or_default(),
         progress,
@@ -467,10 +472,12 @@ pub fn confirm_stop_message(target: Option<&ProcessTarget>) -> String {
     match target {
         // i18n: processes panel, confirmation before stopping a job; {} is the job's title
         Some(ProcessTarget::Job { title, .. }) => {
+            // i18n: Background jobs, stop confirmation, with the name of the selected job or agent.
             tr!("Stop {}? Only this run stops; a newer one is left alone.", title)
         }
         // i18n: processes panel, confirmation before stopping a helper agent; {} is its name
         Some(ProcessTarget::Helper { name, .. }) => {
+            // i18n: Background jobs, stop confirmation, with the name of the selected job or agent.
             tr!("Stop {}? Its current turn ends; the chat stays.", name)
         }
         None => String::new(),

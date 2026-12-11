@@ -205,6 +205,7 @@ pub fn show_report(
     bridge.set_mode("report".into());
     bridge.set_tab("preview".into());
     bridge.set_kind(badge.into());
+    // i18n: Artifact viewer, title for a report without its own name.
     bridge.set_title(if title.is_empty() { clarp_core::tr!("Report").into() } else { title.into() });
     bridge.set_subtitle(summary.into());
     bridge.set_has_source(!raw_source.is_empty());
@@ -275,6 +276,7 @@ pub fn show_block(
     if is_code {
         let lang = block.language.as_str();
         let badge = if lang.is_empty() { "CODE".to_owned() } else { lang.to_ascii_uppercase() };
+        // i18n: Artifact viewer, title for a code preview.
         let title = if lang.is_empty() { clarp_core::tr!("Code") } else { lang.to_owned() };
         let text = block.text.clone();
         bridge.set_mode("code".into());

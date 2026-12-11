@@ -529,6 +529,7 @@ pub fn short_model_label_for_session(
             .find(|(id, _)| id == backend)
             .map(|(_, l)| l.clone())
             .filter(|l| !l.is_empty())
+            // i18n: Mention picker, the configured default choice, used as a noun.
             .unwrap_or_else(|| tr!("model" => "Default"))
     } else {
         models
@@ -613,6 +614,7 @@ pub fn project_model_popover_for_session(
     let models = model_choices(port, backend);
     let efforts = effort_choices(port, backend, model);
 
+    // i18n: Mention picker, the configured default choice, used as a noun.
     let default_label = tr!("model" => "Default");
     let model_ids: Vec<String> = std::iter::once(String::new())
         .chain(models.iter().map(|(id, _)| id.clone()))

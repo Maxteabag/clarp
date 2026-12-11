@@ -93,16 +93,19 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
         }
         Some(PdfCacheEntry::Rendering { cached_path }) => {
             CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path);
+            // i18n: PDF preview, status while rendering the next page.
             bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
         }
         Some(PdfCacheEntry::Loading) => {
             CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
+            // i18n: PDF preview, status while fetching the document.
             bridge.set_pdf_status(clarp_core::tr!("Loading PDF…").into());
         }
         None => {
             CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
             if let Some(path) = host_path {
                 PDF_CACHE.with(|c| c.borrow_mut().insert_with_evict(cache_key.clone(), PdfCacheEntry::Loading, |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. })));
+                // i18n: PDF preview, status while fetching the document.
                 bridge.set_pdf_status(clarp_core::tr!("Loading PDF…").into());
                 let already_fetching = PENDING_INLINE_FETCHES.with(|f| {
                     f.borrow()
@@ -121,6 +124,7 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
                     app.engine.borrow_mut().fetch_artifact_bytes(artifact_id, "panel-pdf", path);
                 }
             } else {
+                // i18n: PDF preview, explanation below the main control.
                 bridge.set_pdf_error(clarp_core::tr!("PDF file is not available from this Host.").into());
             }
         }
@@ -290,6 +294,7 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         "file" | "video" | "directory" | "workflow_run"
     );
     if can_external {
+        // i18n: PDF preview, fallback hint to open the file outside Pod.
         lines.push(clarp_core::tr!("Use the header button to open this artifact in an external application."));
     }
     let markdown = lines.join("\n\n");
@@ -352,6 +357,7 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
                     let bridge = window.global::<ArtifactPanelBridge>();
                     if bridge.get_mode() == "pdf" {
+                        // i18n: PDF preview, status while rendering the next page.
                         bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
                     }
                 }
@@ -375,6 +381,7 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                 });
             }
             ("panel-pdf", Err(err)) => {
+                // i18n: PDF preview, status or section label. The placeholder supplies the current value.
                 let msg = clarp_core::tr!("Couldn't download PDF: {}", err);
                 PDF_CACHE.with(|c| {
                     c.borrow_mut().insert_with_evict(
@@ -464,6 +471,7 @@ fn deliver_pdf_partial(
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = partial.cached_path.or(fallback_path));
     apply_pdf_pages(&bridge, &pages, partial.total_pages, false);
     if partial.total_pages > 1 {
+        // i18n: PDF preview, status while rendering the next page.
         bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
     }
 }

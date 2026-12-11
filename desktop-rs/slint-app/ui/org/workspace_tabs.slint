@@ -21,7 +21,9 @@ export component OrgRoomsTab inherits HorizontalLayout {
             spacing: 10px;
             HorizontalLayout {
                 alignment: space-between;
+                // i18n: Room list, heading above the room list.
                 Text { text: @tr("Organization Rooms"); color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                // i18n: Room list, action to reload the current data (verb).
                 TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-rooms(); } }
             }
             ScrollView {
@@ -29,6 +31,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 VerticalLayout {
                     spacing: 6px;
                     if OrgBridge.rooms.length == 0: Text {
+                        // i18n: Room list, empty state above the new room form.
                         text: @tr("No rooms yet. Create one below.");
                         color: Palette.muted;
                         font-size: 12 * Look.unit;
@@ -49,6 +52,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text { text: "# " + r.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
+                                // i18n: Room list, label for paused.
                                 if r.stopped: Badge { label: @tr("Paused"); tone: "danger"; }
                             }
                             if r.group-slug != "": Text {
@@ -62,15 +66,21 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 }
             }
             Rectangle { height: 1px; background: Palette.rule; }
+            // i18n: Room creation, heading for creating a room (noun).
             Text { text: @tr("New Room"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; }
+            // i18n: Room creation, input hint for room name.
             Field { text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
             HorizontalLayout {
                 spacing: 6px;
+                // i18n: Room creation, room type shared with an organization group.
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Group"); active: OrgBridge.new-room-kind == "group"; clicked => { OrgBridge.new-room-kind = "group"; } }
+                // i18n: Room creation, room type for a direct conversation.
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
             }
+            // i18n: Room creation, input hint for team group (optional).
             Field { text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
             TextButton {
+                // i18n: Room creation, action to create room (verb).
                 text: @tr("Create Room");
                 primary: true;
                 enabled: OrgBridge.signed-in;
@@ -99,6 +109,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                     HorizontalLayout {
                         spacing: 8px;
                         Text {
+                            // i18n: Room conversation, heading before the user chooses a room.
                             text: OrgBridge.selected-room-name != "" ? "# " + OrgBridge.selected-room-name : @tr("Select a room");
                             color: Palette.text;
                             font-size: 15 * Look.unit;
@@ -106,10 +117,12 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             vertical-alignment: center;
                         }
                         if OrgBridge.selected-room-id != "" && !OrgBridge.room-stream-live: Badge {
+                            // i18n: Room conversation, label for connecting.
                             label: @tr("Connecting");
                             tone: "warn";
                         }
                         if OrgBridge.selected-room-stopped: Badge {
+                            // i18n: Room conversation, label for paused.
                             label: @tr("Paused");
                             tone: "danger";
                         }
@@ -124,6 +137,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 HorizontalLayout {
                     spacing: 8px;
                     if OrgBridge.selected-room-id != "": TextButton {
+                        // i18n: Room conversation, toggle between resuming and pausing messages in a room.
                         text: OrgBridge.selected-room-stopped ? @tr("Resume Room") : @tr("Pause Room");
                         danger: !OrgBridge.selected-room-stopped;
                         primary: OrgBridge.selected-room-stopped;
@@ -157,6 +171,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                     spacing: 8px;
                     padding-right: 6px;
                     if OrgBridge.room-messages.length == 0: Text {
+                        // i18n: Room conversation, empty state before selecting a room or when that room has no messages.
                         text: OrgBridge.selected-room-id == "" ? @tr("Pick a room on the left to inspect history and live messages.") : @tr("No messages in this room yet.");
                         color: Palette.muted;
                         font-size: 12.5 * Look.unit;
@@ -175,6 +190,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                                 vertical-alignment: center;
                             }
                             if msg.trust-tier == "external_peer": Badge {
+                                // i18n: Room conversation, label for external.
                                 label: @tr("External");
                                 tone: "warn";
                             }
@@ -202,10 +218,12 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 Field {
                     text <=> OrgBridge.room-composer-text;
                     enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
+                    // i18n: Room conversation, input hint for room is paused.
                     placeholder-text: OrgBridge.selected-room-stopped ? @tr("Room is paused") : @tr("Message");
                     accepted => { OrgBridge.send-room-message(); }
                 }
                 TextButton {
+                    // i18n: Room conversation, submit the typed message (verb).
                     text: @tr("Send");
                     primary: true;
                     enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
@@ -232,14 +250,19 @@ export component OrgAgentsTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
+                // i18n: Shared agents, heading above the shared agents controls.
                 title: @tr("Shared Agents");
+                // i18n: Shared agents, instructions below the card heading.
                 subtitle: @tr("Agents shared with your groups.");
                 HorizontalLayout {
                     spacing: 8px;
+                    // i18n: Shared agents, input hint for filter by group slug (optional).
                     Field { text <=> OrgBridge.agents-group-filter; placeholder-text: @tr("Filter by group slug (optional)"); accepted => { OrgBridge.refresh-agents(); } }
+                    // i18n: Shared agents, action to reload the current data (verb).
                     TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-agents(); } }
                 }
                 if OrgBridge.shared-agents.length == 0: Text {
+                    // i18n: Shared agents, empty state for the current group filter.
                     text: @tr("No shared agents visible for your groups yet.");
                     color: Palette.muted;
                     font-size: 12 * Look.unit;
@@ -272,7 +295,9 @@ export component OrgAgentsTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
+                // i18n: Shared chat, heading above the conversation controls.
                 title: OrgBridge.selected-agent-name != "" ? OrgBridge.selected-agent-name : @tr("Conversation");
+                // i18n: Shared chat, empty state before choosing an agent to message.
                 subtitle: OrgBridge.selected-agent-meta != "" ? OrgBridge.selected-agent-meta : @tr("Select a shared agent to chat.");
                 if OrgBridge.selected-agent-summary != "": Text {
                     text: OrgBridge.selected-agent-summary;
@@ -297,10 +322,12 @@ export component OrgAgentsTab inherits VerticalLayout {
                     Field {
                         text <=> OrgBridge.agent-turn-body;
                         enabled: OrgBridge.selected-agent-id != "";
+                        // i18n: Shared chat, input hint for message.
                         placeholder-text: @tr("Message");
                         accepted => { OrgBridge.send-agent-turn(); }
                     }
                     TextButton {
+                        // i18n: Shared chat, submit the typed message (verb).
                         text: @tr("Send");
                         primary: true;
                         enabled: OrgBridge.selected-agent-id != "";
@@ -312,21 +339,31 @@ export component OrgAgentsTab inherits VerticalLayout {
 
         // Graduate Local Agent -> Shared Org Agent + Server DLP Report
         OrgCard {
+            // i18n: Agent sharing, heading above the share local agent controls.
             title: @tr("Share Local Agent");
+            // i18n: Agent sharing, instructions below the card heading.
             subtitle: @tr("Share a local agent with your group. Sensitive secrets and paths are redacted automatically.");
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Agent sharing, input hint for shared agent name (e.g. sales rfp helper).
                 Field { text <=> OrgBridge.grad-name; placeholder-text: @tr("Shared Agent Name (e.g. Sales RFP Helper)"); }
+                // i18n: Agent sharing, input hint for target group slug (e.g. sales).
                 Field { text <=> OrgBridge.grad-group; placeholder-text: @tr("Target Group Slug (e.g. sales)"); }
             }
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Agent sharing, choice to omit the original transcript.
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
+                // i18n: Agent sharing, choice to include conversation history in the handoff.
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
+                // i18n: Agent sharing, input hint for skills (comma-separated).
                 Field { text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
             }
+            // i18n: Agent sharing, label for summary.
             FormLabel { text: @tr("Summary"); }
+            // i18n: Agent sharing, input hint for brief handoff summary for teammates.
             Field { text <=> OrgBridge.grad-summary; placeholder-text: @tr("Brief handoff summary for teammates"); }
+            // i18n: Agent sharing, label for optional transcript lines (one per line).
             FormLabel { text: @tr("Optional Transcript Lines (one per line)"); }
             Editor {
                 text <=> OrgBridge.grad-transcript;
@@ -338,6 +375,7 @@ export component OrgAgentsTab inherits VerticalLayout {
             HorizontalLayout {
                 alignment: end;
                 TextButton {
+                    // i18n: Agent sharing, action to share agent (verb).
                     text: @tr("Share Agent");
                     primary: true;
                     enabled: OrgBridge.signed-in;
@@ -375,11 +413,15 @@ export component OrgArtifactsTab inherits VerticalLayout {
             search-icon: true;
             clearable: true;
             text <=> OrgBridge.artifacts-query;
+            // i18n: Shared artifact search, input hint for search shared artifacts..
             placeholder-text: @tr("Search shared artifacts...");
             accepted => { OrgBridge.refresh-artifacts(); }
         }
+        // i18n: Shared artifact search, filter showing all items.
         Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("All"); active: OrgBridge.artifacts-scope == "all"; clicked => { OrgBridge.artifacts-scope = "all"; OrgBridge.refresh-artifacts(); } }
+        // i18n: Shared artifact search, short filter for items shared with the entire organization.
         Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Org"); active: OrgBridge.artifacts-scope == "org"; clicked => { OrgBridge.artifacts-scope = "org"; OrgBridge.refresh-artifacts(); } }
+        // i18n: Shared artifact search, filter for items visible only to the publisher.
         Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Private"); active: OrgBridge.artifacts-scope == "private"; clicked => { OrgBridge.artifacts-scope = "private"; OrgBridge.refresh-artifacts(); } }
         Field {
             width: 150px;
@@ -388,8 +430,10 @@ export component OrgArtifactsTab inherits VerticalLayout {
             placeholder-text: "group:sales";
             accepted => { OrgBridge.artifacts-scope = OrgBridge.artifacts-group-scope; OrgBridge.refresh-artifacts(); }
         }
+        // i18n: Shared artifact search, button that runs the current search (verb).
         TextButton { text: @tr("Search"); clicked => { OrgBridge.refresh-artifacts(); } }
         TextButton {
+            // i18n: Shared artifact search, button to open or close the publishing form.
             text: OrgBridge.show-publish-artifact ? @tr("Close Form") : @tr("Publish Artifact");
             primary: !OrgBridge.show-publish-artifact;
             clicked => { OrgBridge.show-publish-artifact = !OrgBridge.show-publish-artifact; }
@@ -397,13 +441,16 @@ export component OrgArtifactsTab inherits VerticalLayout {
     }
 
     if OrgBridge.show-publish-artifact: OrgCard {
+        // i18n: Publishing a shared artifact, heading above the publish shared artifact controls.
         title: @tr("Publish Shared Artifact");
         HorizontalLayout {
             spacing: 8px;
+            // i18n: Publishing a shared artifact, input hint for artifact title.
             Field { text <=> OrgBridge.pub-art-title; placeholder-text: @tr("Artifact title"); }
             Field { text <=> OrgBridge.pub-art-scope; placeholder-text: "org | private | group:sales"; }
             Field { text <=> OrgBridge.pub-art-type; placeholder-text: "text/markdown"; }
         }
+        // i18n: Publishing a shared artifact, input hint for short summary.
         Field { text <=> OrgBridge.pub-art-summary; placeholder-text: @tr("Short summary"); }
         Editor {
             text <=> OrgBridge.pub-art-content;
@@ -415,6 +462,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
         HorizontalLayout {
             alignment: end;
             TextButton {
+                // i18n: Publishing a shared artifact, submit the artifact to the chosen audience (verb).
                 text: @tr("Publish");
                 primary: true;
                 enabled: OrgBridge.signed-in;
@@ -441,6 +489,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
                     padding: 10px;
                     spacing: 6px;
                     if OrgBridge.artifacts.length == 0: Text {
+                        // i18n: Shared artifact results, empty state after filtering by title or sharing scope.
                         text: @tr("No shared artifacts match this filter.");
                         color: Palette.muted;
                         font-size: 12 * Look.unit;
@@ -488,6 +537,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 2px;
                         Text {
+                            // i18n: Shared artifact results, empty state when the preview has no selection.
                             text: OrgBridge.selected-artifact-title != "" ? OrgBridge.selected-artifact-title : @tr("Select an artifact to inspect");
                             color: Palette.text;
                             font-size: 15 * Look.unit;
@@ -503,6 +553,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
                         }
                     }
                     if OrgBridge.selected-artifact-id != "": TextButton {
+                        // i18n: Shared artifact results, action to open in side panel (verb).
                         text: @tr("Open in Side Panel");
                         clicked => { OrgBridge.open-artifact-in-panel(); }
                     }

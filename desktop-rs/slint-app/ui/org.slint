@@ -58,6 +58,7 @@ export component OrgView inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     Text {
+                        // i18n: Organization overview, page title when no name is available.
                         text: OrgBridge.org-name != "" ? OrgBridge.org-name : @tr("Organization");
                         color: Palette.text;
                         font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
@@ -67,12 +68,15 @@ export component OrgView inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         label: OrgBridge.signed-in
+                            // i18n: Organization overview, badge for an authenticated session.
                             ? (OrgBridge.user-role != "" ? OrgBridge.user-role : @tr("Connected"))
+                            // i18n: Organization overview, badge for network availability before login.
                             : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
                         tone: OrgBridge.signed-in ? "good" : OrgBridge.server-healthy ? "accent" : "muted";
                     }
                     if OrgBridge.busy: Badge {
                         y: (parent.height - self.height) / 2;
+                        // i18n: Organization overview, busy indicator during an organization request.
                         label: @tr("Working...");
                         tone: "warn";
                     }
@@ -82,6 +86,7 @@ export component OrgView inherits Rectangle {
                     if OrgBridge.signed-in: TextButton {
                         y: (parent.height - self.height) / 2;
                         height: Look.keyboard-focus ? 24px : 30px;
+                        // i18n: Organization overview, button to end the local session (verb).
                         text: @tr("Sign out");
                         clicked => { OrgBridge.sign-out(); }
                     }
@@ -89,6 +94,7 @@ export component OrgView inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         size: Look.keyboard-focus ? 26px : 30px;
                         icon: @image-url("icons/close.svg");
+                        // i18n: Organization overview, button to leave this page and return to the chat list.
                         tip: @tr("Back to chats");
                         clicked => { root.close(); }
                     }
@@ -135,6 +141,7 @@ export component OrgView inherits Rectangle {
                         vertical-alignment: center;
                     }
                     TextButton {
+                        // i18n: Organization overview, button to hide the current item (verb).
                         text: @tr("Dismiss");
                         clicked => { OrgBridge.dismiss-banner(); }
                     }
@@ -157,6 +164,7 @@ export component OrgView inherits Rectangle {
                         vertical-alignment: center;
                     }
                     TextButton {
+                        // i18n: Organization overview, button to hide the current item (verb).
                         text: @tr("Dismiss");
                         clicked => { OrgBridge.dismiss-banner(); }
                     }
@@ -180,10 +188,15 @@ export component OrgView inherits Rectangle {
                     tabs-row := HorizontalLayout {
                         height: parent.height;
                         spacing: 4px;
+                        // i18n: Organization overview, tab for overview.
                         TabButton { label: @tr("Overview"); tab-id: "connect"; active: OrgBridge.active-tab == "connect"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization overview, tab for rooms.
                         TabButton { label: @tr("Rooms"); tab-id: "rooms"; active: OrgBridge.active-tab == "rooms"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization overview, tab for agents.
                         TabButton { label: @tr("Agents"); tab-id: "agents"; active: OrgBridge.active-tab == "agents"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization overview, tab for artifacts.
                         TabButton { label: @tr("Artifacts"); tab-id: "artifacts"; active: OrgBridge.active-tab == "artifacts"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization overview, tab for policies.
                         TabButton { label: @tr("Policies"); tab-id: "policies"; active: OrgBridge.active-tab == "policies"; picked(t) => { OrgBridge.select-tab(t); } }
                         // i18n: Organization navigation tab for Org & Group Skills governance (noun)
                         if OrgGovBridge.is-governance-admin: TabButton { label: @tr("Skills"); tab-id: "skills"; active: OrgBridge.active-tab == "skills"; picked(t) => { OrgBridge.select-tab(t); } }
@@ -193,6 +206,7 @@ export component OrgView inherits Rectangle {
                         if OrgGovBridge.is-governance-admin: TabButton { label: @tr("Model Routing"); tab-id: "routing"; active: OrgBridge.active-tab == "routing"; picked(t) => { OrgBridge.select-tab(t); } }
                         // i18n: Organization navigation tab for Managed Hosts registry (noun phrase)
                         if OrgGovBridge.is-org-admin: TabButton { label: @tr("Managed Hosts"); tab-id: "managed-hosts"; active: OrgBridge.active-tab == "managed-hosts"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization overview, tab for activity.
                         TabButton { label: @tr("Activity"); tab-id: "audit"; active: OrgBridge.active-tab == "audit"; picked(t) => { OrgBridge.select-tab(t); } }
                     }
                 }

@@ -466,21 +466,31 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "intentions" => vec![
+            // i18n: Keyboard shortcut editor, command to reload the active view (verb).
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            // i18n: Keyboard shortcut reference, keyboard context for commands in the chat list.
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Keyboard shortcut reference, section label for keyboard navigation.
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "intentions-search" => vec![
+            // i18n: Keyboard shortcut reference, keyboard context for commands in the chat list.
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
         ],
         "dashboards" => vec![
+            // i18n: Keyboard shortcut editor, command to reload the active view (verb).
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            // i18n: Keyboard shortcut reference, keyboard context for commands in the chat list.
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Keyboard shortcut reference, section label for keyboard navigation.
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "organization" => vec![
+            // i18n: Keyboard shortcut editor, command to reload the active view (verb).
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            // i18n: Keyboard shortcut reference, keyboard context for commands in the chat list.
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Keyboard shortcut reference, section label for keyboard navigation.
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "launch" => vec![

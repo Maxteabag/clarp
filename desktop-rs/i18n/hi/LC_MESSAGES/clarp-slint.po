@@ -1,6 +1,12 @@
-# Clarp desktop: hi. Edit with tools/i18n-import; see docs/i18n.md.
+# Pod desktop (hi). Edit with tools/i18n-import. See docs/i18n.md.
 msgid ""
 msgstr ""
+"Project-Id-Version: Pod Desktop\n"
+"PO-Revision-Date: 2026-12-11 22:24+0000\n"
+"Last-Translator: Pod contributors\n"
+"Language-Team: hi\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: hi\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
@@ -35,6 +41,10 @@ msgid_plural "+{n} more"
 msgstr[0] "+{n} और"
 msgstr[1] "+{n} और"
 
+#. video overlay, badge when 1 agent voice clip is queued to play
+msgid "1 audio clip waiting"
+msgstr "1 ऑडियो क्लिप कतार में"
+
 #. Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
 msgid ""
 "1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
@@ -56,6 +66,10 @@ msgstr "12-घंटे (6:10 PM)"
 #. Settings > Time format, an option: how times are written; keep the example time as it is
 msgid "24-hour (18:10)"
 msgstr "24-घंटे (18:10)"
+
+#. terminal tab launch interactive agent terminal button
+msgid ">_ Interactive terminal"
+msgstr ">_ इंटरैक्टिव टर्मिनल"
 
 #. Key-binding editor and keymap import, error: a double press must be the same key twice (e.g. Right Right); {} is what was typed
 msgid "A double press is one key twice: {}"
@@ -166,6 +180,12 @@ msgstr "क्षैतिज: {}"
 msgid "Action"
 msgstr "कार्रवाई"
 
+#. Intention search results, empty state explaining automatic capture and how to reset the filter.
+msgid ""
+"Actionable requests sent to your agents are captured here automatically with source prompts, checkpoints, and completion evidence."
+msgstr ""
+"एजेंटों को भेजे गए ऐसे अनुरोध जिन पर काम किया जा सकता है, यहाँ मूल प्रॉम्प्ट, चेकपॉइंट और काम पूरा होने के प्रमाण के साथ अपने आप दर्ज होते हैं।"
+
 #. Settings > Experiments, the line describing the Tool detail level "Technical"
 #. Settings > Experiments, tool explanations at the Technical level: what it shows
 msgid "Actions with commands and paths."
@@ -175,6 +195,16 @@ msgstr "कमांड और पाथ के साथ कार्रवा�
 #. Settings > Experiments, tool explanations at the Balanced level: what it shows
 msgid "Actions with key technical details."
 msgstr "मुख्य तकनीकी जानकारी के साथ कार्रवाइयां।"
+
+#. Intentions, filter for requests still in progress.
+#. Intention lifecycle, filter for requests that are still in progress.
+#. Directory user badge, current account state (active or deactivated).
+msgid "Active"
+msgstr "सक्रिय"
+
+#. Active policies, heading above the effective policy summary.
+msgid "Active Policies"
+msgstr "सक्रिय नीतियाँ"
 
 #. chat, title of an activity cell that has none (noun)
 msgid "Activity"
@@ -189,6 +219,14 @@ msgstr "ऐक्टिविटी बार"
 msgid "Add"
 msgstr "जोड़ें"
 
+#. App registration, heading above the add connected app controls.
+msgid "Add Connected App"
+msgstr "कनेक्टेड ऐप जोड़ें"
+
+#. Group membership, heading above the add group member controls.
+msgid "Add Group Member"
+msgstr "समूह सदस्य जोड़ें"
+
 #. Connection page, button (verb phrase): discover and add an organization-managed Host
 #. Organization Overview tab card title for adding an organization-managed Host
 #. Organization Add Managed Host button to discover and connect (verb phrase)
@@ -198,6 +236,19 @@ msgstr "प्रबंधित Host जोड़ें"
 #. Connection page, section heading for adding an organization-managed Host by domain or URL
 msgid "Add Managed Host (Organization)"
 msgstr "प्रबंधित Host जोड़ें (संगठन)"
+
+#. Group membership, action to add member (verb).
+msgid "Add Member"
+msgstr "सदस्य जोड़ें"
+
+#. composer, accessibility label of the universal "+" context menu
+msgid "Add context or mode"
+msgstr "संदर्भ या मोड जोड़ें"
+
+#. composer, accessibility label and tooltip of the universal "+" context menu button
+#. Message composer, tooltip for the add context, files, or modes action.
+msgid "Add context, files, or modes"
+msgstr "संदर्भ, फ़ाइलें या मोड जोड़ें"
 
 #. key-binding editor, shortcut bar: Enter adds a key to the action (verb phrase)
 msgid "Add key"
@@ -211,6 +262,10 @@ msgstr "प्रोफ़ाइल जोड़ें या अपडेट �
 #. Add team member dialog, title
 msgid "Add team member"
 msgstr "टीम में सदस्य जोड़ें"
+
+#. Canvas, label for added to composer.
+msgid "Added to composer"
+msgstr "मैसेज बॉक्स में जोड़ा गया"
 
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
@@ -305,10 +360,23 @@ msgstr "एजेंट की तस्वीर का साइज़"
 msgid "Agent profile"
 msgstr "एजेंट प्रोफ़ाइल"
 
+#. composer model popover footer link to full Agent Profile
+#. Composer options, explanation below the main control.
+msgid "Agent profile…"
+msgstr "एजेंट प्रोफ़ाइल…"
+
 #. quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
 #. Ctrl+K command palette, placeholder of the search field: what it finds
 msgid "Agent, contact, setting or command"
 msgstr "एजेंट, संपर्क, सेटिंग या कमांड"
+
+#. Organization overview, tab for agents.
+msgid "Agents"
+msgstr "एजेंट"
+
+#. Shared agents, instructions below the card heading.
+msgid "Agents shared with your groups."
+msgstr "आपके समूहों के साथ साझा किए गए एजेंट।"
 
 #. composer, accessibility label of the list of agents that pop up while typing @ (to mention one)
 msgid "Agents to mention"
@@ -359,6 +427,10 @@ msgstr "सभी ({})"
 #. navigation rail, tooltip of the button that shows every agent at once (the overview)
 msgid "All agents"
 msgstr "सभी एजेंट"
+
+#. artifact side panel, button to return to the chat's artifacts list
+msgid "All artifacts"
+msgstr "सभी आर्टिफ़ैक्ट"
 
 #. agent profile, Publications section, button that opens everything this agent has published
 #. agent profile, shortcut bar label: opens everything the agent published
@@ -438,6 +510,10 @@ msgstr "गुमनाम एजेंट"
 msgid "Anonymous agents by default"
 msgstr "डिफ़ॉल्ट रूप से गुमनाम एजेंट"
 
+#. connection dialog, validation error when a replacement address belongs to another saved Host
+msgid "Another Host already uses this address."
+msgstr "कोई और Host पहले से इस पते का इस्तेमाल कर रहा है।"
+
 #. dictation error: another window records already
 msgid "Another Pod window is recording. Stop that recording before starting here."
 msgstr ""
@@ -507,6 +583,10 @@ msgid ""
 msgstr ""
 "Pod से एक्सपोर्ट की गई सेटिंग्स फ़ाइल की सही सेटिंग्स लागू करता है और बाकी के बारे में बताता है।"
 
+#. font picker, apply/done button
+msgid "Apply"
+msgstr "लागू करें"
+
 #. Organization Model Routing profile editor button to apply profile to list (verb phrase)
 msgid "Apply Profile"
 msgstr "प्रोफ़ाइल लागू करें"
@@ -514,6 +594,15 @@ msgstr "प्रोफ़ाइल लागू करें"
 #. Organization MCP approval card Approve button (verb)
 msgid "Approve"
 msgstr "स्वीकृत करें"
+
+#. pre-flight plan card primary button to approve and run
+#. Plan card, button to approve the plan and start work (two verbs).
+msgid "Approve & Run"
+msgstr "मंज़ूर करके चलाएँ"
+
+#. Device approval, button to confirm a pending device enrollment (verb).
+msgid "Approve Code"
+msgstr "कोड मंज़ूर करें"
 
 #. Organization MCP tab card subtitle for pending approvals
 msgid "Approve or deny gated tool requests."
@@ -537,6 +626,10 @@ msgstr "संग्रहित एजेंट"
 msgid "Artifact"
 msgstr "आर्टिफ़ैक्ट"
 
+#. Publishing a shared artifact, input hint for artifact title.
+msgid "Artifact title"
+msgstr "आर्टिफ़ैक्ट का शीर्षक"
+
 #. chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
 msgid "Artifacts"
 msgstr "आर्टिफ़ैक्ट"
@@ -548,6 +641,28 @@ msgstr "आर्टिफ़ैक्ट आगे नहीं पढ़े �
 #. Key-binding editor and Keys help, the name of a key context (where a key works): the global artifacts library search field
 msgid "Artifacts search"
 msgstr "आर्टिफैक्ट खोज"
+
+#. living canvas steering input accessibility label
+msgid "Ask agent to revise selection"
+msgstr "एजेंट से चुने हुए हिस्से को सुधारने को कहें"
+
+#. living canvas steering input placeholder
+msgid "Ask agent to revise selection or artifact…"
+msgstr "एजेंट से चुने हुए हिस्से या आर्टिफ़ैक्ट को सुधारने को कहें…"
+
+#. quick-summon prompt input placeholder
+msgid "Ask an agent anything…"
+msgstr "एजेंट से कुछ भी पूछें…"
+
+#. Dashboards, hint explaining how to add live content to an empty dashboard.
+msgid ""
+"Ask any Pod agent to populate its spec or wire a live data generator command."
+msgstr ""
+"किसी Pod एजेंट से इसका स्पेसिफ़िकेशन भरने या लाइव डेटा बनाने वाली कमांड जोड़ने को कहें।"
+
+#. Dashboards, empty state hint about creating a dashboard.
+msgid "Ask any agent to create a native or HTML dashboard on this Host."
+msgstr "किसी भी एजेंट से इस Host पर नेटिव या HTML डैशबोर्ड बनाने को कहें।"
 
 #. Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
 msgid ""
@@ -576,6 +691,10 @@ msgid ""
 "Assign managed Pod Hosts per user, per group, or as the organization default."
 msgstr ""
 "प्रति उपयोगकर्ता, प्रति समूह या संगठन डिफ़ॉल्ट के रूप में प्रबंधित Pod Host असाइन करें।"
+
+#. Shared runner enrollment, field label for assigned groups.
+msgid "Assigned Groups"
+msgstr "असाइन किए गए समूह"
 
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
@@ -621,9 +740,33 @@ msgstr ""
 msgid "Attach"
 msgstr "अटैच करें"
 
+#. quick-summon button to capture and attach a screenshot of the active window
+msgid "Attach active window screenshot"
+msgstr "सक्रिय विंडो का स्क्रीनशॉट जोड़ें"
+
+#. Composer options, screen reader label for the attach file control.
+msgid "Attach file"
+msgstr "फ़ाइल जोड़ें"
+
 #. composer, title of the system file dialog for attaching files (imperative)
 msgid "Attach files"
 msgstr "फ़ाइलें अटैच करें"
+
+#. composer "+" menu item: attach a folder or workspace path
+msgid "Attach folder / workspace"
+msgstr "फ़ोल्डर या कार्यक्षेत्र जोड़ें"
+
+#. composer "+" menu, title of the native folder chooser
+msgid "Attach folder or workspace"
+msgstr "फ़ोल्डर या कार्यक्षेत्र जोड़ें"
+
+#. Composer options, screen reader label for the attach folder or workspace path control.
+msgid "Attach folder or workspace path"
+msgstr "फ़ोल्डर या कार्यक्षेत्र का पथ जोड़ें"
+
+#. quick-summon screenshot capture chip label (while capturing vs idle)
+msgid "Attach window screenshot"
+msgstr "विंडो का स्क्रीनशॉट जोड़ें"
 
 #. artifacts gallery, filter chip: audio files (noun)
 msgid "Audio"
@@ -644,8 +787,22 @@ msgstr "ऑडियो उपलब्ध नहीं है"
 msgid "Auth:"
 msgstr "प्रमाणीकरण:"
 
+#. Organization SSO settings, input hint for authorization endpoint.
+msgid "Authorization Endpoint"
+msgstr "अनुमति एंडपॉइंट"
+
 msgid "Auto"
 msgstr "ऑटो"
+
+#. Settings > Numbered jump badges (Ctrl+J), option name
+#. Settings > Attention queue numbers, an option: shown in Keyboard focus mode, hidden in Standard mode
+msgid "Auto (Keyboard focus)"
+msgstr "अपने आप (कीबोर्ड फ़ोकस)"
+
+#. Settings > Open reports inside Pod, option name
+#. Settings > In-panel HTML preview, an option: enabled in Standard mode, disabled in Keyboard focus mode
+msgid "Auto (Standard mode)"
+msgstr "अपने आप (सामान्य मोड)"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
 msgid "Auto assign"
@@ -654,6 +811,10 @@ msgstr "अपने-आप असाइन करें"
 #. Settings page and Ctrl+K, the line under the setting “Limits” saying what it does
 msgid "Auto follows free memory; fixed uses the limits below."
 msgstr "ऑटो खाली मेमोरी के हिसाब से चलता है; तय में नीचे दी गई सीमाएं लागू होती हैं।"
+
+#. New chat, screen reader label for the auto persona control.
+msgid "Auto persona"
+msgstr "अपने आप पर्सोना चुनें"
 
 #. Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
 msgid ""
@@ -696,6 +857,14 @@ msgstr "व्यवहार"
 #. backend picker, tooltip of the close icon on a later step: goes back one step (verb)
 msgid "Back"
 msgstr "वापस जाएं"
+
+#. Instant New Chat Canvas close button (returns to active chat)
+msgid "Back to chat"
+msgstr "चैट पर लौटें"
+
+#. New chat, tooltip for the back to chat · esc action.
+msgid "Back to chat · Esc"
+msgstr "चैट पर लौटें · Esc"
 
 #. agent conversations list, row at the top that goes back to the normal chat list (verb phrase)
 #. archived chats list, row at the bottom that goes back to the normal chat list (verb phrase)
@@ -741,6 +910,11 @@ msgstr "बैकग्राउंड जॉब"
 msgid "Background processes"
 msgstr "बैकग्राउंड प्रोसेस"
 
+#. auxiliary jobs tab empty hint
+msgid ""
+"Background tasks, watchers, and helper agents for this session show live progress here."
+msgstr "इस सत्र के बैकग्राउंड काम, निगरानी और सहायक एजेंटों की प्रगति यहाँ दिखती है।"
+
 #. Settings > Audio & Alerts, description under Advanced audio disclosure
 msgid "Backup text-to-speech engine when the primary provider is unavailable."
 msgstr "मुख्य प्रदाता अनुपलब्ध होने पर बैकअप टेक्स्ट-टू-स्पीच इंजन।"
@@ -770,6 +944,18 @@ msgstr "संतुलित"
 msgid "Bar chart"
 msgstr "बार चार्ट"
 
+#. Intention lifecycle, stage indicator for the request (blocked).
+msgid "Blocked"
+msgstr "अवरुद्ध"
+
+#. First owner setup, action to create the first organization owner (verb).
+msgid "Bootstrap Owner"
+msgstr "पहला मालिक बनाएँ"
+
+#. First owner setup, field label for bootstrap token.
+msgid "Bootstrap Token"
+msgstr "सेटअप टोकन"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around panes that do not have the keyboard
 msgid "Border thickness"
 msgstr "बॉर्डर की मोटाई"
@@ -785,6 +971,10 @@ msgstr "सबसे नीचे"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Brief"
 msgstr "संक्षिप्त"
+
+#. Agent sharing, input hint for brief handoff summary for teammates.
+msgid "Brief handoff summary for teammates"
+msgstr "टीम के लिए छोटा हैंडऑफ़ सारांश"
 
 #. Ctrl+K command palette, the line under the command “Artifacts” saying what it does
 msgid "Browse reports, plans, decisions, media, and files across all agents."
@@ -816,6 +1006,10 @@ msgstr "चैट की कार्रवाइयां"
 msgid "CHATS"
 msgstr "चैट"
 
+#. New Session dialog, directory picker heading
+msgid "CHOOSE DIRECTORY"
+msgstr "डायरेक्टरी चुनें"
+
 #. artifact card kind label, small capitals: a change to code
 msgid "CODE CHANGE"
 msgstr "कोड बदलाव"
@@ -843,6 +1037,10 @@ msgstr "काउंटडाउन"
 #. agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
 msgid "CURRENT PLAN"
 msgstr "मौजूदा प्लान"
+
+#. Gateway test, action to call gateway (verb).
+msgid "Call Gateway"
+msgstr "गेटवे कॉल करें"
 
 #. agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
 msgid "Can't carry a conversation there yet"
@@ -878,6 +1076,10 @@ msgstr "संपादन रद्द करें"
 msgid "Cancel background job"
 msgstr "बैकग्राउंड जॉब रद्द करें"
 
+#. composer, link beside the transcribing notice (an action: cancel the transcription)
+msgid "Cancel transcription"
+msgstr "ट्रांसक्रिप्शन रद्द करें"
+
 #. New Session dialog, accessibility label and tooltip of the close button (verb: cancel); Esc is the key name and stays untranslated
 msgid "Cancel · Esc"
 msgstr "रद्द करें · Esc"
@@ -901,6 +1103,28 @@ msgstr "शेयर की गई ऑडियो स्थिति पढ़�
 #. vim mode, message line after :set failed; {} is what was typed
 msgid "Cannot set {}"
 msgstr "{} सेट नहीं किया जा सकता"
+
+#. auxiliary side panel tab for active artifact / editable canvas
+#. Composer mode chip, name of the editing surface, used as a noun.
+#. composer mode chip: Canvas mode
+msgid "Canvas"
+msgstr "कैनवास"
+
+#. Composer options, screen reader label for the canvas mode control.
+msgid "Canvas mode"
+msgstr "कैनवास मोड"
+
+#. Artifact panel, link to edit content in the canvas or open the cited source externally. Keep the arrow.
+msgid "Canvas →"
+msgstr "कैनवास →"
+
+#. Intention lifecycle, stage indicator for the request (captured).
+msgid "Captured"
+msgstr "दर्ज किया गया"
+
+#. quick-summon screenshot capture chip label (while capturing vs idle)
+msgid "Capturing…"
+msgstr "स्क्रीनशॉट लिया जा रहा है…"
 
 #. shortcut bar in the composer, the keys that move the keyboard onto the chat's cards (noun: the artifact cards)
 #. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key "J / K"
@@ -993,6 +1217,14 @@ msgstr "चैट"
 msgid "Chats & Alerts"
 msgstr "चैट और अलर्ट"
 
+#. Organization address, button to test the server connection (verb).
+msgid "Check Health"
+msgstr "कनेक्शन जाँचें"
+
+#. New chat, starter subtitle about reviewing work before a commit.
+msgid "Check uncommitted diff for bugs & edge cases"
+msgstr "बिना कमिट किए बदलावों में बग और विशेष स्थितियाँ जाँचें"
+
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -1049,13 +1281,25 @@ msgid ""
 msgstr ""
 "चुनें कि ऐप के कौन-से अनुभाग सक्रिय रहें (सरल: केवल चैट; स्टैंडर्ड: चैट और अपडेट; सब कुछ: सभी टैब)"
 
+#. Instant New Chat Canvas, title of the native folder picker
+msgid "Choose working directory"
+msgstr "कार्य डायरेक्टरी चुनें"
+
 #. form card in the chat, accessibility description of the button the user pressed as their answer (past participle: this one was chosen)
 msgid "Chosen"
 msgstr "चुना गया"
 
+#. sources drawer default header title
+msgid "Cited Sources"
+msgstr "उद्धृत स्रोत"
+
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
 msgstr "साफ़ चैट"
+
+#. Agent sharing, choice to omit the original transcript.
+msgid "Clean handoff"
+msgstr "इतिहास के बिना"
 
 #. Settings > Chats > Chat view, 1-line description of Conversation mode
 msgid ""
@@ -1063,9 +1307,25 @@ msgid ""
 msgstr ""
 "साफ़ जवाब और प्रगति; टूल की भीड़ छिपाता है और व्यस्त एजेंटों को तुरंत जवाब देने के लिए फ़ॉर्क करता है।"
 
+#. text input clear button accessibility label
+msgid "Clear"
+msgstr "साफ़ करें"
+
+#. living canvas quick rewrite preset
+msgid "Clearer"
+msgstr "और स्पष्ट करें"
+
+#. Key bindings editor, subtle hover hint on an action row
+msgid "Click to rebind"
+msgstr "शॉर्टकट बदलने के लिए क्लिक करें"
+
 #. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
 msgid "Client & File"
 msgstr "क्लाइंट और फ़ाइल"
+
+#. Organization SSO settings, input hint for client ID.
+msgid "Client ID"
+msgstr "क्लाइंट आईडी"
 
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
@@ -1089,6 +1349,14 @@ msgstr "बंद करें"
 msgid "Close (Esc)"
 msgstr "बंद करें (Esc)"
 
+#. Shared artifact search, button to open or close the publishing form.
+msgid "Close Form"
+msgstr "फ़ॉर्म बंद करें"
+
+#. Intention detail, action to close details (verb).
+msgid "Close details"
+msgstr "विवरण बंद करें"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes the active pane.
 #. Keys help (?), in the chat: what a key does, beside the keys of `close-pane`
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
@@ -1096,6 +1364,10 @@ msgstr "बंद करें (Esc)"
 #. Vim mode, the which-key panel: what the keys "<Space> w q" do in the chat and the explorer
 msgid "Close pane"
 msgstr "पेन बंद करें"
+
+#. story viewer, close button
+msgid "Close stories"
+msgstr "स्टोरी बंद करें"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes this workspace tab; its chats stay in the explorer.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes this workspace tab; its chats stay in the explorer.
@@ -1106,6 +1378,10 @@ msgstr "टैब बंद करें"
 #. preview versions window, button (verb): close the window; "Esc" is the key that does the same, a key name left as is
 msgid "Close · Esc"
 msgstr "बंद करें · Esc"
+
+#. Intention lifecycle, stage indicator for the request (closed).
+msgid "Closed"
+msgstr "बंद"
 
 #. decision card: the user's chat message answered it instead
 msgid "Closed by your reply"
@@ -1296,6 +1572,10 @@ msgstr "क्रेडेंशियल स्टोर कस्टम कम
 msgid "Commands"
 msgstr "कमांड"
 
+#. auxiliary terminal tab empty hint
+msgid "Commands run by the agent and their output stream appear here."
+msgstr "एजेंट के चलाए कमांड और उनका आउटपुट यहाँ दिखाई देते हैं।"
+
 #. Settings > Density, an option (adjective): how tightly rows are spaced
 msgid "Compact"
 msgstr "कॉम्पैक्ट"
@@ -1347,6 +1627,14 @@ msgstr "भरोसे का स्तर"
 msgid "Confidence  {}"
 msgstr "भरोसे का स्तर  {}"
 
+#. quiet org policy badge in composer/header when confidential_local policy is active
+msgid "Confidential · Local"
+msgstr "गोपनीय · स्थानीय"
+
+#. Organization sign-in settings, describes mapping identity provider groups to roles.
+msgid "Configure OIDC sign-in and group-to-role mapping."
+msgstr "OIDC लॉगिन सेट करें और समूहों को भूमिकाओं से जोड़ें।"
+
 #. Organization Model Routing tab card subtitle
 msgid ""
 "Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
@@ -1394,9 +1682,29 @@ msgstr "Pod से कनेक्ट करें"
 msgid "Connect to Pod Host"
 msgstr "Pod Host से कनेक्ट करें"
 
+#. quick-summon inline warning when no Host is connected
+msgid "Connect to a Host before sending"
+msgstr "भेजने से पहले Host से जुड़ें"
+
+#. New chat, instruction when no server is connected.
+msgid "Connect to the Host before starting a chat"
+msgstr "चैट शुरू करने से पहले Host से जुड़ें"
+
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
 msgstr "कोई संपर्क शुरू करने से पहले Host से कनेक्ट करें"
+
+#. Organization sign-in, explains which server address to enter.
+msgid "Connect to your organization server."
+msgstr "अपने संगठन के सर्वर से जुड़ें।"
+
+#. Organization overview, badge for an authenticated session.
+msgid "Connected"
+msgstr "कनेक्ट है"
+
+#. Connected apps, heading above the organization’s shared integrations.
+msgid "Connected Apps"
+msgstr "जुड़े हुए ऐप"
 
 #. Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
 msgid "Connected Host"
@@ -1405,6 +1713,10 @@ msgstr "कनेक्ट किया गया Host"
 #. Connection page, accessibility label of the Host this app is connected to now; {} is its name
 msgid "Connected Host {}"
 msgstr "कनेक्ट किया गया Host {}"
+
+#. Room conversation, label for connecting.
+msgid "Connecting"
+msgstr "कनेक्ट हो रहा है"
 
 #. Connection page, main button while connecting (a state)
 msgid "Connecting…"
@@ -1431,6 +1743,12 @@ msgstr "संदर्भ {}"
 msgid "Controls"
 msgstr "कंट्रोल"
 
+#. Settings > Keyboard Focus Mode (Vim), description of Standard mode
+msgid ""
+"Conventional desktop UI with direct typing, clean hover controls, and proportional typography."
+msgstr ""
+"सीधे टाइप करने, होवर पर दिखने वाले कंट्रोल और आनुपातिक फ़ॉन्ट के साथ सामान्य डेस्कटॉप इंटरफ़ेस।"
+
 #. Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a plain conversation, the agent's work hidden
 msgid "Conversation"
@@ -1443,6 +1761,10 @@ msgstr "बातचीत / सेशन"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it.
 msgid "Conversation or Session view"
 msgstr "बातचीत या सेशन व्यू"
+
+#. Citations panel, heading with the number of sources in this chat.
+msgid "Conversation sources ({})"
+msgstr "बातचीत के स्रोत ({})"
 
 #. Connection page button after copying the install command (past participle)
 #. First-run onboarding button after copying the install command (past participle)
@@ -1475,6 +1797,10 @@ msgstr "कोड कॉपी करें"
 msgid "Copy message"
 msgstr "मैसेज कॉपी करें"
 
+#. Artifact panel, button to copy the selected command output (verb).
+msgid "Copy output"
+msgstr "आउटपुट कॉपी करें"
+
 #. full-screen viewer, accessibility label of the copy icon button (actions): copy the code, or copy the table as Markdown text
 msgid "Copy table"
 msgstr "टेबल कॉपी करें"
@@ -1491,6 +1817,10 @@ msgstr "मैसेज कॉपी करें"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Roundness of pane outlines, bubbles and cards; 0 is square
 msgid "Corner radius"
 msgstr "कोनों की गोलाई"
+
+#. Quick summon, error when the active window could not be captured.
+msgid "Could not capture window screenshot"
+msgstr "विंडो का स्क्रीनशॉट नहीं लिया जा सका"
 
 #. error banner: the chat's messages-between-agents choice was not saved; {} is the Host's reason
 msgid "Could not change messages between agents: {}"
@@ -1556,9 +1886,17 @@ msgstr "पेयरिंग का जवाब पढ़ा नहीं ज�
 msgid "Could not read {}"
 msgstr "{} पढ़ी नहीं जा सकी"
 
+#. error banner when saving an assistant message as an artifact failed; {} is the reason
+msgid "Could not save artifact: {}"
+msgstr "आर्टिफ़ैक्ट सेव नहीं किया जा सका · {}"
+
 #. form card, note above Send: the answers did not reach the Host
 msgid "Could not send. Check the connection and try again."
 msgstr "भेजा नहीं जा सका। कनेक्शन जांचें और फिर से कोशिश करें।"
+
+#. New chat, error after a session failed to start.
+msgid "Could not start a new session."
+msgstr "नया सत्र शुरू नहीं हो सका।"
 
 #. error banner: the computer's terminal app could not be started for the agent's terminal
 msgid "Could not start the default terminal"
@@ -1579,6 +1917,10 @@ msgstr "जांच नहीं हो सकी"
 #. agent profile, Backend picker: the Host could not check this backend; {} is its error, as it said it
 msgid "Couldn't check: {}"
 msgstr "जांच नहीं हो सकी: {}"
+
+#. PDF preview, status or section label. The placeholder supplies the current value.
+msgid "Couldn't download PDF: {}"
+msgstr "PDF डाउनलोड नहीं हो सकी · {}"
 
 #. artifact card status: the file could not be downloaded from the Host; {} is the reason
 msgid "Couldn't download it: {}"
@@ -1636,9 +1978,29 @@ msgstr "काउंटडाउन उपलब्ध नहीं है"
 msgid "Create"
 msgstr "बनाएं"
 
+#. Group creation, group creation heading and submit action (verb).
+msgid "Create Group"
+msgstr "समूह बनाएँ"
+
+#. Member invitation, action to create invite (verb).
+msgid "Create Invite"
+msgstr "निमंत्रण बनाएँ"
+
+#. Room creation, action to create room (verb).
+msgid "Create Room"
+msgstr "रूम बनाएँ"
+
+#. Shared runner enrollment, action to create runner token (verb).
+msgid "Create Runner Token"
+msgstr "रनर टोकन बनाएँ"
+
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 msgid "Create Skill"
 msgstr "कौशल बनाएँ"
+
+#. New Session dialog, confirm button: start a new chat (imperative)
+msgid "Create chat"
+msgstr "चैट बनाएँ"
 
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
@@ -1708,6 +2070,10 @@ msgstr "कीबोर्ड शॉर्टकट बदलें"
 msgid "Customize theme colors…"
 msgstr "थीम के रंग कस्टमाइज़ करें…"
 
+#. Dashboards, page title in compact and standard layouts. Preserve the capitalization of each variant.
+msgid "DASHBOARDS"
+msgstr "डैशबोर्ड"
+
 #. artifact card kind label, small capitals: a table or chart (noun)
 msgid "DATA"
 msgstr "डेटा"
@@ -1749,6 +2115,19 @@ msgstr "डैशबोर्ड"
 msgid "Data"
 msgstr "डेटा"
 
+#. Directory synchronization, action to revoke or restore the user’s access.
+msgid "Deactivate"
+msgstr "निष्क्रिय करें"
+
+#. Directory user badge, current account state (active or deactivated).
+msgid "Deactivated"
+msgstr "निष्क्रिय"
+
+#. New chat, screen reader label for the debug a failing build or log control.
+#. New chat, action to debug a failing build or log (verb).
+msgid "Debug a failing build or log"
+msgstr "असफल बिल्ड या लॉग की जाँच करें"
+
 #. artifacts gallery, a tile's kind: a decision to make (noun)
 #. updates, a decision without a title (noun)
 msgid "Decision"
@@ -1757,6 +2136,19 @@ msgstr "फ़ैसला"
 #. artifacts gallery, filter chip: decision cards (plural noun)
 msgid "Decisions"
 msgstr "फ़ैसले"
+
+#. font picker, button that decreases the font size
+msgid "Decrease font size"
+msgstr "फ़ॉन्ट छोटा करें"
+
+#. Composer mode chip, label for deep research.
+#. composer mode chip: Deep Research mode
+msgid "Deep Research"
+msgstr "गहन शोध"
+
+#. Composer options, screen reader label for the deep research mode control.
+msgid "Deep Research mode"
+msgstr "गहन शोध मोड"
 
 #. Orchestrator dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
 msgid "Default"
@@ -1785,9 +2177,22 @@ msgstr "{} सहायक को सौंप रहा है"
 msgid "Delete"
 msgstr "हटाएँ"
 
+#. chat artifact card, accessibility label of the trash button (verb phrase)
+#. publications panel, trash button on a row (verb phrase)
+msgid "Delete artifact"
+msgstr "आर्टिफ़ैक्ट मिटाएँ"
+
+#. Dashboards, action to delete dashboard (verb).
+msgid "Delete dashboard"
+msgstr "डैशबोर्ड मिटाएँ"
+
 #. key-binding editor, shortcut bar: Del removes a key from the action (verb phrase)
 msgid "Delete key"
 msgstr "की मिटाएं"
+
+#. Delete team dialog, destructive delete button
+msgid "Delete team"
+msgstr "टीम मिटाएँ"
 
 #. Delete team dialog, title: asks to confirm deleting the team
 msgid "Delete team?"
@@ -1813,6 +2218,14 @@ msgstr "{} मिटाएं"
 msgid "Deleting…"
 msgstr "हटाया जा रहा है…"
 
+#. Policy editor, input hint for denied domains (comma-separated).
+msgid "Denied domains (comma-separated)"
+msgstr "प्रतिबंधित डोमेन (कॉमा से अलग करें)"
+
+#. Policy editor, input hint for denied tools (comma-separated).
+msgid "Denied tools (comma-separated)"
+msgstr "प्रतिबंधित टूल (कॉमा से अलग करें)"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
 msgstr "डेंसिटी"
@@ -1837,6 +2250,15 @@ msgstr "जानकारी"
 msgid "Developer"
 msgstr "डेवलपर"
 
+#. Device approval, heading for linking a personal Pod Host with a one-time code.
+msgid "Device Code Approval (Personal Pod Host)"
+msgstr "डिवाइस कोड की मंज़ूरी (निजी Pod Host)"
+
+#. First owner setup, field label for device name.
+#. Join by invitation, label for device name.
+msgid "Device Name"
+msgstr "डिवाइस का नाम"
+
 #. Connection page, placeholder of the optional device token field (not required for local Hosts)
 msgid "Device token (optional for local Host)"
 msgstr "डिवाइस टोकन (लोकल Host के लिए वैकल्पिक)"
@@ -1845,9 +2267,29 @@ msgstr "डिवाइस टोकन (लोकल Host के लिए व�
 msgid "Diagnostics"
 msgstr "डायग्नोस्टिक्स"
 
+#. artifact side panel, version diff tab
+msgid "Diff"
+msgstr "अंतर"
+
+#. auxiliary side panel tab for workspace file diffs
+msgid "Diffs"
+msgstr "अंतर"
+
+#. Room creation, room type for a direct conversation.
+msgid "Direct"
+msgstr "सीधा"
+
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the folder the agent works in
 msgid "Directory"
 msgstr "डायरेक्टरी"
+
+#. Group membership, list heading. Selecting a member fills in their user ID.
+msgid "Directory (click a member to fill User ID)"
+msgstr "डायरेक्टरी (यूज़र आईडी भरने के लिए सदस्य पर क्लिक करें)"
+
+#. Directory synchronization, heading above the directory sync (SCIM) controls.
+msgid "Directory Sync (SCIM)"
+msgstr "डायरेक्टरी सिंक (SCIM)"
 
 #. Settings page and Ctrl+K, the line under the setting “Reduce Motion” saying what it does
 msgid "Disable animations and shimmer."
@@ -1886,6 +2328,23 @@ msgstr "बातचीत की गड़बड़ी बंद करें"
 msgid "Dismiss layout warning"
 msgstr "लेआउट की चेतावनी बंद करें"
 
+#. Dashboards, action to dismiss message (verb).
+msgid "Dismiss message"
+msgstr "मैसेज हटाएँ"
+
+#. Intention status, action to dismiss notice (verb).
+msgid "Dismiss notice"
+msgstr "सूचना हटाएँ"
+
+#. First owner setup, field label for display name.
+#. Member invitation, input hint for display name.
+msgid "Display Name"
+msgstr "दिखने वाला नाम"
+
+#. artifact side panel, exit fullscreen back to side panel
+msgid "Dock to side"
+msgstr "किनारे पर पिन करें"
+
 #. artifacts gallery, filter chip: documents (plural noun)
 msgid "Documents"
 msgstr "दस्तावेज़"
@@ -1895,6 +2354,11 @@ msgstr "दस्तावेज़"
 #. key-binding editor, shortcut bar while typing a filter: Enter ends the filtering (OS term "Done")
 msgid "Done"
 msgstr "हो गया"
+
+#. pre-flight plan card toggle button to edit steps inline
+#. Plan card, toggle between editing plan steps and finishing the edit.
+msgid "Done editing"
+msgstr "संपादन पूरा करें"
 
 #. agent profile, beside the Heartbeat switch: the heartbeat is set but sleeping (adjective)
 msgid "Dormant"
@@ -1912,6 +2376,15 @@ msgstr "नीचे"
 #. artifact card status while its file downloads from the Host
 msgid "Downloading…"
 msgstr "डाउनलोड हो रहा है…"
+
+#. New chat, screen reader label for the draft a report or email control.
+#. New chat, action to draft a report or email (verb).
+msgid "Draft a report or email"
+msgstr "रिपोर्ट या ईमेल का मसौदा बनाएँ"
+
+#. composer mode chip subtitle for Canvas mode
+msgid "Draft in side panel"
+msgstr "साइड पैनल में मसौदा बनाएँ"
 
 #. Ctrl+K command palette, the line under the command “Reset zoom” saying what it does
 msgid "Draws the chats at 100% again."
@@ -1935,6 +2408,12 @@ msgstr "पूरी विंडो को एक कदम बड़ा दि
 msgid "Draws the whole window one step smaller, the chats included."
 msgstr "पूरी विंडो को एक कदम छोटा दिखाता है, चैट समेत।"
 
+#. Dashboards, instructions for installing a dashboard. Keep JSON, HTML and Pod unchanged.
+msgid ""
+"Drop JSON specs or HTML dashboards into your Host's dashboards directory, or ask any Pod agent to build a live dashboard for you."
+msgstr ""
+"JSON स्पेसिफ़िकेशन या HTML डैशबोर्ड को Host की dashboards डायरेक्टरी में रखें या Pod एजेंट से लाइव डैशबोर्ड बनाने को कहें।"
+
 #. decision card, when the answer is due ("Due Nov 26 at 14:05"); {0} is the day, {1} the time
 msgid "Due {0} at {1}"
 msgstr "{0}, {1} तक"
@@ -1942,6 +2421,14 @@ msgstr "{0}, {1} तक"
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Dusk"
 msgstr "सांझ"
+
+#. composer model popover caption: reasoning effort
+msgid "EFFORT"
+msgstr "प्रयास"
+
+#. Completion evidence, status or section label. The placeholder supplies the current value.
+msgid "EVIDENCE ({})"
+msgstr "प्रमाण ({})"
 
 #. Settings page, section heading in capitals: features still being tried (noun)
 msgid "EXPERIMENTS"
@@ -1963,6 +2450,20 @@ msgstr "MCP सर्वर संपादित करें"
 msgid "Edit Skill"
 msgstr "कौशल संपादित करें"
 
+#. empty state of version diff view
+msgid "Edit and save or receive a new revision to compare changes here."
+msgstr ""
+"यहाँ बदलावों की तुलना करने के लिए संपादन करके सेव करें या नया संस्करण मिलने की प्रतीक्षा करें।"
+
+#. editable pre-flight plan card text editor
+msgid "Edit plan steps"
+msgstr "योजना के चरण बदलें"
+
+#. pre-flight plan card toggle button to edit steps inline
+#. Plan card, toggle between editing plan steps and finishing the edit.
+msgid "Edit steps"
+msgstr "चरण बदलें"
+
 #. Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
 #. Edit team dialog, title
 msgid "Edit team"
@@ -1972,9 +2473,17 @@ msgstr "टीम में बदलाव करें"
 msgid "Edit the settings file"
 msgstr "सेटिंग्स फ़ाइल में बदलाव करें"
 
+#. Canvas, badge for unsaved edits.
+msgid "Edited"
+msgstr "संपादित"
+
 #. chat, tool row title: a file the agent edited (past tense)
 msgid "Edited {}"
 msgstr "{} में बदलाव किया"
+
+#. living canvas edit toggle button
+msgid "Editing"
+msgstr "संपादन जारी है"
 
 #. chat list and Running box, the kind of step running now
 msgid "Editing files"
@@ -1988,6 +2497,10 @@ msgstr "{} में बदलाव कर रहा है"
 msgid "Editing {}: saved changes apply at once"
 msgstr "{} में बदलाव हो रहे हैं: सेव किए गए बदलाव तुरंत लागू होते हैं"
 
+#. New Session dialog, button beside the model summary (verb: open the model and effort editor)
+msgid "Edit…"
+msgstr "बदलें…"
+
 #. New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
 #. Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
 #. Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
@@ -1998,6 +2511,10 @@ msgstr "{} में बदलाव हो रहे हैं: सेव क�
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
 msgid "Effort"
 msgstr "प्रयास स्तर"
+
+#. First owner setup, field label for email.
+msgid "Email"
+msgstr "ईमेल"
 
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
 msgid "Enable auto-routing"
@@ -2026,6 +2543,16 @@ msgid ""
 msgstr ""
 "Vim मोडल नेविगेशन (Esc / Insert), लीडर कुंजियां, कॉम्पैक्ट कीबोर्ड UI और इनलाइन शॉर्टकट संकेत सक्षम करता है।"
 
+#. Ctrl+K command palette, the line under the command “Switch to Standard mode” saying what it does
+msgid ""
+"Enables conventional desktop controls, direct typing and proportional typography."
+msgstr ""
+"सामान्य डेस्कटॉप कंट्रोल, सीधे टाइप करने और आनुपातिक फ़ॉन्ट का इस्तेमाल चालू करता है।"
+
+#. Ctrl+K command palette, the line under the command “Switch to Keyboard focus mode” saying what it does
+msgid "Enables modal Esc/Insert navigation, leader keys and inline shortcut hints."
+msgstr "Esc और Insert से मोड नेविगेशन, लीडर कुंजियाँ और शॉर्टकट संकेत चालू करता है।"
+
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
 msgstr "End नवीनतम"
@@ -2053,6 +2580,10 @@ msgstr "बड़ा करें"
 #. pairing dialog, error: the Host address is not a web address
 msgid "Enter a valid Pod server URL"
 msgstr "Pod सर्वर का सही URL डालें"
+
+#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter भेजें · Tab एजेंट बदलें · Ctrl+Enter Pod में खोलें · Esc बंद करें"
 
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
@@ -2206,6 +2737,10 @@ msgstr "सेटिंग्स एक्सपोर्ट करें"
 msgid "Exported to {}"
 msgstr "{} में एक्सपोर्ट किया गया"
 
+#. Room conversation, label for external.
+msgid "External"
+msgstr "बाहरी"
+
 #. an opened form or report page, corner box: the page may reach no outside address
 msgid "External connections blocked"
 msgstr "बाहरी कनेक्शन ब्लॉक हैं"
@@ -2257,6 +2792,11 @@ msgstr "{} फ़ेच कर रहा है"
 msgid "File"
 msgstr "फ़ाइल"
 
+#. auxiliary diffs tab empty hint
+msgid "File edits and code change artifacts appear here as the agent works."
+msgstr ""
+"एजेंट के काम करते समय फ़ाइलों के संपादन और कोड में बदलाव के आर्टिफ़ैक्ट यहाँ दिखेंगे।"
+
 #. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
 msgid "File unavailable · {}"
 msgstr "फ़ाइल उपलब्ध नहीं है · {}"
@@ -2272,6 +2812,26 @@ msgstr "सक्रिय पेन को पूरी विंडो मे�
 #. Organization MCP tab search field placeholder
 msgid "Filter MCP servers…"
 msgstr "MCP सर्वर फ़िल्टर करें…"
+
+#. Key bindings editor, search field placeholder
+msgid "Filter actions…"
+msgstr "कार्रवाइयाँ फ़िल्टर करें…"
+
+#. Shared agents, input hint for filter by group slug (optional).
+msgid "Filter by group slug (optional)"
+msgstr "समूह के स्लग से फ़िल्टर करें (वैकल्पिक)"
+
+#. chat list, icon button beside New chat that toggles the chat filter box
+msgid "Filter chats"
+msgstr "चैट फ़िल्टर करें"
+
+#. Intentions list, input hint for filter intentions, owners, prompts….
+msgid "Filter intentions, owners, prompts…"
+msgstr "इरादे, मालिक और प्रॉम्प्ट फ़िल्टर करें…"
+
+#. Key bindings editor, search field accessibility label
+msgid "Filter key bindings"
+msgstr "की बाइंडिंग फ़िल्टर करें"
 
 #. Organization Skills tab search input placeholder
 msgid "Filter skills…"
@@ -2297,6 +2857,14 @@ msgstr "वर्शन बदलने से पहले चल रहे क
 msgid "First / last"
 msgstr "पहली / आखिरी"
 
+#. First owner setup, explains the one-time token used on a new server.
+msgid "First-time setup using the one-time token from your server."
+msgstr "पहली बार सेटअप के लिए सर्वर से मिला एक बार इस्तेमाल होने वाला टोकन डालें।"
+
+#. living canvas quick rewrite preset
+msgid "Fix issues"
+msgstr "समस्याएँ ठीक करें"
+
 #. Settings > Kept processes > Limits, the line under the option "Fixed"
 msgid "Fixed process and memory cap"
 msgstr "प्रोसेस और मेमोरी की तय सीमा"
@@ -2304,6 +2872,16 @@ msgstr "प्रोसेस और मेमोरी की तय सीम�
 #. Teams page, header button showing the current layout of the team list: all teams in one plain list (adjective); clicking switches to Grouped
 msgid "Flat"
 msgstr "सपाट"
+
+#. Ctrl+K command palette, a command's name. Flips the active split between horizontal and vertical.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
+msgid "Flip split"
+msgstr "विभाजन की दिशा बदलें"
+
+#. Ctrl+K command palette, the line under the command “Flip split” saying what it does
+msgid "Flips the active split between side-by-side and top-to-bottom."
+msgstr "सक्रिय विभाजन को दाएँ-बाएँ और ऊपर-नीचे के बीच बदलता है।"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Thickness of the outline around the pane that has the keyboard
 msgid "Focused border thickness"
@@ -2389,6 +2967,10 @@ msgstr "खाली मेमोरी"
 msgid "Fresh"
 msgstr "नया"
 
+#. Directory synchronization, input hint for full name.
+msgid "Full Name"
+msgstr "पूरा नाम"
+
 #. Settings > Line length, the value shown for 0: lines use the pane's full width
 msgid "Full width"
 msgstr "पूरी चौड़ाई"
@@ -2400,6 +2982,14 @@ msgstr "फ़ुलस्क्रीन"
 #. media player, tooltip of the fullscreen button (verb sense: show the video fullscreen); F is its key, a key name left as is
 msgid "Fullscreen (F)"
 msgstr "फ़ुलस्क्रीन (F)"
+
+#. Directory synchronization, action to generate token (verb).
+msgid "Generate Token"
+msgstr "टोकन बनाएँ"
+
+#. Member invitation, explains why the link can be used only once.
+msgid "Generate a single-use invite code and link."
+msgstr "एक बार इस्तेमाल होने वाला निमंत्रण कोड और लिंक बनाएँ।"
 
 #. Vim mode, the which-key panel: the group of keys after g (verb, as in "go to")
 msgid "Go"
@@ -2442,6 +3032,26 @@ msgstr "समूह"
 msgid "Group ({})"
 msgstr "समूह ({})"
 
+#. Group membership, switch that grants or removes the group administrator role.
+msgid "Group Admin: No"
+msgstr "समूह एडमिन: नहीं"
+
+#. Group membership, switch that grants or removes the group administrator role.
+msgid "Group Admin: Yes"
+msgstr "समूह एडमिन: हाँ"
+
+#. Organization SSO settings, input hint for group claim (groups).
+msgid "Group Claim (groups)"
+msgstr "समूह क्लेम (groups)"
+
+#. Policy editor, label for group policy.
+msgid "Group Policy"
+msgstr "समूह की नीति"
+
+#. Organization SSO settings, field example. Preserve the literal role values, comma and equals signs.
+msgid "Group Role Map (e.g. Sales=member, Platform-Admins=org_admin)"
+msgstr "समूह और भूमिका (जैसे Sales=member, Platform-Admins=org_admin)"
+
 #. Organization Model Routing tab scope chip for group-level routing
 msgid "Group Routing"
 msgstr "समूह रूटिंग"
@@ -2452,6 +3062,11 @@ msgstr "समूह रूटिंग"
 #. Tool activity choice: older tool calls fold, the newest stay shown (imperative-like setting name)
 msgid "Group old"
 msgstr "पुराने ग्रुप करें"
+
+#. Group membership, input hint for the group’s short machine-readable identifier.
+#. Policy editor, input hint for the group’s short machine-readable identifier.
+msgid "Group slug"
+msgstr "समूह का स्लग"
 
 #. Organization Model Routing tab placeholder for target group slug
 msgid "Group slug (e.g. sales)"
@@ -2471,6 +3086,10 @@ msgstr "समूह स्लग (वैकल्पिक)"
 msgid "Grouped"
 msgstr "समूहों में"
 
+#. Member invitation, input hint for groups (comma-separated, e.g. sales,eng).
+msgid "Groups (comma-separated, e.g. sales,eng)"
+msgstr "समूह (कॉमा से अलग करें, जैसे sales,eng)"
+
 #. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
 msgid "Guide current reply"
 msgstr "वर्तमान उत्तर को निर्देश दें"
@@ -2478,6 +3097,10 @@ msgstr "वर्तमान उत्तर को निर्देश द�
 #. description under the Guide current reply choice: the message guides the active reply
 msgid "Guides the active reply, or restarts if unsupported."
 msgstr "सक्रिय उत्तर को निर्देशित करता है, या समर्थित न होने पर पुनः शुरू करता है।"
+
+#. composer model popover caption: AI harness / provider
+msgid "HARNESS"
+msgstr "एजेंट टूल"
 
 #. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
 msgid "HOST"
@@ -2560,6 +3183,10 @@ msgstr "साइडबार में खोज बार और फ़िल�
 msgid "Hide tools"
 msgstr "टूल छिपाएँ"
 
+#. Intention filters, status or section label. The placeholder supplies the current value.
+msgid "Hide unlinked ({})"
+msgstr "बिना लिंक वाले छिपाएँ ({})"
+
 #. agent profile, "Tool activity" drop-down, option: tool steps disappear once the agent's turn is finished
 #. Settings > Tool activity, option: tool calls are hidden once the turn is finished
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2638,6 +3265,10 @@ msgstr "Host मोड"
 #. Organization Managed Hosts form placeholder for display name
 msgid "Host name (e.g. EU Managed Host)"
 msgstr "Host नाम (उदा. EU Managed Host)"
+
+#. Device approval, input hint for host name to start code.
+msgid "Host name to start code"
+msgstr "कोड पाने के लिए Host का नाम"
 
 #. Organization Managed Hosts form placeholder for optional host token
 msgid "Host token / scoped secret (optional)"
@@ -2736,6 +3367,10 @@ msgstr "इमेज"
 msgid "INSERT"
 msgstr "INSERT"
 
+#. Intentions list, page title in compact and standard layouts. Preserve the capitalization of each variant.
+msgid "INTENTIONS"
+msgstr "इरादे"
+
 #. artifact card kind label, small capitals: anything else (noun)
 msgid "ITEM"
 msgstr "आइटम"
@@ -2797,6 +3432,14 @@ msgstr "सिर्फ़ मेमोरी में"
 msgid "In progress"
 msgstr "जारी है"
 
+#. quick-summon active window context toggle chip accessibility label
+msgid "Include active window context"
+msgstr "सक्रिय विंडो का संदर्भ जोड़ें"
+
+#. font picker, button that increases the font size
+msgid "Increase font size"
+msgstr "फ़ॉन्ट बड़ा करें"
+
 #. chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
 #. Vim mode, the which-key panel: what the keys "i" do in the chat and the explorer: goes to the composer to type (as vim's insert)
 #. Vim mode, the which-key panel: what the keys "a" do in the chat and the explorer: goes to the composer to type (as vim's insert)
@@ -2811,6 +3454,14 @@ msgstr "Insert"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `focus-composer`
 msgid "Insert (type)"
 msgstr "Insert (टाइप करें)"
+
+#. composer "+" menu item: open "/" skills picker
+msgid "Insert / Skill"
+msgstr "डालें / स्किल"
+
+#. Composer options, screen reader label for the insert skill control.
+msgid "Insert skill"
+msgstr "स्किल डालें"
 
 #. Settings page and Ctrl+K, the line under the setting “Loaded skills & tools” saying what it does
 msgid ""
@@ -2833,6 +3484,14 @@ msgstr "इस ऐप का कोई दूसरा बिल्ड इंस
 #. Workspace menu / NavRail / command palette label for Intentions
 msgid "Intentions"
 msgstr "इरादे"
+
+#. Key-binding editor and Keys help, the name of a key context (where a key works): intentions search field
+msgid "Intentions search"
+msgstr "इरादे खोजें"
+
+#. Dashboards, label for interactive HTML.
+msgid "Interactive HTML"
+msgstr "इंटरैक्टिव HTML"
 
 #. card in the chat for an interactive HTML form, shown when this app cannot show the form
 #. Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
@@ -2871,6 +3530,18 @@ msgstr "Host से व्याख्या का जवाब सही न�
 msgid "Invalid Host explanation text."
 msgstr "Host की व्याख्या का टेक्स्ट सही नहीं है।"
 
+#. Join by invitation, input label. Keep pod://org-join as a literal link prefix.
+msgid "Invite Code or pod://org-join Link"
+msgstr "निमंत्रण कोड या pod://org-join लिंक"
+
+#. Member invitation, heading above the invite member controls.
+msgid "Invite Member"
+msgstr "सदस्य को आमंत्रित करें"
+
+#. Organization SSO settings, input hint for issuer URL (https://login.example.com).
+msgid "Issuer URL (https://login.example.com)"
+msgstr "जारीकर्ता का URL (https://login.example.com)"
+
 #. agent profile, error moving an agent: nothing would change
 msgid "It already runs on that backend and model"
 msgstr "यह पहले से उसी बैकएंड और मॉडल पर चल रहा है"
@@ -2899,6 +3570,10 @@ msgstr "इसका लॉग अभी तक खाली है।"
 msgid "Its log is outside the folders Pod may read."
 msgstr "इसका लॉग उन फ़ोल्डरों से बाहर है जिन्हें Pod पढ़ सकता है।"
 
+#. Organization SSO settings, input hint for JWKS URI.
+msgid "JWKS URI"
+msgstr "JWKS URI"
+
 #. Settings > Appearance, description of the "Terminal" reading theme (font and product names stay as they are)
 msgid "JetBrains Mono on the dark palette. The default."
 msgstr "डार्क पैलेट पर JetBrains Mono। डिफ़ॉल्ट।"
@@ -2919,6 +3594,14 @@ msgstr "जॉब"
 msgid "Jobs and helpers"
 msgstr "जॉब और सहायक"
 
+#. Join by invitation, button to redeem an invitation (verb).
+msgid "Join Organization"
+msgstr "संगठन से जुड़ें"
+
+#. Sign-in heading for an invited member.
+msgid "Join via Invite or Link"
+msgstr "निमंत्रण या लिंक से जुड़ें"
+
 #. description under the Steer now choice: the message joins the running turn
 msgid "Joins current turn."
 msgstr "मौजूदा टर्न में शामिल होता है।"
@@ -2937,6 +3620,10 @@ msgstr "नवीनतम पर जाएं"
 msgid "Jump to latest, new messages below"
 msgstr "नवीनतम पर जाएं, नीचे नए मैसेज हैं"
 
+#. Settings page and Ctrl+K, the line under the preference “Scroll to bottom on send” saying what it does.
+msgid "Jump to the bottom of the chat when you send a message while scrolled up"
+msgstr "ऊपर स्क्रॉल करने के बाद मैसेज भेजते समय चैट के अंत में जाएँ"
+
 #. relative time for something under a minute ago, shown alone as a timestamp
 msgid "Just now"
 msgstr "अभी-अभी"
@@ -2952,6 +3639,10 @@ msgstr "कीबोर्ड"
 #. shortcut bar, the keyboard mode badge in capitals while the key-binding editor is open
 msgid "KEYS"
 msgstr "KEYS"
+
+#. settings value editor, main button (verb): keep the typed value; "Enter" is the key that does the same, a key name left as is
+msgid "Keep"
+msgstr "रखें"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -3067,6 +3758,14 @@ msgstr "किस्म"
 msgid "LAYOUT"
 msgstr "लेआउट"
 
+#. Intention lifecycle, label for lifecycle status.
+msgid "LIFECYCLE STATUS"
+msgstr "जीवनचक्र की स्थिति"
+
+#. Dashboards, label for live content preview.
+msgid "LIVE CONTENT PREVIEW"
+msgstr "लाइव सामग्री का पूर्वावलोकन"
+
 #. Settings > Appearance, row label (noun): the setting that picks the app's language
 msgid "Language"
 msgstr "भाषा"
@@ -3083,14 +3782,26 @@ msgstr "बड़ा"
 msgid "Larger interface"
 msgstr "बड़ा इंटरफ़ेस"
 
+#. quick-summon target selector subtitle for the currently active agent
+msgid "Last active"
+msgstr "पिछली बार सक्रिय"
+
 #. Orchestrator dialog, line at the bottom; {} is what the routing model decided last (which agent it picked and why)
 msgid "Last decision: {}"
 msgstr "पिछला फ़ैसला: {}"
+
+#. chat menu and row menu, Snooze choice: quiet until later today; {} is a clock time such as "18:00"
+msgid "Later today, {}"
+msgstr "आज बाद में, {}"
 
 #. chat, tooltip of the round button that scrolls to the newest message (short: the latest message)
 #. shortcut bar label: jumps to the newest log lines (adjective used as a short hint)
 msgid "Latest"
 msgstr "नवीनतम"
+
+#. Intention assignment, label for latest checkpoint.
+msgid "Latest checkpoint"
+msgstr "आखिरी चेकपॉइंट"
 
 #. preview versions window, button: switch to the newest version and turn automatic updates back on
 msgid "Latest · resume updates"
@@ -3167,6 +3878,14 @@ msgstr "लिंक {0}: {1}"
 msgid "Links"
 msgstr "लिंक"
 
+#. sources drawer empty hint
+msgid "Links and file references from assistant replies open here."
+msgstr "सहायक के जवाबों के लिंक और फ़ाइल संदर्भ यहाँ खुलते हैं।"
+
+#. Directory synchronization, action to list users (verb).
+msgid "List Users"
+msgstr "उपयोगकर्ता दिखाएँ"
+
 #. Settings page and Ctrl+K, the line under the setting “Show chats from all Hosts” saying what it does
 msgid "List chats from all paired Hosts."
 msgstr "पेयर किए गए सभी Host की चैट दिखाएं।"
@@ -3174,6 +3893,10 @@ msgstr "पेयर किए गए सभी Host की चैट दिख�
 #. chat, tool row title: a folder the agent listed (past tense)
 msgid "Listed {}"
 msgstr "{} की फ़ाइलें देखीं"
+
+#. video overlay, badge while voice dictation is recording
+msgid "Listening…"
+msgstr "सुन रहा है…"
 
 #. First-run onboarding note below the install command
 msgid ""
@@ -3198,6 +3921,10 @@ msgid ""
 "Literata on warm sepia paper, as in the CloudEpub reader. Light and low-glare."
 msgstr "गर्म सेपिया कागज़ पर Literata, CloudEpub रीडर की तरह। हल्की और कम चमक वाली।"
 
+#. Dashboards, activity status and its live detail.
+msgid "Live command"
+msgstr "लाइव कमांड"
+
 #. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key "p"
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `toggle-preview`
 msgid "Live preview"
@@ -3219,9 +3946,17 @@ msgstr "लाइव स्ट्रीमिंग ट्रांसक्र�
 msgid "Live transcription"
 msgstr "लाइव ट्रांसक्रिप्शन"
 
+#. Dashboards, activity status and its live detail.
+msgid "Live · {}"
+msgstr "लाइव · {}"
+
 #. Organization Model Routing tab button to load routing policy from server (verb)
 msgid "Load"
 msgstr "लोड करें"
+
+#. Organization SSO settings, action to load config (verb).
+msgid "Load Config"
+msgstr "कॉन्फ़िगरेशन लोड करें"
 
 #. Organization Model Routing tab button to populate the 4 standard default profiles
 msgid "Load Standard Profiles"
@@ -3244,9 +3979,25 @@ msgstr "लोड किए गए कौशल और टूल"
 msgid "Loading"
 msgstr "लोड हो रहा है"
 
+#. PDF preview, status while fetching the document.
+msgid "Loading PDF…"
+msgstr "PDF लोड हो रही है…"
+
 #. Artifacts Library, shown while the cross-agent artifacts feed loads
 msgid "Loading artifacts…"
 msgstr "आर्टिफैक्ट्स लोड हो रहे हैं…"
+
+#. Intention search results, progress message while the list is fetched.
+msgid "Loading intentions…"
+msgstr "इरादे लोड हो रहे हैं…"
+
+#. Dashboards, progress message during a live data refresh.
+msgid "Loading live dashboard data…"
+msgstr "डैशबोर्ड का लाइव डेटा लोड हो रहा है…"
+
+#. story viewer, shown while story media downloads
+msgid "Loading media…"
+msgstr "मीडिया लोड हो रहा है…"
 
 #. agent profile, Current plan section, shown in place of the plan's title while it loads
 msgid "Loading plan…"
@@ -3273,6 +4024,22 @@ msgstr "खुली चैट को Host से फिर से लोड क
 #. Settings > Connected Host, tag marking a local-only routing profile (adjective)
 msgid "Local"
 msgstr "स्थानीय"
+
+#. quiet org policy badge when local STT is required
+msgid "Local STT"
+msgstr "स्थानीय वाक् पहचान"
+
+#. quiet org policy badge when local STT and external sharing restrictions apply
+msgid "Local STT · Internal"
+msgstr "स्थानीय वाक् पहचान · आंतरिक"
+
+#. Policy editor, switch showing whether local speech recognition is mandatory.
+msgid "Local STT: Optional"
+msgstr "स्थानीय वाक् से टेक्स्ट: वैकल्पिक"
+
+#. Policy editor, switch showing whether local speech recognition is mandatory.
+msgid "Local STT: Required"
+msgstr "स्थानीय वाक् से टेक्स्ट: अनिवार्य"
 
 #. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
 msgid "Local on Host"
@@ -3334,6 +4101,10 @@ msgstr "मॉडल"
 msgid "MODEL & EFFORT"
 msgstr "मॉडल और प्रयास स्तर"
 
+#. composer "+" menu section caption for mode toggle chips
+msgid "MODES"
+msgstr "मोड"
+
 #. Ctrl+K command palette, the line under the command “Balance panes” saying what it does
 msgid "Makes every pane the same size."
 msgstr "हर पेन को एक जैसे साइज़ का बनाता है।"
@@ -3381,6 +4152,18 @@ msgstr "प्रबंधित मोड: बंद"
 msgid "Managed Mode: On"
 msgstr "प्रबंधित मोड: चालू"
 
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Managed · Sign in with your work account to get your assigned Host"
+msgstr "प्रबंधित · अपने Host के लिए काम के खाते से साइन इन करें"
+
+#. Policy editor, input hint for mandatory rule text (optional).
+msgid "Mandatory rule text (optional)"
+msgstr "अनिवार्य नियम का टेक्स्ट (वैकल्पिक)"
+
+#. Intention status, action to mark done anyway (verb).
+msgid "Mark Done Anyway"
+msgstr "फिर भी पूरा मानें"
+
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
 msgstr "सभी टूल में मिलाकर ज़्यादा से ज़्यादा चालू रखी गई प्रोसेस।"
@@ -3408,6 +4191,10 @@ msgstr "मध्यम"
 msgid "Medium · 44 px"
 msgstr "मध्यम · 44 px"
 
+#. Audit log, column heading for the person who performed the action.
+msgid "Member"
+msgstr "सदस्य"
+
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Minimum free memory kept in auto mode.
 msgid "Memory kept free"
 msgstr "खाली रखी जाने वाली मेमोरी"
@@ -3415,6 +4202,11 @@ msgstr "खाली रखी जाने वाली मेमोरी"
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Total memory budget for kept processes.
 msgid "Memory limit"
 msgstr "मेमोरी की सीमा"
+
+#. Room conversation, input hint for room is paused.
+#. Shared chat, input hint for message.
+msgid "Message"
+msgstr "मैसेज"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the open chat's queue of waiting messages
 msgid "Message queue"
@@ -3431,6 +4223,10 @@ msgstr "मैसेज टेक्स्ट"
 #. composer, accessibility label of the message editor; {} is the agent's name
 msgid "Message to {}"
 msgstr "{} को मैसेज"
+
+#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
+msgid "Message {}…"
+msgstr "{} को मैसेज भेजें…"
 
 #. Settings, description under the Clean chat row
 msgid "Messages and replies only."
@@ -3502,6 +4298,10 @@ msgstr "मॉडल रूटिंग नीति"
 msgid "Model override"
 msgstr "मॉडल ओवरराइड"
 
+#. composer, accessibility label of the inline model & effort selector pill
+msgid "Model: {}"
+msgstr "मॉडल: {}"
+
 #. font picker, accessibility label of the checkbox that lists only fixed-width (monospace) fonts
 #. font picker, label beside the checkbox that lists only fixed-width (monospace) fonts
 #. font picker, shortcut bar label: list only fixed-width fonts
@@ -3515,6 +4315,11 @@ msgstr "और"
 #. artifact side panel header, open overflow menu with zoom, export, and tools
 msgid "More actions"
 msgstr "अधिक क्रियाएँ"
+
+#. Instant New Chat Canvas button that opens the full advanced New Session dialog
+#. New chat, explanation below the main control.
+msgid "More options…"
+msgstr "और विकल्प…"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Maximum kept processes in auto mode.
 msgid "Most kept in auto"
@@ -3532,6 +4337,30 @@ msgstr "ले जाएं"
 msgid "Move between panes"
 msgstr "पेन के बीच जाएं"
 
+#. Ctrl+K command palette, a command's name. Moves the active pane down in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane down in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane down in the split layout
+msgid "Move pane down"
+msgstr "पैन नीचे ले जाएँ"
+
+#. Ctrl+K command palette, a command's name. Moves the active pane left in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane left in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane left in the split layout
+msgid "Move pane left"
+msgstr "पैन बाईं ओर ले जाएँ"
+
+#. Ctrl+K command palette, a command's name. Moves the active pane right in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane right in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane right in the split layout
+msgid "Move pane right"
+msgstr "पैन दाईं ओर ले जाएँ"
+
+#. Ctrl+K command palette, a command's name. Moves the active pane up in the split layout.
+#. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane up in the split layout
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane up in the split layout
+msgid "Move pane up"
+msgstr "पैन ऊपर ले जाएँ"
+
 #. agent profile, confirmation title: move the agent to another backend; {0} is the agent's name, {1} the backend (and model, "Claude · Opus 5.5")
 msgid "Move {0} to {1}?"
 msgstr "{0} को {1} पर ले जाएं?"
@@ -3544,6 +4373,10 @@ msgstr "{} पर चला गया"
 #. agent profile, Backend row while the agent moves; {} is the backend's name
 msgid "Moving to {}…"
 msgstr "{} पर ले जाया जा रहा है…"
+
+#. composer mode chip subtitle for Deep Research mode
+msgid "Multi-source"
+msgstr "कई स्रोत"
 
 #. Vim mode, the which-key panel: what the keys "<Space> m" do in the chat and the explorer (verb): turns spoken replies off or on
 msgid "Mute"
@@ -3595,6 +4428,10 @@ msgstr "नेविगेट करें"
 msgid "Navigate settings"
 msgstr "सेटिंग्स में नेविगेट करें"
 
+#. chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
+msgid "Needs"
+msgstr "आपकी ज़रूरत है"
+
 #. decision card, how long answering takes: more than a quick look
 msgid "Needs a closer look"
 msgstr "ध्यान से देखना होगा"
@@ -3602,6 +4439,10 @@ msgstr "ध्यान से देखना होगा"
 #. Settings > Host status, the Diagnostics row's value: something on the Host is wrong
 msgid "Needs attention"
 msgstr "ध्यान चाहिए"
+
+#. Intention filters, filter for requests awaiting verification.
+msgid "Needs check"
+msgstr "जाँच ज़रूरी"
 
 #. chat list, filter chip above the chats: shows the chats waiting for the user's answer or attention (a number of them may follow)
 msgid "Needs you"
@@ -3618,6 +4459,10 @@ msgstr "कभी नहीं"
 #. Settings > Numbered jump badges (Ctrl+J), description of Off
 msgid "Never show numbered Ctrl+J jump badges in the sidebar."
 msgstr "साइडबार में नंबर वाले Ctrl+J जंप बैज कभी न दिखाएं।"
+
+#. Room creation, heading for creating a room (noun).
+msgid "New Room"
+msgstr "नया रूम"
 
 #. New Session dialog, title (noun: a new agent session to start)
 msgid "New Session"
@@ -3647,6 +4492,20 @@ msgstr "नए एजेंट किसी संपर्क के नाम 
 msgid "New below"
 msgstr "नीचे नए"
 
+#. New Session dialog, title (noun: a new chat to start)
+#. Navigation rail, button to start a conversation (noun phrase).
+#. chat list, top button that starts a new chat (noun phrase)
+#. chat list, prominent button at the top of the sidebar that starts a new conversation
+#. Instant New Chat Canvas accessibility label
+#. empty pane welcome button that starts a new chat
+#. empty pane welcome button label
+msgid "New chat"
+msgstr "नई चैट"
+
+#. navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
+msgid "New chat (Ctrl+N)"
+msgstr "नई चैट (Ctrl+N)"
+
 #. Assign contact dialog, radio option: create a new contact with a typed name (noun phrase)
 #. New Session dialog, button above the contact cards (an action: create a new contact by typing a name)
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: creates a new contact
@@ -3662,6 +4521,10 @@ msgstr "नया संपर्क और चैट"
 msgid "New contact name"
 msgstr "नए संपर्क का नाम"
 
+#. New Session dialog, button above the contact cards (an action: create a new contact by typing a name)
+msgid "New contact…"
+msgstr "नया संपर्क…"
+
 #. Keys (key context “Composer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new line in the message
 msgid "New line"
 msgstr "नई लाइन"
@@ -3669,6 +4532,11 @@ msgstr "नई लाइन"
 #. chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
 msgid "New messages below"
 msgstr "नीचे नए मैसेज हैं"
+
+#. Quick summon, action to new quick chat (verb).
+#. quick-summon target option that starts a fresh quick chat
+msgid "New quick chat"
+msgstr "नई त्वरित चैट"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
 msgid "New session"
@@ -3722,6 +4590,10 @@ msgstr "अगला एजेंट"
 msgid "Next agent needing attention"
 msgstr "अगला एजेंट जिसे आपका जवाब चाहिए"
 
+#. artifact side panel, next artifact
+msgid "Next artifact"
+msgstr "अगला आर्टिफ़ैक्ट"
+
 #. Keys help (?), in the chat: what a key does, beside the keys of `next-attention`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
@@ -3745,6 +4617,10 @@ msgstr "अगला कार्ड"
 msgid "Next chat"
 msgstr "अगली चैट"
 
+#. Key bindings editor, button that steps to the next context
+msgid "Next context"
+msgstr "अगला संदर्भ"
+
 #. Vim mode, the which-key panel: what the keys "n" do in the chat
 msgid "Next match"
 msgstr "अगला नतीजा"
@@ -3760,6 +4636,10 @@ msgstr "अगला टैब"
 #. Vim mode, the which-key panel: what the keys "]" do in the chat
 msgid "Next turn"
 msgstr "अगला टर्न"
+
+#. Settings stepper, accessibility label for stepping forward; {} is the setting label
+msgid "Next {}"
+msgstr "अगला {}"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Night"
@@ -3777,6 +4657,14 @@ msgstr "कोई Host एंडपॉइंट सेट नहीं है"
 msgid "No MCP servers configured yet."
 msgstr "अभी तक कोई MCP सर्वर कॉन्फ़िगर नहीं है।"
 
+#. auxiliary jobs tab empty state
+msgid "No active jobs or subagents"
+msgstr "कोई सक्रिय जॉब या उप-एजेंट नहीं है"
+
+#. Audit log, empty state when the organization audit log has no entries.
+msgid "No activity recorded yet."
+msgstr "अभी तक कोई गतिविधि दर्ज नहीं हुई है।"
+
 #. agent conversations list, empty state when agents have not talked to each other yet
 msgid "No agent conversations"
 msgstr "एजेंटों की कोई बातचीत नहीं"
@@ -3788,6 +4676,10 @@ msgstr "कोई एजेंट नहीं चुना गया"
 #. vim mode, message line: no agent has the typed name; {} is that name
 msgid "No agent {}"
 msgstr "{} नाम का कोई एजेंट नहीं"
+
+#. artifact side panel, empty state when the active chat has no artifacts
+msgid "No artifacts in this chat yet"
+msgstr "इस चैट में अभी कोई आर्टिफ़ैक्ट नहीं है"
 
 #. Artifacts Library, empty state title when the active filter or search matches nothing
 msgid "No artifacts match this filter"
@@ -3805,17 +4697,37 @@ msgstr "इस एजेंट का कोई ऑडियो नहीं"
 msgid "No audio output device is available"
 msgstr "कोई ऑडियो आउटपुट डिवाइस उपलब्ध नहीं है"
 
+#. quick-summon inline warning when a new anonymous chat could not be started
+msgid "No backend available for a new chat"
+msgstr "नई चैट के लिए कोई बैकएंड उपलब्ध नहीं है"
+
 #. processes panel, empty state of all background jobs
 msgid "No background jobs."
 msgstr "कोई बैकग्राउंड जॉब नहीं।"
+
+#. Original requests, empty state when a tracked request has no original messages.
+msgid "No captured source prompts recorded."
+msgstr "कोई मूल प्रॉम्प्ट दर्ज नहीं है।"
+
+#. empty chat pane welcome heading
+msgid "No chat selected"
+msgstr "कोई चैट नहीं चुनी गई"
 
 #. error: this computer has no clipboard to copy to or paste from
 msgid "No clipboard is available"
 msgstr "कोई क्लिपबोर्ड उपलब्ध नहीं है"
 
+#. auxiliary diffs tab empty state
+msgid "No code changes in this conversation yet"
+msgstr "इस बातचीत में अभी तक कोड में कोई बदलाव नहीं हुआ है"
+
 #. Vim mode, the command line was empty
 msgid "No command"
 msgstr "कोई कमांड नहीं"
+
+#. Connected apps, empty state when the organization has no integrations.
+msgid "No connected apps yet."
+msgstr "अभी कोई ऐप नहीं जुड़ा है।"
 
 #. New Session dialog, contact list: nothing matches what was typed
 msgid "No contact matches"
@@ -3833,6 +4745,14 @@ msgstr "कोई संपर्क उपलब्ध नहीं है"
 msgid "No context {}"
 msgstr "ऐसा कोई संदर्भ नहीं: {}"
 
+#. Dashboards, empty state explaining that the selected Host has no personal dashboards.
+msgid "No custom dashboards on this Host yet"
+msgstr "इस Host पर अभी कोई कस्टम डैशबोर्ड नहीं है"
+
+#. Dashboards, empty state title when there is nothing to display.
+msgid "No dashboards"
+msgstr "कोई डैशबोर्ड नहीं"
+
 #. artifacts gallery, empty state under the Data filter (tables and charts)
 msgid "No data from this agent"
 msgstr "इस एजेंट का कोई डेटा नहीं"
@@ -3849,6 +4769,10 @@ msgstr "अभी तक कोई फ़ैसला लॉग नहीं ह
 msgid "No default terminal launcher was found"
 msgstr "कोई डिफ़ॉल्ट टर्मिनल लॉन्चर नहीं मिला"
 
+#. version diff banner when there are no differences
+msgid "No differences from previous revision"
+msgstr "पिछले संस्करण से कोई बदलाव नहीं"
+
 #. artifacts gallery, empty state under the Documents filter
 msgid "No documents from this agent"
 msgstr "इस एजेंट का कोई दस्तावेज़ नहीं"
@@ -3856,6 +4780,12 @@ msgstr "इस एजेंट का कोई दस्तावेज़ न�
 #. vim mode, message line: ] or [ found no further turn of the chat
 msgid "No earlier turn"
 msgstr "इससे पहले कोई टर्न नहीं"
+
+#. Completion evidence, empty state explaining which items count as completion evidence.
+msgid ""
+"No evidence attached yet. Completion requires at least one commit, PR, build, screenshot, or note."
+msgstr ""
+"अभी कोई प्रमाण नहीं है। पूरा करने के लिए कम से कम एक कमिट, PR, बिल्ड, स्क्रीनशॉट या नोट जोड़ें।"
 
 #. Settings > Voice fallback, the first option: no second voice when the main one fails
 msgid "No fallback"
@@ -3865,6 +4795,10 @@ msgstr "कोई फ़ॉलबैक नहीं"
 msgid "No idle contacts"
 msgstr "कोई निष्क्रिय संपर्क नहीं"
 
+#. composer "+" menu notice when clipboard holds no image and no screen capture tool succeeded
+msgid "No image on clipboard; copy an image or use Attach file."
+msgstr "क्लिपबोर्ड में कोई इमेज नहीं है। इमेज कॉपी करें या फ़ाइल जोड़ें।"
+
 #. artifacts gallery, empty state under the Images filter
 msgid "No images from this agent"
 msgstr "इस एजेंट की कोई इमेज नहीं"
@@ -3872,6 +4806,10 @@ msgstr "इस एजेंट की कोई इमेज नहीं"
 #. font picker, empty state when no installed font matches the search
 msgid "No installed font matches"
 msgstr "कोई इंस्टॉल किया गया फ़ॉन्ट नहीं मिला"
+
+#. Intentions list, empty state when search and status filters exclude all results.
+msgid "No intentions match this filter"
+msgstr "इस फ़िल्टर से कोई इरादा मेल नहीं खाता"
 
 #. vim mode, message line: ] or [ found no further turn of the chat
 msgid "No later turn"
@@ -3910,6 +4848,14 @@ msgstr "कोई मिलती-जुलती डायरेक्टरी
 msgid "No matching skills or MCP tools."
 msgstr "कोई मेल खाने वाला कौशल या MCP टूल नहीं।"
 
+#. Room conversation, empty state before selecting a room or when that room has no messages.
+msgid "No messages in this room yet."
+msgstr "इस रूम में अभी कोई मैसेज नहीं है।"
+
+#. chat list, subtitle of a chat that has no messages yet
+msgid "No messages yet"
+msgstr "अभी कोई मैसेज नहीं है"
+
 #. dictation error: this computer has no microphone
 msgid "No microphone is available"
 msgstr "कोई माइक्रोफ़ोन उपलब्ध नहीं है"
@@ -3921,6 +4867,10 @@ msgstr "कोई संगठन या समूह कौशल नहीं 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other agents yet"
 msgstr "अभी तक कोई दूसरा एजेंट नहीं"
+
+#. artifacts gallery, empty state under the Other filter
+msgid "No other artifacts from this agent"
+msgstr "इस एजेंट के और आर्टिफ़ैक्ट नहीं हैं"
 
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
@@ -3938,6 +4888,14 @@ msgstr "अभी तक कोई प्रॉम्प्ट नहीं"
 msgid "No queued messages"
 msgstr "कतार में कोई मैसेज नहीं है"
 
+#. Room list, empty state above the new room form.
+msgid "No rooms yet. Create one below."
+msgstr "अभी कोई रूम नहीं है। नीचे एक बनाएँ।"
+
+#. Intention search results, empty state for a new account or an unmatched search.
+msgid "No saved intentions yet"
+msgstr "अभी तक कोई इरादा सेव नहीं है"
+
 #. vim mode, message line: n pressed before any search (/ is the key)
 msgid "No search yet: / searches the chat"
 msgstr "अभी तक कोई खोज नहीं: / से चैट में खोजें"
@@ -3950,6 +4908,18 @@ msgstr "सुरक्षित कनेक्शन नहीं बन स�
 msgid "No setting matches"
 msgstr "कोई सेटिंग नहीं मिली"
 
+#. Shared agents, empty state for the current group filter.
+msgid "No shared agents visible for your groups yet."
+msgstr "आपके समूहों को अभी कोई साझा एजेंट नहीं दिखता।"
+
+#. Shared artifact results, empty state after filtering by title or sharing scope.
+msgid "No shared artifacts match this filter."
+msgstr "इस फ़िल्टर से कोई साझा आर्टिफ़ैक्ट मेल नहीं खाता।"
+
+#. auxiliary terminal tab empty state
+msgid "No shell commands recorded in this chat yet"
+msgstr "इस चैट में अभी तक कोई शेल कमांड दर्ज नहीं हुई है"
+
 #. chat header, the agent has shown no activity
 msgid "No sign of life"
 msgstr "कोई हलचल नहीं"
@@ -3957,6 +4927,10 @@ msgstr "कोई हलचल नहीं"
 #. chat header, the agent has shown no activity for this long; {} is a number of minutes
 msgid "No sign of life for {} min"
 msgstr "{} मिनट से कोई हलचल नहीं"
+
+#. sources drawer empty state
+msgid "No sources cited yet"
+msgstr "अभी कोई स्रोत नहीं दिया गया है"
 
 #. Teams page, empty state in the message list when the selected team has no messages
 msgid "No team messages yet"
@@ -4025,6 +4999,10 @@ msgstr "कनेक्ट नहीं है"
 #. media player note: the Host that holds this media is not connected
 msgid "Not connected to its Host"
 msgstr "अपने Host से कनेक्ट नहीं है"
+
+#. card status: the artifact could not be deleted; {} is the reason
+msgid "Not deleted: {}"
+msgstr "नहीं मिटाया गया · {}"
 
 #. chat, status under the user's own message: the Host did not get it
 msgid "Not delivered"
@@ -4148,6 +5126,14 @@ msgid "Numbers the links on screen; type a number to open one."
 msgstr ""
 "स्क्रीन पर दिख रहे लिंक को नंबर देता है; किसी लिंक को खोलने के लिए उसका नंबर टाइप करें।"
 
+#. Organization SSO settings, switch showing whether OIDC sign-in is available.
+msgid "OIDC Disabled"
+msgstr "OIDC बंद है"
+
+#. Organization SSO settings, switch showing whether OIDC sign-in is available.
+msgid "OIDC Enabled"
+msgstr "OIDC चालू है"
+
 #. Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
 msgid "OS keyring"
 msgstr "OS कीरिंग"
@@ -4266,15 +5252,39 @@ msgstr "फ़ॉर्म खोलें"
 msgid "Open in GitHub"
 msgstr "GitHub में खोलें"
 
+#. quick-summon toggle chip: open the chat in the main window after sending
+msgid "Open in Pod"
+msgstr "Pod में खोलें"
+
+#. Shared artifact results, action to open in side panel (verb).
+msgid "Open in Side Panel"
+msgstr "साइड पैनल में खोलें"
+
 #. report viewer, key hint beside B (verb phrase): open the report in the web browser
 #. artifact card, key hint label (imperative)
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
 msgid "Open in browser"
 msgstr "ब्राउज़र में खोलें"
 
+#. inline PDF viewer, button opening full PDF in external viewer
+msgid "Open in external app"
+msgstr "बाहरी ऐप में खोलें"
+
+#. quick-summon toggle chip: open the sent conversation in the main window
+msgid "Open in main window"
+msgstr "मुख्य विंडो में खोलें"
+
+#. chat, accessibility label of a message's open-in-side-panel icon
+msgid "Open in side panel"
+msgstr "साइड पैनल में खोलें"
+
 #. Settings > Opening links, an option (an action, verb phrase): what clicking a link does
 msgid "Open in the browser"
 msgstr "ब्राउज़र में खोलें"
+
+#. Dashboards, action to open interactive view (verb).
+msgid "Open interactive view"
+msgstr "इंटरैक्टिव दृश्य खोलें"
 
 #. report viewer, key hint beside the number keys (verb phrase): open one of the report's links by its number; the count is how many links it has
 msgid "Open link"
@@ -4377,11 +5387,21 @@ msgid ""
 msgstr ""
 "HTML रिपोर्ट का पूरा पेज, तस्वीरों और लेआउट समेत, नई ब्राउज़र विंडो में खोलता है; सादी रिपोर्ट Pod झटपट प्रीव्यू में दिखाता है।"
 
+#. Ctrl+K command palette, the line under the command “Dashboards” saying what it does
+msgid "Opens custom native and HTML dashboards served by your Host."
+msgstr "Host के कस्टम नेटिव और HTML डैशबोर्ड खोलता है।"
+
 #. Ctrl+K command palette, the line under the command “Show work” saying what it does
 msgid ""
 "Opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box."
 msgstr ""
 "बातचीत व्यू में पूरे हो चुके टर्न का काम खोलता या समेटता है (जिस मैसेज पर कीबोर्ड है, नहीं तो सबसे नया टर्न), या चल रहे टर्न का 'चल रहा है' बॉक्स।"
+
+#. Ctrl+K command palette, the line under the command “Organization” saying what it does
+msgid ""
+"Opens self-hosted organization rooms, shared agents, artifacts, policies, MCP approvals, and audit log."
+msgstr ""
+"स्व-होस्टेड संगठन के रूम, साझा एजेंट, आर्टिफ़ैक्ट, नीतियाँ, MCP मंज़ूरियाँ और ऑडिट लॉग खोलता है।"
 
 #. Settings page and Ctrl+K, the line under the setting “Edit the settings file” saying what it does
 msgid ""
@@ -4427,9 +5447,27 @@ msgid ""
 msgstr ""
 "खुले एजेंट की प्रोफ़ाइल खोलता है: उसके आर्टिफ़ैक्ट और इमेज, फ़ाइलें, टर्मिनल, आवाज़, प्लान, प्रॉम्प्ट हिस्ट्री, मॉडल और बैकएंड।"
 
+#. Settings > Keyboard, the line under "Command palette" saying what it does
+msgid "Opens the quick command palette to search agents, settings and actions."
+msgstr "एजेंट, सेटिंग्स और कार्रवाइयाँ खोजने के लिए त्वरित कमांड पैलेट खोलता है।"
+
 #. Ctrl+K command palette, the line under the command “Settings” saying what it does
 msgid "Opens the settings page."
 msgstr "सेटिंग्स पेज खोलता है।"
+
+#. Ctrl+K command palette, the line under the command “Intentions” saying what it does
+msgid "Opens tracked user intentions, checkpoints, and evidence."
+msgstr "ट्रैक किए गए इरादे, चेकपॉइंट और प्रमाण खोलता है।"
+
+#. Dashboard browser preview, explains which interactive actions remain available.
+msgid ""
+"Opens with the live Pod dashboard bridge (actions, refresh, agent chat links) in a dedicated browser window."
+msgstr ""
+"Pod के लाइव डैशबोर्ड ब्रिज के साथ अलग ब्राउज़र विंडो में खुलता है। इसमें कार्रवाइयाँ, रीफ़्रेश और एजेंट चैट लिंक उपलब्ध हैं।"
+
+#. Agent sharing, label for optional transcript lines (one per line).
+msgid "Optional Transcript Lines (one per line)"
+msgstr "बातचीत के अंश (वैकल्पिक, हर पंक्ति में एक)"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does.
 msgid "Optional command run when forgetting a paired Host's device token"
@@ -4487,6 +5525,14 @@ msgstr "ऑर्केस्ट्रेटर सेटिंग्स"
 msgid "Org"
 msgstr "संगठन"
 
+#. quiet org policy badge when external sharing is restricted
+msgid "Org Internal"
+msgstr "संगठन के अंदर"
+
+#. Policy editor, label for org policy.
+msgid "Org Policy"
+msgstr "संगठन की नीति"
+
 #. Organization Model Routing tab scope chip for organization-level routing
 msgid "Org Routing"
 msgstr "संगठन रूटिंग"
@@ -4508,6 +5554,10 @@ msgstr "संगठन और समूह कौशल"
 msgid "Organization ({})"
 msgstr "संगठन ({})"
 
+#. Room list, heading above the room list.
+msgid "Organization Rooms"
+msgstr "संगठन के रूम"
+
 #. Settings > Connected Host, value when a Managed Host uses the organization's default routing profile
 msgid "Organization default"
 msgstr "संगठन डिफ़ॉल्ट"
@@ -4520,10 +5570,42 @@ msgstr "संगठन डोमेन"
 msgid "Organization domain or URL (e.g. acme.com)"
 msgstr "संगठन डोमेन या URL (उदा. acme.com)"
 
+#. hover tooltip for the confidential_local org policy badge
+msgid ""
+"Organization policy: Confidential Local. Requires local STT and restricts external sharing."
+msgstr ""
+"संगठन की गोपनीय डेटा नीति के अनुसार वाक् पहचान स्थानीय होनी चाहिए और बाहरी साझाकरण सीमित है।"
+
+#. hover tooltip when external sharing is restricted
+msgid "Organization policy: External sharing is restricted by your organization."
+msgstr "आपका संगठन बाहरी साझाकरण सीमित करता है।"
+
+#. hover tooltip when both local STT and external sharing restrictions apply
+msgid ""
+"Organization policy: Local speech-to-text is required and external sharing is restricted."
+msgstr "संगठन के अनुसार वाक् पहचान स्थानीय होनी चाहिए और बाहरी साझाकरण सीमित है।"
+
+#. hover tooltip when local STT is required
+msgid "Organization policy: Speech-to-text is restricted to local processing."
+msgstr ""
+"संगठन की नीति के अनुसार आवाज़ को टेक्स्ट में केवल स्थानीय रूप से बदला जा सकता है।"
+
+#. Canvas, heading for the version before revision.
+msgid "Original"
+msgstr "मूल"
+
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
 msgid "Original tool calls."
 msgstr "मूल टूल कॉल।"
+
+#. Audit log, column heading for the result of the operation.
+msgid "Outcome"
+msgstr "नतीजा"
+
+#. jobs tab open output button
+msgid "Output"
+msgstr "आउटपुट"
 
 #. Settings > Appearance, description under Customize theme colors disclosure
 msgid ""
@@ -4534,6 +5616,18 @@ msgstr "वर्तमान थीम के लिए अलग-अलग ट
 #. Vim mode, the which-key panel: what the keys "<Space> o" do in the chat and the explorer (noun): goes to or opens it
 msgid "Overview"
 msgstr "ओवरव्यू"
+
+#. Intention assignment, label before the agent responsible for the request.
+msgid "Owner"
+msgstr "मालिक"
+
+#. First owner setup, input hint for owner name.
+msgid "Owner Name"
+msgstr "मालिक का नाम"
+
+#. PDF preview, explanation below the main control.
+msgid "PDF file is not available from this Host."
+msgstr "इस Host पर PDF उपलब्ध नहीं है।"
 
 #. artifact card kind label, small capitals: a plan
 msgid "PLAN"
@@ -4546,6 +5640,10 @@ msgstr "प्रॉम्प्ट हिस्ट्री"
 #. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
 msgid "PUBLICATIONS"
 msgstr "पब्लिकेशन"
+
+#. inline PDF viewer, page counter beneath each page
+msgid "Page {} of {}"
+msgstr "पेज {} / {}"
 
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
@@ -4583,9 +5681,30 @@ msgstr "पेपर"
 msgid "Paragraph spacing"
 msgstr "पैराग्राफ़ के बीच जगह"
 
+#. Join by invitation, describes supported inputs. Keep pod://org-join unchanged.
+msgid "Paste an invite code or a pod://org-join?... link to enroll this desktop."
+msgstr ""
+"इस कंप्यूटर को जोड़ने के लिए निमंत्रण कोड या pod://org-join?... लिंक चिपकाएँ।"
+
+#. First owner setup, prompt for the initial one-time token supplied by the administrator.
+msgid "Paste bootstrap token"
+msgstr "सेटअप टोकन चिपकाएँ"
+
+#. composer "+" menu item: paste an image from clipboard or capture a screenshot
+msgid "Paste image / Screenshot"
+msgstr "इमेज चिपकाएँ / स्क्रीनशॉट"
+
+#. Composer options, screen reader label for the paste image or capture screenshot control.
+msgid "Paste image or capture screenshot"
+msgstr "इमेज चिपकाएँ या स्क्रीनशॉट लें"
+
 #. media player, tooltip of the play/pause button while playing (verb); Space is its key, a key name left as is
 msgid "Pause (Space)"
 msgstr "पॉज़ करें (Space)"
+
+#. Room conversation, toggle between resuming and pausing messages in a room.
+msgid "Pause Room"
+msgstr "रूम रोकें"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Hold back phone notifications while you are active at this desktop
 msgid "Pause phone alerts"
@@ -4594,6 +5713,10 @@ msgstr "फ़ोन की सूचनाएं रोकें"
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Holds phone notifications while you are using this window.
 msgid "Pause phone alerts while active on desktop"
 msgstr "डेस्कटॉप पर सक्रिय रहते समय फ़ोन की सूचनाएं रोकें"
+
+#. story viewer, toggle auto-advance playback
+msgid "Pause story"
+msgstr "स्टोरी रोकें"
 
 #. audio card, state (past participle) and its button (imperative verb)
 msgid "Paused"
@@ -4613,6 +5736,14 @@ msgid ""
 msgstr ""
 "काले पर फ़ॉस्फ़र हरा, JetBrains Mono में, पुराने टर्मिनल जैसा। चमक कम रखने के लिए हल्का हरा टेक्स्ट (पूरा #00ff00 नहीं); स्थिति के रंग कलर-ब्लाइंड आंखों के लिए भी अलग दिखते हैं।"
 
+#. empty chat pane welcome subtitle
+msgid "Pick a conversation from the sidebar or start a new one."
+msgstr "साइडबार से बातचीत चुनें या नई शुरू करें।"
+
+#. Room conversation, empty state before selecting a room or when that room has no messages.
+msgid "Pick a room on the left to inspect history and live messages."
+msgstr "पुराने और नए मैसेज देखने के लिए बाईं ओर कोई रूम चुनें।"
+
 #. Ctrl+K command palette, the line under the command “Choose font…” saying what it does
 msgid ""
 "Picks the chat's typeface and size for this reading theme, previewed in the chat."
@@ -4628,6 +5759,10 @@ msgstr "पाई चार्ट"
 msgid "Pinned · updates paused"
 msgstr "पिन किया गया · अपडेट रुके हुए हैं"
 
+#. New chat, starter subtitle about diagnosing a failure.
+msgid "Pinpoint root causes and propose a clean fix"
+msgstr "मूल कारण खोजें और साफ़ समाधान सुझाएँ"
+
 #. Settings > Tool detail, level 4 of 5: everyday language, no code or paths
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Plain English"
@@ -4642,9 +5777,27 @@ msgstr "सरल भाषा में टूल चरण"
 msgid "Plain-English tools"
 msgstr "आसान भाषा में टूल"
 
+#. Composer mode chip, name of the plan, used as a noun.
+#. composer mode chip: Plan mode
+#. Intention assignment, name of the plan, used as a noun.
+msgid "Plan"
+msgstr "योजना"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show Edit steps, Approve & Run, and Request Changes under plan cards.
+msgid "Plan approval buttons"
+msgstr "योजना मंज़ूरी के बटन"
+
+#. Chat plan, confirmation after the plan was accepted.
+msgid "Plan approved"
+msgstr "योजना मंज़ूर हुई"
+
 #. plan card, note: the plan's steps could not be read
 msgid "Plan details unavailable"
 msgstr "प्लान की जानकारी उपलब्ध नहीं है"
+
+#. Composer options, screen reader label for the plan mode control.
+msgid "Plan mode"
+msgstr "योजना मोड"
 
 #. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
 msgid "Plan · {0} of {1} done"
@@ -4695,6 +5848,14 @@ msgstr "Pod प्रीव्यू वर्शन"
 #. the system media controls' title while Clarp reads a reply aloud
 msgid "Pod voice reply"
 msgstr "Pod का आवाज़ में जवाब"
+
+#. Organization overview, tab for policies.
+msgid "Policies"
+msgstr "नीतियाँ"
+
+#. Policy editor, heading above the policy rules controls.
+msgid "Policy Rules"
+msgstr "नीति के नियम"
 
 #. Organization MCP form label for policy chips (noun)
 #. Organization Skills form label for policy chips (noun)
@@ -4781,6 +5942,10 @@ msgstr "पिछला / अगला टर्न"
 msgid "Previous agent"
 msgstr "पिछला एजेंट"
 
+#. artifact side panel, previous artifact
+msgid "Previous artifact"
+msgstr "पिछला आर्टिफ़ैक्ट"
+
 #. Keys help (?), on a card in the chat: what a key does, beside the keys of `artifact-previous`
 #. Keys (key context “Agent profile”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves to the card before in the agent profile
 msgid "Previous card"
@@ -4789,6 +5954,10 @@ msgstr "पिछला कार्ड"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `agent-previous`
 msgid "Previous chat"
 msgstr "पिछली चैट"
+
+#. Key bindings editor, button that steps to the previous context
+msgid "Previous context"
+msgstr "पिछला संदर्भ"
 
 #. Vim mode, the which-key panel: what the keys "N" do in the chat
 msgid "Previous match"
@@ -4804,6 +5973,10 @@ msgstr "पिछला टैब"
 #. Vim mode, the which-key panel: what the keys "[" do in the chat
 msgid "Previous turn"
 msgstr "पिछला टर्न"
+
+#. Settings stepper, accessibility label for stepping backward; {} is the setting label
+msgid "Previous {}"
+msgstr "पिछला {}"
 
 msgid "Private"
 msgstr "निजी"
@@ -4826,9 +5999,21 @@ msgstr "प्रोसेस"
 msgid "Profile JSON"
 msgstr "प्रोफ़ाइल JSON"
 
+#. Key bindings editor, disclosure label over the text box holding the key profile as JSON (JSON left as is)
+msgid "Profile JSON (import / export)"
+msgstr "प्रोफ़ाइल JSON (इंपोर्ट / एक्सपोर्ट)"
+
 #. Organization Model Routing profile editor placeholder for profile description
 msgid "Profile description"
 msgstr "प्रोफ़ाइल विवरण"
+
+#. Intention assignment, label for progress.
+msgid "Progress"
+msgstr "प्रगति"
+
+#. Intention card, badge for a request inferred from activity, before explicit tracking.
+msgid "Projected"
+msgstr "अनुमानित"
 
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
@@ -4839,9 +6024,41 @@ msgstr "प्रोवाइडर"
 msgid "Provision My Host"
 msgstr "मेरा Host प्रावधान करें"
 
+#. Directory synchronization, action to provision user (verb).
+msgid "Provision User"
+msgstr "उपयोगकर्ता बनाएँ"
+
+#. Shared runner enrollment, explains the purpose of the enrollment token.
+msgid "Provision a single-use enrollment token for a shared runner."
+msgstr "साझा रनर के लिए एक बार इस्तेमाल होने वाला पंजीकरण टोकन बनाएँ।"
+
+#. Directory setup, explains automatic access removal on deactivation.
+msgid "Provision users and revoke access automatically on deactivation."
+msgstr "उपयोगकर्ता बनाएँ और उन्हें निष्क्रिय करते ही उनकी पहुँच अपने आप हटा दें।"
+
 #. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
 msgid "Publications"
 msgstr "पब्लिकेशन"
+
+#. Publishing a shared artifact, submit the artifact to the chosen audience (verb).
+msgid "Publish"
+msgstr "प्रकाशित करें"
+
+#. Shared artifact search, button to open or close the publishing form.
+msgid "Publish Artifact"
+msgstr "आर्टिफ़ैक्ट प्रकाशित करें"
+
+#. Publishing a shared artifact, heading above the publish shared artifact controls.
+msgid "Publish Shared Artifact"
+msgstr "साझा आर्टिफ़ैक्ट प्रकाशित करें"
+
+#. Skill publishing, action to publish skill (verb).
+msgid "Publish Skill"
+msgstr "स्किल प्रकाशित करें"
+
+#. Skill publishing, instructions below the card heading.
+msgid "Publish reusable skills for your organization or group."
+msgstr "संगठन या समूह के लिए दोबारा इस्तेमाल की जा सकने वाली स्किल प्रकाशित करें।"
 
 #. agent profile, switch label (noun): phone/desktop notifications from this agent
 msgid "Push alerts"
@@ -4871,6 +6088,18 @@ msgstr "मैसेज कतार में डालें"
 #. Queued messages dialog, accessibility label of the editable text box holding one message waiting to be sent (noun)
 msgid "Queued message"
 msgstr "कतार में मैसेज"
+
+#. Queued messages dialog, title at the top (noun: the messages waiting to be sent to the agent)
+msgid "Queued messages"
+msgstr "कतार में मैसेज"
+
+#. quick-summon floating spotlight overlay, accessibility label
+msgid "Quick summon"
+msgstr "त्वरित पहुँच"
+
+#. quick-summon prompt input accessibility label
+msgid "Quick summon prompt"
+msgstr "त्वरित पहुँच प्रॉम्प्ट"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hide the search bar and filter tabs in the sidebar.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Hide the search bar and filter tabs in the sidebar
@@ -4924,6 +6153,14 @@ msgstr "कच्चे मॉडल: अनुमत"
 #. Organization Model Routing tab toggle for allowing raw provider models
 msgid "Raw Models: Hidden"
 msgstr "कच्चे मॉडल: छिपे हुए"
+
+#. Organization overview, badge for network availability before login.
+msgid "Reachable"
+msgstr "उपलब्ध"
+
+#. Directory synchronization, action to revoke or restore the user’s access.
+msgid "Reactivate"
+msgstr "दोबारा सक्रिय करें"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -4991,6 +6228,10 @@ msgstr "हाल के एजेंट"
 msgid "Recent calls shown; older ones grouped."
 msgstr "हाल की कॉल दिखती हैं; पुरानी ग्रुप हो जाती हैं।"
 
+#. terminal tab sub-header title
+msgid "Recent shell commands & output"
+msgstr "हाल के शेल कमांड और आउटपुट"
+
 #. decision card in the chat, small tag after the answer option the agent recommends (adjective)
 msgid "Recommended"
 msgstr "सुझाया गया"
@@ -5031,6 +6272,10 @@ msgstr "मोशन कम करें"
 msgid "Refresh"
 msgstr "रीफ़्रेश करें"
 
+#. Organization address, button to rotate the current session credential.
+msgid "Refresh Token"
+msgstr "टोकन रीफ़्रेश करें"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fetches the agent list from the Host now, also while it is retrying after a failure.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fetches the agent list from the Host now, also while it is retrying after a failure.
 msgid "Refresh agents"
@@ -5043,6 +6288,10 @@ msgstr "आर्टिफैक्ट्स रीफ़्रेश करे�
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "बातचीत रीफ़्रेश करें"
+
+#. Intentions list, action to refresh intentions (verb).
+msgid "Refresh intentions"
+msgstr "इरादे रीफ़्रेश करें"
 
 #. Teams page, header icon button tooltip and accessibility label: reloads the team list (an action)
 msgid "Refresh teams"
@@ -5091,6 +6340,10 @@ msgstr "फिर से शुरू करें"
 msgid "Relaunch agent"
 msgstr "एजेंट फिर से शुरू करें"
 
+#. confirmation message before releasing an agent
+msgid "Release"
+msgstr "मुक्त करें"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the open agent's session and frees its contact.
 msgid "Release agent"
 msgstr "एजेंट को खत्म करें"
@@ -5129,6 +6382,18 @@ msgstr "बाकी समय"
 msgid "Remove"
 msgstr "हटाएं"
 
+#. Composer mode chip, screen reader label for the remove canvas mode control.
+msgid "Remove Canvas mode"
+msgstr "कैनवास मोड हटाएँ"
+
+#. Composer mode chip, screen reader label for the remove deep research mode control.
+msgid "Remove Deep Research mode"
+msgstr "गहन शोध मोड हटाएँ"
+
+#. Composer mode chip, screen reader label for the remove plan mode control.
+msgid "Remove Plan mode"
+msgstr "योजना मोड हटाएँ"
+
 #. Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
 msgid "Remove member {}"
 msgstr "सदस्य {} को हटाएं"
@@ -5137,9 +6402,17 @@ msgstr "सदस्य {} को हटाएं"
 msgid "Remove queued message"
 msgstr "कतार से मैसेज हटाएं"
 
+#. quick-summon remove attached screenshot button accessibility label
+msgid "Remove screenshot"
+msgstr "स्क्रीनशॉट हटाएँ"
+
 #. composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
 msgid "Remove {}"
 msgstr "{} हटाएं"
+
+#. Rename contact dialog, primary button (verb: rename the contact); "Enter" is the keyboard key that does the same, keep it as the key's name
+msgid "Rename"
+msgstr "नाम बदलें"
 
 #. Rename contact dialog, title at the top: the dialog renames the agent contact that runs this chat
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Changes the open contact's name.
@@ -5156,6 +6429,18 @@ msgstr "नाम बदलें · Enter"
 msgid "Renaming…"
 msgstr "नाम बदला जा रहा है…"
 
+#. PDF preview, status while rendering the next page.
+msgid "Rendering PDF…"
+msgstr "PDF रेंडर हो रही है…"
+
+#. story viewer, placeholder for quick reply input; {} is the agent's name
+msgid "Reply to {}…"
+msgstr "{} को जवाब दें…"
+
+#. composer, placeholder of the message editor in Standard mode when no agent name is set
+msgid "Reply…"
+msgstr "जवाब दें…"
+
 #. report viewer, title when the report has none (noun: a written report an agent published)
 msgid "Report"
 msgstr "रिपोर्ट"
@@ -5163,6 +6448,10 @@ msgstr "रिपोर्ट"
 #. Artifacts Library, filter chip for reports, documents, and research artifacts
 msgid "Reports"
 msgstr "रिपोर्ट्स"
+
+#. artifact side panel, hint under the empty state
+msgid "Reports, code blocks, tables, and plans open here."
+msgstr "रिपोर्ट, कोड ब्लॉक, टेबल और योजनाएँ यहाँ खुलती हैं।"
 
 #. Artifacts Library, empty state explanation when no artifacts exist yet
 msgid ""
@@ -5174,6 +6463,15 @@ msgstr ""
 #. release viewer, table row label (noun)
 msgid "Repository"
 msgstr "रिपॉज़िटरी"
+
+#. pre-flight plan card secondary button to request changes
+#. Plan card, button for sending a plan back for revision.
+msgid "Request Changes"
+msgstr "बदलाव का अनुरोध करें"
+
+#. Canvas, label for requested audio overview.
+msgid "Requested Audio Overview"
+msgstr "ऑडियो सारांश का अनुरोध किया गया"
 
 #. form card in the chat, small note after a field's caption: the field must be filled in before sending (adjective)
 msgid "Required"
@@ -5230,6 +6528,10 @@ msgstr "एक फ़ैसला हल किया"
 msgid "Resolving…"
 msgstr "हल किया जा रहा है…"
 
+#. Audit log, column heading for the object affected by the action.
+msgid "Resource"
+msgstr "संसाधन"
+
 #. chat, status line under a running turn: the agent is writing its reply (verb, ongoing); a timer may follow
 msgid "Responding"
 msgstr "जवाब लिख रहा है"
@@ -5255,6 +6557,14 @@ msgstr "नतीजे"
 msgid "Resume"
 msgstr "जारी रखें"
 
+#. Room conversation, toggle between resuming and pausing messages in a room.
+msgid "Resume Room"
+msgstr "रूम फिर शुरू करें"
+
+#. story viewer, toggle auto-advance playback
+msgid "Resume story"
+msgstr "स्टोरी फिर चलाएँ"
+
 #. First-run onboarding primary button (verb): probe local Host again now
 msgid "Retry"
 msgstr "पुनः प्रयास करें"
@@ -5271,9 +6581,22 @@ msgstr "पिछला नहीं भेजा जा सका मैसे�
 msgid "Returns the whole window to its usual scale."
 msgstr "पूरी विंडो को उसके सामान्य साइज़ पर वापस लाता है।"
 
+#. living canvas revert unsaved edits button
+msgid "Revert"
+msgstr "पहले जैसा करें"
+
+#. New chat, screen reader label for the review current repo changes control.
+#. New chat, action to review current repo changes (verb).
+msgid "Review current repo changes"
+msgstr "रिपॉज़िटरी में हुए बदलावों की समीक्षा करें"
+
 #. release viewer, table row label: the commit (noun)
 msgid "Revision"
 msgstr "रिविज़न"
+
+#. Organization address, button to withdraw the current device’s access.
+msgid "Revoke Device"
+msgstr "डिवाइस की पहुँच हटाएँ"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
@@ -5284,6 +6607,23 @@ msgstr "दायां पेन"
 #. release card in the chat, state after the revision: the release is being installed now (in progress)
 msgid "Rolling out"
 msgstr "रोल आउट हो रहा है"
+
+#. Member invitation, input hint for room IDs (optional).
+msgid "Room IDs (optional)"
+msgstr "रूम आईडी (वैकल्पिक)"
+
+#. Room conversation, input hint for room is paused.
+msgid "Room is paused"
+msgstr "रूम रुका हुआ है"
+
+#. Room creation, input hint for room name.
+msgid "Room name"
+msgstr "रूम का नाम"
+
+#. Organization overview, tab for rooms.
+#. chat list compact view switcher: agent-to-agent conversations
+msgid "Rooms"
+msgstr "रूम"
 
 #. Settings page and Ctrl+K, the line under the preference “Corner radius” saying what it does.
 msgid "Roundness of pane outlines, bubbles and cards; 0 is square"
@@ -5296,6 +6636,10 @@ msgstr "रूटिंग प्रोफ़ाइल"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "रेखाएं और विभाजक"
+
+#. Shared runner enrollment, field label for runner name.
+msgid "Runner Name"
+msgstr "रनर का नाम"
 
 #. chat list and Running box, the kind of step running now
 msgid "Running a command"
@@ -5310,6 +6654,10 @@ msgstr "{} चला रहा है"
 #. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
 msgid "SCHEDULED TASKS"
 msgstr "शेड्यूल किए गए काम"
+
+#. Directory synchronization, input hint for SCIM bearer token.
+msgid "SCIM Bearer Token"
+msgstr "SCIM बेयरर टोकन"
 
 #. vim mode, badge in the status bar while typing a search after / (capitals)
 msgid "SEARCH"
@@ -5327,15 +6675,51 @@ msgstr "सेटिंग्स फ़ाइल"
 msgid "SKILLS & TOOLS"
 msgstr "कौशल और टूल"
 
+#. Original requests, status or section label. The placeholder supplies the current value.
+msgid "SOURCE PROMPTS ({})"
+msgstr "मूल प्रॉम्प्ट ({})"
+
 #. Settings page, section heading in capitals: what happens when the app opens (noun)
 msgid "STARTUP"
 msgstr "स्टार्टअप"
+
+#. Status history, label for status history.
+msgid "STATUS HISTORY"
+msgstr "स्थिति का इतिहास"
+
+#. Updates page, section heading over agents with recent Stories (noun, plural)
+msgid "STORIES"
+msgstr "स्टोरी"
+
+#. artifact card kind label, small capitals: a story
+msgid "STORY"
+msgstr "स्टोरी"
+
+#. auxiliary jobs tab subagents section heading
+msgid "SUBAGENTS"
+msgstr "उप-एजेंट"
 
 #. Queued messages dialog, one message's icon button: saves the edited text of the queued message (verb)
 #. Orchestrator dialog, tooltip of the save button (verb)
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "सेव करें"
+
+#. export menu item: save as standalone HTML file
+msgid "Save .html"
+msgstr ".html सेव करें"
+
+#. export menu item: save as Markdown file
+msgid "Save .md"
+msgstr ".md सेव करें"
+
+#. Organization SSO settings, action to save OIDC config (verb).
+msgid "Save OIDC Config"
+msgstr "OIDC कॉन्फ़िगरेशन सेव करें"
+
+#. Policy editor, action to save policy (verb).
+msgid "Save Policy"
+msgstr "नीति सेव करें"
 
 #. Organization Model Routing tab button to save routing policy (verb phrase)
 msgid "Save Routing Policy"
@@ -5345,6 +6729,11 @@ msgstr "रूटिंग नीति सहेजें"
 msgid "Save Skill"
 msgstr "कौशल सहेजें"
 
+#. export menu item: save the inspected chat message as an artifact
+#. chat, accessibility label of an assistant message's save-as-artifact icon
+msgid "Save as artifact"
+msgstr "आर्टिफ़ैक्ट के रूप में सेव करें"
+
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
 msgstr "सेव किया गया Host {}"
@@ -5353,6 +6742,16 @@ msgstr "सेव किया गया Host {}"
 msgid "Saved Hosts"
 msgstr "सेव किए गए Host"
 
+#. fallback title when saving an assistant message as an artifact
+msgid "Saved answer"
+msgstr "सेव किया गया जवाब"
+
+#. export menu item: save the inspected chat message as an artifact
+#. chat, accessibility label of an assistant message's save-as-artifact icon
+#. toast shown after saving an assistant answer as an artifact
+msgid "Saved as artifact"
+msgstr "आर्टिफ़ैक्ट के रूप में सेव किया गया"
+
 #. Settings page, subtitle beside the scope tabs when viewing This Computer settings
 msgid "Saved locally on this computer"
 msgstr "इस कंप्यूटर पर स्थानीय रूप से सहेजा गया"
@@ -5360,6 +6759,10 @@ msgstr "इस कंप्यूटर पर स्थानीय रूप �
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
 msgstr "सिर्फ़ इस डिवाइस पर सेव किया गया।"
+
+#. Canvas, confirmation after saving. The placeholder names the saved item.
+msgid "Saved {}"
+msgstr "{} सेव किया गया"
 
 #. decision card: the answer is kept and will reach the agent when it runs
 msgid "Saved. Waiting to deliver to the agent."
@@ -5389,6 +6792,14 @@ msgstr "पूरी विंडो के इंटरफ़ेस को ब�
 msgid "Scheduled task"
 msgstr "शेड्यूल किया गया काम"
 
+#. New chat, starter subtitle about planning the design of a feature.
+msgid "Scope milestones and architecture step by step"
+msgstr "चरण-दर-चरण लक्ष्य और आर्किटेक्चर तय करें"
+
+#. composer mode chip subtitle for Plan mode
+msgid "Scope steps first"
+msgstr "पहले चरण तय करें"
+
 #. report viewer, key hint at the top beside ↑/↓ (verb): scroll the report
 msgid "Scroll"
 msgstr "स्क्रॉल करें"
@@ -5410,6 +6821,10 @@ msgstr "स्क्रॉल डैशकैम"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal
 msgid "Scroll speed"
 msgstr "स्क्रॉल की स्पीड"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Jump to the bottom of the chat when you send a message while scrolled up
+msgid "Scroll to bottom on send"
+msgstr "भेजते समय सबसे नीचे जाएँ"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: When the chat shows its scrollbar
 msgid "Scrollbar"
@@ -5443,6 +6858,10 @@ msgstr "सभी एजेंट्स में आर्टिफैक्ट
 msgid "Search artifacts across all agents…"
 msgstr "सभी एजेंट्स में आर्टिफैक्ट्स खोजें…"
 
+#. chat list (Standard mode), placeholder of the search field that filters the chats
+msgid "Search chats…"
+msgstr "चैट खोजें…"
+
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
 msgid "Search contacts"
@@ -5451,6 +6870,10 @@ msgstr "संपर्क खोजें"
 #. Ctrl+K command palette, a command's name (an action). What it does: opens the find bar of the open chat (Ctrl+F) to find words in its messages.
 msgid "Search in chat"
 msgstr "चैट में खोजें"
+
+#. Intentions list, screen reader label for the search intentions control.
+msgid "Search intentions"
+msgstr "इरादे खोजें"
 
 #. Loaded Skills & Tools inspector, accessibility label of the search field
 msgid "Search loaded skills and tools"
@@ -5472,6 +6895,14 @@ msgstr "सेटिंग्स खोजें"
 #. Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
 msgid "Search settings (/): hide, theme, voice…"
 msgstr "सेटिंग्स खोजें (/): छिपाएं, थीम, आवाज़…"
+
+#. Settings, explanation below the main control.
+msgid "Search settings…"
+msgstr "सेटिंग्स खोजें…"
+
+#. Shared artifact search, input hint for search shared artifacts..
+msgid "Search shared artifacts..."
+msgstr "साझा आर्टिफ़ैक्ट खोजें…"
 
 #. Loaded Skills & Tools inspector, placeholder text in the search field
 msgid "Search skills, descriptions, or MCP tools…"
@@ -5523,6 +6954,14 @@ msgstr "अटका हुआ लगता है · {} मिनट से क
 msgid "Select a conversation before pasting an image"
 msgstr "इमेज पेस्ट करने से पहले कोई बातचीत चुनें"
 
+#. Room conversation, heading before the user chooses a room.
+msgid "Select a room"
+msgstr "रूम चुनें"
+
+#. Shared chat, empty state before choosing an agent to message.
+msgid "Select a shared agent to chat."
+msgstr "चैट के लिए कोई साझा एजेंट चुनें।"
+
 #. Teams, title when no team is chosen (imperative)
 msgid "Select a team"
 msgstr "कोई टीम चुनें"
@@ -5530,6 +6969,10 @@ msgstr "कोई टीम चुनें"
 #. tool explanations, error: no agent chosen to explain tool calls for
 msgid "Select an agent for explanations."
 msgstr "व्याख्या के लिए कोई एजेंट चुनें।"
+
+#. Shared artifact results, empty state when the preview has no selection.
+msgid "Select an artifact to inspect"
+msgstr "विवरण के लिए आर्टिफ़ैक्ट चुनें"
 
 #. chat, accessibility label of a message's select icon (an action: shows the message as plain text to select from)
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat as plain text to select from with the mouse or Shift+arrows and copy with Ctrl+C; a message's own select icon shows just that message.
@@ -5548,6 +6991,10 @@ msgstr "टेक्स्ट चुनें, इस मैसेज से आ
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
 msgstr "चुनने लायक टेक्स्ट"
+
+#. Connection page first-run card heading above one-line install command
+msgid "Self-hosted · Install Pod on this computer"
+msgstr "अपना Host · इस कंप्यूटर पर Pod इंस्टॉल करें"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Semibold"
@@ -5581,6 +7028,10 @@ msgstr "इंतज़ार कर रहा मैसेज अभी भे�
 msgid "Send while working"
 msgstr "काम के दौरान भेजना"
 
+#. composer, hover tooltip on the Standard-mode Send button
+msgid "Send · right-click to steer or queue"
+msgstr "भेजें · दिशा देने या कतार में रखने के लिए राइट-क्लिक करें"
+
 #. composer, tooltip of the send button (verb: send the typed message); {} is its key binding, e.g. Enter
 msgid "Send · {}"
 msgstr "भेजें · {}"
@@ -5600,17 +7051,43 @@ msgstr "आखिरी मैसेज जो नहीं भेजा जा 
 msgid "Sends to {}"
 msgstr "{} को भेजा जाएगा"
 
+#. Canvas, label for sent revision request.
+msgid "Sent revision request"
+msgstr "बदलाव का अनुरोध भेजा गया"
+
+#. quick-summon confirmation toast after sending a prompt in the background; {} is the agent's name
+#. story viewer, toast shown briefly after sending a quick reply; {} is the agent's name
+msgid "Sent to {}"
+msgstr "{} को भेजा गया"
+
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Sepia"
 msgstr "सेपिया"
+
+#. Audit log, compact heading for the entry’s sequence number.
+msgid "Seq"
+msgstr "क्रम"
 
 #. Connection page, accessibility label of the field for the Host's address (noun)
 msgid "Server"
 msgstr "सर्वर"
 
+#. Gateway test, input hint for server id to test via gateway.
+msgid "Server ID to test via gateway"
+msgstr "गेटवे से जाँचने के लिए सर्वर आईडी"
+
 #. agent profile, "Chat view" drop-down, option (noun): show this chat as a working session with the agent's tools and steps
 msgid "Session"
 msgstr "सेशन"
+
+#. Initial setup, heading for registering the first owner.
+msgid "Set Up Organization Owner"
+msgstr "संगठन का मालिक सेट अप करें"
+
+#. Policy editor, instructions below the card heading.
+msgid ""
+"Set organization or group rules for blocked tools, blocked domains, and data handling."
+msgstr "संगठन या समूह के लिए प्रतिबंधित टूल, डोमेन और डेटा प्रबंधन के नियम तय करें।"
 
 #. Vim mode, :set without a setting; the examples in brackets are commands typed as they are
 msgid "Set what? (:set novim, :set fontsize=16, :set theme=night)"
@@ -5638,9 +7115,39 @@ msgstr ""
 msgid "Settings search"
 msgstr "सेटिंग्स में खोज"
 
+#. Agent sharing, action to share agent (verb).
+msgid "Share Agent"
+msgstr "एजेंट साझा करें"
+
+#. Agent sharing, heading above the share local agent controls.
+msgid "Share Local Agent"
+msgstr "स्थानीय एजेंट साझा करें"
+
+#. Agent sharing, instructions below the card heading.
+msgid ""
+"Share a local agent with your group. Sensitive secrets and paths are redacted automatically."
+msgstr ""
+"अपने समूह के साथ स्थानीय एजेंट साझा करें। संवेदनशील क्रेडेंशियल और पथ अपने आप छिप जाते हैं।"
+
+#. Agent sharing, input hint for shared agent name (e.g. sales rfp helper).
+msgid "Shared Agent Name (e.g. Sales RFP Helper)"
+msgstr "साझा एजेंट का नाम (जैसे बिक्री प्रस्ताव सहायक)"
+
+#. Shared agents, heading above the shared agents controls.
+msgid "Shared Agents"
+msgstr "साझा एजेंट"
+
 #. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
 msgid "Shared Host · Codex Spark · low"
 msgstr "शेयर किया गया Host · Codex Spark · low"
+
+#. Shared runner enrollment, heading above the shared runners controls.
+msgid "Shared Runners"
+msgstr "साझा रनर"
+
+#. Skill publishing, heading above the shared skills controls.
+msgid "Shared Skills"
+msgstr "साझा स्किल"
 
 #. voice replies error: playback cannot be shared between windows without the desktop's session bus (D-Bus)
 msgid "Shared audio requires a desktop session bus"
@@ -5656,6 +7163,10 @@ msgid ""
 msgstr ""
 "साझा फ़ाइल सिस्टम ओवरराइड, सक्रिय प्रक्रियाएं, क्रेडेंशियल स्टोरेज, स्क्रॉल बग रिकॉर्डर और सेटिंग्स आयात/निर्यात।"
 
+#. Connected apps, instructions below the card heading.
+msgid "Shared integrations managed by your organization."
+msgstr "संगठन से प्रबंधित साझा इंटीग्रेशन।"
+
 #. Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does. {host}, {url} are written as they are (names the command receives)
 msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
@@ -5666,10 +7177,18 @@ msgstr ""
 msgid "Short description of what this skill provides"
 msgstr "यह कौशल क्या प्रदान करता है इसका संक्षिप्त विवरण"
 
+#. Publishing a shared artifact, input hint for short summary.
+msgid "Short summary"
+msgstr "संक्षिप्त सारांश"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
 msgid "Shortcut bar"
 msgstr "शॉर्टकट बार"
+
+#. living canvas quick rewrite preset
+msgid "Shorter"
+msgstr "छोटा करें"
 
 #. agent profile, "Messages between agents" drop-down, option (verb): show the messages agents send each other in this chat
 msgid "Show"
@@ -5678,6 +7197,11 @@ msgstr "दिखाएं"
 #. Settings > Keyboard, information row label (an action); the value is the key that shows or hides the sidebar
 msgid "Show / hide sidebar"
 msgstr "साइडबार दिखाएं / छिपाएं"
+
+#. Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
+msgid "Show Edit steps, Approve & Run, and Request Changes under plan cards."
+msgstr ""
+"योजना कार्ड के नीचे चरण बदलें, मंज़ूर करके चलाएँ और बदलाव का अनुरोध करें दिखाएँ।"
 
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
@@ -5711,6 +7235,10 @@ msgstr "सभी दिखाएं"
 #. Artifacts Library, button in empty state that clears active search and category filter
 msgid "Show all artifacts"
 msgstr "सभी आर्टिफैक्ट्स दिखाएं"
+
+#. Intention search results, action to show all intentions (verb).
+msgid "Show all intentions"
+msgstr "सभी इरादे दिखाएँ"
 
 #. Settings page and Ctrl+K, the line under the preference “Show when ready” saying what it does.
 msgid "Show an answer once it is complete instead of as it streams"
@@ -5836,9 +7364,17 @@ msgstr "कीज़ दिखाएं/छिपाएं"
 msgid "Show/hide queue"
 msgstr "कतार दिखाएं/छिपाएं"
 
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the key hints along the bottom of the window.
+msgid "Show/hide shortcut bar"
+msgstr "शॉर्टकट बार दिखाएँ या छिपाएँ"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
 msgid "Show/hide sidebar"
 msgstr "साइडबार दिखाएं/छिपाएं"
+
+#. inline PDF viewer, summary when only a prefix of pages was rasterized
+msgid "Showing {} of {} pages"
+msgstr "{} पेज दिख रहे हैं, कुल {} पेज हैं"
 
 #. Ctrl+K command palette, the line under the command “Archived agents” saying what it does
 msgid "Shows archived agents so you can restore them."
@@ -5921,6 +7457,14 @@ msgstr "साइडबार चौड़ाई"
 msgid "Sign in with SSO"
 msgstr "SSO से साइन इन करें"
 
+#. Organization overview, button to end the local session (verb).
+msgid "Sign out"
+msgstr "साइन आउट करें"
+
+#. video overlay, tooltip of the button that stops queued/playing voice clips
+msgid "Silence voice queue"
+msgstr "वॉइस कतार म्यूट करें"
+
 #. Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
 msgid "Simple"
 msgstr "सरल"
@@ -5937,6 +7481,10 @@ msgstr "आसान व्याख्या, कोई तकनीकी श�
 #. countdown card, label above the time passed since the target
 msgid "Since target"
 msgstr "तय समय के बाद से"
+
+#. Administrator heading for single sign-on. Keep SSO.
+msgid "Single Sign-On (SSO)"
+msgstr "सिंगल साइन-ऑन (SSO)"
 
 #. Settings page and Ctrl+K, the line under the preference “Heading size” saying what it does.
 msgid ""
@@ -5974,6 +7522,10 @@ msgstr "कौशल नाम (उदा. sales-rfp)"
 msgid "Skills"
 msgstr "कौशल"
 
+#. Agent sharing, input hint for skills (comma-separated).
+msgid "Skills (comma-separated)"
+msgstr "स्किल (कॉमा से अलग करें)"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
 msgid "Skip personas for new agents"
@@ -6008,6 +7560,11 @@ msgstr "चैट को एक घंटे के लिए स्नूज़
 msgid "Snooze chat until its next message"
 msgstr "चैट को अगले मैसेज तक स्नूज़ करें"
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the chat out of Needs you until later today. Kept on this device.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until later today. Kept on this device.
+msgid "Snooze chat until later today"
+msgstr "चैट को आज बाद के लिए टालें"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until 08:00 tomorrow. Kept on this device.
 msgid "Snooze chat until morning"
 msgstr "चैट को सुबह तक स्नूज़ करें"
@@ -6019,6 +7576,10 @@ msgstr "चैट को कल सुबह तक स्नूज़ करे
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Snoozes the chat until its next message, or wakes it when snoozed.
 msgid "Snooze or wake chat"
 msgstr "चैट स्नूज़ करें या जगाएं"
+
+#. chat row right-click menu header; {} is the agent's name
+msgid "Snooze {}"
+msgstr "{} को बाद के लिए टालें"
 
 #. chat list, filter chip above the chats: shows the chats the user put off until later (adjective/state; a number may follow)
 msgid "Snoozed"
@@ -6033,6 +7594,10 @@ msgstr "{} तक स्नूज़ की गई"
 msgid "Snoozes the chat until its next message, or wakes it when snoozed."
 msgstr "चैट को अगले मैसेज तक स्नूज़ करता है, या स्नूज़ होने पर उसे जगाता है।"
 
+#. artifact side panel, raw source tab
+msgid "Source"
+msgstr "स्रोत"
+
 #. artifact overflow menu toggle showing the source/diff/edit toolbar
 msgid "Source & tools"
 msgstr "स्रोत और टूल"
@@ -6040,6 +7605,10 @@ msgstr "स्रोत और टूल"
 #. research viewer, heading over the list of sources (Markdown heading text)
 msgid "Sources"
 msgstr "स्रोत"
+
+#. Citations panel, heading with the number of sources for this answer.
+msgid "Sources ({})"
+msgstr "स्रोत ({})"
 
 #. Settings page and Ctrl+K, the line under the preference “Message spacing” saying what it does.
 msgid "Space between one message and the next"
@@ -6109,6 +7678,14 @@ msgstr "स्टैंडर्ड मोड"
 msgid "Start"
 msgstr "शुरू करें"
 
+#. Device approval, button requesting a device enrollment code for the named Host.
+msgid "Start Code"
+msgstr "कोड पाएँ"
+
+#. empty chat welcome prompt; {} is the agent's name
+msgid "Start a conversation with {}"
+msgstr "{} के साथ बातचीत शुरू करें"
+
 #. Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
 msgid "Start a new agent when Pod opens, instead of reopening the last chat"
 msgstr "Pod खुलने पर पिछली चैट दोबारा खोलने के बजाय नया एजेंट शुरू करें"
@@ -6150,6 +7727,14 @@ msgstr "नए एजेंट डिफ़ॉल्ट रूप से बि�
 #. command palette, row that starts a saved contact (imperative); {} is the contact's name
 msgid "Start {}"
 msgstr "{} शुरू करें"
+
+#. quick-summon toast while a new quick chat is being created
+msgid "Starting new chat…"
+msgstr "नई चैट शुरू हो रही है…"
+
+#. Instant New Chat Canvas status line while creating the agent session
+msgid "Starting {} session…"
+msgstr "{} सत्र शुरू हो रहा है…"
 
 #. composer, notice above the editor while an agent starts; {} is the agent's name
 msgid "Starting {}…"
@@ -6218,6 +7803,11 @@ msgstr "रोकें और भेजें"
 #. chat, error after pressing Stop: the turn did not stop
 msgid "Stop did not take effect"
 msgstr "रोकने का असर नहीं हुआ"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+#. Message composer, microphone control, stops an active recording or starts voice input.
+msgid "Stop recording"
+msgstr "रिकॉर्डिंग रोकें"
 
 #. chat, line after a Stop to an older Host: the stop request was sent
 msgid "Stop sent"
@@ -6307,6 +7897,14 @@ msgstr "स्ट्रक्चर्ड डेटा उपलब्ध नह
 msgid "Studio"
 msgstr "स्टूडियो"
 
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Studio Dark"
+msgstr "स्टूडियो डार्क"
+
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Studio Light"
+msgstr "स्टूडियो लाइट"
+
 #. chat list and processes, title of a helper agent that has none of its own (noun)
 msgid "Sub-agent"
 msgstr "सब-एजेंट"
@@ -6323,13 +7921,38 @@ msgstr "सफलता"
 msgid "Successful"
 msgstr "सफल"
 
+#. New chat, screen reader label for the summarize & plan a feature control.
+#. New chat, action to summarize & plan a feature (verb).
+msgid "Summarize & plan a feature"
+msgstr "फ़ीचर का सारांश और योजना बनाएँ"
+
 #. agent profile, compact-context confirmation, explanation under the title: what compacting does
 msgid "Summarizes older messages."
 msgstr "पुराने मैसेज का सारांश बनाता है।"
 
+#. Agent sharing, label for summary.
+msgid "Summary"
+msgstr "सारांश"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind code blocks and fields
 msgid "Sunken surface"
 msgstr "धंसी हुई सतह"
+
+#. Ctrl+K command palette, the line under the command “Move pane up” saying what it does
+msgid "Swaps the active pane with the pane above it."
+msgstr "सक्रिय पैन की जगह ऊपर के पैन से बदलता है।"
+
+#. Ctrl+K command palette, the line under the command “Move pane down” saying what it does
+msgid "Swaps the active pane with the pane below it."
+msgstr "सक्रिय पैन की जगह नीचे के पैन से बदलता है।"
+
+#. Ctrl+K command palette, the line under the command “Move pane left” saying what it does
+msgid "Swaps the active pane with the pane to its left."
+msgstr "सक्रिय पैन की जगह बाईं ओर के पैन से बदलता है।"
+
+#. Ctrl+K command palette, the line under the command “Move pane right” saying what it does
+msgid "Swaps the active pane with the pane to its right."
+msgstr "सक्रिय पैन की जगह दाईं ओर के पैन से बदलता है।"
 
 #. Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
 msgid ""
@@ -6347,9 +7970,21 @@ msgstr ""
 msgid "Switch focus"
 msgstr "फ़ोकस बदलें"
 
+#. composer, accessibility label of the inline model & effort picker popover
+msgid "Switch model and effort"
+msgstr "मॉडल और प्रयास का स्तर बदलें"
+
 #. Teams page, accessibility label of the Grouped/Flat button (an action: switch between nested and flat team list)
 msgid "Switch team grouping"
 msgstr "टीम ग्रुपिंग बदलें"
+
+#. Ctrl+K command palette, a command's name (an action). What it does: Enables Keyboard focus mode with modal Esc/Insert navigation, leader keys and shortcut hints.
+msgid "Switch to Keyboard focus mode"
+msgstr "कीबोर्ड फ़ोकस मोड चालू करें"
+
+#. Ctrl+K command palette, a command's name (an action). What it does: Enables Standard desktop mode with direct typing, clean hover controls and proportional typography.
+msgid "Switch to Standard mode"
+msgstr "सामान्य मोड चालू करें"
 
 #. command palette, row that switches to another saved Host (imperative); {} is the Host's name
 msgid "Switch to {}"
@@ -6358,6 +7993,10 @@ msgstr "{} पर जाएं"
 #. agent profile, confirmation title: switch the agent to another model; {0} is the agent's name, {1} the model
 msgid "Switch {0} to {1}?"
 msgstr "{0} को {1} पर स्विच करें?"
+
+#. Ctrl+K command palette, the line under the command “Toggle interaction mode” saying what it does
+msgid "Switches between Standard desktop mode and Keyboard focus mode."
+msgstr "सामान्य डेस्कटॉप मोड और कीबोर्ड फ़ोकस मोड के बीच बदलता है।"
 
 #. Ctrl+K command palette, the line under the command “Next tab” saying what it does
 msgid "Switches to the next workspace tab."
@@ -6434,9 +8073,19 @@ msgid ""
 msgstr ""
 "चैट को नया मैसेज आने तक 'आपके लिए' से हटा देता है। इसी डिवाइस पर सेव रहता है।"
 
+#. Ctrl+K command palette, the line under the command “Snooze chat until later today” saying what it does
+msgid ""
+"Takes the chat out of Needs you until this evening (18:00), or a few hours on late in the day. Kept on this device."
+msgstr ""
+"आज 18:00 बजे तक चैट को “आपकी ज़रूरत है” से हटाता है। देर हो गई हो तो कुछ घंटों के लिए हटाता है। केवल इस डिवाइस पर लागू होता है।"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Records your voice and sends it to the open agent.
 msgid "Talk"
 msgstr "बोलें"
+
+#. Agent sharing, input hint for target group slug (e.g. sales).
+msgid "Target Group Slug (e.g. sales)"
+msgstr "लक्षित समूह का स्लग (जैसे sales)"
 
 #. countdown card, label once the target time is reached; with "Now" under it
 msgid "Target reached"
@@ -6453,6 +8102,10 @@ msgstr "सिखाने वाला"
 #. Teams, a team without a name (noun)
 msgid "Team"
 msgstr "टीम"
+
+#. Room creation, input hint for team group (optional).
+msgid "Team group (optional)"
+msgstr "टीम समूह (वैकल्पिक)"
 
 #. Teams, error: the chosen leader is not in the team
 msgid "Team leader must already be a member"
@@ -6474,6 +8127,10 @@ msgstr "टीमें"
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Teams Dark"
 msgstr "Teams डार्क"
+
+#. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+msgid "Teams dark"
+msgstr "टीम डार्क"
 
 #. Settings > Tool detail, level 2 of 5 (adjective): actions with commands and paths
 msgid "Technical"
@@ -6752,6 +8409,14 @@ msgstr "यह Host वह बैकएंड नहीं देता"
 msgid "This Host doesn't offer that model"
 msgstr "यह Host वह मॉडल नहीं देता"
 
+#. peer repair dialog when the original saved Host disappeared during editing
+msgid "This Host is no longer available."
+msgstr "यह Host अब उपलब्ध नहीं है।"
+
+#. connection dialog, error when an edited address answers as a different paired Host
+msgid "This address belongs to a different Host."
+msgstr "यह पता किसी और Host का है।"
+
 #. error banner, the artifact meant when it has no title; or its title in quotation marks (use the language's own quotation marks)
 msgid "This artifact"
 msgstr "यह आर्टिफ़ैक्ट"
@@ -6780,6 +8445,10 @@ msgstr "यह फ़ॉर्म बंद हो चुका है।"
 msgid "This form needs a newer version of Pod."
 msgstr "इस फ़ॉर्म के लिए Pod का नया वर्शन चाहिए।"
 
+#. Dashboards, empty state for an existing dashboard with no content blocks.
+msgid "This native dashboard has no blocks yet."
+msgstr "इस नेटिव डैशबोर्ड में अभी कोई ब्लॉक नहीं है।"
+
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
 msgstr "इस प्रोसेस ने कोई लॉग दर्ज नहीं किया।"
@@ -6795,6 +8464,10 @@ msgstr "{0} तक सोचा: {1}"
 #. chat, reasoning row title of a finished thought; {} is how long the agent thought ("12s")
 msgid "Thought for {}"
 msgstr "{} तक सोचा"
+
+#. Chat transcript, heading for an agent reasoning entry. The placeholder is the elapsed time or title.
+msgid "Thought · {}"
+msgstr "विचार · {}"
 
 msgid "Time"
 msgstr "समय"
@@ -6839,10 +8512,23 @@ msgstr "आज"
 msgid "Toggle"
 msgstr "खोलें/समेटें"
 
+#. Ctrl+K command palette, a command's name (an action). What it does: Switches between Standard desktop mode and Keyboard focus mode.
+msgid "Toggle interaction mode"
+msgstr "इंटरैक्शन मोड बदलें"
+
+#. chat header, tooltip and accessibility label for toggling the sidebar
+#. Chat title bar, tooltip for the toggle sidebar action.
+msgid "Toggle sidebar"
+msgstr "साइडबार दिखाएँ या छिपाएँ"
+
 #. Connection page, placeholder of the field for the Host's access token (noun: a secret key)
 #. Connection page, accessibility label of the access token field (noun: a secret key)
 msgid "Token"
 msgstr "टोकन"
+
+#. Organization SSO settings, input hint for token endpoint.
+msgid "Token Endpoint"
+msgstr "टोकन एंडपॉइंट"
 
 #. day heading for something due tomorrow
 msgid "Tomorrow"
@@ -6870,6 +8556,10 @@ msgstr "टूल की व्याख्या"
 msgid "Tool explanations (Host)"
 msgstr "टूल की व्याख्या (Host)"
 
+#. Gateway test, input hint for tool name (empty = tools/list).
+msgid "Tool name (empty = tools/list)"
+msgstr "टूल का नाम (खाली = tools/list)"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows how tool calls appear in the chat
 msgid "Tools"
 msgstr "टूल"
@@ -6890,6 +8580,14 @@ msgstr "सबसे ऊपर / नवीनतम"
 #. Settings > Kept processes, the line under the setting “Memory limit” saying what it does
 msgid "Total memory budget for kept processes."
 msgstr "चालू रखी गई प्रोसेस के लिए कुल मेमोरी।"
+
+#. Intention card, button to start following a request as an intention (verb).
+msgid "Track"
+msgstr "ट्रैक करें"
+
+#. Intention detail, action to turn unlinked activity into a tracked request.
+msgid "Track as Intention"
+msgstr "इरादे के रूप में ट्रैक करें"
 
 #. composer, notice above the editor while one voice recording is turned into text
 msgid "Transcribing…"
@@ -6920,6 +8618,10 @@ msgstr "व्याख्या लिखी जा रही है · {} क�
 msgid "Transport:"
 msgstr "ट्रांसपोर्ट:"
 
+#. Intention lifecycle, stage indicator for the request (triaged).
+msgid "Triaged"
+msgstr "आकलन किया गया"
+
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "फिर से कोशिश करें"
@@ -6927,6 +8629,10 @@ msgstr "फिर से कोशिश करें"
 #. Artifacts Library, empty state hint when search or filter yields no matches
 msgid "Try another category or clear your search text."
 msgstr "कोई दूसरी श्रेणी आज़माएं या खोज टेक्स्ट साफ़ करें।"
+
+#. Intentions list, empty state when search and status filters exclude all results.
+msgid "Try switching filter tabs or clearing your search text."
+msgstr "दूसरा फ़िल्टर टैब चुनें या खोज साफ़ करें।"
 
 #. agent profile, shortcut bar label on a switch: turns it off (imperative)
 msgid "Turn off"
@@ -6940,6 +8646,16 @@ msgstr "चालू करें"
 msgid "Turns"
 msgstr "टर्न"
 
+#. quick-summon inline hint when submitting an empty prompt without a screenshot
+msgid "Type a prompt or attach a screenshot"
+msgstr "प्रॉम्प्ट लिखें या स्क्रीनशॉट जोड़ें"
+
+#. Instant New Chat Canvas subtitle below the greeting
+msgid ""
+"Type below, use / for skills or @ to mention. Your session starts when you send."
+msgstr ""
+"नीचे लिखें। स्किल के लिए / और किसी का ज़िक्र करने के लिए @ दबाएँ। भेजते ही सत्र शुरू होगा।"
+
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "फ़ॉन्ट खोजने के लिए टाइप करें"
@@ -6947,6 +8663,10 @@ msgstr "फ़ॉन्ट खोजने के लिए टाइप कर�
 #. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
 msgid "UI Toolkit Attribution"
 msgstr "UI टूलकिट श्रेय"
+
+#. Unlinked activities, label for unlinked live activity.
+msgid "UNLINKED LIVE ACTIVITY"
+msgstr "बिना लिंक वाली लाइव गतिविधि"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -6982,6 +8702,10 @@ msgstr "अज्ञात"
 #. release card, in place of a version or commit it does not name
 msgid "Unknown revision"
 msgstr "अज्ञात रिविज़न"
+
+#. Intention filters, status or section label. The placeholder supplies the current value.
+msgid "Unlinked activity ({})"
+msgstr "बिना लिंक वाली गतिविधि ({})"
 
 #. media player, tooltip of the speaker button while muted (verb); M is its key, a key name left as is
 msgid "Unmute (M)"
@@ -7043,9 +8767,17 @@ msgstr "शेयर की गई व्याख्या चालू कर�
 msgid "Update {} · Ctrl+Alt+U"
 msgstr "{} पर अपडेट करें · Ctrl+Alt+U"
 
+#. Canvas, heading above the revised version.
+msgid "Updated"
+msgstr "अपडेट किया गया"
+
 #. chat, tool row title: the agent updated its to-do plan (past tense)
 msgid "Updated the plan {}"
 msgstr "प्लान अपडेट किया {}"
+
+#. Intention detail, status or section label. The placeholder supplies the current value.
+msgid "Updated {}"
+msgstr "{} को अपडेट हुआ"
 
 #. navigation rail, tooltip of the button that shows the updates page (noun, plural: new things that need the user)
 #. Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Goes to the updates feed.
@@ -7063,9 +8795,17 @@ msgstr "प्लान अपडेट कर रहा है {}"
 msgid "Upgrade the connected Pod Host to inspect active skills and MCP tools."
 msgstr "सक्रिय कौशल और MCP टूल की जाँच के लिए कनेक्टेड Pod Host को अपग्रेड करें।"
 
+#. composer "+" menu item: upload or attach a file
+msgid "Upload / Attach file"
+msgstr "फ़ाइल अपलोड करें या जोड़ें"
+
 #. composer, error banner: the Host's answer to an upload lacked the file's place
 msgid "Upload completed without a file path"
 msgstr "अपलोड पूरा हुआ, लेकिन फ़ाइल का पाथ नहीं मिला"
+
+#. quick-summon toast while a window screenshot is uploading to a remote Host
+msgid "Uploading screenshot…"
+msgstr "स्क्रीनशॉट अपलोड हो रहा है…"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane above
@@ -7093,6 +8833,14 @@ msgstr "इस्तेमाल की सीमा पूरी हो गई"
 msgid "Use"
 msgstr "इस्तेमाल करें"
 
+#. New Session dialog, directory picker apply/use folder button
+msgid "Use folder"
+msgstr "फ़ोल्डर इस्तेमाल करें"
+
+#. PDF preview, fallback hint to open the file outside Pod.
+msgid "Use the header button to open this artifact in an external application."
+msgstr "इस आर्टिफ़ैक्ट को बाहरी ऐप में खोलने के लिए ऊपर दिए बटन का इस्तेमाल करें।"
+
 #. Settings page and Ctrl+K, the line under the preference “Vim mode” saying what it does.
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
@@ -7107,6 +8855,10 @@ msgstr "इस्तेमाल हुआ"
 msgid "Used by {}"
 msgstr "{} इस्तेमाल कर रहा है"
 
+#. Group membership, input hint for the internal identifier of a member.
+msgid "User ID"
+msgstr "उपयोगकर्ता आईडी"
+
 #. Organization Managed Hosts form placeholder for optional User ID assignment
 msgid "User ID (optional)"
 msgstr "उपयोगकर्ता ID (वैकल्पिक)"
@@ -7119,6 +8871,10 @@ msgstr "AI इस्तेमाल होता है"
 msgid "Using a tool"
 msgstr "टूल इस्तेमाल कर रहा है"
 
+#. composer model popover empty notice when catalog has not loaded
+msgid "Using server default model"
+msgstr "सर्वर का डिफ़ॉल्ट मॉडल इस्तेमाल हो रहा है"
+
 #. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
 msgid "VID"
 msgstr "वीडियो"
@@ -7130,6 +8886,14 @@ msgstr "वीडियो"
 #. Settings page, section heading in capitals: spoken replies and voice settings
 msgid "VOICE & AUDIO"
 msgstr "आवाज़ और ऑडियो"
+
+#. Intention lifecycle, stage indicator for the request (verify).
+msgid "Verify"
+msgstr "सत्यापित करें"
+
+#. Audit log, action to verify integrity (verb).
+msgid "Verify Integrity"
+msgstr "अखंडता जाँचें"
 
 #. release viewer, table row label (noun)
 msgid "Version"
@@ -7171,6 +8935,10 @@ msgstr "वीडियो उपलब्ध नहीं है"
 msgid "Videos"
 msgstr "वीडियो"
 
+#. Updates page, story bubble accessibility label; {} is the agent's name
+msgid "View {}'s stories"
+msgstr "{} की स्टोरी देखें"
+
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
 msgid "Vim mode"
 msgstr "Vim मोड"
@@ -7192,6 +8960,31 @@ msgstr "वॉइस इंजन"
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The voice the Host uses when the main provider fails; opens a list.
 msgid "Voice fallback"
 msgstr "आवाज़ फ़ॉलबैक"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+#. Message composer, microphone control, stops an active recording or starts voice input.
+msgid "Voice input"
+msgstr "वॉइस इनपुट"
+
+#. video overlay, badge when an agent voice clip is paused
+msgid "Voice paused"
+msgstr "आवाज़ रुकी है"
+
+#. video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
+msgid "Voice paused · {} waiting"
+msgstr "आवाज़ रुकी है · {} कतार में"
+
+#. video overlay, badge when an agent voice clip is playing
+msgid "Voice playing"
+msgstr "आवाज़ चल रही है"
+
+#. video overlay, badge when an agent voice clip is playing and 1 clip waits
+msgid "Voice playing · 1 waiting"
+msgstr "आवाज़ चल रही है · 1 कतार में"
+
+#. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
+msgid "Voice playing · {} waiting"
+msgstr "आवाज़ चल रही है · {} कतार में"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The Host's text-to-speech service; opens a list to pick one.
 msgid "Voice provider"
@@ -7261,6 +9054,18 @@ msgstr "अभी जगाएं"
 msgid "Wake snoozed chat"
 msgstr "स्नूज़ की गई चैट जगाएं"
 
+#. Settings > Appearance, description of the "Studio Light" reading theme
+msgid ""
+"Warm alabaster surfaces, crisp charcoal sans-serif text, and a terracotta accent for bright rooms."
+msgstr ""
+"रोशन कमरों के लिए गर्म सफ़ेद पृष्ठभूमि, साफ़ चारकोल सैंस-सेरिफ़ टेक्स्ट और टेराकोटा रंग की झलक।"
+
+#. Settings > Appearance, description of the "Studio Dark" reading theme
+msgid ""
+"Warm charcoal surfaces, crisp off-white sans-serif text, and a warm terracotta accent for calm everyday reading."
+msgstr ""
+"आराम से पढ़ने के लिए गर्म चारकोल पृष्ठभूमि, साफ़ ऑफ़-व्हाइट सैंस-सेरिफ़ टेक्स्ट और टेराकोटा रंग की झलक।"
+
 #. Settings > Connected Host, description under Kept processes & limits disclosure
 msgid ""
 "Warm tool processes kept running on the Host between messages, memory caps, and live load."
@@ -7278,6 +9083,10 @@ msgstr "निगरानी कार्य"
 #. Settings page and Ctrl+K, the line under the preference “Opening links” saying what it does.
 msgid "What a click on a link (or a link hint) does"
 msgstr "किसी लिंक (या लिंक संकेत) पर क्लिक करने से क्या हो"
+
+#. Instant New Chat Canvas greeting heading
+msgid "What would you like to work on?"
+msgstr "आप किस पर काम करना चाहते हैं?"
 
 #. Settings > Kept processes, information row label: when a change takes effect
 msgid "When"
@@ -7334,6 +9143,18 @@ msgstr "बाईं ओर चैट सूची की चौड़ाई, �
 msgid "Width of the chat sidebar on the left when expanded"
 msgstr "विस्तारित होने पर बाईं ओर चैट साइडबार की चौड़ाई"
 
+#. quick-summon attached screenshot chip label without dimensions
+msgid "Window screenshot"
+msgstr "विंडो स्क्रीनशॉट"
+
+#. quick-summon attached screenshot chip label with pixel dimensions
+msgid "Window screenshot · {}×{}"
+msgstr "विंडो स्क्रीनशॉट · {}×{}"
+
+#. Agent sharing, choice to include conversation history in the handoff.
+msgid "With history"
+msgstr "इतिहास के साथ"
+
 #. decision card: the agent took the question back
 msgid "Withdrawn by agent"
 msgstr "एजेंट ने वापस ले लिया"
@@ -7357,6 +9178,10 @@ msgstr "{0} काम किया · {1}"
 #. chat, work row title of a finished turn; {} is how long it worked ("11s")
 msgid "Worked for {}"
 msgstr "{} काम किया"
+
+#. Intention assignment, agents carrying out the task, not human employees.
+msgid "Workers"
+msgstr "काम करने वाले एजेंट"
 
 #. chat list, filter chip above the chats: shows the chats whose agent is busy right now (adjective/state, not a verb; a number may follow)
 #. chat list and Running box, the agent is working (verb, ongoing)
@@ -7385,6 +9210,10 @@ msgstr "{} के साथ काम कर रहा है"
 #. chat, work row title while the turn runs; {} is the tool count ("3 tools")
 msgid "Working · {}"
 msgstr "काम कर रहा है · {}"
+
+#. Organization overview, busy indicator during an organization request.
+msgid "Working..."
+msgstr "काम जारी है…"
 
 #. chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
 msgid "Working…"
@@ -7421,6 +9250,10 @@ msgstr "वर्कस्पेस {}"
 msgid "Wrap lines"
 msgstr "लाइनें रैप करें"
 
+#. New chat, starter subtitle about the length and structure of a draft.
+msgid "Write a concise summary with clear next steps"
+msgstr "अगले कदमों के साथ संक्षिप्त सारांश लिखें"
+
 #. decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
 #. decision card in the chat, accessibility label of the text field for an answer of the user's own
 #. answered decision card in the chat, the last option (not chosen): an answer of the user's own
@@ -7451,6 +9284,10 @@ msgstr "हां · Enter"
 #. day heading in the transcript and chat-list stamp for a message sent yesterday
 msgid "Yesterday"
 msgstr "कल"
+
+#. Organization profile, heading above the your profile & groups controls.
+msgid "Your Profile & Groups"
+msgstr "आपकी प्रोफ़ाइल और समूह"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind your own messages
 msgid "Your bubble"
@@ -7785,6 +9622,10 @@ msgid "the Host sent the artifact without its content"
 msgstr "Host ने आर्टिफ़ैक्ट उसके कंटेंट के बिना भेजा"
 
 #. artifact card, why a plan did not load, after "Not loaded:" (lowercase)
+msgid "the Host sent the plan without its details"
+msgstr "Host ने योजना बिना विवरण के भेजी"
+
+#. artifact card, why a plan did not load, after "Not loaded:" (lowercase)
 msgid "the Host sent the plan without its history"
 msgstr "Host ने प्लान उसकी हिस्ट्री के बिना भेजा"
 
@@ -7876,6 +9717,10 @@ msgstr "{2} में {0} और {1} में फ़र्क करना म�
 #. countdown card, the target as a date and time ("Nov 26, 2026 at 14:05"); {0} is the date, {1} the time
 msgid "{0} at {1}"
 msgstr "{0}, {1}"
+
+#. chat, wide table, accessibility label of the strip under it that pages sideways; {0} is total columns, {1} first scrolled column shown (1-based), {2} last shown
+msgid "{0} columns, {1} to {2} shown"
+msgstr "{0} कॉलम, {1} से {2} तक दिखाए गए"
 
 #. key-binding editor, status after a reset; {0} the action's name, {1} the key context's name
 msgid "{0} is back to its default keys in {1}"
@@ -8028,6 +9873,10 @@ msgstr "{0}, {1}"
 msgid "{0}: say on or off, not {1}"
 msgstr "{0}: on या off लिखें, {1} नहीं"
 
+#. chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
+msgid "{0}: snoozed until {1}"
+msgstr "{0} को {1} तक टाला गया"
+
 #. Settings file problems and :set errors, shown on the settings page; {0} a settings-file key (code), {1} a reading theme's id that does not exist
 msgid "{0}: there is no reading theme called {1}"
 msgstr "{0}: {1} नाम की कोई रीडिंग थीम नहीं है"
@@ -8049,6 +9898,10 @@ msgstr "{0}: {1}"
 #. Settings file problems and :set errors, shown on the settings page; {0} the setting's short name (code), {1} what was typed
 msgid "{0}: {1} is not a number"
 msgstr "{0}: {1} कोई संख्या नहीं है"
+
+#. video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
+msgid "{0}: {1} · {2}/{3}"
+msgstr "{0}: {1} · {2}/{3}"
 
 #. Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the default value used instead
 msgid "{0}; using {1}"
@@ -8095,6 +9948,12 @@ msgid_plural "{n} columns, scroll sideways"
 msgstr[0] "{n} कॉलम, बगल में स्क्रॉल करें"
 msgstr[1] "{n} कॉलम, बगल में स्क्रॉल करें"
 
+#. Dashboards, count of dashboard items. Keep {n} for the number.
+msgid "{n} dashboard"
+msgid_plural "{n} dashboards"
+msgstr[0] "{n} डैशबोर्ड"
+msgstr[1] "{n} डैशबोर्ड"
+
 #. relative timestamp in lists and tooltips, how long ago something happened; {n} is the number
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
@@ -8106,6 +9965,12 @@ msgid "{n} earlier"
 msgid_plural "{n} earlier"
 msgstr[0] "{n} और पुराना"
 msgstr[1] "{n} और पुराने"
+
+#. Intention card, count of evidence items. Keep {n} for the number.
+msgid "{n} evidence"
+msgid_plural "{n} evidence"
+msgstr[0] "{n} प्रमाण"
+msgstr[1] "{n} प्रमाण"
 
 #. code change card: how many files changed; {n} is the count
 #. chat, explore row title part: how many files the agent read; {n} is the count
@@ -8187,6 +10052,12 @@ msgid "{n} other"
 msgid_plural "{n} others"
 msgstr[0] "{n} और"
 msgstr[1] "{n} और"
+
+#. Intention card, count of prompt items. Keep {n} for the number.
+msgid "{n} prompt"
+msgid_plural "{n} prompts"
+msgstr[0] "{n} प्रॉम्प्ट"
+msgstr[1] "{n} प्रॉम्प्ट"
 
 #. composer, line above the editor: how many messages wait to be sent after the running turn; {n} is the count; tapping opens the queue
 #. All agents overview, agent card, tag: {n} messages wait in the agent's queue
@@ -8299,6 +10170,12 @@ msgid_plural "{n} tool calls"
 msgstr[0] "{n} टूल कॉल"
 msgstr[1] "{n} टूल कॉल"
 
+#. Intentions list, count of tracked items. Keep {n} for the number.
+msgid "{n} tracked"
+msgid_plural "{n} tracked"
+msgstr[0] "{n} ट्रैक किए जा रहे हैं"
+msgstr[1] "{n} ट्रैक किए जा रहे हैं"
+
 #. composer, notice above the editor while several voice recordings are turned into text; {n} is how many (always 2 or more)
 msgid "{n} transcribing…"
 msgid_plural "{n} transcribing…"
@@ -8328,6 +10205,10 @@ msgstr[1] "{n} साल पहले"
 msgid "{} / unknown tokens"
 msgstr "{} / अज्ञात टोकन"
 
+#. artifact side panel, pager label showing active artifact index and total count
+msgid "{} / {}"
+msgstr "{} / {}"
+
 #. file card, the file's size in kilobytes; {} is the number ("12.5")
 msgid "{} KB"
 msgstr "{} KB"
@@ -8356,6 +10237,10 @@ msgstr "फिर से {}"
 #. processes, time since a job's last heartbeat; {} is a short duration ("8s")
 msgid "{} ago"
 msgstr "{} पहले"
+
+#. video overlay, badge when several agent voice clips are queued to play; {} is how many
+msgid "{} audio clips waiting"
+msgstr "{} ऑडियो क्लिप कतार में"
 
 #. Settings > Processes, held line: how many of a tool's processes work now; {} is the number
 msgid "{} busy"
@@ -8500,6 +10385,10 @@ msgstr "{} सेकंड"
 msgid "{} still clashes"
 msgstr "{} अब भी टकरा रही है"
 
+#. video overlay, badge while several voice recordings are being transcribed; {} is how many
+msgid "{} transcribing…"
+msgstr "{} ट्रांसक्राइब कर रहा है…"
+
 #. error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
 msgid "{} was deleted on the Host"
 msgstr "{} Host पर मिटा दिया गया"
@@ -8564,6 +10453,10 @@ msgstr "“{}”"
 msgid "← back to the start"
 msgstr "← शुरुआत पर वापस जाएं"
 
+#. story viewer, keyboard hint line at bottom
+msgid "←/→ Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "←/→ आगे-पीछे  ·  स्पेस रोकें  ·  Esc बंद करें"
+
 #. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
 msgid "↑ {n} line back · End for the latest"
 msgid_plural "↑ {n} lines back · End for the latest"
@@ -8605,6 +10498,10 @@ msgid_plural "→ {n} columns"
 msgstr[0] "→ {n} कॉलम"
 msgstr[1] "→ {n} कॉलम"
 
+#. chat, wide table, clickable hint under it: pages sideways to more columns; {} is how many columns remain to the right; arrow points right
+msgid "→ {} more"
+msgstr "→ {} और"
+
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
 msgid "↓ / Enter results · Esc clear"
 msgstr "↓ / Enter नतीजे · Esc साफ़ करें"
@@ -8617,9 +10514,17 @@ msgstr "● लाइव"
 msgid "● Recording · Ctrl+Shift+Space sends"
 msgstr "● रिकॉर्डिंग हो रही है · Ctrl+Shift+Space से भेजें"
 
+#. export menu item: ask agent to generate a spoken audio overview of this artifact
+msgid "✦ Create Audio Overview"
+msgstr "✦ ऑडियो सारांश बनाएँ"
+
 #. artifact overflow menu toggle revealing the bottom revise bar
 msgid "✦ Revise"
 msgstr "✦ संशोधित करें"
+
+#. living canvas highlight-to-rewrite button inserting quoted selection into chat
+msgid "✦ Revise selection"
+msgstr "✦ चुने हुए हिस्से को सुधारें"
 
 #. decision card, answer button that declines, when the agent names none
 #. table card, a yes/no cell
@@ -9101,11 +11006,193 @@ msgctxt "help group"
 msgid "Yours"
 msgstr "आपकी अपनी"
 
+#. Host-down panel, button (verb): opens the Tailscale admin page to check the connection
+#. context: host_down.action.check_tailscale
+msgctxt "host_down.action.check_tailscale"
+msgid "Check Tailscale"
+msgstr "Tailscale जाँचें"
+
+#. Host-down panel, button (verb): opens the connection page to change the Host's address
+#. context: host_down.action.edit_address
+msgctxt "host_down.action.edit_address"
+msgid "Edit address"
+msgstr "पता बदलें"
+
+#. Host-down panel, button (verb): opens pairing to sign this device in to the Host again
+#. context: host_down.action.pair_again
+msgctxt "host_down.action.pair_again"
+msgid "Pair again"
+msgstr "दोबारा पेयर करें"
+
+#. Host-down panel, button (verb): try to reach the Host again now
+#. context: host_down.action.retry
+msgctxt "host_down.action.retry"
+msgid "Try again"
+msgstr "फिर कोशिश करें"
+
+#. Host-down panel, button (verb): open the list of saved Hosts to use another
+#. context: host_down.action.switch_host
+msgctxt "host_down.action.switch_host"
+msgid "Switch Host"
+msgstr "Host बदलें"
+
+#. Host-down panel, sentence under the title; {0} is the Host's name
+#. context: host_down.auth_expired.body
+msgctxt "host_down.auth_expired.body"
+msgid "This device is no longer signed in to {0}."
+msgstr "इस डिवाइस पर अब {0} में साइन इन नहीं है।"
+
+#. Host-down panel title; {0} is the Host's name; this device (not the Host) was signed out and must be paired again (statement)
+#. context: host_down.auth_expired.title
+msgctxt "host_down.auth_expired.title"
+msgid "Signed out of {0}"
+msgstr "{0} से साइन आउट हो गया"
+
+#. thin banner across the top of the window when this computer has no network (statement)
+#. context: host_down.banner
+msgctxt "host_down.banner"
+msgid "This device is offline"
+msgstr "यह डिवाइस ऑफ़लाइन है"
+
+#. Host-down panel, toast after Copy diagnostics (past participle: the report was copied)
+#. context: host_down.copied
+msgctxt "host_down.copied"
+msgid "Diagnostics copied"
+msgstr "डायग्नोस्टिक जानकारी कॉपी हो गई"
+
 #. Host-down panel, button (verb): copies a short private-data-free report to the clipboard
 #. context: host_down.copy_diagnostics
 msgctxt "host_down.copy_diagnostics"
 msgid "Copy diagnostics"
 msgstr "डायग्नोस्टिक्स कॉपी करें"
+
+#. Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
+#. context: host_down.details
+msgctxt "host_down.details"
+msgid "Details"
+msgstr "विवरण"
+
+#. Host-down panel, sentence under the title when this computer has no network
+#. context: host_down.device_offline.body
+msgctxt "host_down.device_offline.body"
+msgid "Pod will reconnect when the network is back."
+msgstr "नेटवर्क वापस आने पर Pod फिर कनेक्ट होगा।"
+
+#. Host-down panel title when this computer has no network at all (statement)
+#. context: host_down.device_offline.title
+msgctxt "host_down.device_offline.title"
+msgid "This device is offline"
+msgstr "यह डिवाइस ऑफ़लाइन है"
+
+#. Host-down panel, sentence under the title: the Host's computer seems switched off or sleeping
+#. context: host_down.host_asleep.body
+msgctxt "host_down.host_asleep.body"
+msgid "The computer seems to be off or asleep."
+msgstr "कंप्यूटर बंद या स्लीप मोड में लगता है।"
+
+#. Host-down panel title; {0} is the Host's name; its computer seems off or asleep (statement)
+#. context: host_down.host_asleep.title
+msgctxt "host_down.host_asleep.title"
+msgid "{0} isn't answering"
+msgstr "{0} जवाब नहीं दे रहा है"
+
+#. Host-down panel, beside the title; {0} is a relative time such as '2 hours ago'
+#. context: host_down.last_seen
+msgctxt "host_down.last_seen"
+msgid "Last answered {0}"
+msgstr "आखिरी जवाब {0}"
+
+#. chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
+#. context: host_down.list_row
+msgctxt "host_down.list_row"
+msgid "{0} isn't answering · {1}"
+msgstr "{0} जवाब नहीं दे रहा है · {1}"
+
+#. chat composer, note in place of sending while the chat's Host does not answer; {0} is the Host's name
+#. context: host_down.read_only
+msgctxt "host_down.read_only"
+msgid "Showing saved messages. You can send again when {0} is back."
+msgstr "सेव किए गए मैसेज दिख रहे हैं। {0} के वापस आते ही आप फिर भेज सकेंगे।"
+
+#. Host-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
+#. context: host_down.server_stopped.body
+msgctxt "host_down.server_stopped.body"
+msgid "The computer is on, but Pod isn't running on it."
+msgstr "कंप्यूटर चालू है, लेकिन उस पर Pod नहीं चल रहा है।"
+
+#. Host-down panel title; {0} is the Host's name; the computer answers but Clarp is not running (statement)
+#. context: host_down.server_stopped.title
+msgctxt "host_down.server_stopped.title"
+msgid "{0} isn't answering"
+msgstr "{0} जवाब नहीं दे रहा है"
+
+#. Host-down panel, title and status line for ~2 s when the Host answers again (state, not a button)
+#. context: host_down.status.back_online
+msgctxt "host_down.status.back_online"
+msgid "Back online"
+msgstr "फिर से ऑनलाइन"
+
+#. Host-down panel, quiet status line while the app is trying to reach the Host on its own
+#. context: host_down.status.reconnecting
+msgctxt "host_down.status.reconnecting"
+msgid "Reconnecting automatically…"
+msgstr "अपने आप फिर कनेक्ट हो रहा है…"
+
+#. Host-down panel, quiet status line; {0} is when the next automatic try is, e.g. 'in 30 seconds'
+#. context: host_down.status.retry_in
+msgctxt "host_down.status.retry_in"
+msgid "Trying again {0}"
+msgstr "{0} फिर कोशिश होगी"
+
+#. Host-down panel, status line, {in} in "Trying again {in}": the next automatic try is {n} seconds away
+#. context: host_down.status.retry_in.seconds
+msgctxt "host_down.status.retry_in.seconds"
+msgid "in {n} second"
+msgid_plural "in {n} seconds"
+msgstr[0] "{n} सेकंड में"
+msgstr[1] "{n} सेकंड में"
+
+#. Host-down panel, sentence under the title: the Tailscale VPN seems disconnected on this computer
+#. context: host_down.tailscale_off.body
+msgctxt "host_down.tailscale_off.body"
+msgid "Tailscale doesn't seem to be connected on this device."
+msgstr "इस डिवाइस पर Tailscale कनेक्ट नहीं लगता।"
+
+#. Host-down panel title; {0} is the Host's name; Tailscale seems off on this device (statement)
+#. context: host_down.tailscale_off.title
+msgctxt "host_down.tailscale_off.title"
+msgid "{0} isn't answering"
+msgstr "{0} जवाब नहीं दे रहा है"
+
+#. Host-down panel, sentence under the title; {0} is the Host's name
+#. context: host_down.unknown.body
+msgctxt "host_down.unknown.body"
+msgid "{0} isn't responding right now."
+msgstr "अभी {0} जवाब नहीं दे रहा है।"
+
+#. Host-down panel title; {0} is the Host's name; no answer for an unknown reason (statement)
+#. context: host_down.unknown.title
+msgctxt "host_down.unknown.title"
+msgid "{0} isn't answering"
+msgstr "{0} जवाब नहीं दे रहा है"
+
+#. Host-down panel and chat-list row, {when} in "Last answered {when}" / "{host} isn't answering · {when}" for under a minute ago (adverb phrase, lower case: it sits mid-sentence)
+#. context: host_down.when.now
+msgctxt "host_down.when.now"
+msgid "just now"
+msgstr "अभी"
+
+#. Host-down panel, sentence under the title when the Host is not at its saved address
+#. context: host_down.wrong_address.body
+msgctxt "host_down.wrong_address.body"
+msgid "The address may have changed."
+msgstr "शायद पता बदल गया है।"
+
+#. Host-down panel title; {0} is the Host's name; the saved address now leads elsewhere (statement)
+#. context: host_down.wrong_address.title
+msgctxt "host_down.wrong_address.title"
+msgid "{0} isn't at this address"
+msgstr "{0} इस पते पर नहीं है"
 
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 #. context: job
@@ -10096,6 +12183,13 @@ msgstr "छोटा"
 msgctxt "snooze"
 msgid "Off"
 msgstr "बंद"
+
+#. story viewer, button to open an external URL attached to a story
+#. Story viewer, button to open the attached external URL (verb phrase).
+#. context: story.link
+msgctxt "story.link"
+msgid "Open link"
+msgstr "लिंक खोलें"
 
 #. Edit team dialog, label above the picker of the team's leader (noun: the member agent who leads the team)
 #. Edit team dialog, accessibility label of the leader picker (noun)

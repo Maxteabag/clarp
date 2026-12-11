@@ -29,6 +29,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-attach-file";
+            // i18n: Composer options, screen reader label for the attach file control.
             accessible-label: @tr("Attach file");
             HorizontalLayout {
                 padding-left: 10px;
@@ -48,6 +49,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-attach-folder";
+            // i18n: Composer options, screen reader label for the attach folder or workspace path control.
             accessible-label: @tr("Attach folder or workspace path");
             HorizontalLayout {
                 padding-left: 10px;
@@ -67,6 +69,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-capture-image";
+            // i18n: Composer options, screen reader label for the paste image or capture screenshot control.
             accessible-label: @tr("Paste image or capture screenshot");
             HorizontalLayout {
                 padding-left: 10px;
@@ -86,6 +89,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-browse-skills";
+            // i18n: Composer options, screen reader label for the insert skill control.
             accessible-label: @tr("Insert skill");
             HorizontalLayout {
                 padding-left: 10px;
@@ -114,6 +118,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
             accessible-id: "mode-toggle-plan";
+            // i18n: Composer options, screen reader label for the plan mode control.
             accessible-label: @tr("Plan mode");
             accessible-checked: MentionBridge.mode-plan;
             HorizontalLayout {
@@ -137,6 +142,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
             accessible-id: "mode-toggle-canvas";
+            // i18n: Composer options, screen reader label for the canvas mode control.
             accessible-label: @tr("Canvas mode");
             accessible-checked: MentionBridge.mode-canvas;
             HorizontalLayout {
@@ -160,6 +166,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
             accessible-id: "mode-toggle-research";
+            // i18n: Composer options, screen reader label for the deep research mode control.
             accessible-label: @tr("Deep Research mode");
             accessible-checked: MentionBridge.mode-research;
             HorizontalLayout {
@@ -324,6 +331,7 @@ export component ComposerModelMenuBody inherits Rectangle {
             HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
+                // i18n: Composer options, explanation below the main control.
                 Text { text: @tr("Agent profile…"); color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
                 Text { text: "›"; color: Palette.faint; font-size: 12 * Look.unit; vertical-alignment: center; }
             }

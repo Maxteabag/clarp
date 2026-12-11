@@ -161,6 +161,7 @@ export component Settings inherits Rectangle {
                     spacing: 14px;
                     // i18n: Settings page, title at the top (noun)
                     Text {
+                        // i18n: Settings, page title in compact and standard layouts. Preserve the capitalization of each variant.
                         text: Look.keyboard-focus ? @tr("SETTINGS") : @tr("Settings");
                         color: Palette.text;
                         font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
@@ -349,7 +350,9 @@ export component Settings inherits Rectangle {
                 font-size: 13 * Look.unit;
                 // i18n: Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
                 placeholder-text: Look.keyboard-focus
+                    // i18n: Settings, explanation below the main control.
                     ? @tr("Search settings (/): hide, theme, voice…")
+                    // i18n: Settings, explanation below the main control.
                     : @tr("Search settings…");
                 // i18n: Settings page, accessibility label of the search field (verb phrase: search the settings)
                 accessible-label: @tr("Search settings");

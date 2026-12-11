@@ -360,6 +360,7 @@ pub fn send(app: &App, id: &str) {
             // i18n: decision card status: Send was pressed with the own-answer field empty
             app.engine
                 .borrow_mut()
+                // i18n: Artifact requests, validation hint when the user tries to submit an empty response.
                 .set_artifact_problem(id, &tr!("Choose an answer first: write one"));
             app.refresh(&[Change::Updates]);
             return;
@@ -383,6 +384,7 @@ pub fn send(app: &App, id: &str) {
         // i18n: decision card status: Send was pressed before an answer was chosen (keys 1 to 9 choose)
         app.engine
             .borrow_mut()
+            // i18n: Artifact requests, validation hint when the user tries to submit an empty response.
             .set_artifact_problem(id, &tr!("Choose an answer first (1-9)"));
         app.refresh(&[Change::Updates]);
         return;

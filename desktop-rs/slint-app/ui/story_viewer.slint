@@ -396,7 +396,9 @@ export component StoryViewer inherits Rectangle {
                         }
                         Text {
                             text: StoryViewerBridge.duration-label != ""
+                                // i18n: Story viewer, action to play video (verb).
                                 ? @tr("Play video") + " · " + StoryViewerBridge.duration-label
+                                // i18n: Story viewer, action to play video (verb).
                                 : @tr("Play video");
                             color: #ffffff;
                             font-size: 13 * Look.unit;
@@ -446,7 +448,7 @@ export component StoryViewer inherits Rectangle {
                                 background: link-touch.has-hover ? #ffffff30 : #ffffff1c;
                                 accessible-role: button;
                                 // i18n: story viewer, button to open an external URL attached to a story
-                                accessible-label: @tr("Open link");
+                                accessible-label: @tr("story.link" => "Open link");
                                 link-row := HorizontalLayout {
                                     padding-left: 9px;
                                     padding-right: 9px;
@@ -460,7 +462,8 @@ export component StoryViewer inherits Rectangle {
                                         colorize: #ffffff;
                                     }
                                     Text {
-                                        text: @tr("Open link");
+                                        // i18n: Story viewer, button to open the attached external URL (verb phrase).
+                                        text: @tr("story.link" => "Open link");
                                         color: #ffffff;
                                         font-size: 11.5 * Look.unit;
                                         font-weight: 600;
