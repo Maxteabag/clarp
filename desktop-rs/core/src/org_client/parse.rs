@@ -254,10 +254,27 @@ fn parse_policy_rule(obj: &Object) -> OrgPolicyRule {
 }
 
 pub fn parse_skill(obj: &Object) -> OrgSkill {
+    let name = string(obj, "name");
+    let raw_id = string(obj, "id");
+    let id = if raw_id.is_empty() { name.clone() } else { raw_id };
+    let policy_raw = string(obj, "policy");
+    let policy = if policy_raw.is_empty() {
+        "approved".to_owned()
+    } else {
+        policy_raw
+    };
+    let locked = boolean(obj, "locked") || policy == "required";
+    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(true);
     OrgSkill {
-        name: string(obj, "name"),
+        id,
+        name,
+        description: string(obj, "description"),
         version: string(obj, "version"),
         scope: string(obj, "scope"),
+        policy,
+        locked,
+        enabled,
+        tags: string_vec(obj, "tags"),
         content: string(obj, "content"),
         sha256: string(obj, "sha256"),
     }
@@ -271,15 +288,29 @@ pub fn parse_skills_list(obj: &Object) -> Vec<OrgSkill> {
 }
 
 pub fn parse_mcp_server(obj: &Object) -> OrgMcpServer {
+    let policy = string(obj, "policy");
+    let locked = boolean(obj, "locked") || policy == "required";
+    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    let auth_raw = string(obj, "auth_mode");
+    let auth_mode = if auth_raw.is_empty() {
+        "none".to_owned()
+    } else {
+        auth_raw
+    };
     OrgMcpServer {
         id: string(obj, "id"),
         name: string(obj, "name"),
+        description: string(obj, "description"),
         transport: string(obj, "transport"),
         url: opt_string(obj, "url"),
         command: opt_string(obj, "command"),
         args: string_vec(obj, "args"),
         scope: string(obj, "scope"),
-        policy: string(obj, "policy"),
+        policy,
+        locked,
+        enabled,
+        auth_mode,
+        allowed_tools: string_vec(obj, "allowed_tools"),
         requires_approval_tools: string_vec(obj, "requires_approval_tools"),
     }
 }
@@ -337,6 +368,11 @@ pub fn parse_signed_bundle(obj: &Object, etag: Option<String>) -> OrgSignedBundl
             .collect(),
         denied_tools: string_vec(obj, "denied_tools"),
         denied_domains: string_vec(obj, "denied_domains"),
+        managed_mode: boolean(obj, "managed_mode"),
+        routing: obj
+            .get("routing")
+            .and_then(Value::as_object)
+            .map(super::parse_routing_policy),
         skills: array(obj, "skills")
             .into_iter()
             .filter_map(|v| v.as_object().map(parse_skill))

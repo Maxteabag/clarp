@@ -77,6 +77,25 @@ impl Engine {
         self.look_up_credential();
     }
 
+    /// Adds and connects to a Managed Host provisioned by an Organization,
+    /// persisting its `host_mode = "managed"` metadata and session token.
+    pub fn connect_managed_host(&mut self, url: &str, token: &str, name: &str, org_name: &str) {
+        let normalized = normalized_base_url(url);
+        if normalized.is_empty() {
+            return;
+        }
+        clarp_core::hosts::remember_with_mode(&mut self.settings, &normalized, name, "managed", org_name);
+        self.changes.push(Change::Hosts);
+        self.set_base_url(&normalized);
+        self.token = token.trim().to_owned();
+        if !self.token.is_empty() {
+            self.store_credential(self.token.clone());
+            self.reconnect();
+        } else {
+            self.look_up_credential();
+        }
+    }
+
     pub(crate) fn look_up_credential(&mut self) {
         let base = self.base_url.clone();
         if !self.keyring {

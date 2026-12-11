@@ -140,7 +140,49 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             &engine.narrator_status(),
             SettingScope::Client,
         )],
-        ("HOST STATUS", SettingScope::Host) => {
+        ("MANAGED ORGANIZATION", SettingScope::Host) if engine.is_managed_host() => {
+            let org = engine
+                .managed_org_name()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| engine.server_name());
+            let mut rows = vec![
+                // i18n: Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
+                info(&tr!("Host mode"), &tr!("Managed"), SettingScope::Host),
+                // i18n: Settings > Connected Host, information row label naming the organization that manages this Host (noun)
+                info(&tr!("Organization"), org, SettingScope::Host),
+            ];
+            let profiles = engine.routing_profiles();
+            if profiles.is_empty() {
+                rows.push(info(
+                    // i18n: Settings > Connected Host, information row label for active model routing profiles (noun phrase)
+                    &tr!("Routing profiles"),
+                    // i18n: Settings > Connected Host, value when a Managed Host uses the organization's default routing profile
+                    &tr!("Organization default"),
+                    SettingScope::Host,
+                ));
+            } else {
+                for p in profiles {
+                    let mut tags = Vec::new();
+                    if p.default {
+                        // i18n: Settings > Connected Host, tag marking the default routing profile (adjective)
+                        tags.push(tr!("Default"));
+                    }
+                    if p.local_only {
+                        // i18n: Settings > Connected Host, tag marking a local-only routing profile (adjective)
+                        tags.push(tr!("Local"));
+                    }
+                    let detail = match (p.description.is_empty(), tags.is_empty()) {
+                        (false, false) => format!("{} · {}", p.description, tags.join(" · ")),
+                        (false, true) => p.description.clone(),
+                        (true, false) => tags.join(" · "),
+                        (true, true) => p.id.clone(),
+                    };
+                    rows.push(info(&p.label, &detail, SettingScope::Host));
+                }
+            }
+            rows
+        }
+        ("HOST STATUS", SettingScope::Host) if !engine.is_managed_host() => {
             let diagnostics = engine.diagnostics_health();
             let transcription = engine.transcription_capabilities();
             let caps = engine.parsed_transcription_capabilities();
@@ -311,12 +353,27 @@ fn rows_for_scope(
     // collapsed disclosure groups so Day-1 Settings stays focused while search finds all.
     let mut primary_by_section: HashMap<&'static str, Vec<SettingRow>> = HashMap::new();
     let mut collapsed_by_disclosure: HashMap<&'static str, Vec<SettingRow>> = HashMap::new();
+    let managed_host = scope == SettingScope::Host && app.engine.borrow().is_managed_host();
     for s in settings.iter() {
         if !app.features.borrow().is_settings_section_allowed(s.section) || !s.is_shown(app) {
             continue;
         }
         let item_scope = scope_for(s.id(), s.section);
         if item_scope != scope {
+            continue;
+        }
+        if managed_host
+            && (matches!(s.section, "KEPT PROCESSES" | "HOST STATUS")
+                || matches!(
+                    s.id(),
+                    "orchestrator"
+                        | "voice-provider"
+                        | "voice-fallback"
+                        | "transcription-engine"
+                        | "live-transcription"
+                        | "tool-explanations"
+                ))
+        {
             continue;
         }
         match placement_for(s.id(), s.section) {
@@ -332,6 +389,7 @@ fn rows_for_scope(
     // Attach KEPT PROCESSES status rows under Host Advanced and EXPERIMENTS
     // narrator status under Chats Advanced so they appear with their controls.
     if scope == SettingScope::Host
+        && !managed_host
         && app.features.borrow().is_settings_section_allowed(crate::catalogue::lanes::SECTION)
     {
         let lane_info = information(app, crate::catalogue::lanes::SECTION, SettingScope::Host);

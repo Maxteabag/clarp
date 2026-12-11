@@ -4,6 +4,7 @@ import { TextButton } from "../kit/buttons.slint";
 import { Badge, Chip } from "../kit/chips.slint";
 import { Field } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
+import { OrgGovBridge } from "enterprise_models.slint";
 
 export component OrgConnectTab inherits VerticalLayout {
     min-width: 0px;
@@ -63,6 +64,74 @@ export component OrgConnectTab inherits VerticalLayout {
                         wrap: word-wrap;
                     }
                 }
+            }
+        }
+
+        // Add Managed Host (Org Discovery -> OIDC / Org session -> POST /v1/me/host)
+        OrgCard {
+            // i18n: Organization Overview tab card title for adding an organization-managed Host
+            title: @tr("Add Managed Host");
+            // i18n: Organization Overview tab card subtitle explaining discovery and provisioning
+            subtitle: @tr("Enter your organization domain or URL to discover sign-in and connect your managed Pod Host.");
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    text <=> OrgGovBridge.managed-domain;
+                    // i18n: Organization Add Managed Host placeholder for org domain or URL
+                    placeholder-text: @tr("acme.com or https://org.acme.com");
+                    accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+                }
+                TextButton {
+                    // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
+                    text: OrgGovBridge.managed-host-busy ? @tr("Connecting…") : @tr("Add Managed Host");
+                    primary: true;
+                    enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
+                    clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+                }
+                if OrgBridge.signed-in: TextButton {
+                    // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
+                    text: @tr("Provision My Host");
+                    enabled: !OrgGovBridge.managed-host-busy;
+                    clicked => { OrgGovBridge.provision-managed-host(); }
+                }
+                if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
+                    // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
+                    text: @tr("Sign in with SSO");
+                    enabled: !OrgGovBridge.managed-host-busy;
+                    clicked => { OrgGovBridge.start-oidc-login(); }
+                }
+            }
+            if OrgGovBridge.discovered-org-name != "": Rectangle {
+                border-radius: Look.r-control;
+                background: Palette.sunken;
+                border-width: 1px;
+                border-color: Palette.rule;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: OrgGovBridge.discovered-org-name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                        if OrgGovBridge.discovered-managed-mode: Badge {
+                            // i18n: Organization discovery result badge showing managed mode is enabled
+                            label: @tr("Managed");
+                            tone: "good";
+                        }
+                        if OrgGovBridge.discovered-oidc-enabled: Badge { label: "OIDC"; tone: "accent"; }
+                    }
+                    if OrgGovBridge.discovered-profiles-summary != "": Text {
+                        text: OrgGovBridge.discovered-profiles-summary;
+                        color: Palette.muted;
+                        font-size: 11.5 * Look.unit;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            if OrgGovBridge.managed-host-status != "": Text {
+                text: OrgGovBridge.managed-host-status;
+                color: Palette.chrome-text;
+                font-size: 12 * Look.unit;
+                wrap: word-wrap;
             }
         }
 

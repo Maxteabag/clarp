@@ -7,6 +7,7 @@ pub mod credentials;
 pub mod device;
 pub mod live_transcribe;
 pub mod org;
+mod org_enterprise;
 pub mod pairing;
 pub mod probe;
 mod sse;

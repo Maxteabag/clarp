@@ -449,7 +449,7 @@ fn refresh_compact_width_saved_hosts_and_ancestor_chains() {
         .map(|i| SavedHost {
             url: format!("https://host-{i}.example.com"),
             name: format!("Host {i}"),
-            server_id: String::new(),
+            ..SavedHost::default()
         })
         .collect();
     let port = FakeSavedHosts {

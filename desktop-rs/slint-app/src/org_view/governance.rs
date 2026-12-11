@@ -414,6 +414,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let req = OrgRegisterMcpServer {
             id,
             name,
+            description: String::new(),
             transport: b.get_mcp_transport().to_string(),
             url: {
                 let u = b.get_mcp_url().to_string();
@@ -426,6 +427,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             args: Vec::new(),
             scope: b.get_mcp_scope().to_string(),
             policy: b.get_mcp_policy().to_string(),
+            auth_mode: "none".to_owned(),
+            enabled: true,
+            allowed_tools: Vec::new(),
             requires_approval_tools: split_csv(&b.get_mcp_approval_tools()),
             upstream_headers,
         };

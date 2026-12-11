@@ -1,0 +1,199 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge, Chip } from "../kit/chips.slint";
+import { Field } from "../fields.slint";
+import { OrgBridge, OrgCard, FormLabel } from "models.slint";
+import { OrgGovBridge } from "enterprise_models.slint";
+
+// i18n-screen: org routing
+
+export component OrgRoutingTab inherits VerticalLayout {
+    min-width: 0px;
+    ScrollView {
+        vertical-stretch: 1;
+        min-width: 0px;
+        VerticalLayout {
+            spacing: 14px;
+            padding-right: 8px;
+            padding-bottom: 20px;
+
+            // Routing Policy Scope & Gateway Settings
+            OrgCard {
+                // i18n: Organization Model Routing tab card title (noun phrase)
+                title: @tr("Model Routing Policy");
+                // i18n: Organization Model Routing tab card subtitle
+                subtitle: @tr("Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles.");
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    if OrgGovBridge.is-org-admin: Chip {
+                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization Model Routing tab scope chip for organization-level routing
+                        label: @tr("Org Routing");
+                        active: OrgGovBridge.routing-scope == "org";
+                        clicked => { OrgGovBridge.routing-scope = "org"; OrgGovBridge.load-routing(); }
+                    }
+                    Chip {
+                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization Model Routing tab scope chip for group-level routing
+                        label: @tr("Group Routing");
+                        active: OrgGovBridge.routing-scope == "group";
+                        clicked => { OrgGovBridge.routing-scope = "group"; }
+                    }
+                    if OrgGovBridge.routing-scope == "group": Field {
+                        width: 200px;
+                        horizontal-stretch: 0;
+                        text <=> OrgGovBridge.routing-group-slug;
+                        // i18n: Organization Model Routing tab placeholder for target group slug
+                        placeholder-text: @tr("Group slug (e.g. sales)");
+                    }
+                    TextButton {
+                        // i18n: Organization Model Routing tab button to load routing policy from server (verb)
+                        text: @tr("Load");
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgGovBridge.load-routing(); }
+                    }
+                    TextButton {
+                        // i18n: Organization Model Routing tab button to save routing policy (verb phrase)
+                        text: @tr("Save Routing Policy");
+                        primary: true;
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgGovBridge.save-routing(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Chip {
+                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization Model Routing tab toggle for managed mode
+                        label: OrgGovBridge.routing-managed-mode ? @tr("Managed Mode: On") : @tr("Managed Mode: Off");
+                        active: OrgGovBridge.routing-managed-mode;
+                        clicked => { OrgGovBridge.routing-managed-mode = !OrgGovBridge.routing-managed-mode; }
+                    }
+                    Chip {
+                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization Model Routing tab toggle for allowing raw provider models
+                        label: OrgGovBridge.routing-allow-raw-models ? @tr("Raw Models: Allowed") : @tr("Raw Models: Hidden");
+                        active: OrgGovBridge.routing-allow-raw-models;
+                        clicked => { OrgGovBridge.routing-allow-raw-models = !OrgGovBridge.routing-allow-raw-models; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> OrgGovBridge.routing-gateway-url;
+                        // i18n: Organization Model Routing tab placeholder for AI gateway URL
+                        placeholder-text: @tr("AI Gateway URL (e.g. https://gateway.company.com/v1)");
+                    }
+                    Field {
+                        width: 220px;
+                        horizontal-stretch: 0;
+                        text <=> OrgGovBridge.routing-dlp-fallback;
+                        // i18n: Organization Model Routing tab placeholder for DLP fallback routing profile ID
+                        placeholder-text: @tr("DLP fallback profile (pod-private)");
+                    }
+                }
+            }
+
+            // Abstract Profiles List & Editor
+            OrgCard {
+                // i18n: Organization Model Routing tab card title for abstract routing profiles
+                title: @tr("Abstract Routing Profiles");
+                // i18n: Organization Model Routing tab card subtitle explaining abstract profiles
+                subtitle: @tr("End users on Managed Hosts choose these profiles instead of raw provider or CLI names.");
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    TextButton {
+                        // i18n: Organization Model Routing tab button to populate the 4 standard default profiles
+                        text: @tr("Load Standard Profiles");
+                        clicked => { OrgGovBridge.reset-default-profiles(); }
+                    }
+                }
+
+                for prof in OrgGovBridge.routing-profiles: Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: prof.is-default ? Palette.accent.with-alpha(0.45) : Palette.rule;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: prof.label + " (" + prof.id + ")";
+                                color: Palette.text;
+                                font-size: 13 * Look.unit;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if prof.is-default: Badge {
+                                // i18n: Organization Model Routing profile badge marking the default profile
+                                label: @tr("Default");
+                                tone: "accent";
+                            }
+                            if prof.local-only: Badge {
+                                // i18n: Organization Model Routing profile badge marking a local-only profile
+                                label: @tr("Local only");
+                                tone: "good";
+                            }
+                            // i18n: Organization Model Routing profile row Edit button (verb)
+                            TextButton { text: @tr("Edit"); clicked => { OrgGovBridge.edit-routing-profile(prof.id); } }
+                            // i18n: Organization Model Routing profile row Remove button (verb)
+                            TextButton { text: @tr("Remove"); danger: true; clicked => { OrgGovBridge.remove-routing-profile(prof.id); } }
+                        }
+                        if prof.description != "": Text { text: prof.description; color: Palette.chrome-text; font-size: 12 * Look.unit; wrap: word-wrap; }
+                        if prof.upstream-model != "": Text { text: "Upstream: " + prof.upstream-model; color: Palette.muted; font-family: Palette.code-family; font-size: 11 * Look.unit; }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Palette.rule; }
+                FormLabel {
+                    // i18n: Organization Model Routing tab sub-heading above the add/edit profile inputs
+                    text: @tr("Add or Update Profile");
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { width: 150px; horizontal-stretch: 0; text <=> OrgGovBridge.prof-id; placeholder-text: "pod-standard"; }
+                    Field { width: 170px; horizontal-stretch: 0; text <=> OrgGovBridge.prof-label; placeholder-text: "Standard"; }
+                    // i18n: Organization Model Routing profile editor placeholder for profile description
+                    Field { text <=> OrgGovBridge.prof-description; placeholder-text: @tr("Profile description"); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> OrgGovBridge.prof-upstream;
+                        // i18n: Organization Model Routing profile editor placeholder for optional upstream model name
+                        placeholder-text: @tr("Upstream model (optional, hidden from users)");
+                    }
+                    Chip {
+                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization Model Routing profile editor toggle for default profile
+                        label: @tr("Default");
+                        active: OrgGovBridge.prof-default;
+                        clicked => { OrgGovBridge.prof-default = !OrgGovBridge.prof-default; }
+                    }
+                    Chip {
+                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization Model Routing profile editor toggle for local-only profile
+                        label: @tr("Local only");
+                        active: OrgGovBridge.prof-local-only;
+                        clicked => { OrgGovBridge.prof-local-only = !OrgGovBridge.prof-local-only; }
+                    }
+                    TextButton {
+                        // i18n: Organization Model Routing profile editor button to apply profile to list (verb phrase)
+                        text: @tr("Apply Profile");
+                        clicked => { OrgGovBridge.upsert-routing-profile(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -286,6 +286,8 @@ export struct SavedHostRow {
     url: string,
     name: string,
     current: bool,
+    managed: bool,
+    org-name: string,
 }
 
 // ConnectionPage.qml: the Host's address and a token, or a one-time pairing
@@ -304,6 +306,7 @@ export component ConnectionPage inherits Modal {
     callback pair(string, string);
     callback forget();
     callback cancel();
+    callback add-managed(string);
     // Leaves a saved Host out of the list.
     callback remove(string);
     out property <string> repair-target;
@@ -311,6 +314,7 @@ export component ConnectionPage inherits Modal {
     callback repair(string, string, string, bool);
     callback switch-content(string);
     private property <string> switch-from;
+    private property <string> org-domain-text;
     function submit(pairing: bool) {
         if (root.repair-target != "") {
             root.repair(root.repair-target, server.text, pairing ? code.text : token.text, pairing);
@@ -323,11 +327,12 @@ export component ConnectionPage inherits Modal {
         server.text = url;
         token.text = "";
         code.text = "";
+        root.org-domain-text = "";
         if (action == "pair") { code.focus(); } else { server.focus(); }
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: 560px;
-    card-height: (root.show-first-run ? 590px : 470px) + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
+    card-height: (root.show-first-run ? 660px : 550px) + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
     dismissed => { if (root.can-cancel) { root.cancel(); } }
     VerticalLayout {
         padding: 28px;
@@ -405,7 +410,7 @@ export component ConnectionPage inherits Modal {
                 horizontal-stretch: 1;
                 alignment: center;
                 Text {
-                    text: (host.current ? "● " : "") + host.name;
+                    text: (host.current ? "● " : "") + host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
                     color: host.current ? Palette.success : Palette.text;
                     font-size: 12 * Look.unit;
                     overflow: elide;
@@ -460,6 +465,26 @@ export component ConnectionPage inherits Modal {
                 text: @tr("Pair");
                 enabled: code.text != "" && !root.connecting;
                 clicked => { root.submit(true); }
+            }
+        }
+        if root.repair-target == "" && root.switch-from == "": Rectangle { height: 1px; background: Palette.border; }
+        // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
+        if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Add Managed Host (Organization)"); color: Palette.muted; font-size: 11 * Look.unit; }
+        if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
+            spacing: 8px;
+            Field {
+                text <=> root.org-domain-text;
+                // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
+                placeholder-text: @tr("Organization domain or URL (e.g. acme.com)");
+                // i18n: Connection page, accessibility label for organization domain input
+                accessible-label: @tr("Organization domain");
+                accepted => { if (root.org-domain-text != "") { root.add-managed(root.org-domain-text); } }
+            }
+            TextButton {
+                // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
+                text: @tr("Add Managed Host");
+                enabled: root.org-domain-text != "" && !root.connecting;
+                clicked => { root.add-managed(root.org-domain-text); }
             }
         }
         if root.error != "": Text { text: root.error; color: Palette.danger; font-size: 11 * Look.unit; wrap: word-wrap; }

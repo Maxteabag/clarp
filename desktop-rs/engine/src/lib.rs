@@ -38,7 +38,8 @@ mod host_status;
 pub mod host_down;
 mod intentions;
 pub mod lifecycle;
-mod live;
+pub mod live;
+mod loaded_skills;
 mod queue;
 mod send_while_working;
 mod stop;
@@ -196,6 +197,8 @@ pub enum Change {
     RosterFreshness,
     /// A chat's Stop line changed (`stop_notice`).
     Stopped(String),
+    /// Loaded skills / active MCP servers changed (`loaded_skills`).
+    LoadedSkills,
 }
 
 enum Message {
@@ -488,6 +491,7 @@ pub struct Engine {
     restored_session: String,
     restored_from_cache: bool,
     host_status: host_status::HostStatus,
+    loaded_skills: loaded_skills::LoadedSkillsState,
     keyring: bool,
     has_stored_credential: bool,
     /// Optional requests whose failure was already logged once.
@@ -679,6 +683,7 @@ impl Engine {
             restored_session: String::new(),
             restored_from_cache: false,
             host_status: host_status::HostStatus::default(),
+            loaded_skills: loaded_skills::LoadedSkillsState::default(),
             keyring,
             has_stored_credential: false,
             quiet_failures: HashSet::new(),

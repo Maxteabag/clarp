@@ -22,6 +22,8 @@ fn saved_host_items(engine: &Engine) -> Vec<SavedHostRow> {
             url: host.url.into(),
             name: host.name.into(),
             current: host.current,
+            managed: host.managed,
+            org_name: host.org_name.into(),
         })
         .collect()
 }

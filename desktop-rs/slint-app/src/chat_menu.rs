@@ -84,6 +84,8 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     let presets = crate::triage::presets(snooze.is_some());
     let snooze_choices: Vec<(&str, String)> = presets.iter().map(|(v, l)| (v.as_str(), l.clone())).collect();
     menu.set_snooze_choices(choices(snooze_choices, ""));
+    menu.set_managed_host(engine.is_managed_session(session));
+    menu.set_skills_count(engine.loaded_skills_count_for_session(session) as i32);
 }
 
 /// The words for the chat's view: its own choice, or "Follow Settings ·
@@ -165,6 +167,13 @@ pub fn wire(window: &AppWindow) {
     menu.on_artifacts(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             artifacts(&app, &window);
+        }
+    });
+    menu.on_loaded_skills(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            let session = app.session_of(&window.global::<ChatMenu>().get_open());
+            close(&window);
+            crate::skills_inspector_view::open(&app, &window, (!session.is_empty()).then_some(session.as_str()));
         }
     });
     menu.on_search_in_chat(|| {

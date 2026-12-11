@@ -548,6 +548,9 @@ impl OrgApiBuilder {
         let mut body = Map::new();
         body.insert("id".into(), json!(server.id.trim()));
         body.insert("name".into(), json!(server.name.trim()));
+        if !server.description.trim().is_empty() {
+            body.insert("description".into(), json!(server.description.trim()));
+        }
         body.insert("transport".into(), json!(server.transport.trim()));
         if let Some(url) = server.url.as_deref().filter(|s| !s.trim().is_empty()) {
             body.insert("url".into(), json!(url.trim()));
@@ -558,6 +561,13 @@ impl OrgApiBuilder {
         body.insert("args".into(), json!(server.args));
         body.insert("scope".into(), json!(server.scope.trim()));
         body.insert("policy".into(), json!(server.policy.trim()));
+        if !server.auth_mode.trim().is_empty() {
+            body.insert("auth_mode".into(), json!(server.auth_mode.trim()));
+        }
+        body.insert("enabled".into(), json!(server.enabled));
+        if !server.allowed_tools.is_empty() {
+            body.insert("allowed_tools".into(), json!(server.allowed_tools));
+        }
         body.insert(
             "requires_approval_tools".into(),
             json!(server.requires_approval_tools),

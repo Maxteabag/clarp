@@ -17,7 +17,8 @@ use crate::{
     agent_dialogs_view, artifact_panel, artifacts_library_view, artifacts_view, avatar_view,
     commands, dashboards_view, find_view, host_down_view, intentions_view, launch_view, look,
     mention_view, motion, perf, profile_view, publications_view, queue_strip, quick_summon,
-    scroll_journal, settings_view, stories_view, teams_view, updates_view, view,
+    scroll_journal, settings_view, skills_inspector_view, stories_view, teams_view, updates_view,
+    view,
 };
 
 impl App {
@@ -420,6 +421,9 @@ impl App {
         }
         if plan.policy_badge {
             mention_view::sync_policy_badge(self, &window);
+        }
+        if plan.skills_inspector && *self.overlay.borrow() == skills_inspector_view::OVERLAY {
+            skills_inspector_view::sync(self, &window);
         }
         whole.lap("launch");
         // ---- profile and overview

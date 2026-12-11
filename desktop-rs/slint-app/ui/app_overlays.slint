@@ -19,6 +19,7 @@ import { HostDownBridge, HostDownPage, HostDownToast } from "host_down.slint";
 import { FormConfirmDialog } from "artifacts.slint";
 import { LinkHints, LinkHintLayer } from "link_hints.slint";
 import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_summon.slint";
+import { SkillsInspector } from "skills_inspector.slint";
 import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
 import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
 import { TeamsBridge } from "features/teams_bridge.slint";
@@ -60,6 +61,7 @@ export component AppOverlays inherits Rectangle {
     public function focus-processes() { processes.take-focus(); }
     public function open-preview() { preview-panel.open(); }
     public function open-font-picker() { font-picker.open(); }
+    public function focus-skills-inspector() { skills-inspector.focus-search(); }
 
     select-text-page := SelectTextPage {
         visible: root.overlay == "select-text";
@@ -109,6 +111,7 @@ export component AppOverlays inherits Rectangle {
         remove(url) => { ConnectionBridge.remove-saved-host(url); }
         pair(url, code) => { ConnectionBridge.pair-host(url, code); }
         forget => { ConnectionBridge.forget-host(); }
+        add-managed(domain) => { ConnectionBridge.add-managed-host(domain); }
         cancel => { root.overlay-closed(); }
     }
     if root.overlay == "help": HelpOverlay {
@@ -333,6 +336,11 @@ export component AppOverlays inherits Rectangle {
         background: transparent;
     }
     if root.overlay == "quick-summon": QuickSummonOverlay {
+        width: parent.width;
+        height: parent.height;
+    }
+    skills-inspector := SkillsInspector {
+        visible: root.overlay == "skills-inspector";
         width: parent.width;
         height: parent.height;
     }

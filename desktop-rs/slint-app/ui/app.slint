@@ -39,10 +39,20 @@ export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
 import { Teams, TeamView, TeamMessageView, TeamMemberView } from "teams.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
-import { OrgView, OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem, OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem, OrgApprovalItem, OrgAuditRow } from "org.slint";
+import {
+    OrgView, OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
+    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem,
+    OrgApprovalItem, OrgAuditRow, OrgGovBridge, OrgGovSkillItem, OrgGovMcpItem,
+    OrgRoutingProfileItem, OrgManagedHostItem,
+} from "org.slint";
 export { IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView }
 export { DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
-export { OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem, OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem, OrgApprovalItem, OrgAuditRow }
+export {
+    OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
+    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem,
+    OrgApprovalItem, OrgAuditRow, OrgGovBridge, OrgGovSkillItem, OrgGovMcpItem,
+    OrgRoutingProfileItem, OrgManagedHostItem,
+}
 import { ProcessJob, ProcessHelper } from "processes.slint";
 import { LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice } from "launch.slint";
 import { AgentDialogs, QueuedTurn } from "agent_dialogs.slint";
@@ -67,6 +77,8 @@ import { LinkHints, LinkBadge } from "link_hints.slint";
 export { LinkHints, LinkBadge }
 import { QuickSummonBridge, QuickSummonTarget } from "quick_summon.slint";
 export { QuickSummonBridge, QuickSummonTarget }
+import { SkillsInspectorBridge, LoadedSkillRow } from "skills_inspector.slint";
+export { SkillsInspectorBridge, LoadedSkillRow }
 import { PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
@@ -249,6 +261,7 @@ export component AppWindow inherits Window {
     public function open-host-action(url: string, action: string) { overlays.open-connection-page(url, action); }
     public function open-font-picker() { overlays.open-font-picker(); }
     public function open-preview() { overlays.open-preview(); }
+    public function focus-skills-inspector() { overlays.focus-skills-inspector(); }
     public function focus-artifact-panel() {
         ArtifactPanelBridge.focus-request += 1;
         if (ArtifactPanelBridge.fullscreen) {

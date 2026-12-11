@@ -162,9 +162,15 @@ pub struct OrgGroupPolicyInput {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgSkill {
+    pub id: String,
     pub name: String,
+    pub description: String,
     pub version: String,
     pub scope: String,
+    pub policy: String,
+    pub locked: bool,
+    pub enabled: bool,
+    pub tags: Vec<String>,
     pub content: String,
     pub sha256: String,
 }
@@ -173,12 +179,17 @@ pub struct OrgSkill {
 pub struct OrgMcpServer {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub transport: String,
     pub url: Option<String>,
     pub command: Option<String>,
     pub args: Vec<String>,
     pub scope: String,
     pub policy: String,
+    pub locked: bool,
+    pub enabled: bool,
+    pub auth_mode: String,
+    pub allowed_tools: Vec<String>,
     pub requires_approval_tools: Vec<String>,
 }
 
@@ -186,12 +197,16 @@ pub struct OrgMcpServer {
 pub struct OrgRegisterMcpServer {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub transport: String,
     pub url: Option<String>,
     pub command: Option<String>,
     pub args: Vec<String>,
     pub scope: String,
     pub policy: String,
+    pub auth_mode: String,
+    pub enabled: bool,
+    pub allowed_tools: Vec<String>,
     pub requires_approval_tools: Vec<String>,
     pub upstream_headers: BTreeMap<String, String>,
 }
@@ -223,6 +238,8 @@ pub struct OrgSignedBundle {
     pub group_rules: Vec<OrgPolicyRule>,
     pub denied_tools: Vec<String>,
     pub denied_domains: Vec<String>,
+    pub managed_mode: bool,
+    pub routing: Option<super::OrgRoutingPolicy>,
     pub skills: Vec<OrgSkill>,
     pub mcp_servers: Vec<OrgMcpServer>,
     pub signature: String,

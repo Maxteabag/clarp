@@ -644,12 +644,10 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
         id: "m1".into(),
         name: "Docs".into(),
         transport: "http".into(),
-        url: None,
-        command: None,
-        args: Vec::new(),
         scope: "org".into(),
         policy: "allow".into(),
         requires_approval_tools: vec!["delete".into(), "push".into()],
+        ..OrgMcpServer::default()
     }]);
     assert_eq!(servers[0].endpoint_label, "configured");
     assert_eq!(servers[0].approval_tools, "delete, push");

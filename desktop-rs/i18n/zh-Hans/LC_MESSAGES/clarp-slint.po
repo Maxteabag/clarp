@@ -95,6 +95,10 @@ msgstr "智能体身份"
 msgid "AGENTS"
 msgstr "智能体"
 
+#. Organization Model Routing tab placeholder for AI gateway URL
+msgid "AI Gateway URL (e.g. https://gateway.company.com/v1)"
+msgstr "AI 网关 URL（例如 https://gateway.company.com/v1）"
+
 #. Orchestrator dialog, accessibility label of the switch that turns AI routing on (noun: an AI model picks which agent gets a request)
 #. Orchestrator dialog, label beside the switch that turns AI routing on (noun)
 msgid "AI routing"
@@ -140,6 +144,10 @@ msgstr "关于 Slint"
 msgid "About a minute"
 msgstr "大约一分钟"
 
+#. Organization Model Routing tab card title for abstract routing profiles
+msgid "Abstract Routing Profiles"
+msgstr "抽象路由配置文件"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of highlights, the cursor, switches and section titles
 msgid "Accent"
 msgstr "强调色"
@@ -175,9 +183,23 @@ msgstr "活动栏"
 msgid "Add"
 msgstr "添加"
 
+#. Connection page, button (verb phrase): discover and add an organization-managed Host
+#. Organization Overview tab card title for adding an organization-managed Host
+#. Organization Add Managed Host button to discover and connect (verb phrase)
+msgid "Add Managed Host"
+msgstr "添加托管 Host"
+
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Add Managed Host (Organization)"
+msgstr "添加托管 Host（组织）"
+
 #. key-binding editor, shortcut bar: Enter adds a key to the action (verb phrase)
 msgid "Add key"
 msgstr "添加按键"
+
+#. Organization Model Routing tab sub-heading above the add/edit profile inputs
+msgid "Add or Update Profile"
+msgstr "添加或更新配置文件"
 
 #. Teams page, accessibility label of the "+ member" button after the member chips (an action: add an agent to the team)
 #. Add team member dialog, title
@@ -324,6 +346,10 @@ msgstr "智能体的声音"
 msgid "All"
 msgstr "全部"
 
+#. Loaded Skills & Tools inspector filter chip showing all skills and MCP tools; {} is the count
+msgid "All ({})"
+msgstr "全部（{}）"
+
 #. navigation rail, tooltip of the button that shows every agent at once (the overview)
 msgid "All agents"
 msgstr "所有智能体"
@@ -341,6 +367,10 @@ msgstr "所有步骤已完成"
 msgid "All {n} shown"
 msgid_plural "All {n} shown"
 msgstr[0] "已显示全部 {n} 项"
+
+#. Organization MCP form placeholder for comma-separated allowed tool names
+msgid "Allowed tools (comma-separated, empty = all)"
+msgstr "允许的工具（逗号分隔，留空表示全部）"
 
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 msgid "Already stopped"
@@ -467,6 +497,18 @@ msgid ""
 "Applies the valid preferences of a settings file exported from Pod and reports the rest."
 msgstr "应用从 Pod 导出的设置文件中的有效偏好设置，并报告其余项。"
 
+#. Organization Model Routing profile editor button to apply profile to list (verb phrase)
+msgid "Apply Profile"
+msgstr "应用配置文件"
+
+#. Organization MCP approval card Approve button (verb)
+msgid "Approve"
+msgstr "批准"
+
+#. Organization MCP tab card subtitle for pending approvals
+msgid "Approve or deny gated tool requests."
+msgstr "批准或拒绝受控工具请求。"
+
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
 msgstr "归档"
@@ -517,6 +559,11 @@ msgstr "指定"
 #. Assign contact dialog, title at the top: the dialog picks which agent contact runs this chat (verb phrase)
 msgid "Assign contact"
 msgstr "指定联系人"
+
+#. Organization Managed Hosts tab card subtitle
+msgid ""
+"Assign managed Pod Hosts per user, per group, or as the organization default."
+msgstr "按用户、按群组或作为组织默认项分配托管 Pod Host。"
 
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
@@ -576,6 +623,10 @@ msgstr "音频播放器：{}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "音频不可用"
+
+#. Organization MCP form label for auth mode chips (noun)
+msgid "Auth:"
+msgstr "认证："
 
 msgid "Auto"
 msgstr "自动"
@@ -798,6 +849,11 @@ msgstr "本轮无法引导"
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the link numbers
 msgid "Cancel"
 msgstr "取消"
+
+#. Organization MCP form button to cancel editing (verb phrase)
+#. Organization Skills form button to cancel editing and clear the form (verb)
+msgid "Cancel Edit"
+msgstr "取消编辑"
 
 #. Updates page, background job row, button (verb phrase): stop the job
 msgid "Cancel background job"
@@ -1189,6 +1245,10 @@ msgstr "舒适"
 msgid "Comfortable default"
 msgstr "舒适默认"
 
+#. Organization MCP form placeholder for stdio command
+msgid "Command (for stdio)"
+msgstr "命令（用于 stdio）"
+
 #. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
 #. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
 #. Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
@@ -1264,6 +1324,11 @@ msgstr "置信度"
 #. Orchestrator dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
 msgid "Confidence  {}"
 msgstr "置信度  {}"
+
+#. Organization Model Routing tab card subtitle
+msgid ""
+"Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
+msgstr "配置托管模式、AI 网关端点、DLP 回退配置及抽象配置文件。"
 
 msgid "Confirm"
 msgstr "确认"
@@ -1548,6 +1613,10 @@ msgstr "倒计时不可用"
 msgid "Create"
 msgstr "创建"
 
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Create Skill"
+msgstr "创建技能"
+
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
 msgstr "创建会话"
@@ -1632,6 +1701,10 @@ msgstr "诊断"
 msgid "DIRECTORY"
 msgstr "目录"
 
+#. Organization Model Routing tab placeholder for DLP fallback routing profile ID
+msgid "DLP fallback profile (pod-private)"
+msgstr "DLP 回退配置文件（pod-private）"
+
 #. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
 msgid "DOC"
 msgstr "文档"
@@ -1682,6 +1755,11 @@ msgstr "已委派 {}"
 msgid "Delegating {}"
 msgstr "正在委派 {}"
 
+#. Organization MCP tab row button to delete a server (verb)
+#. Organization Skills tab row button to delete a skill (verb)
+msgid "Delete"
+msgstr "删除"
+
 #. key-binding editor, shortcut bar: Del removes a key from the action (verb phrase)
 msgid "Delete key"
 msgstr "删除按键"
@@ -1713,6 +1791,14 @@ msgstr "正在删除…"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: How much padding rows and lists get: compact fits more, spacious breathes
 msgid "Density"
 msgstr "密度"
+
+#. Organization MCP approval card Deny button (verb)
+msgid "Deny"
+msgstr "拒绝"
+
+#. Organization MCP server form placeholder for description
+msgid "Description (optional)"
+msgstr "描述（可选）"
 
 #. Settings > About, information row label (noun): this desktop app; the value is its version
 msgid "Desktop client"
@@ -1749,6 +1835,11 @@ msgstr "关闭心跳"
 #. Teams page, selected team's header, icon button tooltip (an action): stops prompting the team leader to act on new team activity or stalled work
 msgid "Disable leader nudging"
 msgstr "停止提醒负责人"
+
+#. Organization MCP form toggle chip for whether server is enabled
+#. Organization Skills form toggle chip for whether the skill is enabled
+msgid "Disabled"
+msgstr "已禁用"
 
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It discards the card under the keyboard
 msgid "Discard"
@@ -1838,6 +1929,14 @@ msgstr "EXPLORER"
 msgid "Edit"
 msgstr "编辑"
 
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Edit MCP Server"
+msgstr "编辑 MCP 服务器"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Edit Skill"
+msgstr "编辑技能"
+
 #. Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
 #. Edit team dialog, title
 msgid "Edit team"
@@ -1890,6 +1989,11 @@ msgstr "开始提醒负责人"
 msgid "Enable push alerts"
 msgstr "开启推送通知"
 
+#. Organization MCP form toggle chip for whether server is enabled
+#. Organization Skills form toggle chip for whether the skill is enabled
+msgid "Enabled"
+msgstr "已启用"
+
 #. Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
 msgid ""
 "Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints."
@@ -1898,6 +2002,11 @@ msgstr "启用 Vim 模式导航（Esc / Insert）、前导键、紧凑键盘界�
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
 msgstr "End 最新"
+
+#. Organization Model Routing tab card subtitle explaining abstract profiles
+msgid ""
+"End users on Managed Hosts choose these profiles instead of raw provider or CLI names."
+msgstr "托管 Host 上的终端用户将选择这些配置文件，而非原始提供商或 CLI 名称。"
 
 #. Ctrl+K command palette, the line under the command “Wake snoozed chat” saying what it does
 msgid "Ends the chat's snooze: it is back in Needs you if it waits for you."
@@ -1919,6 +2028,11 @@ msgstr "请输入有效的 Pod 服务器 URL"
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
 msgstr "请输入一次性配对码"
+
+#. Organization Overview tab card subtitle explaining discovery and provisioning
+msgid ""
+"Enter your organization domain or URL to discover sign-in and connect your managed Pod Host."
+msgstr "输入您的组织域名或 URL 以发现登录方式并连接托管 Pod Host。"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind error banners
 msgid "Error background"
@@ -2122,6 +2236,14 @@ msgstr "文件"
 msgid "Fills the window with the active pane, or restores the split."
 msgstr "让当前窗格占满窗口，或恢复拆分。"
 
+#. Organization MCP tab search field placeholder
+msgid "Filter MCP servers…"
+msgstr "筛选 MCP 服务器…"
+
+#. Organization Skills tab search input placeholder
+msgid "Filter skills…"
+msgstr "筛选技能…"
+
 #. Ctrl+K command palette, the line under the command “Search messages” saying what it does
 msgid ""
 "Finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message."
@@ -2277,12 +2399,35 @@ msgstr "奶奶也能懂"
 msgid "Graphite"
 msgstr "石墨"
 
+#. Organization MCP tab filter chip for group-scoped servers (noun)
+#. Organization Skills tab filter chip for group-scoped skills (noun)
+msgid "Group"
+msgstr "群组"
+
+#. Loaded Skills & Tools inspector filter chip for Group-scoped skills; {} is the count
+msgid "Group ({})"
+msgstr "群组（{}）"
+
+#. Organization Model Routing tab scope chip for group-level routing
+msgid "Group Routing"
+msgstr "群组路由"
+
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
 #. Tool activity choice: older tool calls fold, the newest stay shown (imperative-like setting name)
 msgid "Group old"
 msgstr "折叠较早的"
+
+#. Organization Model Routing tab placeholder for target group slug
+msgid "Group slug (e.g. sales)"
+msgstr "群组标识（例如 sales）"
+
+#. Organization Managed Hosts form placeholder for optional Group slug assignment
+#. Organization MCP tab placeholder to filter by group slug
+#. Organization Skills tab input placeholder to narrow by a specific group slug
+msgid "Group slug (optional)"
+msgstr "群组标识（可选）"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
 #. Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
@@ -2431,6 +2576,10 @@ msgstr "Host 与关于"
 msgid "Host & Processes"
 msgstr "Host 与进程"
 
+#. Organization Managed Hosts form placeholder for HTTPS URL
+msgid "Host URL (https://pod-eu.company.com)"
+msgstr "Host URL（https://pod-eu.company.com）"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2444,6 +2593,18 @@ msgstr "Host 连接…"
 #. tool explanations, error: the Host could not explain; switch explanations off and on to try again
 msgid "Host explanation request failed. Toggle off/on to retry."
 msgstr "Host 说明请求失败。关闭再开启即可重试。"
+
+#. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
+msgid "Host mode"
+msgstr "Host 模式"
+
+#. Organization Managed Hosts form placeholder for display name
+msgid "Host name (e.g. EU Managed Host)"
+msgstr "Host 名称（例如 EU 托管 Host）"
+
+#. Organization Managed Hosts form placeholder for optional host token
+msgid "Host token / scoped secret (optional)"
+msgstr "Host 令牌 / 限定密钥（可选）"
 
 #. chat list and chat header, the Host is installing an update (Host is the product name)
 msgid "Host updating"
@@ -2608,6 +2769,11 @@ msgstr "插入"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `focus-composer`
 msgid "Insert (type)"
 msgstr "插入（输入）"
+
+#. Settings page and Ctrl+K, the line under the setting “Loaded skills & tools” saying what it does
+msgid ""
+"Inspect active Organization, Group, Personal skills and MCP tools on the connected Host."
+msgstr "查看已连接 Host 上活跃的组织、群组、个人技能与 MCP 工具。"
 
 #. Connection page accessibility label for the copyable install command
 #. First-run onboarding accessibility label for the copyable install command
@@ -2904,6 +3070,11 @@ msgstr "布局栏与侧边栏选项…"
 msgid "Leader"
 msgstr "Leader 键"
 
+#. Organization Managed Hosts tab form subtitle explaining assignment precedence
+msgid ""
+"Leave User ID and Group slug blank to set the organization default managed host."
+msgstr "将用户 ID 和群组标识留空以设置为组织默认托管 Host。"
+
 #. media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
 msgid "Leave fullscreen (F or Esc)"
 msgstr "退出全屏（F 或 Esc）"
@@ -3004,11 +3175,26 @@ msgstr "实时流式转写"
 msgid "Live transcription"
 msgstr "实时转写"
 
+#. Organization Model Routing tab button to load routing policy from server (verb)
+msgid "Load"
+msgstr "加载"
+
+#. Organization Model Routing tab button to populate the 4 standard default profiles
+msgid "Load Standard Profiles"
+msgstr "加载标准配置文件"
+
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
 msgid "Load older"
 msgstr "加载更早的内容"
+
+#. Loaded Skills & Tools inspector modal title (noun phrase)
+#. chat's ⋯ menu, item that opens the Loaded Skills & Tools inspector for this chat
+#. chat header, button that opens the Loaded Skills & Tools inspector
+#. Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected Host
+msgid "Loaded skills & tools"
+msgstr "已加载的技能与工具"
 
 #. three pulsing dots shown while something loads, accessibility label (a state: something is loading)
 msgid "Loading"
@@ -3040,9 +3226,18 @@ msgstr "正在加载…"
 msgid "Loads the open chat again from the Host."
 msgstr "从 Host 重新加载当前聊天。"
 
+#. Settings > Connected Host, tag marking a local-only routing profile (adjective)
+msgid "Local"
+msgstr "本地"
+
 #. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
 msgid "Local on Host"
 msgstr "Host 本地"
+
+#. Organization Model Routing profile badge marking a local-only profile
+#. Organization Model Routing profile editor toggle for local-only profile
+msgid "Local only"
+msgstr "仅限本地"
 
 #. process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
 msgid "Log"
@@ -3062,9 +3257,22 @@ msgstr "低"
 msgid "Lower pane"
 msgstr "下方窗格"
 
+#. Settings page, section heading in capitals: organization-managed Host status and routing profiles
+msgid "MANAGED ORGANIZATION"
+msgstr "托管组织"
+
 #. agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
 msgid "MCP SERVERS"
 msgstr "MCP 服务器"
+
+#. Organization MCP tab card title for managed MCP servers
+#. Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
+msgid "MCP Servers"
+msgstr "MCP 服务器"
+
+#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
+msgid "MCP Tools ({})"
+msgstr "MCP 工具（{}）"
 
 #. Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
 msgid "MCP servers"
@@ -3091,6 +3299,16 @@ msgstr "让所有窗格大小相同。"
 msgid "Manage"
 msgstr "管理"
 
+#. Organization MCP tab card subtitle for org and group MCP servers
+msgid ""
+"Manage org-wide and group-scoped MCP servers, authentication modes, and allowed tools."
+msgstr "管理组织级和群组级 MCP 服务器、认证模式及允许的工具。"
+
+#. Organization Skills governance tab card subtitle
+msgid ""
+"Manage org-wide and group-scoped skills with required, approved, or denied policies."
+msgstr "通过强制、批准或拒绝策略管理组织级和群组级技能。"
+
 #. agent profile, shortcut bar label: opens the waiting messages (imperative)
 msgid "Manage queue"
 msgstr "管理队列"
@@ -3098,6 +3316,24 @@ msgstr "管理队列"
 #. chat, accessibility label of the Manage link beside the waiting-messages capsule (an action: open the list to edit or send the waiting messages)
 msgid "Manage waiting messages"
 msgstr "管理等待中的消息"
+
+#. Organization discovery result badge showing managed mode is enabled
+#. Loaded Skills & Tools inspector badge indicating the connected Host is organization-managed
+#. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
+msgid "Managed"
+msgstr "托管"
+
+#. Organization navigation tab for Managed Hosts registry (noun phrase)
+msgid "Managed Hosts"
+msgstr "托管 Host"
+
+#. Organization Model Routing tab toggle for managed mode
+msgid "Managed Mode: Off"
+msgstr "托管模式：关"
+
+#. Organization Model Routing tab toggle for managed mode
+msgid "Managed Mode: On"
+msgstr "托管模式：开"
 
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
@@ -3202,6 +3438,14 @@ msgstr "按减号或加号调整"
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the model
 msgid "Model"
 msgstr "模型"
+
+#. Organization navigation tab for Org & Group Model Routing governance (noun phrase)
+msgid "Model Routing"
+msgstr "模型路由"
+
+#. Organization Model Routing tab card title (noun phrase)
+msgid "Model Routing Policy"
+msgstr "模型路由策略"
 
 #. Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
 #. Orchestrator dialog, accessibility label of the model override field (noun)
@@ -3479,6 +3723,10 @@ msgstr "不用 AI"
 msgid "No Host endpoint is configured"
 msgstr "未配置 Host 端点"
 
+#. Organization MCP tab empty state when no MCP servers exist
+msgid "No MCP servers configured yet."
+msgstr "尚未配置 MCP 服务器。"
+
 #. agent conversations list, empty state when agents have not talked to each other yet
 msgid "No agent conversations"
 msgstr "没有智能体对话"
@@ -3591,6 +3839,10 @@ msgstr "屏幕上没有链接"
 msgid "No log available ({})."
 msgstr "没有可用的日志（{}）。"
 
+#. Organization Managed Hosts tab empty state
+msgid "No managed hosts registered yet."
+msgstr "尚未注册托管 Host。"
+
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
 msgid "No matching agent or contact"
@@ -3604,9 +3856,17 @@ msgstr "没有匹配的选项"
 msgid "No matching directories"
 msgstr "没有匹配的目录"
 
+#. Loaded Skills & Tools inspector empty state when no skills or MCP tools match the filter/search
+msgid "No matching skills or MCP tools."
+msgstr "没有匹配的技能或 MCP 工具。"
+
 #. dictation error: this computer has no microphone
 msgid "No microphone is available"
 msgstr "没有可用的麦克风"
+
+#. Organization Skills tab empty state when no skills match
+msgid "No organization or group skills found."
+msgstr "未找到组织或群组技能。"
 
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other agents yet"
@@ -3615,6 +3875,10 @@ msgstr "还没有其他智能体"
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
 msgstr "此智能体没有其他内容"
+
+#. Organization MCP tab empty state when no approvals are pending
+msgid "No pending approvals."
+msgstr "没有待审批项。"
 
 #. agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
 msgid "No prompts yet"
@@ -4116,6 +4380,10 @@ msgstr "移除已配对 Host 的设备令牌时可选运行的命令"
 msgid "Optional command run when pairing to save a device token from standard input"
 msgstr "配对时可选运行的命令，从标准输入读取并保存设备令牌"
 
+#. Organization MCP tab placeholder for optional approval note
+msgid "Optional note"
+msgstr "可选备注"
+
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
 "Optional path for the private 0600 token file when Credential store is Private file (defaults to credentials.json in the config folder)"
@@ -4153,9 +4421,42 @@ msgstr "编排器"
 msgid "Orchestrator settings"
 msgstr "编排器设置"
 
+#. Organization MCP tab filter chip for org-wide servers (noun)
+#. Organization Skills tab filter chip for organization-wide skills (noun)
+msgid "Org"
+msgstr "组织"
+
+#. Organization Model Routing tab scope chip for organization-level routing
+msgid "Org Routing"
+msgstr "组织路由"
+
+#. Organization Skills tab form subtitle explaining scope and policy enforcement
+msgid "Org-wide required or denied policies take precedence over group overrides."
+msgstr "组织级强制或拒绝策略优先于群组覆盖。"
+
 #. Workspace menu / NavRail / command palette label for Organization
 msgid "Organization"
 msgstr "组织"
+
+#. Organization Skills governance tab card title (noun phrase)
+msgid "Organization & Group Skills"
+msgstr "组织与群组技能"
+
+#. Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
+msgid "Organization ({})"
+msgstr "组织（{}）"
+
+#. Settings > Connected Host, value when a Managed Host uses the organization's default routing profile
+msgid "Organization default"
+msgstr "组织默认"
+
+#. Connection page, accessibility label for organization domain input
+msgid "Organization domain"
+msgstr "组织域名"
+
+#. Connection page, placeholder for organization domain or URL to discover a Managed Host
+msgid "Organization domain or URL (e.g. acme.com)"
+msgstr "组织域名或 URL（例如 acme.com）"
 
 #. Settings > Experiments, the line describing the Tool detail level "Developer"
 #. Settings > Experiments, tool explanations at the Developer level: what it shows
@@ -4235,6 +4536,14 @@ msgstr "在桌面端使用时暂停手机通知"
 #. audio card, state (past participle) and its button (imperative verb)
 msgid "Paused"
 msgstr "已暂停"
+
+#. Organization MCP tab card title for pending tool approval cards
+msgid "Pending Approvals"
+msgstr "待审批"
+
+#. Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
+msgid "Personal ({})"
+msgstr "个人（{}）"
 
 #. Settings > Appearance, description of the "Hacker" reading theme (font and product names stay as they are)
 msgid ""
@@ -4321,6 +4630,11 @@ msgstr "Pod 预览版本"
 #. the system media controls' title while Clarp reads a reply aloud
 msgid "Pod voice reply"
 msgstr "Pod 语音回复"
+
+#. Organization MCP form label for policy chips (noun)
+#. Organization Skills form label for policy chips (noun)
+msgid "Policy:"
+msgstr "策略："
 
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
@@ -4445,10 +4759,18 @@ msgstr "进程"
 msgid "Profile JSON"
 msgstr "按键方案 JSON"
 
+#. Organization Model Routing profile editor placeholder for profile description
+msgid "Profile description"
+msgstr "配置文件描述"
+
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
 msgid "Provider"
 msgstr "提供商"
+
+#. Organization Add Managed Host button to provision a managed Host using the active org session
+msgid "Provision My Host"
+msgstr "配置我的 Host"
 
 #. publications panel (everything an agent has published: reports, files, media), title (noun, plural)
 msgid "Publications"
@@ -4508,6 +4830,10 @@ msgstr "报告"
 msgid "RESEARCH"
 msgstr "研究"
 
+#. composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
+msgid "ROUTING PROFILE"
+msgstr "路由配置"
+
 #. Start agent dialog, placeholder of the name field: an example agent name; a common first name in the language may replace it
 msgid "Rachel"
 msgstr "小雨"
@@ -4523,6 +4849,14 @@ msgstr "已运行 {}"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Raw (no AI)"
 msgstr "原始（不用 AI）"
+
+#. Organization Model Routing tab toggle for allowing raw provider models
+msgid "Raw Models: Allowed"
+msgstr "原始模型：允许"
+
+#. Organization Model Routing tab toggle for allowing raw provider models
+msgid "Raw Models: Hidden"
+msgstr "原始模型：隐藏"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -4622,6 +4956,13 @@ msgstr "减弱动态效果"
 msgid "Reduce motion"
 msgstr "减弱动态效果"
 
+#. Organization Managed Hosts tab refresh button (verb)
+#. Organization MCP tab refresh button (verb)
+#. Organization Skills tab refresh button (verb)
+#. Loaded Skills & Tools inspector, button to reload skills and MCP tools from the Host (verb)
+msgid "Refresh"
+msgstr "刷新"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fetches the agent list from the Host now, also while it is retrying after a failure.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fetches the agent list from the Host now, also while it is retrying after a failure.
 msgid "Refresh agents"
@@ -4650,6 +4991,23 @@ msgstr "刷新智能体列表失败 1 次：{}"
 #. chat list, tooltip of the stale-list note: how many refreshes failed; {0} is the count (2 or more), {1} the reason
 msgid "Refreshing the agent list failed {0} times: {1}"
 msgstr "刷新智能体列表失败 {0} 次：{1}"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Register MCP Server"
+msgstr "注册 MCP 服务器"
+
+#. Organization Managed Hosts tab form card title (verb phrase)
+#. Organization Managed Hosts form submit button (verb phrase)
+msgid "Register Managed Host"
+msgstr "注册托管 Host"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Register Server"
+msgstr "注册服务器"
+
+#. Organization Managed Hosts tab card title (noun phrase)
+msgid "Registered Managed Hosts"
+msgstr "已注册的托管 Host"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Regular"
@@ -4862,6 +5220,10 @@ msgstr "正在发布"
 msgid "Roundness of pane outlines, bubbles and cards; 0 is square"
 msgstr "窗格边框、气泡和卡片的圆角程度；0 为直角"
 
+#. Settings > Connected Host, information row label for active model routing profiles (noun phrase)
+msgid "Routing profiles"
+msgstr "路由配置"
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "分隔线"
@@ -4892,6 +5254,10 @@ msgstr "设置"
 msgid "SETTINGS FILE"
 msgstr "设置文件"
 
+#. Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
+msgid "SKILLS & TOOLS"
+msgstr "技能与工具"
+
 #. Settings page, section heading in capitals: what happens when the app opens (noun)
 msgid "STARTUP"
 msgstr "启动"
@@ -4901,6 +5267,14 @@ msgstr "启动"
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "保存"
+
+#. Organization Model Routing tab button to save routing policy (verb phrase)
+msgid "Save Routing Policy"
+msgstr "保存路由策略"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Save Skill"
+msgstr "保存技能"
 
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
@@ -5008,6 +5382,10 @@ msgstr "搜索联系人"
 msgid "Search in chat"
 msgstr "在聊天中搜索"
 
+#. Loaded Skills & Tools inspector, accessibility label of the search field
+msgid "Search loaded skills and tools"
+msgstr "搜索已加载的技能和工具"
+
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
 msgid "Search messages"
@@ -5024,6 +5402,10 @@ msgstr "搜索设置"
 #. Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
 msgid "Search settings (/): hide, theme, voice…"
 msgstr "搜索设置（/）：隐藏、主题、语音…"
+
+#. Loaded Skills & Tools inspector, placeholder text in the search field
+msgid "Search skills, descriptions, or MCP tools…"
+msgstr "搜索技能、描述或 MCP 工具…"
 
 #. Keys help (?), in the chat (vim mode): what a key does, beside the key "/  n  N"
 #. Vim mode, the which-key panel: what the keys "/" do in the chat
@@ -5207,6 +5589,10 @@ msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
 msgstr ""
 "当凭据存储为“自定义命令”时，用于输出设备令牌的 shell 命令（使用 {url}、{host}、CLARP_SERVER_URL、CLARP_SERVER_HOST）"
+
+#. Organization Skills form placeholder for 1-line skill description
+msgid "Short description of what this skill provides"
+msgstr "简要说明该技能提供的功能"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: The bar along the bottom with the keys that work where the keyboard is, and the connection
@@ -5455,6 +5841,10 @@ msgstr "侧边栏"
 msgid "Sidebar width"
 msgstr "侧边栏宽度"
 
+#. Organization Add Managed Host button to sign in with SSO / OIDC
+msgid "Sign in with SSO"
+msgstr "使用 SSO 登录"
+
 #. Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
 msgid "Simple"
 msgstr "极简"
@@ -5492,6 +5882,20 @@ msgstr "当前阅读主题下聊天中消息文字的大小"
 #. Settings page and Ctrl+K, the line under the preference “Agent picture size” saying what it does.
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "智能体头像在聊天列表、紧凑行和卡片中的大小"
+
+#. Organization Skills form label above the markdown content editor
+msgid "Skill Markdown (SKILL.md)"
+msgstr "技能 Markdown（SKILL.md）"
+
+#. Organization Skills form placeholder for skill name
+msgid "Skill name (e.g. sales-rfp)"
+msgstr "技能名称（例如 sales-rfp）"
+
+#. composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
+#. Organization navigation tab for Org & Group Skills governance (noun)
+#. chat header, compact label for the Loaded Skills & Tools button (noun)
+msgid "Skills"
+msgstr "技能"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
@@ -6247,6 +6651,10 @@ msgstr "此电脑"
 msgid "This Host cannot move agents"
 msgstr "此 Host 无法迁移智能体"
 
+#. Loaded Skills & Tools inspector notice when talking to an older Host without /skills/loaded
+msgid "This Host does not report loaded skills yet."
+msgstr "此 Host 尚未报告已加载的技能。"
+
 #. form card, note: the Host is too old for this app's answers
 msgid "This Host does not take form answers from the desktop yet."
 msgstr "此 Host 暂不接受来自桌面端的表单回答。"
@@ -6380,6 +6788,10 @@ msgstr "工具说明（Host）"
 msgid "Tools"
 msgstr "工具"
 
+#. Organization MCP form placeholder for tools requiring approval
+msgid "Tools requiring approval (comma-separated)"
+msgstr "需要审批的工具（逗号分隔）"
+
 #. Vim mode, the which-key panel: what the keys "g g" do in the chat and the explorer: jumps to the top or bottom
 msgid "Top"
 msgstr "顶部"
@@ -6417,6 +6829,10 @@ msgstr "正在生成工具说明 · {} 项"
 #. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
 msgid "Translating · {} queued"
 msgstr "正在生成工具说明 · {} 项排队中"
+
+#. Organization MCP form label for transport chips (noun)
+msgid "Transport:"
+msgstr "传输方式："
 
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
@@ -6521,6 +6937,14 @@ msgstr "纵轴：{}"
 msgid "Update Pod to answer this kind of question"
 msgstr "更新 Pod 后才能回答此类问题"
 
+#. Organization MCP form primary save button (verb phrase)
+msgid "Update Server"
+msgstr "更新服务器"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Update Skill"
+msgstr "更新技能"
+
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
 msgstr "有可用更新"
@@ -6549,6 +6973,10 @@ msgstr "动态"
 msgid "Updating the plan {}"
 msgstr "正在更新计划 {}"
 
+#. Loaded Skills & Tools inspector explanation under the unsupported-Host notice
+msgid "Upgrade the connected Pod Host to inspect active skills and MCP tools."
+msgstr "请升级已连接的 Pod Host 以查看活跃技能和 MCP 工具。"
+
 #. composer, error banner: the Host's answer to an upload lacked the file's place
 msgid "Upload completed without a file path"
 msgstr "上传已完成，但没有返回文件路径"
@@ -6558,6 +6986,18 @@ msgstr "上传已完成，但没有返回文件路径"
 #. Vim mode, the which-key panel: what the keys "<Space> w k" do in the chat and the explorer
 msgid "Upper pane"
 msgstr "上方窗格"
+
+#. Organization MCP form placeholder for write-only Authorization header
+msgid "Upstream Authorization header (write-only)"
+msgstr "上游 Authorization 请求头（仅写入）"
+
+#. Organization MCP form placeholder for streamable_http server URL
+msgid "Upstream URL (for streamable_http)"
+msgstr "上游 URL（用于 streamable_http）"
+
+#. Organization Model Routing profile editor placeholder for optional upstream model name
+msgid "Upstream model (optional, hidden from users)"
+msgstr "上游模型（可选，对用户隐藏）"
 
 #. chat list and chat header, the agent's account hit its usage limit
 msgid "Usage limit reached"
@@ -6579,6 +7019,10 @@ msgstr "已用"
 #. voice picker, a voice another agent has; {} is that agent's name
 msgid "Used by {}"
 msgstr "{} 正在使用"
+
+#. Organization Managed Hosts form placeholder for optional User ID assignment
+msgid "User ID (optional)"
+msgstr "用户 ID（可选）"
 
 #. Settings > Tool detail, the line beside the other levels: an AI model writes the explanations
 msgid "Uses AI"
@@ -6956,6 +7400,10 @@ msgstr "缩放 {}"
 msgid "a message will likely fail"
 msgstr "消息很可能会失败"
 
+#. Organization Add Managed Host placeholder for org domain or URL
+msgid "acme.com or https://org.acme.com"
+msgstr "acme.com 或 https://org.acme.com"
+
 #. chat list, when the agent is expected back; {} is a clock time ("14:05")
 msgid "back at {}"
 msgstr "{} 恢复"
@@ -7161,6 +7609,10 @@ msgstr "离线"
 #. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
 msgid "on or off · default {}"
 msgstr "开或关 · 默认 {}"
+
+#. Organization Skills form placeholder for scope (org or group:<slug>)
+msgid "org or group:sales"
+msgstr "org 或 group:sales"
 
 #. status bar, connection state: a pairing code is being exchanged with the Host (a state)
 msgid "pairing"
@@ -7838,6 +8290,10 @@ msgstr "在消息之间保持 {} 常驻"
 #. composer meter: the backend's usage limit is used up; {} is the backend's name (Codex, Claude)
 msgid "{} limit reached"
 msgstr "{} 已达到上限"
+
+#. Settings > Connected Host > Skills & Tools, count of loaded skills and MCP servers; {} is the count
+msgid "{} loaded"
+msgstr "已加载 {}"
 
 #. Settings, a time value; {} is the number, "min" is minutes (abbreviated)
 msgid "{} min"
@@ -8598,6 +9054,12 @@ msgstr "已中断"
 msgctxt "model"
 msgid "Default"
 msgstr "默认"
+
+#. composer model button fallback label when a managed Host exposes no routing profiles yet (noun)
+#. context: model
+msgctxt "model"
+msgid "Standard"
+msgstr "标准"
 
 #. desktop notification, button (verb): marks the chat read without opening it
 #. context: notify.action.mark_read

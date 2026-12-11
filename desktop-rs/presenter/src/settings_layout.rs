@@ -76,6 +76,8 @@ pub const CLIENT_SECTIONS: &[&str] = &[
 
 pub const HOST_SECTIONS: &[&str] = &[
     "HOST",
+    "MANAGED ORGANIZATION",
+    "SKILLS & TOOLS",
     "CHATS",
     "VOICE & AUDIO",
     "NOTIFICATIONS",
@@ -95,7 +97,7 @@ pub fn sections_for_scope(scope: SettingScope) -> &'static [&'static str] {
 /// (saved locally on this computer) vs `Host` (calls a Host REST API or
 /// reflects live connected-Host state).
 pub fn scope_for(id: &str, section: &str) -> SettingScope {
-    if matches!(section, "KEPT PROCESSES" | "HOST STATUS") {
+    if matches!(section, "KEPT PROCESSES" | "HOST STATUS" | "SKILLS & TOOLS" | "MANAGED ORGANIZATION") {
         return SettingScope::Host;
     }
     // Host-wide per-event notification toggles (`POST /notification-settings`).
@@ -121,6 +123,7 @@ pub fn scope_for(id: &str, section: &str) -> SettingScope {
             | "live-transcription"
             | "connection"
             | "orchestrator"
+            | "loaded-skills"
     ) {
         return SettingScope::Host;
     }
@@ -377,10 +380,10 @@ pub fn section_in_scope_category(scope: SettingScope, section: &str, category: &
         (SettingScope::Client, "client") => {
             matches!(section, "ALL SETTINGS" | "ABOUT" | "SETTINGS FILE" | "DIAGNOSTICS")
         }
-        (SettingScope::Host, "processes") => matches!(section, "HOST" | "KEPT PROCESSES"),
+        (SettingScope::Host, "processes") => matches!(section, "HOST" | "MANAGED ORGANIZATION" | "SKILLS & TOOLS" | "KEPT PROCESSES"),
         (SettingScope::Host, "chats") => matches!(section, "CHATS" | "NOTIFICATIONS"),
         (SettingScope::Host, "speech") => matches!(section, "VOICE & AUDIO"),
-        (SettingScope::Host, "status") => matches!(section, "HOST STATUS"),
+        (SettingScope::Host, "status") => matches!(section, "MANAGED ORGANIZATION" | "SKILLS & TOOLS" | "HOST STATUS"),
         _ => true,
     }
 }

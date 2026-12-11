@@ -285,7 +285,7 @@ impl App {
         // Only cross-pane data mutations rebuild every pane's header/composer;
         // pure pane focus or selection switches only rebuild panes whose
         // session actually changed (`fresh`) or had deferred chrome updates.
-        let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Profile));
+        let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Profile | Change::ServerInfo | Change::LoadedSkills));
         let mut panes = std::mem::take(&mut *self.pane_state.borrow_mut());
         for pane in &mut panes {
             let session = pane.session.clone();

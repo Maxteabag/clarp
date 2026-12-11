@@ -130,6 +130,7 @@ pub const SECTIONS: &[&str] = &[
     "NOTIFICATIONS",
     "KEYBOARD",
     "HOST",
+    "SKILLS & TOOLS",
     "KEPT PROCESSES",
     "HOST STATUS",
     "DIAGNOSTICS",
@@ -164,6 +165,10 @@ pub fn section_title(section: &str) -> String {
         "BEHAVIOUR" => tr!("BEHAVIOUR"),
         // i18n: Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
         "HOST" => tr!("HOST"),
+        // i18n: Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
+        "SKILLS & TOOLS" => tr!("SKILLS & TOOLS"),
+        // i18n: Settings page, section heading in capitals: organization-managed Host status and routing profiles
+        "MANAGED ORGANIZATION" => tr!("MANAGED ORGANIZATION"),
         // i18n: Settings page, section heading in capitals: the Host's tool processes kept running between messages
         "KEPT PROCESSES" => tr!("KEPT PROCESSES"),
         // i18n: Settings page, section heading in capitals: how the Host is doing (its diagnostics); Host is the product noun

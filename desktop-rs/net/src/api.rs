@@ -212,6 +212,8 @@ fn is_coalesceable_get(url: &Url) -> bool {
             | ("diagnostics", Some("health"), None)
             | ("transcription-capabilities", None, None)
             | ("tts", Some("providers"), None)
+            | ("skills", Some("loaded"), None)
+            | ("mcp", Some("loaded"), None)
     )
 }
 

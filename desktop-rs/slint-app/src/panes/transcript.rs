@@ -41,6 +41,8 @@ impl App {
         // The status line starts with the Host badge, then a moved agent's
         // "Moved to …" (#651, Host contract 125).
         view.host = engine.host_badge(session).into();
+        view.managed_host = engine.is_managed_session(session);
+        view.skills_count = engine.loaded_skills_count_for_session(session) as i32;
         view.moved = agent.map(clarp_core::all_hosts::moved_line).unwrap_or_default().into();
         view.moving = crate::profile_view::moving_line(engine, session).into();
         view.pair = session.starts_with("pair:");
