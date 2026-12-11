@@ -124,10 +124,9 @@ pub(super) fn run_refresh_gov_skills(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let res = client.list_skills_scoped(None).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match res {
                 Ok(skills) => {
                     STATE.with(|s| s.borrow_mut().gov_skills = skills);
@@ -147,11 +146,10 @@ pub(super) fn run_refresh_gov_mcp(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let servers_res = client.list_mcp_servers_scoped(None).await;
         let approvals_res = client.list_approvals().await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match servers_res {
                 Ok(servers) => {
                     STATE.with(|s| s.borrow_mut().gov_mcp_servers = servers);
@@ -199,14 +197,13 @@ pub(super) fn run_load_routing(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let res = if scope == "group" {
             client.get_group_routing(&group_slug).await
         } else {
             client.get_org_routing().await
         };
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match res {
                 Ok(policy) => {
                     let gov = window.global::<OrgGovBridge>();
@@ -238,10 +235,9 @@ pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let res = client.list_managed_hosts().await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match res {
                 Ok(hosts) => {
                     let gov = window.global::<OrgGovBridge>();
@@ -336,10 +332,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.upsert_skill(&req).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(sk) => {
                         window.global::<OrgGovBridge>().invoke_clear_skill_form();
@@ -356,10 +351,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let skill_id = id.to_string();
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.delete_skill(&skill_id).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(()) => {
                         set_status(&window, format!("Deleted skill {skill_id}."));
@@ -468,14 +462,13 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             upstream_headers,
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = if !edit_id.trim().is_empty() {
                 client.update_mcp_server(&edit_id, &req).await
             } else {
                 client.register_mcp_server(&req).await
             };
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(srv) => {
                         window.global::<OrgGovBridge>().invoke_clear_mcp_form();
@@ -492,10 +485,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let srv_id = id.to_string();
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.delete_mcp_server(&srv_id).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(()) => {
                         set_status(&window, format!("Deleted MCP server {srv_id}."));
@@ -608,14 +600,13 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             profiles,
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = if scope == "group" {
                 client.set_group_routing(&group_slug, &policy).await
             } else {
                 client.set_org_routing(&policy).await
             };
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(saved) => {
                         STATE.with(|s| s.borrow_mut().routing_profiles = saved.profiles);
@@ -656,10 +647,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             host_mode: "managed".to_owned(),
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.create_managed_host(&req).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(mh) => {
                         let g = window.global::<OrgGovBridge>();
@@ -681,10 +671,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let mh_id = id.to_string();
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.delete_managed_host(&mh_id).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(()) => {
                         set_status(&window, format!("Removed managed host {mh_id}."));

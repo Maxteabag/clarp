@@ -153,10 +153,9 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
     }
     set_busy(window, true);
     let visit = current_visit();
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let res = client.list_rooms().await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             if current_visit() != visit {
                 return;
             }
@@ -207,10 +206,9 @@ fn run_select_room(window: &AppWindow, room_id: String) {
     let stream_client = client.clone();
     let rid_for_history = room_id.clone();
     let visit = current_visit();
-    let history = runtime.spawn(async move {
+    let history = super::session::spawn(runtime, move |login| async move {
         let hist = client.room_history(&rid_for_history, 0, 100).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             let still_selected = STATE.with(|s| s.borrow().selected_room_id == rid_for_history);
             if !still_selected || current_visit() != visit {
                 return;
@@ -229,8 +227,7 @@ fn run_select_room(window: &AppWindow, room_id: String) {
                         last_seq,
                         move |signal| {
                             let target_room = rid_stream.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                let Some(window) = crate::window() else { return };
+                            login.deliver(move |window| {
                                 if current_visit() != visit {
                                     return;
                                 }
@@ -318,10 +315,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             max_hops,
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.create_room(&req).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(room) => {
                         let room_id = room.room_id.clone();
@@ -366,10 +362,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         b.set_room_composer_text(SharedString::new());
         let visit = current_visit();
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.send_room_message(&room_id, &msg).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 if current_visit() != visit {
                     return;
                 }
@@ -402,14 +397,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = if stopped {
                 client.resume_room(&room_id).await
             } else {
                 client.stop_room(&room_id).await
             };
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(()) => {
                         let next_stopped = !stopped;
@@ -442,10 +436,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.peer_card("self").await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(card) => {
                         let summary = format!(

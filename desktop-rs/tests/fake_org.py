@@ -1,0 +1,99 @@
+"""Loopback Organization fixture for the headless Slint sign-in checks."""
+
+import json
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+scratch = Path(sys.argv[1])
+profile = {
+    "id": "test-owner",
+    "email": "member@example.org",
+    "display_name": "Sample member",
+    "role": "org_owner",
+    "groups": ["design"],
+    "admin_groups": ["design"],
+}
+
+
+def await_marker(name):
+    deadline = time.monotonic() + 15
+    while not (scratch / name).exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(name)
+        time.sleep(0.01)
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def reply(self, payload, status=200):
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/healthz":
+            return self.reply({"ok": True, "org_id": "example", "org_name": "Example Studio"})
+        if self.path == "/v1/me":
+            if (scratch / "hold-profile").exists():
+                (scratch / "profile-requested").touch()
+                await_marker("send-profile")
+                self.reply(profile)
+                (scratch / "profile-sent").touch()
+                return
+            if self.headers.get("Authorization") == "Bearer superseded":
+                return self.reply(dict(profile, id="old-user", display_name="Old profile"))
+            return self.reply(profile)
+        self.reply({}, 404)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/auth/join" and body.get("code") == "example":
+            return self.reply({
+                "user": profile, "device_id": "sample-desktop",
+                "access_token": "sample-access", "refresh_token": "sample-refresh",
+            })
+        if self.path == "/v1/auth/refresh" and body.get("refresh_token") == "sample-refresh":
+            (scratch / "refresh-requested").touch()
+            await_marker("send-refresh")
+            self.reply({"access_token": "sample-next", "refresh_token": "sample-later"})
+            (scratch / "refresh-sent").touch()
+            return
+        self.reply({}, 404)
+
+
+def credential(operation):
+    # Never access a real OS credential store. The scratch file only records
+    # whether a write is present, and never its contents.
+    if not os.environ.get("CLARP_SERVER_URL", "").startswith("org-session:"):
+        return
+    present = scratch / "present"
+    if operation == "store":
+        assert json.load(sys.stdin)["access_token"].startswith("sample-")
+        (scratch / "store-started").touch()
+        await_marker("finish-store")
+        present.touch()
+        (scratch / "store-finished").touch()
+    elif operation == "remove":
+        present.unlink(missing_ok=True)
+        (scratch / "remove-finished").touch()
+    elif operation == "lookup" and (scratch / "old-lookup").exists():
+        (scratch / "lookup-started").touch()
+        await_marker("finish-lookup")
+        print(json.dumps({"access_token": "superseded"}))
+        (scratch / "lookup-finished").touch()
+
+
+if __name__ == "__main__" and len(sys.argv) == 3:
+    credential(sys.argv[2])
+elif __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+    (scratch / "base").write_text(f"http://127.0.0.1:{server.server_port}")
+    server.serve_forever()

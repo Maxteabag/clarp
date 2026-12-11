@@ -115,11 +115,10 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
     }
     let filter = window.global::<OrgBridge>().get_agents_group_filter().to_string();
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let slug = filter.trim();
         let res = client.list_agents((!slug.is_empty()).then_some(slug)).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match res {
                 Ok(agents) => {
                     STATE.with(|s| {
@@ -157,15 +156,14 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
         bridge.get_artifacts_scope().to_string()
     };
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let res = client
             .list_artifacts(
                 (!scope.trim().is_empty() && scope != "all").then_some(scope.trim()),
                 (!q.trim().is_empty()).then_some(q.trim()),
             )
             .await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match res {
                 Ok(list) => {
                     STATE.with(|s| s.borrow_mut().artifacts = list);
@@ -211,10 +209,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         }
         b.set_agent_turn_body(SharedString::new());
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.send_agent_turn(&agent_id, &body).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(turn) => {
                         STATE.with(|s| s.borrow_mut().agent_turns.push(turn));
@@ -273,10 +270,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             transcript,
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.transfer_agent(&req).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(tr) => {
                         let report = org_client::format_dlp_redaction_summary(
@@ -314,10 +310,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let art_id = id.to_string();
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.get_artifact(&art_id).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(detail) => {
                         let b = window.global::<OrgBridge>();
@@ -364,10 +359,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.publish_artifact(&req).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(created) => {
                         let b = window.global::<OrgBridge>();

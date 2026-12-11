@@ -8,6 +8,8 @@
 
 mod agents;
 mod auth;
+mod credentials;
+mod session;
 mod enterprise_gov;
 mod governance;
 mod managed_host;
@@ -20,7 +22,7 @@ use std::rc::Rc;
 
 use clarp_core::host_mode::RoutingProfile;
 use clarp_core::org_client::{
-    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig, OrgMcpServer,
+    OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig, OrgMcpServer,
     OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgSkill, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
@@ -34,6 +36,7 @@ use crate::{App, AppWindow, OrgBridge, OrgGovBridge};
 
 use self::agents::{run_refresh_agents, run_refresh_artifacts};
 use self::auth::run_check_health;
+use self::credentials::{persist_org_secrets, remove_org_secrets};
 use self::enterprise_gov::{
     run_load_routing, run_refresh_gov_mcp, run_refresh_gov_skills, run_refresh_managed_hosts,
     sync_governance_roles,
@@ -83,63 +86,24 @@ fn set_status(window: &AppWindow, msg: impl Into<String>) {
     bridge.set_status_message(msg.into().into());
 }
 
-
-
-fn keyring_enabled() -> bool {
-    std::env::var("CLARP_KEYRING").map_or(true, |v| v != "off")
-}
-
-/// Persists in-memory Org secrets (`access_token`, `refresh_token`, `scim_token`)
-/// to the configured OS credential store keyed by normalized Org server URL.
-pub(super) fn persist_org_secrets(app: &Rc<App>, cfg: &OrgConfig) {
-    if !keyring_enabled() {
-        return;
-    }
-    let key = org_client::org_credential_key(&cfg.effective_base_url());
-    let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
-    let runtime = app.engine.borrow().runtime();
-    if cfg.has_secrets() {
-        let payload = cfg.encode_secrets();
-        runtime.spawn(async move {
-            if let Err(err) = backend.store(&key, &payload).await {
-                eprintln!("clarp-slint: could not store org credentials: {err}");
-            }
-        });
-    } else {
-        runtime.spawn(async move {
-            let _ = backend.remove(&key).await;
-        });
-    }
-}
-
-/// Removes persisted Org secrets for `base_url` from the OS credential store.
-pub(super) fn remove_org_secrets(app: &Rc<App>, base_url: &str) {
-    if !keyring_enabled() {
-        return;
-    }
-    let key = org_client::org_credential_key(base_url);
-    let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
-    let runtime = app.engine.borrow().runtime();
-    runtime.spawn(async move {
-        let _ = backend.remove(&key).await;
-    });
-}
-
 fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConfig)> {
     let app = crate::app()?;
     let runtime = app.engine.borrow().runtime();
     let url_input = window.global::<OrgBridge>().get_server_url().to_string();
-    let (cfg, switched) = STATE.with(|s| {
+    let (cfg, switched, previous) = STATE.with(|s| {
         let mut st = s.borrow_mut();
+        let previous = !st.config.base_url.is_empty() || st.config.has_secrets();
         let switched = st
             .config
             .switch_base_url(&url_input, app.engine.borrow_mut().settings_mut());
-        (st.config.clone(), switched)
+        (st.config.clone(), switched, previous)
     });
     if switched {
-        rooms::clear_session(window);
-        cancel_managed_login(window);
-        window.global::<OrgBridge>().set_scim_token(SharedString::new());
+        if previous {
+            session::reset(window);
+        } else {
+            cancel_managed_login(window);
+        }
         sync_config_to_bridge(window, &cfg);
     }
     let client = OrgHttpClient::from_config(&cfg);
@@ -155,10 +119,16 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     bridge.set_org_name(cfg.org_name.clone().into());
     bridge.set_org_id(cfg.org_id.clone().into());
     bridge.set_signed_in(cfg.has_session());
-    bridge.set_user_id(cfg.user_id.clone().into());
-    bridge.set_user_role(cfg.role.clone().into());
-    bridge.set_device_id(cfg.device_id.clone().into());
-    sync_governance_roles(window, &cfg.role, &[]);
+    // A saved role alone is not evidence that restoration succeeded.
+    let (user, role, device) = if cfg.has_session() {
+        (cfg.user_id.as_str(), cfg.role.as_str(), cfg.device_id.as_str())
+    } else {
+        ("", "", "")
+    };
+    bridge.set_user_id(user.into());
+    bridge.set_user_role(role.into());
+    bridge.set_device_id(device.into());
+    sync_governance_roles(window, role, &[]);
     if cfg.scim_token.is_empty() {
         bridge.set_scim_token(SharedString::new());
     } else if bridge.get_scim_token().is_empty() {
@@ -282,44 +252,32 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
 
-    let cfg = {
-        let engine = app.engine.borrow();
-        OrgConfig::load(engine.settings())
-    };
-    let had_legacy_plaintext = cfg.has_secrets();
-    if had_legacy_plaintext {
-        // Migrate legacy plaintext tokens out of settings.json into the credential store.
-        cfg.save(app.engine.borrow_mut().settings_mut());
-        persist_org_secrets(app, &cfg);
+    let saved = OrgConfig::load(app.engine.borrow().settings());
+    // In-memory credentials are newer than a pending keyring write. They
+    // are also the only copy when the user chose to turn off the keyring.
+    let active = STATE.with(|s| s.borrow().config.clone());
+    let matches = active.effective_base_url() == saved.effective_base_url();
+    if !matches && !active.base_url.is_empty() {
+        session::reset(window);
     }
-    STATE.with(|s| {
-        s.borrow_mut().config = cfg.clone();
-    });
+    let cfg = if saved.has_secrets() {
+        // Migrate legacy plaintext tokens out of settings.json.
+        saved.save(app.engine.borrow_mut().settings_mut());
+        persist_org_secrets(app, &saved);
+        saved
+    } else if matches && active.has_secrets() && saved.user_id == active.user_id {
+        active
+    } else {
+        saved
+    };
+    STATE.with(|s| s.borrow_mut().config = cfg.clone());
     sync_config_to_bridge(window, &cfg);
-    if !had_legacy_plaintext && keyring_enabled() && !cfg.base_url.trim().is_empty() {
-        let base_expected = cfg.effective_base_url();
-        let key = org_client::org_credential_key(&base_expected);
-        let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
-        let runtime = app.engine.borrow().runtime();
-        runtime.spawn(async move {
-            let raw = backend.lookup(&key).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
-                if !raw.trim().is_empty() {
-                    STATE.with(|s| {
-                        let mut st = s.borrow_mut();
-                        if st.config.effective_base_url() == base_expected
-                            && st.config.apply_secrets_json(&raw)
-                        {
-                            sync_config_to_bridge(&window, &st.config);
-                        }
-                    });
-                }
-                run_check_health(&window);
-            });
-        });
-    } else if !cfg.base_url.trim().is_empty() {
-        run_check_health(window);
+    if !cfg.base_url.trim().is_empty() {
+        if !cfg.has_secrets() && credentials::enabled() {
+            credentials::restore(app, cfg.effective_base_url());
+        } else {
+            run_check_health(window);
+        }
     }
     crate::motion::sync(app, window);
     window.invoke_focus_organization();

@@ -125,6 +125,23 @@ if [ ! -s "$scratch/port" ]; then
     echo "FAIL fake Host did not publish its listening port" >&2
     exit 1
 fi
+keyring=off
+if [[ "$name" == organization || "$name" == organization-* ]]; then
+    export CLARP_TEST_ORG="$scratch/org"
+    mkdir "$CLARP_TEST_ORG"
+    if [[ "$name" == organization-storage ]]; then
+        keyring=on
+        export CLARP_CREDENTIALS_BACKEND=command
+        helper='/usr/bin/python3 tests/fake_org.py "$CLARP_TEST_ORG"'
+        export CLARP_CREDENTIALS_COMMAND="$helper lookup"
+        export CLARP_CREDENTIALS_STORE_COMMAND="$helper store"
+        export CLARP_CREDENTIALS_REMOVE_COMMAND="$helper remove"
+    fi
+    /usr/bin/python3 tests/fake_org.py "$CLARP_TEST_ORG" &
+    third_party=$!
+    for _ in $(seq 50); do [ -s "$CLARP_TEST_ORG/base" ] && break; sleep 0.1; done
+    [ -s "$CLARP_TEST_ORG/base" ] || { echo "FAIL fake Organization did not start"; exit 1; }
+fi
 # all-hosts: a second paired Host, read beside the first.
 if [ "$name" = all-hosts ]; then
     /usr/bin/python3 tests/fake_host.py --port-file "$scratch/peer-port" --log "$scratch/peer.log" --peer &
@@ -157,7 +174,7 @@ for pass in "${passes[@]}"; do
 CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_SESSION_ID CLARP_BASE_URL="http://127.0.0.1:$(cat "$scratch/port")" CLARP_TOKEN=probe-token CLARP_SETTINGS="$settings" \
     HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
     XDG_CONFIG_HOME="$scratch/c" XDG_CACHE_HOME="$scratch/k" XDG_DATA_HOME="$scratch/d" XDG_STATE_HOME="$scratch/s" \
-    CLARP_AUDIO_OUTPUT=null CLARP_AUDIO_INPUT="file:$scratch/voice.wav" CLARP_KEYRING=off \
+    CLARP_AUDIO_OUTPUT=null CLARP_AUDIO_INPUT="file:$scratch/voice.wav" CLARP_KEYRING="$keyring" \
     CLARP_TEST_OPEN_URL="$open_log" CLARP_TEST_HOST_LOG="$scratch/host.log" \
     CLARP_TEST_ATTACH_FILE="$scratch/photo.png" CLARP_TEST_NOTIFY_LOG="$scratch/notifications" \
     CLARP_TEST_FOREGROUND=1 CLARP_TEST_CLIPBOARD="$scratch/clipboard" \

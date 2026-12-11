@@ -23,6 +23,7 @@ mod artifact_checks;
 mod artifact_key_checks;
 // ---- the error banner
 mod banner_checks;
+mod organization_checks;
 // ---- the chat's Send, Stop and jump-to-latest buttons
 mod buttons_checks;
 // ---- link hints
@@ -616,6 +617,8 @@ pub fn start_check(name: &str, out: String) {
         "artifact-open" => artifact_checks::artifact_open_check(out),
         "artifact-summary" => artifact_checks::artifact_summary_check(out),
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
+        "organization-storage" => organization_checks::storage_check(),
+        "organization" => organization_checks::session_check(out),
         "banner" => banner_checks::banner_check(out),
         "composer-buttons" => buttons_checks::buttons_check(out),
         "refocus" => refocus_checks::refocus_check(out),

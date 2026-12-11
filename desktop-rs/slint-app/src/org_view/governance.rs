@@ -27,13 +27,12 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let me_res = client.me().await;
         let users_res = client.list_users().await;
         let skills_res = client.list_skills().await;
         let bundle_res = client.get_bundle(None).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             let bridge = window.global::<OrgBridge>();
             match me_res {
                 Ok(profile) => apply_profile_to_bridge(&window, &profile),
@@ -87,11 +86,10 @@ pub(super) fn run_refresh_mcp(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let servers_res = client.list_mcp_servers().await;
         let approvals_res = client.list_approvals().await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             let bridge = window.global::<OrgBridge>();
             match servers_res {
                 Ok(servers) => {
@@ -156,10 +154,9 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
         .unwrap_or(100)
         .clamp(1, 1000);
     set_busy(window, true);
-    runtime.spawn(async move {
+    super::session::spawn(runtime, move |login| async move {
         let res = client.list_audit(0, limit).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = crate::window() else { return };
+        login.deliver(move |window| {
             match res {
                 Ok(entries) => {
                     let bridge = window.global::<OrgBridge>();
@@ -209,10 +206,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.create_group(&slug, &name, &classification).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(g) => {
                         let b = window.global::<OrgBridge>();
@@ -244,10 +240,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.add_group_member(&slug, &user_id, is_admin).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(()) => {
                         set_status(&window, format!("Added member to group {slug}."));
@@ -288,7 +283,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = if target == "group" {
                 let input = OrgGroupPolicyInput {
                     rules,
@@ -309,8 +304,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 };
                 client.set_org_policy(&input).await
             };
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(rev) => {
                         set_status(&window, format!("Policy saved (revision {rev})."));
@@ -337,10 +331,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.publish_skill(&name, &version, &scope, &content).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(sk) => {
                         let b = window.global::<OrgBridge>();
@@ -365,10 +358,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let etag = STATE.with(|s| s.borrow().bundle_etag.clone());
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.get_bundle(etag.as_deref()).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(OrgBundleFetch::NotModified { .. }) => {
                         set_status(&window, "Signed policy bundle is up to date (unchanged).");
@@ -434,10 +426,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             upstream_headers,
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.register_mcp_server(&req).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(srv) => {
                         let b = window.global::<OrgBridge>();
@@ -471,10 +462,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             ("tools/call", json!({ "name": tool.trim(), "arguments": {} }))
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.call_mcp_gateway(&server_id, method, params, None).await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(val) => {
                         let pretty = serde_json::to_string_pretty(&val).unwrap_or_default();
@@ -498,7 +488,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let note = window.global::<OrgBridge>().get_approval_note().to_string();
         let apr_id = approval_id.to_string();
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client
                 .resolve_approval(
                     &apr_id,
@@ -506,8 +496,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                     (!note.trim().is_empty()).then_some(note.trim()),
                 )
                 .await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(card) => {
                         set_status(
@@ -535,10 +524,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         set_busy(&window, true);
-        runtime.spawn(async move {
+        super::session::spawn(runtime, move |login| async move {
             let res = client.verify_audit().await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
+            login.deliver(move |window| {
                 match res {
                     Ok(v) => {
                         let b = window.global::<OrgBridge>();
