@@ -34,7 +34,7 @@ pub fn legacy_preview_error_is_conflict(error: &str) -> bool {
 
 /// Formats the canonical audition prompt for a voice preview.
 pub fn preview_prompt(voice_name: &str) -> String {
-    format!("Hello, I'm {voice_name}. This is how I'll sound in Clarp.")
+    format!("Hello, I'm {voice_name}. This is how I'll sound in Pod.")
 }
 
 /// Sanitizes and bounds a raw Cartesia voice name for audition prompt generation.

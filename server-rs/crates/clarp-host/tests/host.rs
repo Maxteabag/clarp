@@ -22954,7 +22954,7 @@ fn an_apps_voice_picker_reads_the_catalogue_and_gives_an_agent_a_voice() {
     assert_eq!(
         (&body["transcript"], &body["voice"]["id"]),
         (
-            &json!("Hello, I'm Three. This is how I'll sound in Clarp."),
+            &json!("Hello, I'm Three. This is how I'll sound in Pod."),
             &json!("c-voice-three")
         )
     );

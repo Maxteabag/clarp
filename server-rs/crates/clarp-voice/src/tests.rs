@@ -218,7 +218,7 @@ fn validate_agent_voice_request_rules() {
 fn preview_prompt_cache_filename_etag_and_fallback_policies() {
     assert_eq!(
         preview_prompt("Nova"),
-        "Hello, I'm Nova. This is how I'll sound in Clarp."
+        "Hello, I'm Nova. This is how I'll sound in Pod."
     );
     assert_eq!(
         cartesia_preview_display_name(None),

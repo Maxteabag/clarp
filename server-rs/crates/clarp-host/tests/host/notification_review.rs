@@ -80,7 +80,7 @@ fn a_bound_agents_failed_turn_is_pushed_without_its_folder_or_words() {
         !whole.contains("a-private-worktree-name"),
         "the folder went to the push service: {whole}"
     );
-    assert_eq!(payload["aps"]["alert"]["body"], "Open Clarp to see why.");
+    assert_eq!(payload["aps"]["alert"]["body"], "Open Pod to see why.");
     assert_eq!(payload["aps"]["alert"]["title"], "Ada couldn't finish");
     assert_eq!(payload["body_loc_key"], "notify.body.failed_withheld");
     assert_eq!(payload["body_loc_args"], json!([]));
@@ -122,7 +122,7 @@ fn a_bound_agents_request_is_opened_from_its_notification_not_answered_there() {
         );
     }
     assert_eq!(payload["aps"]["alert"]["title"], "Ada asks");
-    assert_eq!(payload["aps"]["alert"]["body"], "Open Clarp to answer.");
+    assert_eq!(payload["aps"]["alert"]["body"], "Open Pod to answer.");
     // Nothing answers it from the banner: a tap opens the card.
     assert!(payload["aps"].get("category").is_none(), "{payload}");
     assert!(payload.get("options").is_none(), "{payload}");

@@ -301,7 +301,7 @@ impl Config {
                     .map(|name| name.trim().to_string())
                     .filter(|name| !name.is_empty())
             })
-            .unwrap_or_else(|| "Clarp Host".to_string());
+            .unwrap_or_else(|| "Pod Host".to_string());
         let mut default_cwd = home();
         let mut keep_spools = false;
         let mut ask_usage = false;

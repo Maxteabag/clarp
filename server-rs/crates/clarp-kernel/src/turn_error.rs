@@ -366,8 +366,8 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
             format!("{at_nb} stoppet uventet. Prøv igjen."),
         ),
         "ended_from_outside" => Said::new(
-            "Something outside Clarp ended the turn. Send the message again.",
-            "Noe utenfor Clarp avbrøt turen. Send meldingen igjen.",
+            "Something outside Pod ended the turn. Send the message again.",
+            "Noe utenfor Pod avbrøt turen. Send meldingen igjen.",
         ),
         "interrupted" => Said::new(
             "The turn was cut off before it finished. Send the message again.",

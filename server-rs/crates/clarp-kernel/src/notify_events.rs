@@ -413,7 +413,7 @@ pub const STRINGS: [(&str, &str); 23] = [
     ("notify.body.done", "Done — your turn 👋"),
     ("notify.body.answered", "{1} answered"),
     ("notify.body.asks", "{1} asks"),
-    ("notify.body.open_to_answer", "Open Clarp to answer."),
+    ("notify.body.open_to_answer", "Open Pod to answer."),
     ("notify.body.call_ringing", "{1} is calling"),
     ("notify.body.call_missed", "Missed call from {1}"),
     ("notify.body.call_declined", "Declined call from {1}"),
@@ -421,7 +421,7 @@ pub const STRINGS: [(&str, &str); 23] = [
     ("notify.body.call_cancelled", "{1} hung up"),
     ("notify.body.call_incoming", "Incoming call"),
     ("notify.body.failed_title", "{1} couldn't finish"),
-    ("notify.body.failed_withheld", "Open Clarp to see why."),
+    ("notify.body.failed_withheld", "Open Pod to see why."),
     ("notify.body.job_succeeded", "Finished: {1}"),
     ("notify.body.job_failed", "Failed: {1}"),
     ("notify.body.helper_reported", "{1} reported back"),
@@ -614,6 +614,12 @@ mod tests {
         assert_eq!(settings.version, 2);
         let kept = Settings::stored(Some(&settings.kept()));
         assert_eq!(kept, settings);
+    }
+
+    #[test]
+    fn withheld_alerts_use_the_current_app_name_with_the_existing_localization_keys() {
+        assert_eq!(Loc::new("notify.body.open_to_answer", &[]).english(), "Open Pod to answer.");
+        assert_eq!(Loc::new("notify.body.failed_withheld", &[]).english(), "Open Pod to see why.");
     }
 
     #[test]
