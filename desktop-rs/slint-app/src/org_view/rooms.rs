@@ -1,8 +1,8 @@
 //! Organization rooms list, message timeline, SSE streaming, stop/resume, and peer cards.
 
-use clarp_core::org_client::{OrgCreateRoom, OrgRoomStreamEvent, OrgSendRoomMessage};
+use clarp_core::org_client::{OrgCreateRoom, OrgRoomMessage, OrgRoomStreamEvent, OrgSendRoomMessage};
 use clarp_net::org::OrgRoomStreamSignal;
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{AppWindow, OrgBridge, OrgRoomItem, OrgRoomMessageItem, model_sync};
 
@@ -60,30 +60,61 @@ fn sync_rooms_model(window: &AppWindow) {
     }
 }
 
+fn project_message(message: &OrgRoomMessage) -> OrgRoomMessageItem {
+    OrgRoomMessageItem {
+        id: message.id.as_str().into(),
+        seq: message.seq as i32,
+        from_display_name: message.from_display_name.as_str().into(),
+        from_agent: message.from_agent.as_deref().unwrap_or_default().into(),
+        trust_tier: message.trust_tier.as_str().into(),
+        body: message.body.as_str().into(),
+        body_styled: crate::view::styled(&message.body, false),
+        hop_count: message.hop_count as i32,
+        time_label: format_ts_ms(message.ts_ms).into(),
+    }
+}
+
 fn sync_room_messages_model(window: &AppWindow) {
-    let rows: Vec<OrgRoomMessageItem> = STATE.with(|s| {
-        s.borrow()
-            .room_messages
-            .iter()
-            .map(|m| OrgRoomMessageItem {
-                id: m.id.clone().into(),
-                seq: m.seq as i32,
-                from_display_name: m.from_display_name.clone().into(),
-                from_agent: m.from_agent.clone().unwrap_or_default().into(),
-                trust_tier: m.trust_tier.clone().into(),
-                body: m.body.clone().into(),
-                body_styled: crate::view::styled(&m.body, false),
-                hop_count: m.hop_count as i32,
-                time_label: format_ts_ms(m.ts_ms).into(),
-            })
-            .collect()
-    });
+    let rows = STATE.with(|s| s.borrow().room_messages.iter().map(project_message).collect());
     let bridge = window.global::<OrgBridge>();
     model_sync::sync_model_rc(&bridge.get_room_messages(), rows, |m| {
         bridge.set_room_messages(m)
     });
 }
 
+// History and room changes always do a full sync. A live append leaves the
+// existing Slint rows and their parsed Markdown intact.
+fn append_projection(model: &ModelRc<OrgRoomMessageItem>, old_len: usize, row: OrgRoomMessageItem) -> bool {
+    let Some(rows) = model.as_any().downcast_ref::<VecModel<OrgRoomMessageItem>>() else {
+        return false;
+    };
+    if rows.row_count() != old_len {
+        return false;
+    }
+    rows.push(row);
+    true
+}
+
+fn append_message(window: &AppWindow, room_id: &str, message: OrgRoomMessage) {
+    let change = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        if state.selected_room_id != room_id
+            || state.room_messages.iter().rev().any(|old| old.seq == message.seq)
+        {
+            return None;
+        }
+        let change = (state.room_messages.len(), project_message(&message));
+        state.room_messages.push(message);
+        Some(change)
+    });
+    // A model notification can re-enter the UI, so release the state borrow first.
+    if let Some((old_len, row)) = change {
+        let model = window.global::<OrgBridge>().get_room_messages();
+        if !append_projection(&model, old_len, row) {
+            sync_room_messages_model(window);
+        }
+    }
+}
 
 pub(super) fn run_refresh_rooms(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else {
@@ -178,18 +209,7 @@ fn run_select_room(window: &AppWindow, room_id: String) {
                                         window.global::<OrgBridge>().set_room_stream_live(live);
                                     }
                                     OrgRoomStreamSignal::Event(OrgRoomStreamEvent::Message(msg)) => {
-                                        let appended = STATE.with(|s| {
-                                            let mut st = s.borrow_mut();
-                                            if st.room_messages.iter().any(|m| m.seq == msg.seq) {
-                                                false
-                                            } else {
-                                                st.room_messages.push(msg);
-                                                true
-                                            }
-                                        });
-                                        if appended {
-                                            sync_room_messages_model(&window);
-                                        }
+                                        append_message(&window, &target_room, msg);
                                     }
                                     OrgRoomStreamSignal::Event(OrgRoomStreamEvent::RoomStopped {
                                         room_id,
@@ -313,20 +333,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(sent) => {
-                        let appended = STATE.with(|s| {
-                            let mut st = s.borrow_mut();
-                            if st.selected_room_id == sent.room_id
-                                && !st.room_messages.iter().any(|m| m.seq == sent.seq)
-                            {
-                                st.room_messages.push(sent);
-                                true
-                            } else {
-                                false
-                            }
-                        });
-                        if appended {
-                            sync_room_messages_model(&window);
-                        }
+                        let target = sent.room_id.clone();
+                        append_message(&window, &target, sent);
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -416,4 +424,41 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(n: i64) -> OrgRoomMessage {
+        OrgRoomMessage {
+            id: format!("m{n}"),
+            room_id: "one".into(),
+            seq: n,
+            from_display_name: "Sample".into(),
+            ts_ms: 1_700_000_000_000 + n,
+            body: format!("Message **{n}** with a [link](https://example.org)."),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn appends_match_full_projection_and_reuse_the_model() {
+        let model = ModelRc::new(VecModel::<OrgRoomMessageItem>::default());
+        let alias = model.clone();
+        let rows: Vec<_> = (1..=20).map(message).collect();
+        for (index, row) in rows.iter().enumerate() {
+            assert!(append_projection(&model, index, project_message(row)));
+        }
+        let full: Vec<_> = rows.iter().map(project_message).collect();
+        assert!(model_sync::model_rc_eq(&alias, &ModelRc::new(VecModel::from(full))));
+    }
+
+    #[test]
+    fn detached_or_out_of_sync_model_requests_full_rebuild() {
+        assert!(!append_projection(&ModelRc::default(), 0, project_message(&message(1))));
+        let model = ModelRc::new(VecModel::<OrgRoomMessageItem>::default());
+        assert!(!append_projection(&model, 1, project_message(&message(2))));
+        assert_eq!(model.row_count(), 0);
+    }
 }
