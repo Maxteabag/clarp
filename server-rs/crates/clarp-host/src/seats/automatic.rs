@@ -285,6 +285,13 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     let Some(run) = run else {
         return;
     };
+    let repair_enabled = claude && options.get("auto_repair_auth") == Some(&Value::Bool(true));
+    let pre_in_flight = if claude {
+        app.seats.repair.in_flight()
+    } else {
+        Vec::new()
+    };
+    let read_started_ms = app.clock.now_ms();
     let args: &[&str] = if claude {
         &["list", "--json"]
     } else {
@@ -298,7 +305,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         return;
     }
     let (mut action, mut error) = (String::from("skip"), String::new());
-    let accounts = read
+    let mut accounts = read
         .as_ref()
         .map(|body| seat_switch::parse(tool, body))
         .unwrap_or_default();
@@ -306,6 +313,25 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         crate::models::default_for(app, tool)
             .await
             .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let repair_preview = if claude
+        && let Ok(body) = &read
+    {
+        repair::reconcile_accounts(
+            app,
+            &mut accounts,
+            &repair::Reconcile {
+                payload: body,
+                requested_model: &default_model,
+                read_started_ms,
+                enabled: repair_enabled,
+                automatic_mode: mode == "automatic",
+                pre_in_flight: &pre_in_flight,
+            },
+        )
+        .await
     } else {
         String::new()
     };
@@ -358,7 +384,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     }
     let superseded = action == "noop" && decision["action"] != "noop";
     let (text, normal) = seat_switch::report(tool, &decision, mode, switched);
-    let summary = if superseded {
+    let mut summary = if superseded {
         format!(
             "{tool}: the default account was switched while this check ran; deciding again at the next check"
         )
@@ -367,6 +393,9 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         error.clone()
     };
+    if !superseded && !repair_preview.is_empty() {
+        summary = format!("{summary}; {repair_preview}");
+    }
     let outcome = if error.is_empty() {
         "completed"
     } else {
@@ -425,10 +454,10 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     if (!switched && latest != &last) || (switched && latest["to"] != decision["target"]) {
         return;
     }
-    match read {
+    match &read {
         Ok(body) => {
-            kept.seats.read(tool, &body, now);
-            kept.desk.absorb(tool, &body, now);
+            kept.seats.read(tool, body, now);
+            kept.desk.absorb(tool, body, now);
             if let Some(last) = kept.last_switch.get(tool)
                 && last["at"].as_i64().is_some_and(|at| at >= now)
                 && let Some(target) = last["to"].as_str()
@@ -497,7 +526,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             session: member.record.session.clone(),
             persona: member.record.persona.clone(),
             agent_id: member.record.agent_id.clone(),
-            notification_id: run,
+            notification_id: run.clone(),
             preview: text,
             needs_response: false,
             event: clarp_kernel::notify_events::Event::Account,
@@ -505,6 +534,11 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         });
     }
     crate::janitors::changed(app);
+    if repair_enabled
+        && let Ok(body) = &read
+    {
+        repair::offer(app, id, generation, &run, body);
+    }
 }
 
 #[cfg(test)]

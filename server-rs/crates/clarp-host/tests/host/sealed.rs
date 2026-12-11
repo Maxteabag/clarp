@@ -17,6 +17,8 @@ pub(crate) fn programs() -> Vec<(&'static str, &'static str)> {
         .collect();
     let (_, variable, name) = clarp_host::launch_directories::PROGRAM;
     all.push((variable, name));
+    let (_, variable, name) = clarp_host::seats::REPAIR_PROGRAM;
+    all.push((variable, name));
     all.sort_unstable();
     all.dedup();
     all

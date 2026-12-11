@@ -111,6 +111,20 @@ impl Seats {
         !self.salt.is_empty()
     }
 
+    /// Keyed 32-hex-char digest of private parts under this Host's own salt (never served).
+    pub fn bound_key(&self, parts: &[&str]) -> String {
+        let joined = parts.join("\0");
+        let digest = keyed(self.salt.as_bytes(), joined.as_bytes());
+        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        hex[..32].to_string()
+    }
+
+    /// SHA-256 hex fingerprint of this Host's salt, for detecting salt rotation without storing it.
+    pub fn salt_binding(&self) -> String {
+        let digest = Sha256::digest(self.salt.as_bytes());
+        digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
     /// A keyed digest of parts that say who or what: kept, never served (`_keyed`).
     fn keyed(&self, parts: &[&Value]) -> String {
         let said: Vec<String> = parts.iter().map(|part| written(part)).collect();

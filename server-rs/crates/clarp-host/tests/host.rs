@@ -117,6 +117,8 @@ mod helper_conversation;
 mod helper_moved;
 #[path = "host/helper_reports.rs"]
 mod helper_reports;
+#[path = "host/hotseat_auto_repair.rs"]
+mod hotseat_auto_repair;
 #[path = "host/hotseat_demand.rs"]
 mod hotseat_demand;
 #[path = "host/issue_848_wal_reads.rs"]
