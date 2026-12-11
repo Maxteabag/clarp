@@ -3,7 +3,7 @@
 //!
 //! A Muse lane is one `muse serve` speaking MSP (JSON-RPC 2.0, one object per line) for one
 //! agent and one Muse session. It never opens a conversation: `session/start` names only UUIDv7
-//! ids and Clarp's are UUIDv4, so a conversation's first turn runs on exec, which names the
+//! ids and Pod's are UUIDv4, so a conversation's first turn runs on exec, which names the
 //! session, and the lane resumes it afterwards. No turn waits for a cold lane: a lane starts
 //! beside an exec turn *without* the session (Muse's own `.session.lock` would refuse one of
 //! the two) and takes it with [`Request::Take`] once that turn's process is gone.

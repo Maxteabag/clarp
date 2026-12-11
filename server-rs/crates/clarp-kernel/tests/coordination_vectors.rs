@@ -152,7 +152,7 @@ fn a_sends_origin_and_sender_are_the_python_hosts_from_what_it_claims_and_who_ma
     let (mut made, mut refused, mut marked, mut skipped) = (0, 0, 0, 0);
     for case in cases {
         if text(&case["origin"]) == Some("dreaming") {
-            // Dreaming was removed from Clarp; the retired Python Host fixture still carries it.
+            // Dreaming was removed from Pod; the retired Python Host fixture still carries it.
             skipped += 1;
             continue;
         }

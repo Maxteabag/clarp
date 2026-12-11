@@ -1,4 +1,4 @@
-//! The kernel of the Clarp Host.
+//! The kernel of the Pod Host.
 //!
 //! One agent, one actor, one log: an agent's state is owned by one task, changed only by events,
 //! and every event is appended to that agent's log before anything else happens. This crate holds

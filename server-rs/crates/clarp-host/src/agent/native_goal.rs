@@ -321,7 +321,7 @@ impl Worker {
             Submission::Prompt { model, effort } => Some((model.clone(), effort.clone())),
             _ => None,
         };
-        // Who the turn is, for the Clarp tools it calls: the lane keeps it in its turn file.
+        // Who the turn is, for the Pod tools it calls: the lane keeps it in its turn file.
         let token = self
             .setup
             .turns

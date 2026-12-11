@@ -102,7 +102,7 @@ pub struct SourceLineAuditReport {
     pub offenders: Vec<String>,
 }
 
-/// Pure boundary and contract verification helpers for the Clarp workspace and feature catalog.
+/// Pure boundary and contract verification helpers for the Pod workspace and feature catalog.
 pub struct FeatureBoundaryAudit;
 
 impl FeatureBoundaryAudit {

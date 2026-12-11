@@ -288,7 +288,7 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
         assert_eq!(machine.leads(tool, "opt2"), None, "{tool}: opted out");
     }
     assert_eq!(machine.leads("claude", "core2"), ours("core2"));
-    // What is not Clarp's stays: a link to elsewhere, the user's own skill, Antigravity's own.
+    // What is not Pod's stays: a link to elsewhere, the user's own skill, Antigravity's own.
     assert_eq!(
         machine.leads("codex", "core2"),
         Some(place.root.join("elsewhere/core2"))
@@ -438,7 +438,7 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
     assert_eq!(machine.leads("codex", "agyown"), ours("agyown"));
     assert!(!machine.folder("agy").join("agyown").is_symlink());
     assert_eq!(health_now(&host, "agyown"), "healthy");
-    // Switched off: its links go, what is not Clarp's stays.
+    // Switched off: its links go, what is not Pod's stays.
     let off = host.post(
         "/managed-skills",
         json!({ "skill_id": "opt1", "enabled": false }),
@@ -544,7 +544,7 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
     host.kill();
 }
 
-/// The links of Clarp's (those leading into `ours`) in `folders` whose skill does not read:
+/// The links of Pod's (those leading into `ours`) in `folders` whose skill does not read:
 /// each must lead to a SKILL.md of one release, never to nothing.
 fn unreadable(folders: &[PathBuf], ours: &[PathBuf]) -> Vec<String> {
     let mut wrong = Vec::new();
@@ -594,7 +594,7 @@ fn reconciled_ms(host: &Host) -> u64 {
 
 /// Issue 935: a Host answers, streams and finishes its start while its skills are still being
 /// reconciled; the reconciliation comes after, alone with the tools' links (a change asked for
-/// meanwhile waits for it), and every link of Clarp's reads a skill of one release before,
+/// meanwhile waits for it), and every link of Pod's reads a skill of one release before,
 /// during and after it, through a rollback cut off halfway and a reconciliation that failed and
 /// was tried again. The install record names every release a link still leads into.
 #[test]
@@ -743,7 +743,7 @@ fn the_skills_are_reconciled_beside_the_start_and_every_link_reads_throughout() 
         state(),
         json!({ "skills": on, "skills_on": ["opt2"], "skills_off": ["core1"], "linked_releases": [release(&r2)] })
     );
-    // What is not Clarp's stays where it was.
+    // What is not Pod's stays where it was.
     assert_eq!(
         machine.leads("codex", "core2"),
         Some(place.root.join("elsewhere/core2"))
@@ -1413,7 +1413,7 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
         &older.join("clarp-whatsapp"),
     );
     link(&claude.join("clarp-tasks"), &older.join("clarp-tasks"));
-    // 4. User-owned directories and user-owned symlinks outside Clarp releases (including personal whatsapp).
+    // 4. User-owned directories and user-owned symlinks outside Pod releases (including personal whatsapp).
     std::fs::create_dir_all(claude.join("clarp-car-mode-investigation")).unwrap();
     std::fs::write(
         claude.join("clarp-car-mode-investigation/SKILL.md"),

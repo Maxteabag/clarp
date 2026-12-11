@@ -233,7 +233,7 @@ of them is not done.
       lock shared.
     - Transit writes the new tool's session from the Host's record and never opens the old one.
     - Helper forks are words. Conversation forks are Claude's only, and no Claude lane exists yet.
-    - Status forks are a Clarp skill, not a route of this Host.
+    - Status forks are a Pod skill, not a route of this Host.
     - The agent terminal (`GET /terminal/<session>`): when the agent is idle, its lane is
       retired and waited for until its tool has exited, and the terminal then opens as before
       (the lead's decision of 25 Nov 2026). The wait is bounded as every retirement is
@@ -493,7 +493,7 @@ serve would be one point of failure for every such agent.
 - **The program** is the Host's resolved one (`CLARP_OPENCODE_PROGRAM`, the owner's 1.18.33 pin),
   made absolute by the Host: the lane never looks it up on PATH. At start the lane asks the
   serve's `/global/health` and leaves when its version is not of the 1.x line (2.x cannot read
-  Clarp's sessions).
+  Pod's sessions).
 - **Ready with no session.** The lane warms the agent's directory (`GET /session`), opens the
   event stream, weighs itself, and says `ready`.
 - **The hand-over.** A turn on its own serve runs under `flock --shared` on the session's lock
@@ -563,7 +563,7 @@ serve would be one point of failure for every such agent.
 Checked on 24 Nov 2026 against the Rust Host (the Python Host noted where it differs).
 
 **Hooks.**
-- **SessionStart.** Neither Host installs or passes a SessionStart hook, so nothing of Clarp's
+- **SessionStart.** Neither Host installs or passes a SessionStart hook, so nothing of Pod's
   depends on it firing every turn. A kept Claude process fires it once.
 - **The one hook the Rust Host passes** is `PreToolUse` on `Bash`, which runs `clarp-shim
   claude-background-hook <agent>` (`launcher.rs` `claude_settings`, joined into `--settings` for

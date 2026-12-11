@@ -127,7 +127,7 @@ impl Lane {
     }
 
     /// The actor has admitted this attempt; the lane runs it. `token` is the turn's identity for
-    /// the Clarp tools it calls.
+    /// the Pod tools it calls.
     pub(crate) fn submit(
         &self,
         order: &clarp_actor::ShimOrder,

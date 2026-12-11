@@ -422,7 +422,7 @@ pub struct Actor {
 
 /// What standing boilerplate the current backend session has already received.
 ///
-/// The Host emits static Clarp `guidance` and the `whose` identity line on turn 1 of a
+/// The Host emits static Pod `guidance` and the `whose` identity line on turn 1 of a
 /// backend session (and after reset, compaction, adopt/restore, or backend switch) rather
 /// than repeating them on every turn. When `persona` or `session` changes in the same
 /// backend session, `whose` is re-emitted once.

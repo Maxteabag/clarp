@@ -61,7 +61,7 @@ pub struct Config {
     /// machine's, and one Host keeps a machine's tools.
     pub skills: Option<PathBuf>,
     /// The folder of the releases of the Host that kept this machine's tools before
-    /// (`--skills-other-releases`): a link it left into one of them is Clarp's own, outdated.
+    /// (`--skills-other-releases`): a link it left into one of them is Pod's own, outdated.
     pub skills_other_releases: Option<PathBuf>,
     /// That Host's record of explicit skill opt-outs (`--skills-chosen-before`, its
     /// `install.json`): read once, at the first start that keeps the tools, and never written.

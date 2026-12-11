@@ -1,4 +1,4 @@
-//! The Agent Client Protocol (ACP, version 1), as Clarp speaks it to a tool and reads it back.
+//! The Agent Client Protocol (ACP, version 1), as Pod speaks it to a tool and reads it back.
 //!
 //! ACP is JSON-RPC 2.0, one message per line, over a tool's standard input and output. The
 //! client (the shim's turn driver) asks the agent to `initialize`, to open or continue a
@@ -7,7 +7,7 @@
 //! cancel (`session/cancel`). The agent tells what it does as it goes (`session/update`) and
 //! asks the client for what it may not decide alone (`session/request_permission`).
 //!
-//! [`schema`] holds the messages Clarp sends and reads; [`client`] the JSON-RPC client the
+//! [`schema`] holds the messages Pod sends and reads; [`client`] the JSON-RPC client the
 //! shim runs; [`agy`] what is Antigravity's own (`agy acp`): the turn order the Host gives
 //! the shim, the limits on what a message carries, and how its failures read. Nothing here
 //! knows the Host: the shim and the Host's backend both use it.
@@ -19,10 +19,10 @@ pub mod schema;
 /// The protocol version this client speaks.
 pub const PROTOCOL_VERSION: u64 = 1;
 
-/// The version Clarp gives of itself as a client of the protocol.
+/// The version Pod gives of itself as a client of the protocol.
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The methods of the protocol Clarp uses.
+/// The methods of the protocol Pod uses.
 pub mod method {
     pub const INITIALIZE: &str = "initialize";
     pub const SESSION_NEW: &str = "session/new";
@@ -36,7 +36,7 @@ pub mod method {
     pub const REQUEST_PERMISSION: &str = "session/request_permission";
 }
 
-/// The error codes Clarp tells apart.
+/// The error codes Pod tells apart.
 pub mod code {
     /// JSON-RPC: the method is not one the other side serves.
     pub const METHOD_NOT_FOUND: i64 = -32601;

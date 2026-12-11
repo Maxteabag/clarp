@@ -1,6 +1,6 @@
 [package]
 name = "clarp-child"
-description = "The environment supplied to processes started by the Clarp Host"
+description = "The environment supplied to processes started by the Pod Host"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

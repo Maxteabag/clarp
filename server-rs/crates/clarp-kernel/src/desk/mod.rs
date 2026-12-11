@@ -19,7 +19,7 @@
 //! The list is also what the strict answer of `GET /hotseat/status` is made of
 //! ([`crate::seats::Seats`]): a read here hands it over, as a read of the switcher would.
 //!
-//! What the tool's list says of a Clarp Host's agents, and of a Host's work that stopped, it
+//! What the tool's list says of a Pod Host's agents, and of a Host's work that stopped, it
 //! has from the Host it is bridged to. A Host that is not that one says its own word of its
 //! agents in that place ([`of_this_host`]).
 //!
@@ -329,7 +329,7 @@ fn one_more(counts: &mut Map<String, Value>, of: &str) {
 }
 
 /// This Host's own word of its agents, in the place and in the shape of what the tool's
-/// list says of a Clarp Host's (its `extensions.clarp`).
+/// list says of a Pod Host's (its `extensions.clarp`).
 ///
 /// The tool has what it says there from the Host it is bridged to: on a machine with
 /// another Host, that Host's agents and that Host's stopped work, which this Host could
@@ -429,7 +429,7 @@ pub fn of_this_host(
 }
 
 /// The agents, counted, and the work that stopped, as the part of the list that is about a
-/// Clarp Host says them (`_clarp_block`).
+/// Pod Host says them (`_clarp_block`).
 fn agents_and_stopped(of_the_host: Option<&Value>) -> (Value, Vec<Value>) {
     let nothing = Value::Null;
     let of_the_host = of_the_host.unwrap_or(&nothing);
@@ -541,7 +541,7 @@ fn recent_work(work: Option<&Value>) -> Vec<Value> {
 
 /// The desk, made of what the tool answered to its three askings (`_build_desk_snapshot`):
 /// its whole desk, and its list and its work where those answered. `of_the_host`: what is
-/// said of a Clarp Host's agents and stopped work.
+/// said of a Pod Host's agents and stopped work.
 fn built(
     desk: &Value,
     list: Option<&Value>,

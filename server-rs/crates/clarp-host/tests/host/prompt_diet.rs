@@ -1,4 +1,4 @@
-//! Per-turn prompt diet: emit static Clarp guidance and `whose` identity once per backend
+//! Per-turn prompt diet: emit static Pod guidance and `whose` identity once per backend
 //! session (and re-emit after compaction, session reset, restore, or persona rename) instead
 //! of repeating ~1.1 KB on every turn.
 

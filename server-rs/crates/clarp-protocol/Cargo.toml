@@ -1,6 +1,6 @@
 [package]
 name = "clarp-protocol"
-description = "The Clarp client contract as types: what a Host says to an app and what an app says to a Host"
+description = "The Pod client contract as types: what a Host says to an app and what an app says to a Host"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

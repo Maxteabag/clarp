@@ -55,7 +55,7 @@ pub enum Request {
     /// Reserve the next spontaneous turn. The Host commits the attempt first.
     Reserve {
         claim: Claim,
-        /// The turn's identity for the Clarp tools it calls, written to the lane's turn file.
+        /// The turn's identity for the Pod tools it calls, written to the lane's turn file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
     },

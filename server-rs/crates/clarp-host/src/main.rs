@@ -1,4 +1,4 @@
-//! `clarp-host`: the Clarp Host.
+//! `clarp-host`: the Pod Host.
 //!
 //! It reads its configuration, opens the fleet (which starts a thread for every agent and
 //! rejoins the turns that are running), and serves the apps. Stopping it stops none of the

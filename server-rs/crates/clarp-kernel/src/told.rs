@@ -476,7 +476,7 @@ pub struct Turn {
     /// Retained for struct compatibility; never injected into worker turn prompts.
     /// Intentions are tracked out-of-band so workers pay zero per-turn prompt tax.
     pub intention: Option<String>,
-    /// Emit standing Clarp guidance on this turn. True on the first turn of a backend
+    /// Emit standing Pod guidance on this turn. True on the first turn of a backend
     /// session (and after reset, compaction, or backend switch); false on subsequent turns
     /// of the same primed session.
     pub include_guidance: bool,

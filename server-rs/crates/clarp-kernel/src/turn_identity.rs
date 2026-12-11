@@ -1,6 +1,6 @@
 //! Who is calling: the identity the Host gives an agent's turn.
 //!
-//! Every turn's tool process is given a token in its environment ([`TURN_ENV`]). A Clarp tool
+//! Every turn's tool process is given a token in its environment ([`TURN_ENV`]). A Pod tool
 //! inside the turn presents it (in the header `X-Clarp-Turn`, or with the call of a tool), and so
 //! does a worker the turn left behind; the Host then knows which agent acts, instead of a session
 //! name the caller types.

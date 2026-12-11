@@ -447,7 +447,7 @@ impl Actor {
         Ok(())
     }
 
-    /// Whether the next turn needs standing Clarp `guidance` and/or the `whose` identity line.
+    /// Whether the next turn needs standing Pod `guidance` and/or the `whose` identity line.
     pub(crate) fn prompt_priming(
         &self,
         backend_session: Option<&str>,

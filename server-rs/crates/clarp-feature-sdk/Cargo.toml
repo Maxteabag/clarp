@@ -1,6 +1,6 @@
 [package]
 name = "clarp-feature-sdk"
-description = "Host-independent SDK for plug-and-play Clarp features: descriptors, event prefix policies, registry resolution, and contract boundary audits"
+description = "Host-independent SDK for plug-and-play Pod features: descriptors, event prefix policies, registry resolution, and contract boundary audits"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

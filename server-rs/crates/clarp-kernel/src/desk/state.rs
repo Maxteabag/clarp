@@ -25,7 +25,7 @@ pub struct Answers {
     pub desk: Answer,
     pub list: Answer,
     pub work: Answer,
-    /// What is said of a Clarp Host's agents and stopped work in the place of what the
+    /// What is said of a Pod Host's agents and stopped work in the place of what the
     /// list says of them ([`of_this_host`]). `None`: what the list says, as the Python Host
     /// takes it.
     pub agents: Option<Value>,

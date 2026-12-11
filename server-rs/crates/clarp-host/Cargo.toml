@@ -1,6 +1,6 @@
 [package]
 name = "clarp-host"
-description = "The Clarp Host: one process that serves the apps and runs the agents"
+description = "The Pod Host: one process that serves the apps and runs the agents"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

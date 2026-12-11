@@ -330,7 +330,7 @@ pub fn row(
         "model_count": models,
         "popular": POPULAR.contains(&id),
         "signed_in": credential.is_some(),
-        // A key from the Host's environment is not Clarp's to remove.
+        // A key from the Host's environment is not Pod's to remove.
         "credential": credential.clone(),
         "can_logout": credential.as_deref().is_some_and(|c| c != "env"),
         "methods": sign_in,

@@ -1,4 +1,4 @@
-# The design of the Clarp Host in Rust
+# The design of the Pod Host in Rust
 
 This is the proposal part of the report "The Clarp server: what it is, where it bends, and what I would build"
 (Maximus, 14 November 2026, written against the Python server at commit `2d467c2e`), kept here as the design the
@@ -158,7 +158,7 @@ I had weighed SQLite against one clustered table, a custom log format and Postgr
 
 <div class="tw">
 
-| Engine | What it is | For Clarp | Verdict |
+| Engine | What it is | For Pod | Verdict |
 |----|----|----|----|
 | **DuckDB** | An in-process column store for analysis. Its documentation says one process writes, and that "executing many small transactions is not a primary design goal": it is optimised for bulk operations. | Clarp's writes are the opposite: a few rows per event, each acknowledged only when durable, and reads of the last page of one conversation. | Not the store. A good second engine beside it: it can attach SQLite files, so it answers the cross-agent questions that one log per agent makes harder (usage and cost per agent, fleet statistics, telemetry). Message bodies are compressed, so questions about content need a periodic export, for example to Parquet. |
 | **Turso Database** (the Rust rewrite of SQLite, formerly Limbo) | SQLite's dialect and file format in Rust, with asynchronous I/O, concurrent writers through MVCC (`BEGIN CONCURRENT`), built-in change capture, and sync to embedded replicas. Its README: "we have not yet reached 1.0", "we are not at 100% yet" on compatibility, and encryption, full-text search and multi-process access are marked experimental. Turso was acquired by Supabase (announced 2 October 2026); the announcement says the database stays open source and actively developed. | Its main advantage is many writers at once. The design has one writing process and one writer per agent log, so that advantage buys nothing here. Rule 1 (an accepted message is never lost) rests on this component, and SQLite is the most tested storage engine there is. What Turso would add that I do want one day: no C in the binary, and sync, so that a phone could hold a replica of its conversations and a Host could replicate an agent's log to another Host. | Not for stages 1 to 3. The named successor: re-evaluate at its 1.0, or earlier if device sync becomes a goal (that would replace part of the client contract, which the migration plan keeps fixed). The choice is reversible because Turso keeps SQLite's file format: the stores sit behind one small interface in the kernel (append, read a range, read the tail), so changing engine means changing one crate, and the files stay. |

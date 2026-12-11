@@ -40,7 +40,7 @@ pub(crate) fn locks(run: &Path) -> PathBuf {
 
 /// The program a lane runs: the Host's own resolved OpenCode (`CLARP_OPENCODE_PROGRAM`, the
 /// owner's pin), made absolute against the Host's PATH, never looked up again by the lane. On
-/// the owner's laptop `/usr/bin/opencode` is 2.x, which cannot read Clarp's 1.x sessions.
+/// the owner's laptop `/usr/bin/opencode` is 2.x, which cannot read Pod's 1.x sessions.
 pub(crate) fn program(named: &str) -> Option<PathBuf> {
     let path = Path::new(named);
     if path.components().count() > 1 {
@@ -244,7 +244,7 @@ impl Lane {
         }
     }
 
-    /// Gives the turn to the lane. `token` is the turn's identity for the Clarp tools it calls.
+    /// Gives the turn to the lane. `token` is the turn's identity for the Pod tools it calls.
     /// A refusal before the turn's spool is made reached nothing of OpenCode.
     pub(crate) fn submit(
         &self,

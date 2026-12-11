@@ -1,4 +1,4 @@
-//! Host-independent SDK for plug-and-play Clarp features.
+//! Host-independent SDK for plug-and-play Pod features.
 //!
 //! This crate owns the pure data contracts and verification helpers shared between optional
 //! feature crates and the Host composition root (`clarp-host`):

@@ -1,4 +1,4 @@
-//! The ports of the Clarp Host.
+//! The ports of the Pod Host.
 //!
 //! Every part of the server that has more than one implementation is a trait in this crate: the
 //! compressor, the engine that stores an agent's log, the store of the fleet's own facts, the

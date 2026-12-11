@@ -21,7 +21,7 @@ pub enum ServiceCategory {
     OsNative,
 }
 
-/// How Clarp communicates with or reuses a transcription service.
+/// How Pod communicates with or reuses a transcription service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntegrationProtocol {
@@ -60,13 +60,13 @@ pub struct SttServiceSpec {
     pub default_model: &'static str,
     /// Additional commonly used model identifiers.
     pub alternate_models: &'static [&'static str],
-    /// Clarp Host engine identifier when directly selectable (`provider:model`), if any.
+    /// Pod Host engine identifier when directly selectable (`provider:model`), if any.
     pub clarp_engine_id: Option<&'static str>,
     /// Default HTTP transcription endpoint, when applicable.
     pub default_endpoint: Option<&'static str>,
     /// Environment variable names checked for boolean presence (values are never returned).
     pub env_vars: &'static [&'static str],
-    /// Optional `[section]` in Clarp's owner TOML config.
+    /// Optional `[section]` in Pod's owner TOML config.
     pub owner_config_section: Option<&'static str>,
     /// Optional key within `owner_config_section`.
     pub owner_config_key: Option<&'static str>,
@@ -80,7 +80,7 @@ pub struct SttServiceSpec {
     pub config_paths: &'static [&'static str],
     /// Whether audio remains local to the user's machine.
     pub privacy_local: bool,
-    /// Whether Clarp Host can install this engine locally in one click.
+    /// Whether Pod Host can install this engine locally in one click.
     pub one_click_installable: bool,
     /// Deterministic tie-break priority within the same readiness tier (higher wins).
     pub tie_break_priority: u16,

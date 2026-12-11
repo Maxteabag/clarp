@@ -20,7 +20,7 @@ fn an_agent_nobody_named_takes_a_free_contact_or_one_minted_for_it_and_a_running
     let before = personas(&host).len();
     let made = |body: Value| host.ask("POST", "/agents", Some(&body));
 
-    // `auto_contact` on a tool of Claude's tier: of the built-in contacts only Clarp is bound to
+    // `auto_contact` on a tool of Claude's tier: of the built-in contacts only Pod is bound to
     // no tool, and it is the pool's first; it is taken, and nothing is minted.
     let (status, clarp) = made(json!({ "backend": "scripted", "auto_contact": true }));
     assert_eq!((status, &clarp["name"]), (200, &json!("Clarp")), "{clarp}");

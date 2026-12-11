@@ -1,4 +1,4 @@
-//! The Clarp Host: one process that serves the apps and runs the agents.
+//! The Pod Host: one process that serves the apps and runs the agents.
 //!
 //! What is here is the shell around the parts that hold the rules. An agent is a
 //! [`clarp_actor::Actor`] on a thread of its own ([`agent`]); its turns run in shims that this

@@ -39,7 +39,7 @@ const WORKING: [&str; 5] = ["thinking", "responding", "tool", "compacting", "lim
 const WAITING: &str = "waiting";
 
 /// The name an agent is shown by: a person's name, not the name of a session.
-/// `clarp-memory-expert` and `CLARP-MEMORY-EXPERT` read `Clarp Memory Expert`; `Team Rachel`
+/// `clarp-memory-expert` and `CLARP-MEMORY-EXPERT` read `Pod Memory Expert`; `Team Rachel`
 /// stays as it is.
 pub fn shown_name(persona: &str) -> String {
     let separated = persona.contains(['-', '_']);

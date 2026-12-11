@@ -167,7 +167,7 @@ impl Worker {
         if let Some(settings) = self.setup.launcher.claude_settings(&agent_id) {
             crate::conversation_forks::add_settings(&mut lane_order.args, &settings);
         }
-        // Who the turn is, for the Clarp tools it calls: the lane keeps it in its turn file.
+        // Who the turn is, for the Pod tools it calls: the lane keeps it in its turn file.
         let token = self.setup.turns.token(&agent_id, order.turn.0);
         let mcp: Mcp = (self.setup.mcp_strict, self.setup.record.mcp_servers.clone());
         let lane = self.claude_lane();

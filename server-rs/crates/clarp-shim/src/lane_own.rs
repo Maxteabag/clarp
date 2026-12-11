@@ -18,7 +18,7 @@ pub(super) struct Own {
     pub(super) thread_lock: Option<PathBuf>,
     /// How long the lane lives with no claim and no work that may continue.
     pub(super) idle: Option<Duration>,
-    /// Where the identity of the lane's running turn is kept for the Clarp tools it calls.
+    /// Where the identity of the lane's running turn is kept for the Pod tools it calls.
     pub(super) turn_file: Option<PathBuf>,
     /// The Host's digest of the options, told back in every snapshot.
     pub(super) digest: String,
@@ -59,7 +59,7 @@ impl Own {
         }
     }
 
-    /// The identity of the turn the lane now runs, for the Clarp tools it calls: written whole
+    /// The identity of the turn the lane now runs, for the Pod tools it calls: written whole
     /// by rename, readable by the owner only, so a tool never reads half of one. A file that
     /// cannot be written leaves the turn to run: its tools then present the one before.
     pub(super) fn keep_token(&self, token: Option<&str>, tool: &str) {

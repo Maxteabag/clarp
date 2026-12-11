@@ -177,7 +177,7 @@ impl Worker {
                     }
                 }
                 let pool = self.setup.pool().cloned();
-                // Whose turn this is: a Clarp tool of the turn that presents its token is known
+                // Whose turn this is: a Pod tool of the turn that presents its token is known
                 // to be this agent's. Nothing is written for it.
                 let agent_id = &self.setup.record.agent_id;
                 if let Some(token) = self.setup.turns.token(agent_id, order.turn.0) {

@@ -37,7 +37,7 @@ use crate::edge::{ApiError, App};
 pub struct Shelf {
     /// This release's tree of skills, resolved: what a link leads to.
     tree: PathBuf,
-    /// The folders other releases of Clarp live in, resolved: this Host's own, and the
+    /// The folders other releases of Pod live in, resolved: this Host's own, and the
     /// releases of the Host that kept the tools before.
     releases: Vec<String>,
     claude: PathBuf,
@@ -162,7 +162,7 @@ impl Shelf {
     }
 
     /// The release a link listed in a tool's folder leads into, for the install record: Some
-    /// where it is a link of Clarp's, None where it is not (or is gone), and an error where
+    /// where it is a link of Pod's, None where it is not (or is gone), and an error where
     /// that cannot be told, since then it may lead into any release (issue 935). Unlike
     /// `link`, which answers what the apps show, no error here is taken for nothing there.
     fn release_of(&self, root: Root, skill: &str) -> io::Result<Option<String>> {
@@ -411,7 +411,7 @@ struct InstallState {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     skills_on: Vec<String>,
     skills_off: Vec<String>,
-    /// The releases the links of Clarp's may lead into (issue 935): install-host keeps every one
+    /// The releases the links of Pod's may lead into (issue 935): install-host keeps every one
     /// of them. None where that is not known (a Host from before writes none, and a folder that
     /// could not be listed leaves it unknown); install-host then keeps every release.
     #[serde(skip_serializing_if = "Option::is_none")]

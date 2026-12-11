@@ -1,4 +1,4 @@
-//! The Clarp client contract as types.
+//! The Pod client contract as types.
 //!
 //! `contract/schemas` and `docs/protocol.md` describe what a Host and an app say to each other.
 //! This crate is that description as code, so that the Host, the desktop client and the generated

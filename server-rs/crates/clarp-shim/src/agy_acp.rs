@@ -23,7 +23,7 @@
 //! A Stop reaches the driver as SIGUSR1. It sends `session/cancel`, waits a bounded time for
 //! Antigravity to answer the prompt, prints what it said, ends agy (its input closed, then
 //! TERM, then KILL only if it stays), and ends itself with SIGTERM, so that the turn ends as
-//! stopped. Every permission Antigravity asks for is answered at once by Clarp's policy
+//! stopped. Every permission Antigravity asks for is answered at once by Pod's policy
 //! ([`clarp_acp::schema::chosen`]): nobody is waited for.
 
 mod prompts;

@@ -1,6 +1,6 @@
 //! The relay that carries pushes to phones.
 //!
-//! A Host does not speak to Apple. It hands a push to the relay (Clarp Audio Central), which
+//! A Host does not speak to Apple. It hands a push to the relay (Pod Audio Central), which
 //! holds the key to the push service. There are two ways to be allowed to:
 //!
 //! - **A grant.** The phone itself gave this Host leave to push to it: the grant names the

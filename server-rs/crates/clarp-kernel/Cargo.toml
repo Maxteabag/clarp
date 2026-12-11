@@ -1,6 +1,6 @@
 [package]
 name = "clarp-kernel"
-description = "The kernel of the Clarp Host: agents as actors, turns as state machines, every change an event"
+description = "The kernel of the Pod Host: agents as actors, turns as state machines, every change an event"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

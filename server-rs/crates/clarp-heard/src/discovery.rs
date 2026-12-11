@@ -17,7 +17,7 @@ use crate::catalog::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SignalKind {
-    /// Clarp Host's own local worker or managed local model is installed and ready.
+    /// Pod Host's own local worker or managed local model is installed and ready.
     ManagedLocalModel,
     /// A local loopback STT server or endpoint configuration is present.
     LocalServerRunning,
@@ -29,7 +29,7 @@ pub enum SignalKind {
     DesktopAppInstalled,
     /// A local STT service configuration directory was found.
     LocalConfigPresent,
-    /// A cloud API key is present in Clarp config or process environment (value never read/leaked).
+    /// A cloud API key is present in Pod config or process environment (value never read/leaked).
     CloudApiKeyPresent,
     /// A cloud service-account or credentials file is readable on disk.
     CloudCredentialsFilePresent,
@@ -80,7 +80,7 @@ impl ProbeSignal {
     }
 }
 
-/// Ordered readiness tiers matching Clarp's auto-detection recommendation policy:
+/// Ordered readiness tiers matching Pod's auto-detection recommendation policy:
 /// 1. Already-installed local models / servers / dictation apps
 /// 2. Already-configured cloud API keys / credentials
 /// 3. OS-native speech framework fallback

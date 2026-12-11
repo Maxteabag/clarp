@@ -1,4 +1,4 @@
-"""`clarp-sub-agent stop NAME` stops a Clarp helper through the Host, not only its watcher.
+"""`clarp-sub-agent stop NAME` stops a Pod helper through the Host, not only its watcher.
 
 Stopping the watcher alone left the helper's turn running, and its parent ended the helper's
 Claude Code by its process id instead: the turn failed as "claude exited with code 143", with

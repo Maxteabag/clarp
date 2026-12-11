@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-/// A tool skill directory managed by Clarp, in canonical output order.
+/// A tool skill directory managed by Pod, in canonical output order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Root {
     Claude,
@@ -31,11 +31,11 @@ impl Root {
 pub enum Link {
     /// Nothing exists at the skill path.
     Missing,
-    /// A regular file, directory, or symlink pointing outside managed Clarp releases.
+    /// A regular file, directory, or symlink pointing outside managed Pod releases.
     Modified,
     /// Symlink pointing directly to the current release's copy of the skill.
     Healthy,
-    /// Symlink pointing to the same skill in another Clarp release tree.
+    /// Symlink pointing to the same skill in another Pod release tree.
     Outdated,
 }
 
@@ -143,14 +143,14 @@ pub fn distinct(offered: &[(Root, String)]) -> Vec<Root> {
 pub enum Act {
     /// Create or replace a symlink pointing to this release's skill directory.
     Link,
-    /// Remove an existing Clarp symlink.
+    /// Remove an existing Pod symlink.
     Unlink,
     /// Leave the destination untouched.
     Leave,
 }
 
 /// Startup reconciliation decision for a skill link: repairs enabled links, removes disabled or
-/// retired Clarp links, and preserves foreign entries.
+/// retired Pod links, and preserves foreign entries.
 pub fn at_start(link: Link, enabled: bool) -> Act {
     match (enabled, link) {
         (true, Link::Missing | Link::Outdated) => Act::Link,
@@ -160,7 +160,7 @@ pub fn at_start(link: Link, enabled: bool) -> Act {
 }
 
 /// Like [`at_start`], also replacing or removing stale/dangling `clarp-*` release links that
-/// point into another Clarp release path outside the current release's tree.
+/// point into another Pod release path outside the current release's tree.
 pub fn at_start_for(link: Link, enabled: bool, stale_clarp_link: bool) -> Act {
     if stale_clarp_link && link == Link::Modified {
         return if enabled { Act::Link } else { Act::Unlink };

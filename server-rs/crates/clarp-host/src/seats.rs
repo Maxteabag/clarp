@@ -18,7 +18,7 @@
 //! tool is then told to renew none as it reads, and this Host moves no seat
 //! (`docs/differences.md`).
 //!
-//! What the tool says of a Clarp Host's agents it has from the Host it is bridged to, which
+//! What the tool says of a Pod Host's agents it has from the Host it is bridged to, which
 //! on a machine with a Python Host is that one. So of agents this Host says its own word
 //! (`clarp_kernel::desk::of_this_host`): its agents, counted, and those of them whose work
 //! stopped: a turn that failed for a usage limit with none since, a turn that waits for an

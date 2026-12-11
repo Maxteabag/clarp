@@ -28,7 +28,7 @@ pub enum Request {
         model: String,
         #[serde(default)]
         effort: String,
-        /// The turn's identity for the Clarp tools it calls, written to the lane's turn file.
+        /// The turn's identity for the Pod tools it calls, written to the lane's turn file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
     },
@@ -58,8 +58,8 @@ pub struct Snapshot {
     pub pid: u32,
 }
 
-/// Whether OpenCode of this version speaks the session API Clarp's driver reads: the 1.x line.
-/// A 2.x server cannot open Clarp's 1.x sessions ("Session not found", 24 Nov 2026).
+/// Whether OpenCode of this version speaks the session API Pod's driver reads: the 1.x line.
+/// A 2.x server cannot open Pod's 1.x sessions ("Session not found", 24 Nov 2026).
 pub fn spoken(version: &str) -> bool {
     version.split('.').next() == Some("1")
 }

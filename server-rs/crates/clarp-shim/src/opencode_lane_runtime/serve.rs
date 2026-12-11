@@ -153,7 +153,7 @@ pub(super) struct Serve {
 impl Serve {
     /// Starts the server in a group of its own, through the shim's `tool-child`, so a lane that
     /// is killed takes its server with it. Warms the agent's directory, opens the event stream,
-    /// and refuses a server whose session API Clarp does not read.
+    /// and refuses a server whose session API Pod does not read.
     ///
     /// A server that ends before it says where it listens is started once more, a moment later:
     /// two servers opening OpenCode's database at the same moment (the lane's beside its agent's

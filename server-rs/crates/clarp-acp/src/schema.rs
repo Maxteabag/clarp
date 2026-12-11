@@ -1,4 +1,4 @@
-//! The messages of the protocol Clarp sends and reads, as far as Clarp uses them. What an
+//! The messages of the protocol Pod sends and reads, as far as Pod uses them. What an
 //! agent sends that is not described here is kept as it was sent (`Other`, or a `Value`), never
 //! refused: an agent of a later version says more than this client knows.
 
@@ -50,7 +50,7 @@ impl SessionUpdate {
     }
 }
 
-/// A block of content, as far as Clarp reads one: its text.
+/// A block of content, as far as Pod reads one: its text.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {
@@ -191,7 +191,7 @@ pub fn permission_options(params: &Value) -> Vec<PermissionOption> {
     serde_json::from_value(params["options"].clone()).unwrap_or_default()
 }
 
-/// Clarp's policy for a permission request: an agent is never kept waiting for a person. It
+/// Pod's policy for a permission request: an agent is never kept waiting for a person. It
 /// is allowed (once, else for good), as its tool's own skip of every permission would; a
 /// request that offers no way to allow (a question with fixed choices) is answered with its
 /// first choice. `None` only for a request that offers nothing at all.

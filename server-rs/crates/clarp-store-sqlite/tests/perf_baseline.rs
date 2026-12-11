@@ -1,4 +1,4 @@
-//! Reproducible storage performance benchmark suite for Clarp Rust Host.
+//! Reproducible storage performance benchmark suite for Pod Rust Host.
 //!
 //! Run on a build host via:
 //! ```sh

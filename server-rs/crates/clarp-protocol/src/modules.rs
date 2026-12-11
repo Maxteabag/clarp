@@ -1,4 +1,4 @@
-//! Canonical Clarp product module identifiers, presets, and `/server-info` wire manifest
+//! Canonical Pod product module identifiers, presets, and `/server-info` wire manifest
 //! (`module_manifest`, contract 233).
 //!
 //! Shared between the Host and clients so module keys, preset definitions, and `/server-info`
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// The `GET /server-info` capability name advertising a populated `modules` manifest.
 pub const MODULE_MANIFEST_FEATURE: &str = "module_manifest";
 
-/// A canonical Clarp product module advertised in `GET /server-info`'s `modules` manifest.
+/// A canonical Pod product module advertised in `GET /server-info`'s `modules` manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Module {
@@ -168,7 +168,7 @@ impl FromStr for Module {
     }
 }
 
-/// Curated module profile presets for a Clarp Host.
+/// Curated module profile presets for a Pod Host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModulePreset {

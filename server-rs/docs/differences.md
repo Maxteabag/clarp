@@ -104,7 +104,7 @@ dispatcher); any other is no route, its plain 404 `not found`, as there.
 | What it did (`last_compaction`) | for Claude Code: `after_tokens` `null`, and the detail says the size after is known at the next call | `after_tokens` is the tool's own number where its record says one (`after_is_estimate` false), and the detail says nothing of a next call; the rest as there (`clarp_kernel::compaction`). Where there the wait for the tool ended, here the turn did: one taken back before it began says "stopped before it began", one whose tool said it failed says the words the chat shows of the failure, and one whose tool ended without a word is `unknown` | The same choice as for `context_tokens`: the number is there |
 
 No route for dreaming (`POST /agent-dreaming`, dreaming settings and runs),
-which was removed from Clarp (originally left out by the owner's decision of 18 Nov 2026).
+which was removed from Pod (originally left out by the owner's decision of 18 Nov 2026).
 
 ## Compared as what a client may rely on
 

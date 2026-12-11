@@ -358,8 +358,8 @@ impl Shelf {
         Ok(names)
     }
 
-    /// The releases of Clarp the links in the tools' folders lead into now, resolved: this
-    /// release's and any other a link of Clarp's still reads its skill from, and why any folder
+    /// The releases of Pod the links in the tools' folders lead into now, resolved: this
+    /// release's and any other a link of Pod's still reads its skill from, and why any folder
     /// could not be listed, or any link in it read (then some may be missing).
     pub(super) fn linked_releases(&self, roots: &[Root]) -> (Vec<String>, Vec<String>) {
         let mut releases = BTreeSet::new();

@@ -103,7 +103,7 @@ fn catalogue(home: &Path) -> Arc<Map<String, Value>> {
 }
 
 /// Whether a variable of this Host's environment says something: a provider's key may be
-/// there, which is the Host's and not Clarp's to remove.
+/// there, which is the Host's and not Pod's to remove.
 fn env_set(name: &str) -> bool {
     !name.is_empty()
         && !name.contains(['\0', '='])

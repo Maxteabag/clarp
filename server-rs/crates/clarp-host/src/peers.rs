@@ -244,7 +244,7 @@ fn read_peer(name: &str, peer: &Peer, known_id: &str) -> (String, Value) {
     (key, entry)
 }
 
-/// The name and ID are strings on a Clarp Host. A missing or empty one uses the stored value.
+/// The name and ID are strings on a Pod Host. A missing or empty one uses the stored value.
 pub(crate) fn reported(reply: &Map<String, Value>, key: &str) -> Option<String> {
     reply
         .get(key)
