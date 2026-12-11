@@ -209,21 +209,67 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
     }
 }
 
-fn parse_invite(link: &Url) -> Option<OrgJoinLink> {
+fn is_org_route(link: &Url, route: &str) -> bool {
     let path = link.path().trim_matches('/');
-    let join = match link.host_str() {
-        Some(host) => host.eq_ignore_ascii_case("org-join") && path.is_empty(),
-        None => path.eq_ignore_ascii_case("org-join"),
+    let matches = match link.host_str() {
+        Some(host) => host.eq_ignore_ascii_case(route) && path.is_empty(),
+        None => path.eq_ignore_ascii_case(route),
     };
-    if !matches!(link.scheme(), "pod" | "clarp")
-        || !join
-        || link.port().is_some()
-        || !link.username().is_empty()
-        || link.password().is_some()
+    matches!(link.scheme(), "pod" | "clarp")
+        && matches
+        && link.port().is_none()
+        && link.username().is_empty()
+        && link.password().is_none()
+        && link.fragment().is_none()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgSignInTarget {
+    pub base_url: String,
+    pub add_host: bool,
+}
+
+/// A typed domain follows the button the member chose. A pasted sign-in
+/// link carries the same explicit Host choice as its mobile counterpart.
+pub fn sign_in_target(raw: &str, add_host: bool) -> Option<OrgSignInTarget> {
+    if let Ok(link) = Url::parse(raw.trim())
+        && matches!(link.scheme(), "pod" | "clarp")
     {
+        if !is_org_route(&link, "org-sso") {
+            return None;
+        }
+        let (mut address, mut mode) = (None, None);
+        for (key, value) in link.query_pairs() {
+            match key.to_ascii_lowercase().as_str() {
+                "url" | "org_url" | "server" | "base_url" | "baseurl" => {
+                    if address.replace(normalize_org_domain_or_url(&value)).is_some() {
+                        return None;
+                    }
+                }
+                "managed" if mode.is_none() => {
+                    mode = Some(match value.trim().to_ascii_lowercase().as_str() {
+                        "1" | "true" | "yes" => true,
+                        "0" | "false" | "no" => false,
+                        _ => return None,
+                    });
+                }
+                "managed" => return None,
+                _ => {}
+            }
+        }
+        return Some(OrgSignInTarget {
+            base_url: address.filter(|s| !s.is_empty())?,
+            add_host: mode.unwrap_or(true),
+        });
+    }
+    let base_url = normalize_org_domain_or_url(raw);
+    (!base_url.is_empty()).then_some(OrgSignInTarget { base_url, add_host })
+}
+
+fn parse_invite(link: &Url) -> Option<OrgJoinLink> {
+    if !is_org_route(link, "org-join") {
         return None;
     }
-
     let (mut code, mut org_id, mut server_url) = (None, None, None);
     for (key, value) in link.query_pairs() {
         let value = value.trim();

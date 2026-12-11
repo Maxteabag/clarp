@@ -287,3 +287,27 @@ fn never_redeem_a_malformed_link_as_a_raw_code_at_the_current_server() {
         assert!(parse_org_join_link(link).code.is_empty(), "{link}");
     }
 }
+
+#[test]
+fn sign_in_entry_honors_the_intended_host_mode() {
+    let personal = sign_in_target("org.example.org", false).unwrap();
+    assert_eq!(personal.base_url, "https://org.example.org");
+    assert!(!personal.add_host);
+    for scheme in ["pod", "clarp"] {
+        let raw = format!("{scheme}://org-sso?url=org.example.org&managed=no");
+        assert_eq!(sign_in_target(&raw, true).as_ref(), Some(&personal));
+        let managed = format!("{scheme}://org-sso?org_url=https%3A%2F%2Forg.example.org");
+        assert_eq!(sign_in_target(&managed, false), sign_in_target("org.example.org", true));
+        assert!(sign_in_target(&managed, false).unwrap().add_host);
+    }
+    for bad in [
+        "pod://org-sso?url=one.example.org&server=two.example.org",
+        "pod://org-sso?url=one.example.org&managed=maybe",
+        "pod://org-sso?url=one.example.org&managed=0&managed=1",
+        "pod://org-sso/path?url=one.example.org",
+        "clarp://org-join?code=example",
+        "https://member@org.example.org",
+    ] {
+        assert!(sign_in_target(bad, false).is_none(), "{bad}");
+    }
+}
