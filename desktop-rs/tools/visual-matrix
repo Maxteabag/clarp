@@ -47,9 +47,15 @@ def publish(path, value):
     temp.replace(path)
 
 
+def matches(actual, expected):
+    # Fractional logical font scales are f32 in the app.
+    return all(abs(actual[k] - v) < 0.0001 if k == "scale" else actual[k] == v
+               for k, v in expected.items())
+
+
 def inspect_scene(folder, scene, axes, out):
     info = read(folder / f"{scene}.json")
-    if any(info[k] != v for k, v in dict(axes, scene=scene, file=f"{scene}.png", physical=SIZE).items()):
+    if not matches(info, dict(axes, scene=scene, file=f"{scene}.png", physical=SIZE)):
         raise ValueError("wrong scene, axes, filename or frame size")
     if not info["logicalXYWH"] or info["logicalXYWH"].keys() != info["pixels"].keys():
         raise ValueError("missing geometry or pixel probes")
@@ -89,7 +95,7 @@ def render(folder, axes, definitions, out):
         case = read(folder / "case.json")
         if case["themes"] != list(definitions) or case["source"] != definitions[axes["theme"]]:
             errors.append("compiled reading themes differ from source, check binary")
-        if case["scenes"] != SCENES or any(case[k] != v for k, v in axes.items()):
+        if case["scenes"] != SCENES or not matches(case, axes):
             errors.append("unexpected scene list or case identity")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"invalid case.json ({exc})")
@@ -147,8 +153,10 @@ def main():
     layouts = list(dict.fromkeys(args.layout or LAYOUTS))
     scales = list(dict.fromkeys(args.scale or SCALES))
     cases = list(itertools.product(selected, layouts, scales))
+    with binary.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
     manifest = {
-        "binarySha256": hashlib.file_digest(binary.open("rb"), "sha256").hexdigest(),
+        "binarySha256": digest,
         "revision": os.environ.get("CLARP_VISUAL_REVISION", ""),
         "version": 1, "status": "running", "profile": profile, "physical": SIZE,
         "themes": [definitions[key] for key in selected], "layouts": layouts,
