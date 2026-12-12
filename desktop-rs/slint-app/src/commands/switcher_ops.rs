@@ -335,6 +335,11 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             crate::font_view::open(app, window);
             return;
         }
+        // The editor takes focus. Do not restore the composer behind it.
+        switcher::Kind::Command if item.target == "theme-studio" => {
+            run(app, window, &item.target);
+            return;
+        }
         switcher::Kind::Command if item.target.starts_with("settingpicker:") => {
             open_picker(app, window, item.target.trim_start_matches("settingpicker:"));
             return;

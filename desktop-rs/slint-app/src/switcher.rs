@@ -223,6 +223,7 @@ pub fn settings(rows: &[SettingRow]) -> Vec<Item> {
                 clarp_core::tr!("Off")
             }),
             "choice" | "number" => (format!("settingpicker:{id}"), detail.clone()),
+            "action" if id == "theme-studio" => (id.clone(), String::new()),
             "action" => (format!("settingrow:{id}:1"), String::new()),
             _ => continue,
         };
@@ -568,6 +569,7 @@ mod tests {
             row("toggle", "timestamps", "Timestamps", "", false),
             row("choice", "voice-provider", "Voice engine", "Kokoro", false),
             row("action", "connection", "studio", "http://host  ·  connected", false),
+            row("action", "theme-studio", "Theme Studio", "", false),
             row("info", "", "Host version", "1.0", false),
         ]);
         let shown: Vec<(&str, &str, &str)> = items.iter().map(|i| (i.target.as_str(), i.label.as_str(), i.value.as_str())).collect();
@@ -578,6 +580,7 @@ mod tests {
                 ("settingrow:timestamps:1", "Timestamps", "Off"),
                 ("settingpicker:voice-provider", "Voice engine", "Kokoro"),
                 ("settingrow:connection:1", "studio", ""),
+                ("theme-studio", "Theme Studio", ""),
             ],
             "sections and information are left out; a choice opens its picker"
         );

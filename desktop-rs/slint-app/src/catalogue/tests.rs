@@ -49,6 +49,8 @@ fn peters_words_find_the_activity_bar() {
 fn the_label_beats_an_alias_and_an_alias_beats_the_description() {
     assert_eq!(ranked("split")[..2], ["split-right", "split-down"]);
     assert_eq!(ranked("theme")[0], "reading-theme");
+    assert_eq!(ranked("theme studio")[0], "theme-studio");
+    assert_eq!(setting("theme-studio").unwrap().kind(), "action");
     assert_eq!(ranked("colour")[0], "reading-theme", "British spelling");
     assert_eq!(ranked("color")[0], "reading-theme", "American spelling");
     assert_eq!(ranked("mute")[0], "spoken-replies");
@@ -145,6 +147,7 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
     for id in [
         "timestamps",
         "reading-theme",
+        "theme-studio",
         "font",
         "font-size",
         "language",

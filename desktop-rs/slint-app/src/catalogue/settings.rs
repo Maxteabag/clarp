@@ -438,6 +438,7 @@ fn appearance() -> Vec<Setting> {
             |app, _, value| app.engine.borrow_mut().set_reading_theme(value),
         )
         .default(reading_theme::default_theme_id()),
+        Setting::action(entry::THEME_STUDIO, "APPEARANCE", crate::studio::open),
         // The picker shows the font in the chat, so it opens over the chats.
         Setting::action(
             entry::FONT,

@@ -292,6 +292,16 @@ pub const READING_THEME: Entry = e(
     &["reading theme", "theme", "colours", "colors", "color scheme", "colour scheme", "dark mode", "light mode", "font", "typeface", "appearance", "skin", "contrast"],
 );
 
+pub const THEME_STUDIO: Entry = e(
+    "theme-studio",
+    // i18n: Settings and Ctrl+K, an action that opens the theme editor
+    en::tr!("Theme Studio"),
+    "appearance",
+    // i18n: Settings and Ctrl+K, what the theme editor opens
+    en::tr!("Edit and preview a theme in JSON or TOML."),
+    &["theme editor", "edit theme", "custom theme", "json", "toml"],
+);
+
 pub const FONT: Entry = e(
     "font",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Choose the chat font family and size for the current theme.
@@ -527,6 +537,7 @@ pub const ALL: &[Entry] = &[
     SHORTCUT_BAR,
     MINIMAL_UI,
     READING_THEME,
+    THEME_STUDIO,
     FONT,
     FONT_SIZE,
     RESET_FONT,

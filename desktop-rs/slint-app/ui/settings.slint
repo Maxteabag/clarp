@@ -430,8 +430,9 @@ export component Settings inherits Rectangle {
                         mouse-cursor: root.actionable(index) ? pointer : default;
                         clicked => {
                             root.moved(index);
-                            root.activated(row.id);
                             keys.focus();
+                            // A picker or editor opened by the action takes focus last.
+                            root.activated(row.id);
                         }
                     }
                     if row.kind == "section": VerticalLayout {
