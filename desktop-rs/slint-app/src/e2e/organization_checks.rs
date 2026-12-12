@@ -611,6 +611,9 @@ pub fn unassigned_check(out: String) {
             if bridge.get_active_tab() != "rooms" || bridge.get_busy() { return false; }
             check(bridge.get_rooms().row_count() == 1,
                 "the room list is usable without a paired Host");
+            let reads = std::fs::read_to_string(marker("account-reads")).unwrap_or_default();
+            check(reads == "/healthz\n/v1/me\n" && bridge.get_server_healthy(),
+                "opening the workspace reuses the sign-in health and profile reads");
             check(std::fs::read_to_string(marker("assigned")).unwrap_or_default() == "assigned\n",
                 "opening rooms does not request another assignment");
             true

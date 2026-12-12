@@ -123,6 +123,9 @@ class Fixture(BaseHTTPRequestHandler):
         self.reply({"revision": revision, "signature": "sample"}, etag=etag)
 
     def do_GET(self):
+        if self.path in ("/healthz", "/v1/me") and (scratch / "no-assignment").exists():
+            with (scratch / "account-reads").open("a") as log:
+                print(self.path, file=log)
         if self.path in ("/v1/users", "/v1/skills", "/v1/bundle"):
             return self.policy()
         if self.path == "/v1/rooms":
