@@ -1,5 +1,7 @@
 # Maximum readability for the Clarp desktop app, and themes to match
 
+This is the historical readability study. The [current theme engine](theme-engine.md) applies the shared validator to every preset.
+
 Branch `slint-readability-research` (from origin/main 85a54ab4). Not pushed to main: the owner picks the themes first.
 Screenshots are in `/var/tmp/slint-readability-shots/`. The rules are enforced by
 `desktop-rs/core/tests/readability.rs` (`cargo test -p clarp-core`), and

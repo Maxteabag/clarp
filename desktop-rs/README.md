@@ -1,5 +1,7 @@
 # Pod desktop (Rust, Slint)
 
+See [Desktop theme engine](docs/theme-engine.md) for the compiled catalog, Studio, component contract and visual verification.
+
 The native Pod desktop client: a Rust app with a Slint UI, no Qt.
 
 | Crate | What it is |

@@ -148,23 +148,9 @@ fn paste(w: &AppWindow, spec: &Object) {
         check(false, &format!("write test clipboard ({error})"));
         return;
     }
-    let platform = i_slint_core::window::WindowInner::from_pub(w.window())
-        .context()
-        .platform();
-    platform.set_clipboard_text(&source, DefaultClipboard);
-    if platform.clipboard_text(DefaultClipboard).is_some() {
-        println!("E2E Studio paste via Ctrl+V");
-        headless::press_with(&[Key::Control], "v");
-    } else {
-        // The software window has no platform clipboard. Deliver its entire
-        // payload as one text event through the focused Slint TextInput.
-        println!("E2E Studio paste via one headless text event from the test clipboard");
-        if let Some(text) = crate::platform::clipboard::text() {
-            headless::press(text);
-        } else {
-            check(false, "read test clipboard");
-        }
-    }
+    let inner = i_slint_core::window::WindowInner::from_pub(w.window());
+    inner.context().platform().set_clipboard_text(&source, DefaultClipboard);
+    headless::press_with(&[Key::Control], "v");
 }
 
 fn check_source(w: &AppWindow, spec: &Object) {
