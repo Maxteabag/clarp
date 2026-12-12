@@ -584,7 +584,11 @@ fn probe_links(window: &LabWindow, sw: &Rc<MinimalSoftwareWindow>) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mut out_dir = PathBuf::from("/var/tmp/component-lab");
+    let mut out_dir = if cfg!(windows) {
+        std::env::temp_dir().join("component-lab")
+    } else {
+        PathBuf::from("/var/tmp/component-lab")
+    };
     let mut theme = "night".to_string();
     let mut scale = 2.0f32;
     let mut filter: Option<String> = None;
