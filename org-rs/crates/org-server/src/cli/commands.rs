@@ -58,7 +58,9 @@ pub(super) fn parse(args: &[&str]) -> Result<Command, ApiError> {
             SUBSCRIPTIONS.into(),
             Some(json!({"scope":scope,"enabled":*action=="subscribe"})),
         )),
-        ["skill-draft", action @ ("approve" | "reject"), proposal] if id(proposal, "prop_") => {
+        ["skill-draft", action @ ("approve" | "reject" | "withdraw"), proposal]
+            if id(proposal, "prop_") =>
+        {
             Ok(Request(
                 Method::POST,
                 format!("{QUEUE}/{proposal}/{action}"),

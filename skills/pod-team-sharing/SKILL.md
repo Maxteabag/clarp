@@ -72,7 +72,9 @@ queue is private to that identity but stored on the Org service. Only use
 `org` for a workflow intended for the entire organization.
 
 The human reviewer can run `pod-org-host skill-draft approve ID --json` or
-`reject ID --json` in the same command. Only the member can enable distribution
+`pod-org-host skill-draft reject ID --json`. The proposer can withdraw a pending
+draft with `pod-org-host skill-draft withdraw ID --json`.
+Only the member can enable distribution
 for their account with `pod-org-host skill-draft subscribe --scope group:ops --json`.
 Use `unsubscribe` to stop it. Never grant yourself consent or approve a
 proposal for someone else.

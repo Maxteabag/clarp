@@ -187,3 +187,30 @@ async fn cli_handoff_reaches_the_owner_and_returns_the_actual_outcome() {
     cli(&s.base, &owner, &["front-desk", "remove", "help"], "", true).await;
     assert_eq!(cli(&s.base, &member, &ask, "", false).await["status"], 403);
 }
+
+#[tokio::test]
+async fn pending_consent_can_be_withdrawn_only_by_the_proposer() {
+    let s = Server::memory().await;
+    let (_, member) = s.person("member", "ops", false);
+    let (_, admin) = s.person("reviewer", "ops", true);
+    let before = s.state.current_policy_revision().unwrap();
+    let pending = s.post(PROPOSALS, &member, draft("group:ops"), 201).await;
+    let withdraw = ["skill-draft", "withdraw", pending["id"].as_str().unwrap()];
+    assert_eq!(
+        cli(&s.base, &admin, &withdraw, "", false).await["status"],
+        403
+    );
+    assert_eq!(
+        cli(&s.base, &member, &withdraw, "", true).await["status"],
+        "withdrawn"
+    );
+    let receipt = &s.get(PROPOSALS, &admin).await["proposals"][0];
+    for field in ["name", "version", "description", "content", "sha256"] {
+        assert_eq!(receipt[field], "");
+    }
+    s.post(&review(&pending, "approve"), &admin, json!({}), 409)
+        .await;
+    assert_eq!(s.count("SELECT count(*) FROM skills"), 0);
+    assert_eq!(s.state.current_policy_revision().unwrap(), before);
+    s.audit();
+}

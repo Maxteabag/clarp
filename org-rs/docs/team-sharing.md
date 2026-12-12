@@ -66,6 +66,12 @@ pod-org-host skill-draft reject "$PROPOSAL_ID" --json
 - These actions require an active signed-in device. Guests, runners and Host
   credentials cannot submit or review. Pending drafts stay out of all bundles.
 
+The author can withdraw a pending submission with
+`pod-org-host skill-draft withdraw "$PROPOSAL_ID" --json`. This clears
+the text in the queue and leaves a withdrawal receipt. If approval has
+already committed, withdrawal returns 409. Contact the maintainer to
+remove a published version.
+
 Approval inserts an enabled, approved skill, updates the queue and revision,
 and appends audit records in one SQLite transaction. A conflict or failed
 audit write rolls back the entire change. A review cannot change the text

@@ -21,6 +21,14 @@ CREATE INDEX IF NOT EXISTS proposals_by_scope ON skill_proposals(scope, status);
 CREATE UNIQUE INDEX IF NOT EXISTS pending_skill_submission
     ON skill_proposals(proposer_id,scope,name,version,sha256) WHERE status='pending';
 
+-- Retain a receipt for the queue, but stop serving the submitted text on
+-- withdrawal, including an automatic withdrawal at offboarding.
+CREATE TRIGGER IF NOT EXISTS clear_withdrawn_draft AFTER UPDATE OF status ON skill_proposals
+WHEN NEW.status='withdrawn'
+BEGIN
+    UPDATE skill_proposals SET content='',description='',name='',version='',sha256='' WHERE id=NEW.id;
+END;
+
 -- Consent belongs to the individual. Losing a membership also loses its opt-in.
 CREATE TABLE IF NOT EXISTS skill_subscriptions (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

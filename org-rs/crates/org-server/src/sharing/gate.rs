@@ -14,7 +14,7 @@ const RULES: &[&str] = &[
     r"(?i)\b(?:pod|clarp)[_-](?:at|rt|ht|rtk|scim|boot|enr|token|key|invite|auth|session|secret|device|turn)[_-][\w.-]+",
     r"(?i)\b(?:usr|dev|grp|inv|agt|org|hst|host|runner|session|agent|room|user|internal|private|token|secret|code|dc|prop|skl)[_-][a-z0-9_-]*\d[a-z0-9_-]*\b",
     r"(?i)\b(?:internal|private|api|access|auth|bearer|refresh|session|client|signing|ssh|enrollment|device)[-_. ]*(?:token|key|secret|code|cookie|password)\b[^\r\n]*",
-    r#"(?i)\b(?:\w*[_-])?(?:pwd|pass(?:word|phrase|wd)?|token|key|secret|signature|auth(?:orization)?|cookie|credentials?|dsn|connection[-_ ]?string|session[-_ ]?id)\s*["']?\s*(?:[:=]|\bis\b)\s*[^\r\n]+"#,
+    r#"(?i)\b(?:\w*[_-])?(?:pwd|pass(?:word|phrase|wd)?|token|key|secret|signature|auth(?:orization)?|cookie|credentials?|dsn|connection[-_ ]?string|session(?:[-_ ]?id)?|passcode|pin|otp|refresh|access[-_ ]?code)\s*["']?\s*(?:[:=]|\bis\b)\s*[^\r\n]+"#,
     r"(?i)(?:--(?:password|token|key|secret)\s+|\b(?:bearer|basic)\s+|\b(?:secret|password|token)[_-])[\w.+/=_~-]+",
     r"(?is)-+\s*(?:begin|end)\s+[^-\n]*(?:key|certificate|secret)[^\n]*.*",
     r"(?i)\b(?:ssh-[\w-]+|ecdsa-[\w-]+)\s+\S+",
@@ -31,6 +31,11 @@ const RULES: &[&str] = &[
     r"(?i)\b\d{1,6}\s+[\p{L}. ]{1,64}\s(?:st|ave|rd|dr|ln|street|road|avenue|lane|drive|boulevard)\b",
     r"(?i)\b(?:my name is|i am called|customer name|patient name|account number|client id|tenant id|street address|social security number)\b[^\r\n]*",
     r"(?i)\b(?:password|passcode|token|secret|key)\s+\S*\d\S*",
+    r"(?i)\b(?:pass(?:word|wd|phrase)|passcode|token|secret|credentials?)\s+[\w~+./=-]{6,}",
+    r"(?i)\b(?:x[-_]auth|authorization|set[-_]cookie|proxy[-_]authorization|x[-_]api[-_]key)\s*[:=]\s*[^\r\n]+",
+    r"\b(?:[Nn]ame|[Cc]ontact|[Ff]rom|[Rr]ecipient|[Ss]igned by|[Cc]ustomer|[Pp]atient)[ :\t]+\p{Lu}\p{Ll}+\b",
+    r"\b\p{Lu}\p{Ll}+, ?\p{Lu}\p{Ll}+\b",
+    r"(?i)\b(?:bank account|employee number|tax number|birth date|national insurance|driver'?s license|health record|membership number|personal number)\b[^\r\n]*",
     r"(?i)\b(?:contact|customer|patient|employee|username|e-?mail|phone|address|owner|author|manager|user|assistant|system)\s*[:=]\s*[^\r\n]+",
     r"\b\p{Lu}\p{Ll}+(?:[-']\p{L}+)?[ \t]+(?:\p{Lu}\.[ \t]+)?\p{Lu}\p{Ll}+(?:[-']\p{L}+)?\b",
     r"(?i)(?:%[0-9a-f]{2}|&#(?:x[0-9a-f]+|\d+);?|&(?:commat|period);|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}))",
@@ -57,16 +62,22 @@ pub fn redact_text(text: &str) -> Result<String, ApiError> {
     }
     // Unlabelled generated values with no recognized issuer are still
     // unsafe when they combine digits and mixed-case letters.
-    for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+    let separator = |c: char| !c.is_ascii_alphanumeric();
+    let mut masked = String::with_capacity(output.len());
+    for piece in output.split_inclusive(separator) {
+        let word = piece.trim_end_matches(separator);
         if word.len() >= 16
             && word.bytes().any(|c| c.is_ascii_digit())
             && word.bytes().any(|c| c.is_ascii_lowercase())
             && word.bytes().any(|c| c.is_ascii_uppercase())
         {
-            output = output.replace(word, MASK);
+            masked.push_str(MASK);
+            masked.push_str(&piece[word.len()..]);
+        } else {
+            masked.push_str(piece);
         }
     }
-    Ok(output)
+    Ok(masked)
 }
 
 pub fn check_text(text: &str) -> Result<(), ApiError> {
@@ -99,6 +110,13 @@ mod tests {
             "KEY = example",
             "token: xyz",
             "token A451bc",
+            "token abcdefgh",
+            "OTP: 3942",
+            "session=hidden",
+            "Contact Alice",
+            "Example, Alice",
+            "Name: Taylor",
+            "password private",
             "internal-abcde",
             "Name: Alice Example",
             "My name is alex smith",

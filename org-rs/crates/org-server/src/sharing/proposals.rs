@@ -17,6 +17,7 @@ pub(super) fn router() -> Router<AppState> {
         .route("/v1/skills/proposals", get(list).post(propose))
         .route("/v1/skills/proposals/{id}/approve", post(approve))
         .route("/v1/skills/proposals/{id}/reject", post(reject))
+        .route("/v1/skills/proposals/{id}/withdraw", post(withdraw))
 }
 
 #[derive(Serialize)]
@@ -172,6 +173,7 @@ async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Va
 enum Review {
     Approve,
     Reject,
+    Withdraw,
 }
 
 async fn approve(
@@ -190,6 +192,15 @@ async fn reject(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     review(state, session, id, body, Review::Reject)
+}
+
+async fn withdraw(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    review(state, session, id, body, Review::Withdraw)
 }
 
 pub(super) fn empty(body: &Bytes) -> Result<(), ApiError> {
@@ -213,7 +224,11 @@ fn review(
     state.db.write(|conn| {
         let p = member(session.human(conn)?)?;
         let proposal = Proposal::by_id(conn, &id)?;
-        if !proposal.reviewer(&p) {
+        let permitted = match decision {
+            Review::Withdraw => proposal.proposer_id == p.user_id,
+            Review::Approve | Review::Reject => proposal.reviewer(&p),
+        };
+        if !permitted {
             return Err(forbidden());
         }
         if proposal.status != "pending" {
@@ -233,6 +248,7 @@ fn review(
                 )
             }
             Review::Reject => ("rejected", None, None),
+            Review::Withdraw => ("withdrawn", None, None),
         };
         let changed = conn.execute(
             "UPDATE skill_proposals SET status=?2,reviewer_id=?3,reviewed_at=?4,skill_id=?5

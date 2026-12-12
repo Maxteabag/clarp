@@ -13,7 +13,7 @@ Set POD_ORG_URL and POD_ORG_TOKEN. Append --json for machine-readable output.
 pod-org-host skill-draft --name NAME --scope SCOPE --file FILE --consent [--version 1.0.0] [--description TEXT]
 pod-org-host skill-draft redact --file FILE
 pod-org-host skill-draft list
-pod-org-host skill-draft approve|reject PROPOSAL_ID
+pod-org-host skill-draft approve|reject|withdraw PROPOSAL_ID
 pod-org-host skill-draft subscribe|unsubscribe --scope SCOPE
 pod-org-host skill-draft subscriptions
 pod-org-host front-desk register DESK --group GROUP [--owner USER_ID] --source ARTIFACT_ID [--source ...]

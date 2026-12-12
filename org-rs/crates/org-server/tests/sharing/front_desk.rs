@@ -325,3 +325,38 @@ async fn a_publication_view_cannot_pull_private_text_into_a_live_query() {
     assert_eq!(s.post(ASK, &peer, lookup(), 200).await["answer"], PUBLIC);
     assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
 }
+
+#[tokio::test]
+async fn a_runner_with_the_same_group_cannot_act_as_a_member() {
+    let s = Server::memory().await;
+    let (id, curator) = s.person("curator", "ops", true);
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    s.register(&curator, &id).await;
+    let runner = s
+        .post(
+            "/v1/runners",
+            &owner,
+            json!({"name":"runner","groups":["ops"]}),
+            201,
+        )
+        .await;
+    let enrollment = s
+        .post(
+            "/v1/runners/enroll",
+            "",
+            json!({
+                "enrollment_token":runner["enrollment_token"]
+            }),
+            200,
+        )
+        .await;
+    let token = enrollment["host_token"].as_str().unwrap();
+    s.post(ASK, token, lookup(), 403).await;
+    s.post(ASK, token, json!({"question":"May I deploy?"}), 403)
+        .await;
+    s.post(PROPOSALS, token, draft("group:ops"), 403).await;
+    s.expect(Method::GET, PROPOSALS, token, Value::Null, 403)
+        .await;
+    assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
+    assert_eq!(s.count("SELECT count(*) FROM skill_proposals"), 0);
+}

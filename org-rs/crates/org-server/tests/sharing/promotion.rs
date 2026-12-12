@@ -277,3 +277,38 @@ async fn gates_apply_at_approval_and_departure_withdraws_pending_consent() {
     s.post(&path, &admin, json!({}), 409).await;
     assert_eq!(s.count("SELECT count(*) FROM skills"), 0);
 }
+
+#[tokio::test]
+async fn publication_invalidates_a_control_plan_and_an_old_write_cannot_replace_it() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, member) = s.person("author", "ops", false);
+    let before = s
+        .client
+        .get(format!("{}/v1/groups", s.base))
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .headers()["etag"]
+        .clone();
+    let proposal = s.post(PROPOSALS, &member, draft("group:ops"), 201).await;
+    s.post(&review(&proposal, "approve"), &owner, json!({}), 200)
+        .await;
+    s.post(&review(&proposal, "withdraw"), &member, json!({}), 409)
+        .await;
+    let old = s
+        .client
+        .post(format!("{}/v1/skills", s.base))
+        .bearer_auth(&owner)
+        .header("If-Match", before)
+        .json(&json!({"scope":"group:ops","name":"release-check","content":"unreviewed"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(old.status(), 412);
+    assert_eq!(
+        s.get("/v1/skills", &owner).await["skills"][0]["sha256"],
+        proposal["sha256"]
+    );
+}
