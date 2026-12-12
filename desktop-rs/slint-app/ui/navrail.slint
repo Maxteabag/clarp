@@ -34,6 +34,7 @@ component RailButton inherits Rectangle {
     in property <bool> selected;
     in property <bool> show-indicator: true;
     in property <int> badge;
+    in property <bool> passive-badge;
     in property <string> tip;
     callback clicked();
     width: 48px;
@@ -74,8 +75,14 @@ component RailButton inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px;
-        background: Palette.accent;
-        Text { text: root.badge; color: Palette.accent-text; font-size: 10 * Look.unit; }
+        background: root.passive-badge ? Palette.raised : Palette.accent;
+        border-width: root.passive-badge ? 1px : 0px;
+        border-color: Palette.border;
+        Text {
+            text: root.badge;
+            color: root.passive-badge ? Palette.muted : Palette.accent-text;
+            font-size: 10 * Look.unit;
+        }
     }
     if touch.has-hover && root.tip != "": Rectangle {
         x: parent.width + 8px;
@@ -213,6 +220,7 @@ export component NavRail inherits Rectangle {
                 tip: item.tip;
                 show-indicator: false;
                 accessible-id: item.accessible-id;
+                passive-badge: item.badge-kind == "artifacts";
                 badge: item.badge-kind == "artifacts" ? root.artifacts-count
                     : item.badge-kind == "attention" ? root.attention
                     : item.badge-kind == "intentions" ? root.intentions-attention
