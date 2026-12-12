@@ -1,17 +1,15 @@
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::stream::{self, Stream, StreamExt};
 use org_core::{
     canonical_json_bytes, now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::convert::Infallible;
-use tokio_stream::wrappers::BroadcastStream;
+mod room_stream;
+use room_stream::stream_events;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -119,19 +117,18 @@ struct RoomRow {
 
 fn load_room(conn: &Connection, room_id: &str) -> Result<Option<RoomRow>, ApiError> {
     let row = conn
-        .query_row(
+        .prepare_cached(
             "SELECT id, group_slug, max_hops, stopped
              FROM rooms WHERE id = ?1",
-            params![room_id],
-            |r| {
-                Ok(RoomRow {
-                    id: r.get(0)?,
-                    group_slug: r.get(1)?,
-                    max_hops: r.get(2)?,
-                    stopped: r.get::<_, i64>(3)? != 0,
-                })
-            },
-        )
+        )?
+        .query_row(params![room_id], |r| {
+            Ok(RoomRow {
+                id: r.get(0)?,
+                group_slug: r.get(1)?,
+                max_hops: r.get(2)?,
+                stopped: r.get::<_, i64>(3)? != 0,
+            })
+        })
         .optional()?;
     Ok(row)
 }
@@ -146,11 +143,8 @@ fn authorize_room(
         .ok_or_else(|| ApiError::not_found("room_not_found", "room not found"))?;
 
     let member_row: Option<i64> = conn
-        .query_row(
-            "SELECT is_guest FROM room_members WHERE room_id = ?1 AND user_id = ?2",
-            params![room_id, principal.user_id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT is_guest FROM room_members WHERE room_id = ?1 AND user_id = ?2")?
+        .query_row(params![room_id, principal.user_id], |r| r.get(0))
         .optional()?;
 
     let is_explicit_member = member_row.is_some();
@@ -187,7 +181,7 @@ fn load_messages_after(
     after_seq: i64,
     limit: i64,
 ) -> Result<Vec<RoomMessage>, ApiError> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT id, seq, room_id, from_user_id, from_display_name, from_agent, trust_tier,
                 body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature
          FROM room_messages
@@ -433,26 +427,26 @@ async fn post_message(
         let artifacts_json = serde_json::to_string(&req.artifacts)?;
 
         let tx = conn.unchecked_transaction()?;
-        tx.execute(
+        tx.prepare_cached(
             "INSERT INTO room_messages (
                 id, room_id, from_user_id, from_display_name, from_agent, trust_tier,
                 body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, '')",
-            params![
-                id,
-                room.id,
-                principal.user_id,
-                principal.display_name,
-                req.from_agent,
-                trust_tier,
-                req.body,
-                mentions_json,
-                req.reply_to,
-                req.hop_count,
-                artifacts_json,
-                ts_ms
-            ],
-        )?;
+        )?
+        .execute(params![
+            id,
+            room.id,
+            principal.user_id,
+            principal.display_name,
+            req.from_agent,
+            trust_tier,
+            req.body,
+            mentions_json,
+            req.reply_to,
+            req.hop_count,
+            artifacts_json,
+            ts_ms
+        ])?;
         let seq = tx.last_insert_rowid();
 
         let signable = json!({
@@ -472,10 +466,8 @@ async fn post_message(
         });
         let org_signature = state.signing_key.sign_b64(&canonical_json_bytes(&signable));
 
-        tx.execute(
-            "UPDATE room_messages SET org_signature = ?1 WHERE seq = ?2",
-            params![org_signature, seq],
-        )?;
+        tx.prepare_cached("UPDATE room_messages SET org_signature = ?1 WHERE seq = ?2")?
+            .execute(params![org_signature, seq])?;
 
         let message = RoomMessage {
             id,
@@ -529,124 +521,12 @@ async fn get_history(
     })))
 }
 
-fn to_sse_event(ev: RoomSseEvent) -> Result<Event, Infallible> {
-    let built = Event::default()
-        .event(ev.event_type)
-        .id(ev.id)
-        .json_data(ev.data)
-        .unwrap_or_else(|_| Event::default().data("{}"));
-    Ok(built)
-}
-
-async fn stream_events(
-    State(state): State<AppState>,
-    principal: Principal,
-    Path(room_id): Path<String>,
-    headers: HeaderMap,
-    Query(query): Query<EventsQuery>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let last_event_id = headers
-        .get("last-event-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<i64>().ok())
-        .or(query.after_seq);
-
-    // Subscribe BEFORE loading catch-up rows to prevent missing concurrent messages.
-    let rx = state.room_events.subscribe(&room_id);
-
-    let catch_up_msgs = state.db.with_conn(|conn| {
-        let _ = authorize_room(conn, &principal, &room_id)?;
-        if let Some(after_seq) = last_event_id {
-            load_messages_after(conn, &room_id, after_seq, 500)
-        } else {
-            Ok(Vec::new())
-        }
-    })?;
-
-    let max_caught_up_seq = catch_up_msgs.last().map_or(0, |m| m.seq);
-    let catch_up_events: Vec<Result<Event, Infallible>> = catch_up_msgs
-        .into_iter()
-        .map(|msg| {
-            let seq_str = msg.seq.to_string();
-            let data = serde_json::to_value(msg).unwrap_or(Value::Null);
-            to_sse_event(RoomSseEvent {
-                event_type: "message".to_string(),
-                id: seq_str,
-                data,
-            })
-        })
-        .collect();
-
-    let live_stream = BroadcastStream::new(rx).filter_map(move |item| {
-        let next = match item {
-            Ok(ev) => {
-                if ev.event_type == "message" {
-                    if let Ok(seq) = ev.id.parse::<i64>() {
-                        if seq <= max_caught_up_seq {
-                            return std::future::ready(None);
-                        }
-                    }
-                }
-                Some(to_sse_event(ev))
-            }
-            Err(_) => None,
-        };
-        std::future::ready(next)
-    });
-
-    let combined = stream::iter(catch_up_events).chain(live_stream);
-    Ok(Sse::new(combined).keep_alive(KeepAlive::default()))
-}
-
 async fn stop_room(
     State(state): State<AppState>,
     principal: Principal,
     Path(room_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let now = now_ms();
-    let last_seq = state.db.with_conn(|conn| {
-        let _ = authorize_room(conn, &principal, &room_id)?;
-        conn.execute(
-            "UPDATE rooms SET stopped = 1 WHERE id = ?1",
-            params![room_id],
-        )?;
-        let last_seq: i64 = conn
-            .query_row(
-                "SELECT COALESCE(MAX(seq), 0) FROM room_messages WHERE room_id = ?1",
-                params![room_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "room.stop",
-            &format!("room:{room_id}"),
-            "allowed",
-            &json!({ "room_id": room_id, "stopped": true }),
-        )?;
-        Ok(last_seq)
-    })?;
-
-    state.room_events.publish(
-        &room_id,
-        RoomSseEvent {
-            event_type: "room-stopped".to_string(),
-            id: last_seq.to_string(),
-            data: json!({
-                "room_id": room_id,
-                "stopped": true,
-                "stopped_by": principal.user_id,
-                "ts_ms": now,
-            }),
-        },
-    );
-
-    Ok(Json(json!({
-        "ok": true,
-        "room_id": room_id,
-        "stopped": true,
-    })))
+    set_room_stopped(&state, &principal, &room_id, true)
 }
 
 async fn resume_room(
@@ -654,28 +534,55 @@ async fn resume_room(
     principal: Principal,
     Path(room_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    set_room_stopped(&state, &principal, &room_id, false)
+}
+
+fn set_room_stopped(
+    state: &AppState,
+    principal: &Principal,
+    room_id: &str,
+    stopped: bool,
+) -> Result<Json<Value>, ApiError> {
     state.db.with_conn(|conn| {
-        let _ = authorize_room(conn, &principal, &room_id)?;
-        conn.execute(
-            "UPDATE rooms SET stopped = 0 WHERE id = ?1",
-            params![room_id],
+        authorize_room(conn, principal, room_id)?;
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE rooms SET stopped = ?1 WHERE id = ?2",
+            params![stopped, room_id],
+        )?;
+        let last_seq: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM room_messages WHERE room_id = ?1",
+            [room_id],
+            |r| r.get(0),
         )?;
         record_audit(
-            conn,
+            &tx,
             Some(&principal.user_id),
-            "room.resume",
+            if stopped { "room.stop" } else { "room.resume" },
             &format!("room:{room_id}"),
             "allowed",
-            &json!({ "room_id": room_id, "stopped": false }),
+            &json!({ "room_id": room_id, "stopped": stopped }),
         )?;
+        tx.commit()?;
+        state.room_events.publish(
+            room_id,
+            RoomSseEvent {
+                event_type: "room-stopped".to_string(),
+                id: last_seq.to_string(),
+                data: json!({
+                    "room_id": room_id,
+                    "stopped": stopped,
+                    "stopped_by": principal.user_id,
+                    "ts_ms": now_ms(),
+                }),
+            },
+        );
         Ok(())
     })?;
 
-    Ok(Json(json!({
-        "ok": true,
-        "room_id": room_id,
-        "stopped": false,
-    })))
+    Ok(Json(
+        json!({ "ok": true, "room_id": room_id, "stopped": stopped }),
+    ))
 }
 
 async fn get_peer_card(

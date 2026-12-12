@@ -1,4 +1,6 @@
 use super::*;
+use axum::body::BodyDataStream;
+use futures_util::StreamExt;
 
 struct Fixture {
     state: AppState,
@@ -35,6 +37,167 @@ impl Fixture {
             token,
         }
     }
+
+    fn seed(&self, count: i64, room: &str) {
+        self.state.db.with_conn(|conn| {
+            conn.execute(
+                "WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n < ?1)
+                 INSERT INTO room_messages (id, room_id, from_user_id, from_display_name, trust_tier,
+                                            body, ts_ms, org_signature)
+                 SELECT ?2 || '-' || n, ?2, 'author', 'Author', 'internal',
+                        'Row ' || n, n, 'example' FROM rows WHERE n <= ?1",
+                params![count, room],
+            )?;
+            Ok(())
+        }).unwrap();
+    }
+
+    async fn subscribe(&self, after: Option<i64>, status: bool) -> BodyDataStream {
+        let mut req = Request::get("/v1/rooms/first/events")
+            .header("Authorization", format!("Bearer {}", self.token));
+        if let Some(seq) = after {
+            req = req.header("Last-Event-ID", seq);
+        }
+        if status {
+            req = req.header("X-Pod-Room-State", "1");
+        }
+        let response = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        response.into_body().into_data_stream()
+    }
+
+    async fn post(&self, action: &str) -> Value {
+        let payload = (action == "messages").then(|| json!({"body":"Live"}));
+        let (status, body) = send_json(
+            &self.app,
+            "POST",
+            &format!("/v1/rooms/first/{action}"),
+            Some(&self.token),
+            payload,
+        )
+        .await;
+        assert!(status.is_success(), "{action}: {body}");
+        body
+    }
+}
+
+async fn read_event(stream: &mut BodyDataStream) -> Value {
+    let frame = tokio::time::timeout(Duration::from_secs(3), stream.next())
+        .await
+        .expect("expected room update")
+        .unwrap()
+        .unwrap();
+    let text = std::str::from_utf8(&frame).unwrap();
+    let data = text
+        .lines()
+        .find_map(|line| line.strip_prefix("data:"))
+        .expect("data field");
+    serde_json::from_str(data).unwrap()
+}
+
+#[tokio::test]
+async fn catchup_crosses_multiple_pages_without_skipping_or_repeating_live_rows() {
+    let fixture = Fixture::new();
+    fixture.seed(1_108, "first");
+    fixture.seed(17, "other");
+    let mut stream = fixture.subscribe(Some(7), false).await;
+    let live = fixture.post("messages").await["seq"].as_i64().unwrap();
+    for seq in (8..=1_108).chain([live]) {
+        let row = read_event(&mut stream).await;
+        assert_eq!(row["seq"], seq);
+        assert_eq!(row["room_id"], "first");
+    }
+}
+
+#[tokio::test]
+async fn a_slow_reader_recovers_missing_broadcasts_from_its_own_room() {
+    let fixture = Fixture::new();
+    fixture.seed(3, "first");
+    let mut stream = fixture.subscribe(None, false).await;
+    for _ in 0..300 {
+        fixture.post("messages").await;
+    }
+    for seq in 4..=303 {
+        assert_eq!(read_event(&mut stream).await["seq"], seq);
+    }
+}
+
+#[tokio::test]
+async fn peers_see_resume_and_existing_readers_keep_the_original_stream() {
+    let fixture = Fixture::new();
+    let mut old = fixture.subscribe(None, false).await;
+    let mut peer = fixture.subscribe(None, true).await;
+    fixture.post("stop").await;
+    fixture.post("resume").await;
+    fixture.post("messages").await;
+    assert_eq!(read_event(&mut old).await["stopped"], true);
+    assert_eq!(read_event(&mut old).await["body"], "Live");
+    let first = read_event(&mut peer).await;
+    let stopped = if first["snapshot"] == true {
+        assert_eq!(first["stopped"], false);
+        read_event(&mut peer).await
+    } else {
+        first
+    };
+    assert_eq!(stopped["stopped"], true);
+    assert_eq!(read_event(&mut peer).await["stopped"], false);
+    assert_eq!(read_event(&mut peer).await["body"], "Live");
+}
+
+#[tokio::test]
+async fn returning_to_a_paused_room_restores_current_status_after_history() {
+    let fixture = Fixture::new();
+    fixture.seed(1, "first");
+    fixture.post("stop").await;
+    let mut stream = fixture.subscribe(Some(0), true).await;
+    fixture.post("resume").await;
+    fixture.post("messages").await;
+    assert_eq!(read_event(&mut stream).await["seq"], 1);
+    let snapshot = read_event(&mut stream).await;
+    assert_eq!(snapshot["snapshot"], true);
+    assert_eq!(snapshot["stopped"], true);
+    assert_eq!(read_event(&mut stream).await["stopped"], false);
+    assert_eq!(read_event(&mut stream).await["seq"], 2);
+}
+
+#[tokio::test]
+async fn a_failed_resume_does_not_reopen_the_room() {
+    let fixture = Fixture::new();
+    fixture.post("stop").await;
+    fixture
+        .state
+        .db
+        .with_conn(|conn| {
+            conn.execute_batch(
+                "CREATE TEMP TRIGGER fail_resume BEFORE INSERT ON audit_log
+             BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let (status, _) = send_json(
+        &fixture.app,
+        "POST",
+        "/v1/rooms/first/resume",
+        Some(&fixture.token),
+        None,
+    )
+    .await;
+    assert!(status.is_server_error());
+    let (status, _) = send_json(
+        &fixture.app,
+        "POST",
+        "/v1/rooms/first/messages",
+        Some(&fixture.token),
+        Some(json!({"body":"Must wait"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
 }
 
 #[tokio::test]
@@ -70,4 +233,46 @@ async fn a_failed_signature_write_never_leaves_an_unsigned_history_row() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(result["messages"], json!([]));
+}
+
+#[tokio::test]
+async fn a_slow_catchup_rejoins_at_its_last_durable_message_and_refreshes_room_state() {
+    let fixture = Fixture::new();
+    fixture.seed(510, "first");
+    let mut stream = fixture.subscribe(Some(0), true).await;
+    assert_eq!(read_event(&mut stream).await["seq"], 1);
+    for _ in 0..300 {
+        fixture.post("messages").await;
+    }
+    fixture.post("stop").await;
+    for seq in 2..=510 {
+        assert_eq!(read_event(&mut stream).await["seq"], seq);
+    }
+    let first = read_event(&mut stream).await;
+    assert_eq!(first["snapshot"], true);
+    assert_eq!(first["stopped"], false);
+    for seq in 511..=810 {
+        assert_eq!(read_event(&mut stream).await["seq"], seq);
+    }
+    let latest = read_event(&mut stream).await;
+    assert_eq!(latest["snapshot"], true);
+    assert_eq!(latest["stopped"], true);
+    fixture.post("resume").await;
+    fixture.post("messages").await;
+    assert_eq!(read_event(&mut stream).await["stopped"], false);
+    assert_eq!(read_event(&mut stream).await["seq"], 811);
+}
+
+#[tokio::test]
+async fn an_empty_history_can_resume_at_zero_and_legacy_live_only_stays_live_only() {
+    let fixture = Fixture::new();
+    fixture.post("messages").await;
+    let mut live = fixture.subscribe(None, false).await;
+    let mut after_empty = fixture.subscribe(Some(0), false).await;
+    let mut future = fixture.subscribe(Some(i64::MAX), false).await;
+    fixture.post("messages").await;
+    assert_eq!(read_event(&mut live).await["seq"], 2);
+    assert_eq!(read_event(&mut after_empty).await["seq"], 1);
+    assert_eq!(read_event(&mut after_empty).await["seq"], 2);
+    assert_eq!(read_event(&mut future).await["seq"], 2);
 }

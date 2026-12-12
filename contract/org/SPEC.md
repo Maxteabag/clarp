@@ -102,7 +102,8 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
   - Server stamps authoritative `id`, `seq`, `room_id`, `from_user_id`, `from_display_name`, `trust_tier` (`internal` vs `external_peer` for guests/external hosts), `ts_ms`, and `org_signature` (Ed25519).
   - **Circuit breaker:** If `hop_count > room.max_hops` (default 2) OR room is halted (`stopped == true`), returns `409 hop_limit_exceeded` / `409 room_stopped`!
 - `GET /v1/rooms/:id/history?after_seq=0&limit=50` -> paginated messages (`403` if not a room member/group member).
-- `GET /v1/rooms/:id/events` -> real-time SSE stream (`text/event-stream`, supports `Last-Event-ID` catch-up, emits `message` and `room-stopped` events with `id: <seq>`).
+- `GET /v1/rooms/:id/events` streams `message` events over SSE. Send `Last-Event-ID` with the last message sequence, including `0` after an empty history. Omitting the cursor starts with live events only. Replay covers all later messages in this room, even across pages. Sequences may have gaps because other rooms share the sequence counter.
+- The existing `room-stopped` event announces a pause. A client that understands both pause and resume may send `X-Pod-Room-State: 1`. It receives an initial `room-stopped` event after replay with `snapshot: true`, `room_id`, and the current `stopped` boolean. Apply this silently, without advancing the cursor. A slow reader may receive another snapshot after catching up. Live events use `stopped: true` for a pause and `stopped: false` for a resume. Older servers can omit snapshots and resume events.
 - `POST /v1/rooms/:id/stop` -> emergency human halt (`stopped: true`, broadcasts `room-stopped` SSE event); `POST /v1/rooms/:id/resume` re-enables posting.
 - `GET /v1/peers/:id/card` -> public peer/org card (`org_id`, `public_key`, capabilities, supported protocol version).
 
