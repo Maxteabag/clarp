@@ -3,6 +3,7 @@
 mod accounting;
 mod admission;
 mod contracts;
+mod onboarding;
 mod streaming;
 
 use super::{routes, Config, Service};
@@ -152,7 +153,7 @@ async fn finish(task: Pending, expected: u16) -> reqwest::Response {
 
 impl Lab {
     async fn new() -> Self {
-        let state = AppState::new_in_memory("test organization")
+        let mut state = AppState::new_in_memory("test organization")
             .unwrap()
             .with_test_loopback_outbound();
         let person = |name: &str, role, groups: &[&str]| {
@@ -205,7 +206,15 @@ impl Lab {
         });
         let (provider, peer) = serve(mock).await;
         let raw = settings(&provider, file.to_str().unwrap()).to_string();
+        state.host_hooks = org_core::HostHooks {
+            provision: Some(format!("{provider}/provision")),
+            deprovision: Some(format!("{provider}/stop")),
+            token: Some("fixture-hook-credential".into()),
+        };
+        crate::activity::initialize(&state).unwrap();
         let app = routes(Some(Config::parse(&raw).unwrap()))
+            .merge(crate::managed_hosts::router())
+            .merge(crate::activity::router())
             .merge(crate::auth::router())
             .merge(crate::usage::router())
             .merge(crate::routing::router())
