@@ -98,7 +98,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 243;
+pub const HOST_CONTRACT: u64 = 244;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -133,6 +133,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     // What agents make and ask: the library, the inbox, requests and every way they end.
     // `GET /attention/inbox`: what agents made, a page at a time.
     ("attention_index", 2),
+    ("audio_central", 244),
     // A failed turn says itself as every app draws it: `error` on the `/log` row that tells
     // it, on the live turn and on `agent-activity`, with a stable code, one sentence in
     // Norwegian and English, the actions that fit and the tool's raw words

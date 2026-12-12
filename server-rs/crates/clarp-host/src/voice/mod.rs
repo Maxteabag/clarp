@@ -28,6 +28,7 @@ pub mod held;
 mod names;
 
 mod catalog;
+pub(crate) mod central;
 mod herald;
 mod port;
 mod preview;
@@ -350,6 +351,7 @@ use clarp_voice::herald::OutsideClipKind as OutsideClip;
 
 /// The one that speaks, and where its clips are.
 pub struct Mouth {
+    pub(crate) central: Arc<central::Central>,
     counts: QueueCounts,
     pub bindings_ready: tokio::sync::Notify,
     pub(crate) binding_admission: tokio::sync::RwLock<()>,
@@ -457,9 +459,14 @@ enum SpeechUse {
 
 impl Waiting {
     /// Starts the one that speaks, on the Host's runtime, and answers the way to its clips.
-    pub fn run(mut self, works: Works) -> Arc<Mouth> {
+    pub fn run(self, works: Works) -> Arc<Mouth> {
+        self.run_for_host(works, String::new())
+    }
+
+    pub fn run_for_host(mut self, works: Works, computer: String) -> Arc<Mouth> {
         let audio = works.config.data_dir.join("audio");
         let mouth = Arc::new(Mouth {
+            central: central::Central::open(works.config.data_dir.clone(), computer),
             counts: self.counts.clone(),
             bindings_ready: Default::default(),
             binding_admission: Default::default(),
