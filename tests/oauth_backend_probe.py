@@ -27,6 +27,17 @@ try:
     assert [r["id"] for r in replies] == [1, 2, 3]
     assert replies[1]["result"]["tools"][0]["name"] == "read"
     assert replies[2]["result"]["content"][0]["text"] == "ok"
+    if backend == "claude":
+        def command(*args, body=None):
+            proc = subprocess.run([sys.executable, base / "pod-connectors", *args, "--json"],
+                                  input=json.dumps(body), text=True, capture_output=True, timeout=10)
+            return json.loads(proc.stdout)
+        info = command("inspect", "demo")
+        config = {k: info[k] for k in ("id", "name", "url", "scopes", "read_only_tools")}
+        config["read_only_tools"].append("write")
+        assert command("policy","demo","off")["status"] == 403
+        assert command("update","demo","--file","-",body=config)["status"] == 403
+        assert command("apply","-",body={"connectors":[config]})["status"] == 403
     receipt = "ok"
 except Exception as exc:
     receipt = type(exc).__name__

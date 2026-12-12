@@ -85,11 +85,29 @@ fn remove(db: &Connection, actor: &str, id: &str) -> Result<()> {
     }
     Ok(())
 }
-fn save(db: &Connection, actor: &str, c: &Config) -> Result<()> {
+fn save(db: &Connection, principal: &Identity, c: &Config) -> Result<()> {
+    let actor = principal.user.as_str();
     match load(db, &c.id) {
         Ok((old, _)) => {
             if old == *c {
                 return Ok(());
+            }
+            // A signed turn may provision connectors, but may not grant
+            // itself unguarded access using an existing user's consent.
+            let weaker = old.require_approval_for_writes
+                && (!c.require_approval_for_writes
+                    || c.read_only_tools
+                        .iter()
+                        .any(|t| !old.read_only_tools.contains(t)));
+            if principal.agent.is_some()
+                && weaker
+                && db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM connector_grants WHERE id=?)",
+                    [&c.id],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Err(Error::Forbidden);
             }
             if old.url != c.url || old.scopes != c.scopes || old.client_id != c.client_id {
                 remove(db, actor, &c.id)?;
@@ -122,7 +140,7 @@ impl Broker {
                     |r| r.get(0),
                 )?;
                 row["tools"] = serde_json::from_str(&tools)?;
-                row["connected"] = json!(true);
+                row["connected"] = json!(g.usable());
                 row["expires_at"] = json!(g.expires);
                 row["granted_scopes"] = json!(g.scopes);
             }
@@ -193,7 +211,7 @@ impl Broker {
                         return Err(Error::Invalid);
                     }
                     item.validate(self.net)?;
-                    save(db, who, &item)?;
+                    save(db, p, &item)?;
                 }
                 if apply.prune {
                     for key in ids(db)? {
@@ -209,14 +227,14 @@ impl Broker {
                     return Err(Error::Invalid);
                 }
                 item.validate(self.net)?;
-                save(db, who, &item)?;
+                save(db, p, &item)?;
             }
             ("POST", _, "policy") => {
                 let (mut item, _) = load(db, id)?;
                 item.require_approval_for_writes = body["require_approval_for_writes"]
                     .as_bool()
                     .ok_or(Error::Invalid)?;
-                save(db, who, &item)?;
+                save(db, p, &item)?;
             }
             ("DELETE", _, "") => remove(db, who, id)?,
             _ => return Err(Error::Invalid),

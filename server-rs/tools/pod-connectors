@@ -146,6 +146,11 @@ class Api:
         require(nonempty(token) and re.fullmatch(r"[!-~]+", token),
                 "Missing or invalid bearer token.", "configuration")
         self.url = http_url(address)
+        require(self.url.scheme == "https" or self.url.hostname in ("127.0.0.1", "::1", "localhost"),
+                "Use HTTPS for remote Pod addresses.", "configuration")
+        if not org and not self.owner:
+            require(turn_token(), "Use a signed Pod turn or explicitly set CLARP_HOST_TOKEN outside Pod.",
+                    "turn_identity")
         require(not self.url.query, "The server address must not contain a query.", "configuration")
         prefix = self.url.path.rstrip("/")
         if org and not prefix.endswith("/v1"):
@@ -249,7 +254,9 @@ def registration(args):
 
 def start_connect(api, path, redirect):
     if redirect != DEEP_LINK:
-        http_url(redirect)
+        port = http_url(redirect).port
+        require(port and redirect == f"http://127.0.0.1:{port}/connector-callback",
+                "Use the Pod callback or the loopback connector callback.")
     result = api.request("POST", path + "/connect", {"redirect_uri": redirect})
     state, link = result.get("state"), result.get("authorization_url")
     require(nonempty(state), "Missing authorization state.", "bad_response")
@@ -316,7 +323,9 @@ def finish_connect(api, path, data):
         _, data = callback_url(url)
     elif "redirect_uri" in data:
         require(nonempty(uri), "Invalid callback redirect URI.")
-    body = callback_fields(data)
+    denied = "error" in data
+    body = {"state": data.get("state")} if denied else callback_fields(data)
+    require(nonempty(body["state"]), "Missing callback state.")
     pending = pending_file(api, path, body["state"])
     try:
         length, expected = pending.read_text(encoding="ascii").split()
@@ -331,7 +340,18 @@ def finish_connect(api, path, data):
         pending.unlink()
     except OSError:
         raise Failure("state_mismatch", "No matching pending authorization for this connector.") from None
+    if denied:
+        cancel(api, path, body["state"])
+        raise Failure("authorization_failed", "Authorization declined or cancelled.")
     return api.request("POST", path + "/callback", body)
+
+
+def cancel(api, path, state):
+    try:
+        api.request("POST", path + "/cancel", {"state": state})
+    except Failure:
+        # An unreachable server still expires the pending flow after ten minutes.
+        pass
 
 
 class CallbackServer(HTTPServer):
@@ -397,12 +417,17 @@ def listen(api, path, args):
         server.result = server.error = None
         output({**auth, "redirect_uri": server.redirect}, args.json, authorization=True)
         deadline = time.monotonic() + args.timeout
-        while server.result is None and server.error is None:
-            server.timeout = deadline - time.monotonic()
-            require(server.timeout > 0, "Timed out waiting for authorization.", "timeout")
-            server.handle_request()
-        if server.error:
-            raise server.error
+        try:
+            while server.result is None and server.error is None:
+                server.timeout = deadline - time.monotonic()
+                require(server.timeout > 0, "Timed out waiting for authorization.", "timeout")
+                server.handle_request()
+            if server.error:
+                raise server.error
+        except (KeyboardInterrupt, Failure) as error:
+            if isinstance(error, KeyboardInterrupt) or error.code in ("timeout", "authorization_failed"):
+                cancel(api, path, server.state)
+            raise
         return server.result
 
 

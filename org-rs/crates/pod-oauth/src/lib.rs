@@ -81,6 +81,7 @@ impl IntoResponse for Error {
 }
 pub struct Identity {
     pub user: String,
+    pub origin: String,
     pub manage: bool,
     pub agent: Option<String>,
     pub org: bool,
@@ -164,13 +165,25 @@ impl Broker {
             match action {
                 "connect" => return self.begin(actor, id, &data).await,
                 "callback" => return self.finish(actor, id, &data).await,
+                "cancel" => {
+                    return self.authorized(actor, |db, p| {
+                        let state =
+                            digest(data["state"].as_str().ok_or(Error::Invalid)?.as_bytes());
+                        db.execute(
+                            "DELETE FROM connector_pending WHERE who=? AND id=? AND state=?",
+                            (&p.user, id, state),
+                        )?;
+                        Ok(json!({"ok":true}))
+                    })
+                }
                 "tools" | "call" => return self.invoke(actor, id, action, &data).await,
                 _ => (),
             }
         }
         let mut out = self.catalog(actor, method, id, action, data)?;
         if method != "GET" {
-            self.flush().await?;
+            let who = self.authorized(actor, |_, p| Ok(p.user.clone()))?;
+            self.flush_for(&who).await;
             out["revocations_pending"] = json!(self.authorized(actor, |db, p| {
                 Ok(db.query_row(
                     "SELECT count(*) FROM connector_revocations WHERE who=?",
@@ -183,6 +196,9 @@ impl Broker {
     }
     async fn begin(&self, actor: &impl Access, id: &str, data: &Value) -> Result<Value> {
         let redirect = data["redirect_uri"].as_str().ok_or(Error::Invalid)?;
+        if !oauth::valid_redirect(redirect) {
+            return Err(Error::Invalid);
+        }
         // Reserve before discovery so a disconnect or newer attempt during
         // network I/O cannot be undone by a late discovery response.
         let state = random()?;
@@ -190,8 +206,8 @@ impl Broker {
         let (user, config) = self.authorized(actor, |db, p| {
             let (config, _) = load(db, id)?;
             db.execute(
-                "INSERT OR REPLACE INTO connector_pending VALUES(?,?,?,x'')",
-                (&p.user, id, &reservation),
+                "INSERT OR REPLACE INTO connector_pending VALUES(?,?,?,x'',?)",
+                (&p.user, id, &reservation, now() + 600),
             )?;
             Ok((p.user.clone(), config))
         })?;
@@ -230,7 +246,17 @@ impl Broker {
                     .open_record::<Pending>(&p.user, id, "pending", &blob)?,
             ))
         })?;
-        let grant = pending.exchange(self.net, data).await?;
+        let exchange = pending.exchange(self.net, data).await;
+        if exchange.is_err() {
+            self.write(|db| {
+                db.execute(
+                    "DELETE FROM connector_pending WHERE who=? AND id=? AND state=?",
+                    (&user, id, &claim),
+                )?;
+                audit(db, &user, id, "authorization_failed")
+            })?;
+        }
+        let grant = exchange?;
         let blob = self.key.seal(&user, id, "grant", &grant)?;
         let result = self.authorized(actor, |db, p| {
             if user != p.user
@@ -254,7 +280,7 @@ impl Broker {
         if result.is_err() {
             self.discard(&user, id, &blob)?;
         }
-        self.flush().await?;
+        self.flush_for(&user).await;
         result?;
         Ok(json!({"connected":true}))
     }

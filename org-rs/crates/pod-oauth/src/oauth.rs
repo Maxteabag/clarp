@@ -142,7 +142,7 @@ async fn discover(net: Network, config: &Config) -> Result<(Value, Vec<String>)>
     }
     Err(Error::Upstream)
 }
-fn valid_redirect(raw: &str) -> bool {
+pub(crate) fn valid_redirect(raw: &str) -> bool {
     if raw == "pod://connector-callback" {
         return true;
     }
@@ -317,6 +317,13 @@ impl Grant {
         }
         Ok(())
     }
+    pub fn usable(&self) -> bool {
+        self.refresh.is_some() || self.expires.is_none_or(|t| t > now())
+    }
+    pub fn needs_refresh(&self) -> bool {
+        let margin = if self.refresh.is_some() { 15 } else { 0 };
+        self.expires.is_some_and(|t| t <= now() + margin)
+    }
     pub async fn refresh(&mut self, net: Network) -> Result<()> {
         let refresh = self.refresh.as_deref().ok_or(Error::Reconnect)?;
         let form = [
@@ -340,28 +347,36 @@ impl Grant {
     pub fn can_revoke(&self) -> bool {
         self.revoke.is_some()
     }
-    pub async fn revoke(&self, net: Network) -> Result<()> {
+    pub async fn revoke(&mut self, net: Network) -> Result<bool> {
         let endpoint = self.revoke.as_deref().ok_or(Error::Upstream)?;
         let client = net.client(endpoint).await?;
-        for (hint, value) in [
-            ("refresh_token", self.refresh.as_ref()),
-            ("access_token", Some(&self.access)),
-        ] {
-            if let Some(token) = value {
-                let response = client
-                    .post(endpoint)
-                    .form(&[
-                        ("token", token.as_str()),
-                        ("client_id", &self.client),
-                        ("token_type_hint", hint),
-                    ])
-                    .send()
-                    .await?;
-                if !response.status().is_success() {
-                    return Err(Error::Upstream);
+        let send = async |hint: &str, token: &str| {
+            client
+                .post(endpoint)
+                .form(&[
+                    ("token", token),
+                    ("client_id", &self.client),
+                    ("token_type_hint", hint),
+                ])
+                .send()
+                .await
+                .is_ok_and(|r| r.status().is_success())
+        };
+        let (refresh, access) = tokio::join!(
+            async {
+                match self.refresh.as_ref() {
+                    Some(token) => send("refresh_token", token).await,
+                    None => true,
                 }
-            }
+            },
+            async { self.access.is_empty() || send("access_token", &self.access).await }
+        );
+        if refresh {
+            self.refresh = None;
         }
-        Ok(())
+        if access {
+            self.access.clear();
+        }
+        Ok(refresh && access)
     }
 }

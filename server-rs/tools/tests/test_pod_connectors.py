@@ -257,16 +257,23 @@ class Connectors(unittest.TestCase):
         self.assertFalse(files[0].exists())
 
     def test_explicit_redirect_uri_and_json_callback_fields(self):
-        uri = "http://127.0.0.1:8123/return?tenant=one"
-        first, second = [self.command("connect", "notes", "--redirect-uri", uri) for _ in range(2)]
-        self.assertEqual(self.requests(), [("POST", "/connectors/notes/connect", {"redirect_uri": uri})] * 2)
+        uri = "http://127.0.0.1:8123/connector-callback"
+        self.command("connect", "notes", "--redirect-uri", uri + "?x=y", fails=True)
+        first = self.command("connect", "notes", "--redirect-uri", uri)
         fields = {"state": first["state"], "code": "private-code"}
         self.assertEqual(self.command("callback", "notes", stdin=json.dumps(fields)), {"connected": True})
         self.assertEqual(self.requests()[-1], ("POST", "/connectors/notes/callback", fields))
+        second = self.command("connect", "notes", "--redirect-uri", uri)
         query = urlencode(dict(fields, state=second["state"]))
-        self.command("callback", "notes", stdin=json.dumps(uri.replace("one", "two") + "&" + query), fails=True)
-        self.command("callback", "notes", stdin=json.dumps(uri + "&" + query))
+        self.command("callback", "notes", stdin=json.dumps(uri.replace("8123", "8124") + "?" + query), fails=True)
+        self.command("callback", "notes", stdin=json.dumps(uri + "?" + query))
         self.assertEqual(len(self.api.calls), 4)
+
+    def test_plaintext_remote_never_receives_the_bearer(self):
+        self.command("list", env={**self.env, "CLARP_HOST_ADDR": "http://example.org"}, fails=True)
+        self.command("--org","list",env={**self.env,"POD_ORG_URL":"http://example.org",
+                     "POD_ORG_TOKEN":"private"},fails=True)
+        self.assertEqual(self.api.calls, [])
 
     def test_parallel_callbacks_can_claim_the_org_request_only_once(self):
         self.env.update(POD_ORG_URL="http://" + self.address, POD_ORG_TOKEN="org-credential")
@@ -333,7 +340,8 @@ class Connectors(unittest.TestCase):
             out, err = proc.communicate(timeout=5)
             self.assertEqual((proc.returncode, err, json.loads(out)["error"]), (1, "", reason))
             self.assertNotIn("private", out)
-        self.assertEqual(len(self.api.calls), 2)
+        self.assertEqual([call[1] for call in self.api.calls],
+                         ["/connectors/notes/connect", "/connectors/notes/cancel"] * 2)
 
     def test_listener_reports_exchange_failure_to_browser_and_cli_without_retry(self):
         proc = self.launch("connect", "notes", "--listen", "--json")
@@ -487,9 +495,9 @@ class Connectors(unittest.TestCase):
         self.assertEqual(self.command("tools", "notes", executable="pod-connectors", env=env), TOOLS)
         wrapper = self.home / ".local/bin/pod-connectors"
         self.command("list", executable=wrapper, env=env)
-        self.command("list", executable=wrapper, env=self.clean)
+        self.command("list", executable=wrapper, env=self.clean, fails=True)
         self.assertEqual([call[3]["Authorization"] for call in self.api.calls],
-                         ["Bearer tool-credential", "Bearer tool-credential", "Bearer installed-tool-token"])
+                         ["Bearer tool-credential", "Bearer tool-credential"])
 
 
 if __name__ == "__main__":

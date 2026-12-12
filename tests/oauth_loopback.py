@@ -46,7 +46,8 @@ def request(url, data=None, token=None, expected=(200,), method=None):
 @contextlib.contextmanager
 def host(binary, home, env):
     log = []
-    env.update(CLARP_HOST_TOKEN=random(), POD_CONNECTOR_TEST_LOOPBACK="1",
+    env.setdefault("CLARP_HOST_TOKEN", random())
+    env.update(POD_CONNECTOR_TEST_LOOPBACK="1",
                CLARP_HEARTBEATS_DISABLED="1")
     shutil.copy(CLI, home / "pod-connectors")
     for backend in BACKENDS:
@@ -76,7 +77,7 @@ def host(binary, home, env):
         child.wait(timeout=15)
 
 
-def exercise(home, env, base, org, log):
+def exercise(home, env, base, org, log, restart=None):
     provider = Provider()
     prefix = base + ("/v1/connectors" if org else "/connectors")
     admin = env["POD_ORG_TOKEN" if org else "CLARP_HOST_TOKEN"]
@@ -147,6 +148,7 @@ def exercise(home, env, base, org, log):
         with concurrent.futures.ThreadPoolExecutor(6) as pool:
             lists = list(pool.map(lambda _: api("/tools", {}), range(6)))
         assert provider.rotations == 1
+        request(provider.resource, {}, provider.issued[0], (401,))
         assert all([t["name"] for t in result["tools"]] == ["read", "write"] for result in lists)
         assert api("")["tools"] == ["read", "write"]
         read = {"name": "read", "arguments": {}}
@@ -164,7 +166,17 @@ def exercise(home, env, base, org, log):
                         else "missing" for b in BACKENDS}
             print("Signed backend launch probes (stand-in model executables)", receipts)
             assert set(receipts.values()) == {"ok"}
-        write = {"name": "write", "arguments": {"item": 42}, "session": env.get("CLARP_SESSION", "fixture")}
+        provider.reject_list = True
+        assert api("/tools", {})["tools"]
+        assert provider.rotations == 2
+        until = time.monotonic() + 5
+        while provider.sessions and time.monotonic() < until:
+            time.sleep(0.05)
+        assert not provider.sessions
+        provider.reflect_receipt = True
+        api("/call", read, (502,))
+        provider.reflect_receipt = False
+        write = {"name": "write", "arguments": {"item": 42, "literal": "<think>value</think>"}, "session": env.get("CLARP_SESSION", "fixture")}
         card = api("/call", write)
         assert card["status"] == "approval_required" and not provider.writes
         approval = card["approval_id"]
@@ -175,13 +187,21 @@ def exercise(home, env, base, org, log):
             assert any(c["approval_id"] == approval for c in queue)
             request(base + f"/v1/approvals/{approval}/resolve", {"decision": "approved"}, admin)
         else:
-            request(base + f"/decisions/{approval}/resolve",
-                    {"choice": "accepted", "expected_revision": 1, "undo_ms": 0}, admin)
+            answer = request(base + f"/decisions/{approval}/resolve",
+                             {"choice": "accepted", "expected_revision": 1, "undo_ms": 1500}, admin)
+            assert json.loads(answer["artifact"]["decision"]["context"]) == write["arguments"]
+            request(base + f"/decisions/{approval}/undo", {"expected_revision": 2}, admin, (409,))
         api("/call", dict(retry, arguments={"item": 43}), (403,))
+        api("/call", dict(retry, session="different-session"), (403,))
+        api("/call", dict(read, approval_id=approval), (403,))
         assert not provider.writes
         assert api("/call", retry)["content"][0]["text"] == "ok"
         api("/call", retry, (403,))
-        assert provider.writes == [{"item": 42}]
+        assert provider.writes == [write["arguments"]]
+        cli("policy","demo","off")
+        api("/call", retry, (403,))
+        cli("policy","demo","on")
+        assert provider.writes == [write["arguments"]]
         provider.modern = True
         assert cli("call", "demo", "read", token=user)["content"][0]["text"] == "modern"
         provider.modern = False
@@ -221,6 +241,20 @@ def exercise(home, env, base, org, log):
             finally:
                 if listener.poll() is None:
                     listener.kill()
+        # The new login receives a short-lived token. Change policy while the
+        # issuer rotates it. The stale invocation fails, but the login survives.
+        provider.rotation_started.clear()
+        provider.block_rotation.clear()
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            opening = pool.submit(api, "/tools", {}, (403,))
+            try:
+                assert provider.rotation_started.wait(5)
+                cli("policy", "demo", "off")
+            finally:
+                provider.block_rotation.set()
+            opening.result()
+        cli("policy", "demo", "on")
+        assert api("/tools", {})["tools"]
         cli("disconnect", "demo", token=user)
         config["client_id"] = "preconfigured"
         source.write_text(json.dumps(config))
@@ -248,9 +282,15 @@ def exercise(home, env, base, org, log):
         else:
             provider.fail_revoke = True
             assert api("/disconnect", {})["revocations_pending"] == 1
+            assert active[0] in provider.revoked and active[1] not in provider.revoked
             api("/tools", {}, (403,))
             provider.fail_revoke = False
-            assert api("/disconnect", {})["revocations_pending"] == 0
+            prefix = restart() + "/connectors"
+            until = time.monotonic() + 10
+            while active[1] not in provider.revoked and time.monotonic() < until:
+                time.sleep(0.05)
+            api("/tools", {}, (403,))
+            assert provider.revoked.count(active[0]) == 1 and active[1] in provider.revoked
         cli("remove", "demo")
         cli("remove", "demo")
         print("PASS", "Org offboarding + member isolation" if org else "Host decision + outbox retry",
@@ -268,5 +308,9 @@ if __name__ == "__main__":
             env.update(POD_ORG_URL=os.environ["POD_ORG_URL"], POD_ORG_TOKEN=os.environ["POD_ORG_TOKEN"])
             exercise(home, env, env["POD_ORG_URL"], True, [])
         else:
-            with host(sys.argv[1], home, env) as (base, log):
-                exercise(home, env, base, False, log)
+            with contextlib.ExitStack() as stack:
+                def restart():
+                    stack.close()
+                    return stack.enter_context(host(sys.argv[1], home, env))[0]
+                base, log = stack.enter_context(host(sys.argv[1], home, env))
+                exercise(home, env, base, False, log, restart)

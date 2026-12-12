@@ -21,6 +21,11 @@ impl Access for Session {
         }
         let manage = user.is_org_admin() && user.device_id.is_some() && user.host_id.is_none();
         Ok(Identity {
+            origin: match (&user.host_id, &user.device_id) {
+                (Some(host), _) => format!("host:{host}"),
+                (_, Some(device)) => format!("device:{device}"),
+                _ => return Err(Error::Forbidden),
+            },
             user: user.user_id,
             manage,
             agent: user.host_id,

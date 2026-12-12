@@ -305,6 +305,11 @@ ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/server-rs"
 # know, after the landing checkout and the working tree had taken turns in one copy.
 up=(rsync -rlpD --checksum)
 "${up[@]}" --delete --exclude target/ --exclude conformance/out/ --exclude dist/ -e "ssh ${ssh_opts[*]}" "$here/" "$HOST:$src/server-rs/"
+# Stage the connector workspace and all member manifests Cargo resolves.
+ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/org-rs/crates $src_q/tests"
+"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../org-rs/Cargo.toml" "$here/../org-rs/Cargo.lock" "$HOST:$src/org-rs/"
+"${up[@]}" --delete --exclude target/ -e "ssh ${ssh_opts[*]}" "$here/../org-rs/crates/" "$HOST:$src/org-rs/crates/"
+"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../tests/"oauth_{loopback,provider,backend_probe}.py "$HOST:$src/tests/"
 # The contract's schemas and fixtures sit beside server-rs in the repository; tests read them.
 "${up[@]}" --delete -e "ssh ${ssh_opts[*]}" "$here/../contract/" "$HOST:$src/contract/"
 # So does the program an agent starts helpers with; a test runs it against the Rust Host.

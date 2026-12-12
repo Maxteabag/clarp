@@ -665,6 +665,12 @@ def build_space(floor, debug=False, outcome=None):
 # paths below the checkout's root, whether what is no longer there goes, and what is never touched in the copy.
 PUBLISHED = (
     ('server-rs/', ['--delete', '--exclude', 'target/', '--exclude', 'conformance/out/', '--exclude', 'dist/']),
+    ('org-rs/Cargo.toml', []),
+    ('org-rs/Cargo.lock', []),
+    ('org-rs/crates/', ['--delete', '--exclude', 'target/']),
+    ('tests/oauth_loopback.py', []),
+    ('tests/oauth_provider.py', []),
+    ('tests/oauth_backend_probe.py', []),
     ('contract/', ['--delete']),
     ('skills/pod-sub-agents/', ['--delete', '--exclude', '__pycache__']),
     ('scripts/clarp-media-publish.py', []),

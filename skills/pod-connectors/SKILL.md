@@ -103,6 +103,9 @@ Check `can_manage` in `list` before changing registrations or policy. Use
 `register` and `update` for complete configurations. Include every field to
 keep. To change only the write policy, use `policy`. Only designate tools
 as read-only if they cannot make changes. Write approval defaults to on.
+An agent can set up the catalog. Disabling approvals or expanding the trusted
+read list for an existing personal grant requires the user's full device or
+administrator CLI outside an agent turn.
 Changing the resource URL, requested scopes or client ID disconnects existing
 accounts. A public client ID is optional if the issuer supports dynamic
 registration. No client secret is accepted.

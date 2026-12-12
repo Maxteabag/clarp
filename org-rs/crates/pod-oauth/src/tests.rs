@@ -4,6 +4,7 @@ struct Actor(&'static str, bool);
 impl Access for Actor {
     fn identify(&self, _: &Connection) -> Result<Identity> {
         Ok(Identity {
+            origin: "personal".into(),
             user: self.0.into(),
             manage: self.1,
             org: true,
@@ -52,7 +53,7 @@ fn offboard_is_atomic_with_the_callers_transaction() -> Result<()> {
                     (user, id),
                 )?;
                 db.execute(
-                    "INSERT INTO connector_pending VALUES(?,?,'state',x'02')",
+                    "INSERT INTO connector_pending VALUES(?,?,'state',x'02',123)",
                     (user, id),
                 )?;
             }
@@ -102,13 +103,39 @@ fn repeated_apply_does_not_invalidate_an_existing_login_or_pending_decision() ->
     let apply = |actor: &Actor| broker.catalog(actor, "POST", "apply", "", spec.clone());
     assert!(matches!(apply(&member), Err(Error::Forbidden)));
     apply(&admin)?;
-    let revision = broker.write(|db| Ok(load(db, "one")?.1))?;
+    let revision = broker.write(|db| {
+        db.execute(
+            "INSERT INTO connector_grants(who,id,secret,login) VALUES('b','one',x'01','login')",
+            [],
+        )?;
+        db.execute(
+            "INSERT INTO connector_approvals(
+            id,server_id,tool_name,arguments_json,requested_by_user_id,agent_id,
+            status,expires_at,created_at,binding)
+            VALUES('key','one','write','{}','b','agent','pending',0,0,'digest')",
+            [],
+        )?;
+        Ok(load(db, "one")?.1)
+    })?;
     apply(&admin)?;
-    assert_eq!(revision, broker.write(|db| Ok(load(db, "one")?.1))?);
-    assert_eq!(
-        broker.catalog(&member, "GET", "one", "", Value::Null)?["require_approval_for_writes"],
-        true
-    );
+    broker.write(|db| {
+        let (config, current) = load(db, "one")?;
+        assert_eq!(revision, current);
+        assert!(config.require_approval_for_writes);
+        assert!(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM connector_grants
+            WHERE who='b' AND login='login')",
+            [],
+            |r| r.get::<_, bool>(0)
+        )?);
+        assert!(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM connector_approvals
+            WHERE id='key' AND status='pending')",
+            [],
+            |r| r.get::<_, bool>(0)
+        )?);
+        Ok(())
+    })?;
     Ok(())
 }
 

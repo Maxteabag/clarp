@@ -1333,12 +1333,17 @@ async fn list_approvals(
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
             let req_uid: String = r.get(4)?;
-            if !principal.can_manage_scope(&scope) && req_uid != principal.user_id {
+            let approval_id: String = r.get(0)?;
+            let human = principal.device_id.is_some() && principal.host_id.is_none()
+                && !principal.is_runner;
+            let manager = principal.can_manage_scope(&scope)
+                && (!approval_id.starts_with("oauth_") || human);
+            if !manager && req_uid != principal.user_id {
                 continue;
             }
             let args_json: String = r.get(3)?;
             out.push(ApprovalCardView {
-                approval_id: r.get(0)?,
+                approval_id,
                 server_id: r.get(1)?,
                 tool_name: r.get(2)?,
                 arguments: serde_json::from_str(&args_json).unwrap_or(Value::Null),

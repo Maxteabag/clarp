@@ -192,7 +192,6 @@ async fn patch_user(
             result["counts"] = offboard::disable(conn, &state, &actor.user_id, &id)?;
             result["ok"] = json!(true);
         } else if guest {
-            pod_oauth::offboard(conn, &id)?;
             retire::suspend(conn, &state, &id)?;
         }
         if role != old_role {
@@ -233,6 +232,7 @@ async fn patch_user(
 pub(crate) fn update_memberships(conn: &Connection, id: &str, role: &Role) -> Result<(), ApiError> {
     match role {
         Role::ExternalGuest => {
+            pod_oauth::offboard(conn,id)?;
             conn.execute("DELETE FROM group_members WHERE user_id = ?1", [id])?;
             conn.execute(
                 "DELETE FROM room_members WHERE user_id = ?1 AND is_guest = 0",

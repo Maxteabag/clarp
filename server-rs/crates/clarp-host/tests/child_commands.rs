@@ -175,9 +175,7 @@ fn exemptions(workspace: &Path, entries: &[(&str, &str)]) -> BTreeSet<std::path:
         .collect()
 }
 
-#[test]
-fn production_commands_start_at_the_child_constructor() {
-    let host = Path::new(env!("CARGO_MANIFEST_DIR"));
+fn workspace_metadata(host: &Path) -> serde_json::Value {
     let metadata = std::process::Command::new(env!("CARGO"))
         .args([
             "metadata",
@@ -195,13 +193,31 @@ fn production_commands_start_at_the_child_constructor() {
         "{}",
         String::from_utf8_lossy(&metadata.stderr)
     );
-    let manifest: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
+    serde_json::from_slice(&metadata.stdout).unwrap()
+}
+
+#[test]
+fn production_commands_start_at_the_child_constructor() {
+    let host = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = workspace_metadata(host);
     let workspace = Path::new(manifest["workspace_root"].as_str().unwrap());
     let exempt = exemptions(workspace, EXEMPT);
-    let packages = manifest["packages"].as_array().unwrap();
+    let mut packages = manifest["packages"].as_array().unwrap().clone();
+    // The shared broker belongs to the Org workspace. Include its production
+    // targets and dependency edges under the same checks as the Host crates.
+    let org = workspace_metadata(&workspace.parent().unwrap().join("org-rs"));
+    packages.push(
+        org["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "pod-oauth")
+            .unwrap()
+            .clone(),
+    );
     let mut read = BTreeSet::new();
     let mut offenders = Vec::new();
-    for package in packages {
+    for package in &packages {
         let dir = Path::new(package["manifest_path"].as_str().unwrap())
             .parent()
             .unwrap();
@@ -222,7 +238,7 @@ fn production_commands_start_at_the_child_constructor() {
         }
         read.insert(dir.to_path_buf());
     }
-    for member in packages {
+    for member in &packages {
         let dir = Path::new(member["manifest_path"].as_str().unwrap())
             .parent()
             .unwrap();
@@ -234,7 +250,7 @@ fn production_commands_start_at_the_child_constructor() {
     }
     // Cargo --no-deps also lists local dependency paths. A crate outside
     // the set examined above must not silently fall out of coverage.
-    for package in packages {
+    for package in &packages {
         for dependency in package["dependencies"].as_array().unwrap() {
             if let Some(dir) = dependency["path"].as_str() {
                 assert!(

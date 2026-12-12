@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS connector_grants(
 );
 CREATE TABLE IF NOT EXISTS connector_pending(
  who TEXT NOT NULL,id TEXT NOT NULL,state TEXT NOT NULL,secret BLOB NOT NULL,
+ expires INTEGER NOT NULL,
  PRIMARY KEY(who,id)
 );
 CREATE TABLE IF NOT EXISTS connector_revocations(
@@ -179,7 +180,11 @@ impl Broker {
     /// in again. The server runtime owns the task and cancels it at shutdown.
     pub async fn retry_revocations(&self) {
         loop {
-            if self.flush().await.is_err() {
+            let _ = self.write(|db| {
+                db.execute("DELETE FROM connector_pending WHERE expires <= ?", [now()])?;
+                Ok(())
+            });
+            if self.flush(None).await.is_err() {
                 eprintln!("connector revocation outbox unavailable");
             }
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
@@ -188,12 +193,21 @@ impl Broker {
 
     // Local deletion and insertion in this outbox are one SQLite transaction.
     // A failed external revocation can never re-enable a deleted grant.
-    pub async fn flush(&self) -> Result<usize> {
+    pub async fn flush_for(&self, user: &str) {
+        // Never turn an already committed disconnect into a transport
+        // failure. Unfinished jobs stay durable for the independent worker.
+        let _ =
+            tokio::time::timeout(std::time::Duration::from_secs(2), self.flush(Some(user))).await;
+    }
+
+    async fn flush(&self, user: Option<&str>) -> Result<usize> {
         let _guard = self.drain.lock().await;
         let jobs = self.write(|db| {
-            let mut stmt =
-                db.prepare("SELECT seq,who,id,secret FROM connector_revocations ORDER BY seq")?;
-            let rows = stmt.query_map([], |r| {
+            let mut stmt = db.prepare(
+                "SELECT seq,who,id,secret FROM connector_revocations
+                    WHERE (?1 IS NULL OR who=?1) ORDER BY seq",
+            )?;
+            let rows = stmt.query_map([user], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
@@ -205,12 +219,23 @@ impl Broker {
         })?;
         let mut left = 0;
         for (seq, who, id, blob) in jobs {
-            let grant: Grant = self.key.open_record(&who, &id, "grant", &blob)?;
+            let Ok(mut grant) = self.key.open_record::<Grant>(&who, &id, "grant", &blob) else {
+                left += 1;
+                continue;
+            };
             let event = if !grant.can_revoke() {
                 "revocation_unavailable"
-            } else if grant.revoke(self.net).await.is_ok() {
+            } else if matches!(grant.revoke(self.net).await, Ok(true)) {
                 "revoked"
             } else {
+                let secret = self.key.seal(&who, &id, "grant", &grant)?;
+                self.write(|db| {
+                    db.execute(
+                        "UPDATE connector_revocations SET secret=? WHERE seq=?",
+                        (secret, seq),
+                    )?;
+                    Ok(())
+                })?;
                 left += 1;
                 continue;
             };

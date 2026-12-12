@@ -4,6 +4,7 @@ use crate::mcp::Session;
 struct Invocation<'a> {
     id: &'a str,
     user: String,
+    origin: String,
     login: String,
     revision: String,
     session: String,
@@ -27,6 +28,7 @@ impl Invocation<'_> {
     fn binding(&self, name: &str, args: &Value) -> Result<String> {
         Ok(digest(&serde_json::to_vec(&(
             &self.user,
+            &self.origin,
             self.id,
             &self.revision,
             &self.login,
@@ -58,28 +60,47 @@ impl Broker {
             call.check(db, p)?;
             self.grant(db, &p.user, call.id)
         })?;
-        if grant.expires.is_none_or(|t| t > now() + 15) && failed != Some(&grant.access) {
+        if !grant.needs_refresh() && failed != Some(&grant.access) {
             return Ok(grant);
         }
-        grant.refresh(self.net).await?;
+        if let Err(e) = grant.refresh(self.net).await {
+            if matches!(e, Error::Reconnect) {
+                self.retire_login(call, &old)?;
+            }
+            return Err(e);
+        }
         let blob = self.key.seal(&call.user, call.id, "grant", &grant)?;
-        let saved = self.authorized(actor, |db, p| {
-            call.check(db, p)?;
+        // Rotation belongs to the login, independently of an intervening
+        // policy edit or caller token expiry. The old secret is single-use.
+        let saved = self.write(|db| {
             if db.execute(
                 "UPDATE connector_grants SET secret=? WHERE who=? AND id=? AND secret=?",
-                (&blob, &p.user, call.id, old),
+                (&blob, &call.user, call.id, old),
             )? != 1
             {
                 return Err(Error::Conflict);
             }
-            audit(db, &p.user, call.id, "refreshed")
+            audit(db, &call.user, call.id, "refreshed")
         });
         if let Err(e) = saved {
             self.discard(&call.user, call.id, &blob)?;
-            self.flush().await?;
+            self.flush_for(&call.user).await;
             return Err(e);
         }
+        self.authorized(actor, |db, p| call.check(db, p))?;
         Ok(grant)
+    }
+    fn retire_login(&self, call: &Invocation<'_>, old: &[u8]) -> Result<()> {
+        self.write(|db| {
+            if db.execute(
+                "DELETE FROM connector_grants WHERE who=? AND id=? AND secret=?",
+                (&call.user, call.id, old),
+            )? != 0
+            {
+                audit(db, &call.user, call.id, "login_required")?;
+            }
+            Ok(())
+        })
     }
     pub(crate) async fn invoke(
         &self,
@@ -91,15 +112,17 @@ impl Broker {
         let (call, org) = self.authorized(actor, |db, p| {
             let (config, revision) = load(db, id)?;
             let (_, login, _) = self.grant(db, &p.user, id)?;
-            let session = p
-                .agent
-                .clone()
-                .or_else(|| body["session"].as_str().map(str::to_owned))
-                .unwrap_or_default();
+            let supplied = body["session"].as_str().unwrap_or_default();
+            let session = if p.org {
+                supplied.to_owned()
+            } else {
+                p.agent.clone().unwrap_or_else(|| supplied.to_owned())
+            };
             Ok((
                 Invocation {
                     id,
                     user: p.user.clone(),
+                    origin: p.origin.clone(),
                     login,
                     revision,
                     config,
@@ -109,17 +132,32 @@ impl Broker {
             ))
         })?;
         let grant = self.token(actor, &call, None).await?;
-        // Only initialization is retried after an authentication failure. A
-        // tools/call may already have changed state, even if its reply is lost.
+        // Only discovery is retried after a 401. Never repeat tools/call.
         let rotated;
-        let mut rpc = match Session::open(self.net, &grant).await {
+        let (mut rpc, tools) = match Session::discover(self.net, &grant).await {
             Err(Error::Reconnect) => {
                 rotated = self.token(actor, &call, Some(&grant.access)).await?;
-                Session::open(self.net, &rotated).await?
+                match Session::discover(self.net, &rotated).await {
+                    Err(Error::Reconnect) => {
+                        self.authorized(actor, |db, p| {
+                            call.check(db, p)?;
+                            let (g, _, _) = self.grant(db, &p.user, id)?;
+                            if g.access == rotated.access {
+                                db.execute(
+                                    "DELETE FROM connector_grants WHERE who=? AND id=?",
+                                    (&p.user, id),
+                                )?;
+                                audit(db, &p.user, id, "login_required")?;
+                            }
+                            Ok(())
+                        })?;
+                        return Err(Error::Reconnect);
+                    }
+                    other => other?,
+                }
             }
             other => other?,
         };
-        let tools = rpc.list().await?;
         let names = tools.iter().map(|t| &t["name"]).collect::<Vec<_>>();
         self.authorized(actor, |db, p| {
             call.check(db, p)?;
@@ -149,6 +187,9 @@ impl Broker {
         let guarded = call.config.require_approval_for_writes && !read;
         let binding = call.binding(name, args)?;
         let approval = body["approval_id"].as_str();
+        if body.get("approval_id").is_some() && (!guarded || approval.is_none()) {
+            return Err(Error::Forbidden);
+        }
         if guarded && approval.is_none() {
             let approval_id = if org {
                 format!("oauth_{}", random()?)

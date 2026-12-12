@@ -396,21 +396,20 @@ pub(crate) async fn decide(
     let Some(member) = fleet.asker(&decision_id) else {
         return Err(refused(StatusCode::CONFLICT, "decision not found"));
     };
-    // A tool without a signed turn must never resolve a connector card
-    // as the user. Also cover agent commands that call this route internally.
-    if action == "resolve"
-        && (is_agent_token || principal.is_none() || turn.is_some())
-        && decisions_of(app, &member.record.session)
-            .iter()
-            .any(|card| {
-                card["decision"]["decision_id"] == decision_id
-                    && card["payload"]["connector"].is_string()
-            })
-    {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "connector approval requires the user",
-        ));
+    // Connector decisions take effect immediately, like other Host actions.
+    // Resolve by exact ID even after newer cards push this one off the first page.
+    let connector = member.agent.view().books.artifacts.of_decision(&decision_id)
+        .is_some_and(|card| card.payload.contains_key("oauth_connector"));
+    if connector {
+        if matches!(want, Want::Undo { .. }) {
+            return Err(refused(StatusCode::CONFLICT, "too_late"));
+        }
+        if let Want::Resolve { hold_ms, .. } = &mut want {
+            if is_agent_token || principal.is_none() || turn.is_some() {
+                return Err(refused(StatusCode::FORBIDDEN, "connector approval requires the user"));
+            }
+            *hold_ms = 0;
+        }
     }
     // Authorize the same holder and decision id that the actor will use. A second
     // lookup could apply privacy to a different request or find no holder at all.

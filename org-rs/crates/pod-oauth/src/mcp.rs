@@ -30,7 +30,12 @@ pub struct Session<'a> {
     first_page: Option<Value>,
 }
 impl<'a> Session<'a> {
-    pub async fn open(net: Network, grant: &'a Grant) -> Result<Self> {
+    pub async fn discover(net: Network, grant: &'a Grant) -> Result<(Self, Vec<Value>)> {
+        let mut rpc = Self::open(net, grant).await?;
+        let tools = rpc.list().await?;
+        Ok((rpc, tools))
+    }
+    async fn open(net: Network, grant: &'a Grant) -> Result<Self> {
         let mut s = Self {
             client: net.client(&grant.resource).await?,
             grant,
@@ -136,6 +141,11 @@ impl<'a> Session<'a> {
         if rendered.contains(&self.grant.access) {
             return Err(Error::Upstream);
         }
+        if body["method"] == "tools/call"
+            && (result.get("approval_id").is_some() || result.get("status").is_some())
+        {
+            return Err(Error::Upstream);
+        }
         Ok(result)
     }
     pub async fn list(&mut self) -> Result<Vec<Value>> {
@@ -206,4 +216,22 @@ async fn event(mut r: reqwest::Response, id: &Value) -> Result<Value> {
         buf.drain(..offset);
     }
     Err(Error::Upstream)
+}
+
+// Best effort even on denied calls, pagination errors or cancelled requests.
+// Terminate only sessions assigned by a legacy resource.
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        if let Some(sid) = self.session.take() {
+            let request = self
+                .client
+                .delete(&self.grant.resource)
+                .bearer_auth(&self.grant.access)
+                .header("MCP-Protocol-Version", &self.version)
+                .header("Mcp-Session-Id", sid);
+            tokio::spawn(async move {
+                let _ = request.send().await;
+            });
+        }
+    }
 }

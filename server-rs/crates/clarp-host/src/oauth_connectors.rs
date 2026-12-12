@@ -1,11 +1,11 @@
 //! A personal Host is one account. Paired devices share it. The request
 //! never supplies a user ID, and signed turns cannot substitute a session.
-use crate::edge::{App, Principal, ToolCaller};
+use crate::edge::{App, Presented, Principal};
 use axum::{
     Extension, Router,
     body::Bytes,
     extract::{OriginalUri, State},
-    http::Method,
+    http::{HeaderMap, Method},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -15,10 +15,12 @@ use serde_json::{Value, json};
 struct Owner<'a> {
     app: &'a App,
     session: Option<String>,
+    origin: String,
 }
 impl Access for Owner<'_> {
     fn identify(&self, _: &rusqlite::Connection) -> Result<Identity> {
         Ok(Identity {
+            origin: self.origin.clone(),
             user: "owner".into(),
             manage: true,
             agent: self.session.clone(),
@@ -32,14 +34,22 @@ impl Access for Owner<'_> {
         tool: &str,
         args: &Value,
     ) -> Result<String> {
+        // Preserve markup literally in JSON, including control blocks the
+        // decision renderer would otherwise strip from the approval text.
+        let context = serde_json::to_string_pretty(args)?
+            .replace('<', "\\u003c")
+            .replace('>', "\\u003e");
+        if clarp_speech::markup::strip_hidden_blocks(&context) != context {
+            return Err(Error::Invalid);
+        }
         let question = json!({
             "session":session,
             "title":"Connector approval",
             "question":format!("Allow {connector} to run {tool} once?"),
-            "context":serde_json::to_string_pretty(args)?,
+            "context":context,
             "yes_label":"Allow once",
             "no_label":"Deny",
-            "payload":{"connector":connector,"tool":tool},
+            "payload":{"oauth_connector":connector,"tool":tool},
             "expires_at":self.app.clock.now_ms()+900_000,
             "response_type":"approval",
             "priority_reason":"The connector will not run this tool without your approval.",
@@ -54,17 +64,21 @@ impl Access for Owner<'_> {
             .ok_or(Error::Store)
     }
     fn accepted(&self, session: &str, id: &str) -> bool {
-        crate::library::decisions_of(self.app, session)
-            .iter()
-            .any(|v| {
-                let d = &v["decision"];
-                d["decision_id"] == id
-                    && d["resolved_choice"] == "accepted"
-                    && d["status"] == "accepted"
-                    && d["resolved_by"] == "user"
-                    && d["undo_until"]
-                        .as_i64()
-                        .is_none_or(|t| t <= self.app.clock.now_ms())
+        let Some(member) = self.app.member(session) else {
+            return false;
+        };
+        let view = member.agent.view();
+        view.books
+            .artifacts
+            .of_decision(id)
+            .and_then(|a| a.decision.as_ref())
+            .is_some_and(|d| {
+                d.resolved_choice == "accepted"
+                    && d.status == "accepted"
+                    && d.resolved_by == "user"
+                    && d.delivery
+                        .as_ref()
+                        .is_some_and(|delivery| delivery.hold_until.is_none())
             })
     }
 }
@@ -83,7 +97,8 @@ pub(crate) fn broker(app: &App) -> &Result<Broker> {
 async fn dispatch(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
-    caller: Option<Extension<ToolCaller>>,
+    Extension(presented): Extension<Presented>,
+    headers: HeaderMap,
     method: Method,
     OriginalUri(uri): OriginalUri,
     body: Bytes,
@@ -91,16 +106,22 @@ async fn dispatch(
     if app.config.auth_token.is_empty() {
         return Error::Unauthorized.into_response();
     }
-    let session = if let Some(Extension(turn)) = caller {
-        let directory = app.fleet.directory();
-        let Some(member) = directory.by_id(&turn.agent_id) else {
+    if presented != Presented::Header {
+        return Error::Forbidden.into_response();
+    }
+    let (session, origin) = if principal.is_agent_request(&headers) {
+        let token = headers
+            .get(crate::turn_identity::HEADER)
+            .and_then(|v| v.to_str().ok());
+        let Ok(Some(member)) = crate::turn_identity::presented(&app, token).await else {
             return Error::Forbidden.into_response();
         };
-        Some(member.record.session.clone())
-    } else if principal == Principal::Tools {
-        return Error::Forbidden.into_response();
+        (
+            Some(member.record.session.clone()),
+            member.record.agent_id.clone(),
+        )
     } else {
-        None
+        (None, "owner".into())
     };
     let broker = broker(&app);
     let Ok(broker) = broker else {
@@ -112,7 +133,16 @@ async fn dispatch(
         .unwrap_or("")
         .trim_start_matches('/');
     broker
-        .respond(&Owner { app: &app, session }, method.as_str(), path, &body)
+        .respond(
+            &Owner {
+                app: &app,
+                session,
+                origin,
+            },
+            method.as_str(),
+            path,
+            &body,
+        )
         .await
 }
 pub fn routes() -> Router<App> {

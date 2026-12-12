@@ -47,7 +47,7 @@ default redirect is `pod://connector-callback`. Pass the returned URL as a
 JSON object with a `url` field on stdin to `pod-connectors callback notes --json`
 in the same CLI home. The callback is bound to one account and one
 connector. Its state is consumed before exchange and expires after ten
-minutes. Keep authorization URLs, codes and callback data out of transcripts.
+minutes. A newer attempt for that connector and user replaces it. Keep authorization URLs, codes and callback data out of transcripts.
 Desktop opens the system browser with a loopback listener. iOS Settings
 and Organization use a system authentication session with the Pod redirect.
 Register the redirect types you intend to use on a static public client.
@@ -55,7 +55,10 @@ Register the redirect types you intend to use on a static public client.
 Use `apply --prune` only for an authoritative catalog. Unlisted entries and
 their grants will be removed. Without that flag, other entries stay.
 An update to the URL, client ID or scopes disconnects existing accounts.
-An unchanged catalog preserves logins. The policy command changes just the
+An unchanged catalog preserves logins. An agent can provision entries,
+enable approvals and narrow the list of trusted reads. On a connected personal
+account, only an administrator or a full device outside an agent turn may
+disable approvals or add a trusted read. The policy command changes just the
 write policy. Removing a connector deletes all its grants. Disconnecting
 only affects the caller.
 
@@ -71,7 +74,8 @@ apply to either base above.
   `{"connectors":[...],"prune":false}`. `DELETE /{id}` removes an entry.
 - `POST /{id}/connect` takes `redirect_uri` and returns `authorization_url`,
   `state` and `redirect_uri`. `POST /{id}/callback` takes `code`, `state`
-  and the exact `iss` when present. `POST /{id}/disconnect` takes `{}`.
+  and the exact `iss` when present. `POST /{id}/cancel` takes `state` and
+  cancels only the matching pending request. `POST /{id}/disconnect` takes `{}`.
 - `POST /{id}/policy` takes `require_approval_for_writes` as a boolean.
   `GET /{id}/audit` returns the caller's last 500 events, newest first.
 - `POST /{id}/tools` discovers live tools. `POST /{id}/call` takes `name`,
