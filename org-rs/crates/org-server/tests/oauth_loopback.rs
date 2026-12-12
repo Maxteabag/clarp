@@ -76,15 +76,15 @@ async fn shared_hosts_cannot_use_an_individuals_connector_grants() {
     let url = format!("http://{}/v1/connectors", socket.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
     let http = reqwest::Client::new();
-    let forwarded = |who: &str| {
+    let forwarded = |token: &str, who: &str| {
         http.get(&url)
-            .bearer_auth(&token)
+            .bearer_auth(token)
             .header("x-pod-connector-user", who)
             .header("x-pod-connector-agent", "alpha")
             .header("x-pod-connector-session", "first")
     };
     for user in [&id, &other] {
-        assert_eq!(forwarded(user).send().await.unwrap().status(), 403);
+        assert_eq!(forwarded(&token, user).send().await.unwrap().status(), 403);
     }
     for bearer in [&device, &other_device] {
         assert_eq!(
@@ -97,6 +97,9 @@ async fn shared_hosts_cannot_use_an_individuals_connector_grants() {
             200
         );
     }
+    // Assignment changes retire every existing Host credential. Verify that
+    // even the old member's own bearer stays revoked after reassignment.
+    let personal = org_core::random_token_hex(32);
     state
         .db
         .write(|db| {
@@ -104,14 +107,26 @@ async fn shared_hosts_cannot_use_an_individuals_connector_grants() {
                 "UPDATE managed_hosts SET user_id=? WHERE id='shared'",
                 [&id],
             )?;
+            db.execute(
+            "INSERT INTO tokens(token_hash,kind,user_id,host_id,revoked,used,expires_at,created_at)
+             VALUES(?,'host',?,'shared',0,0,?,0)",
+            (org_core::sha256_hex(personal.as_bytes()), &id, org_core::now_ms() + 60_000),
+        )?;
             Ok(())
         })
         .unwrap();
-    assert_eq!(forwarded(&id).send().await.unwrap().status(), 200);
-    assert_eq!(forwarded(&other).send().await.unwrap().status(), 403);
+    assert_eq!(forwarded(&token, &id).send().await.unwrap().status(), 401);
+    assert_eq!(
+        forwarded(&personal, &id).send().await.unwrap().status(),
+        200
+    );
+    assert_eq!(
+        forwarded(&personal, &other).send().await.unwrap().status(),
+        403
+    );
     assert_eq!(
         http.get(&url)
-            .bearer_auth(&token)
+            .bearer_auth(&personal)
             .send()
             .await
             .unwrap()
