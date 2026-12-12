@@ -212,3 +212,6 @@ impl Server {
 
 #[path = "lifecycle_http/identity.rs"]
 mod identity;
+
+#[path = "lifecycle_http/deferred.rs"]
+mod deferred;

@@ -113,7 +113,7 @@ fn begin(state: &AppState, session: &Session, conn: &Connection) -> Result<Start
         )?;
         (id, state.signing_key.open_secret(&sealed)?)
     } else {
-        let id = format!("mhs_{}", uuid::Uuid::new_v4().simple());
+        let id = super::reservation::take(conn, &state.org_id, &user)?;
         let token = format!("pod_ht_{}", random_token_hex(24));
         let hash = sha256_hex(token.as_bytes());
         conn.execute(

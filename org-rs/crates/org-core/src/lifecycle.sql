@@ -104,3 +104,18 @@ BEFORE INSERT ON audit_log WHEN EXISTS(
 BEGIN
     SELECT RAISE(ABORT, 'offboarding history is append-only');
 END;
+
+-- The owner may prepare an isolated identity and volume before login.
+-- A reservation holds neither a credential nor a published assignment.
+CREATE TABLE IF NOT EXISTS host_reservations (
+    org_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    host_id TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (org_id,user_id)
+);
+CREATE TRIGGER IF NOT EXISTS retire_host_reservation
+AFTER UPDATE OF active, role ON users
+WHEN NEW.active=0 OR NEW.role='external_guest'
+BEGIN
+    DELETE FROM host_reservations WHERE user_id=NEW.id;
+END;

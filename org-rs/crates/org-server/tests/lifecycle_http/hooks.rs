@@ -56,6 +56,7 @@ async fn create(
             m.proceed.notified().await;
         }
         "redirect" => return Redirect::temporary("/leak").into_response(),
+        "preparing" => return StatusCode::ACCEPTED.into_response(),
         "failed" => return (StatusCode::BAD_GATEWAY, SECRET).into_response(),
         "private" => url = "https://169.254.169.254/metadata".into(),
         "userinfo" => url = "https://secret@host.example.test".into(),
@@ -72,6 +73,9 @@ async fn create(
 async fn stop(State(m): State<Arc<Mock>>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
     auth(headers);
     let mode = *m.mode.lock().unwrap();
+    if mode == "stopping" {
+        return StatusCode::ACCEPTED.into_response();
+    }
     if mode == "stop-failed" {
         return (StatusCode::SERVICE_UNAVAILABLE, SECRET).into_response();
     }

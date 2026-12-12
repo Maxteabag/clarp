@@ -44,6 +44,14 @@ async fn post(state: &AppState, url: &str, body: Value) -> Result<reqwest::Respo
         .send()
         .await
         .map_err(|_| failure())?;
+    // An asynchronous receipt never grants a member access or proves a stop.
+    if response.status() == StatusCode::ACCEPTED {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "host_preparing",
+            "Your managed Host is still being prepared. Please try again shortly.",
+        ));
+    }
     if !response.status().is_success() {
         return Err(failure());
     }
