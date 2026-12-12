@@ -11,6 +11,7 @@ use clarp_core::loaded_skills::{LoadedMcpServer, LoadedSkill};
 pub const FILTER_ALL: &str = "all";
 pub const FILTER_ORG: &str = "org";
 pub const FILTER_GROUP: &str = "group";
+pub const FILTER_MANAGED: &str = "managed";
 pub const FILTER_PERSONAL: &str = "personal";
 pub const FILTER_MCP: &str = "mcp";
 
@@ -25,6 +26,8 @@ pub struct InspectorRowVm {
     pub version: String,
     /// Normalized source: `"org"`, `"group"`, `"managed"`, `"workspace"`, `"personal"`
     pub source: String,
+    /// Original Host scope label (e.g. `"Pod Managed"`, `"Group: sales"`, `"Personal"`).
+    pub scope_label: String,
     /// Human-readable provenance badge label (`Organization`, `Group · sales`, `Managed`, `Workspace`, `Personal`).
     pub badge_label: String,
     /// Color tone token: `"accent"` (Org), `"indigo"` (Group), `"emerald"` (Managed), `"amber"` (Workspace), `"muted"` (Personal).
@@ -42,6 +45,7 @@ pub struct LoadedSkillsInspectorVm {
     pub all_count: usize,
     pub org_count: usize,
     pub group_count: usize,
+    pub managed_count: usize,
     pub personal_count: usize,
     pub mcp_count: usize,
     pub total_count: usize,
@@ -85,6 +89,11 @@ fn project_skill(sk: &LoadedSkill) -> InspectorRowVm {
         description: sk.description.clone(),
         version: sk.version.clone(),
         source: sk.source.clone(),
+        scope_label: if sk.scope_label.trim().is_empty() {
+            badge_label.clone()
+        } else {
+            sk.scope_label.trim().to_owned()
+        },
         badge_label,
         badge_tone: badge_tone.to_owned(),
         locked: sk.locked || sk.policy == "required",
@@ -109,6 +118,11 @@ fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
         description: srv.description.clone(),
         version: String::new(),
         source: srv.source.clone(),
+        scope_label: if srv.scope_label.trim().is_empty() {
+            badge_label.clone()
+        } else {
+            srv.scope_label.trim().to_owned()
+        },
         badge_label,
         badge_tone: badge_tone.to_owned(),
         locked: srv.locked || srv.policy == "required",
@@ -130,7 +144,7 @@ fn matches_query(row: &InspectorRowVm, needle: &str) -> bool {
 }
 
 /// Projects loaded skills and MCP servers with filter chip (`all`, `org`,
-/// `group`, `personal`, `mcp`) and instant case-insensitive search.
+/// `group`, `managed`, `personal`, `mcp`) and instant case-insensitive search.
 pub fn project_loaded_inspector(
     skills: &[LoadedSkill],
     mcp_servers: &[LoadedMcpServer],
@@ -163,9 +177,10 @@ pub fn project_loaded_inspector(
 
     let org_count = skill_rows.iter().filter(|r| r.source == "org").count();
     let group_count = skill_rows.iter().filter(|r| r.source == "group").count();
+    let managed_count = skill_rows.iter().filter(|r| r.source == "managed").count();
     let personal_count = skill_rows
         .iter()
-        .filter(|r| matches!(r.source.as_str(), "personal" | "workspace" | "managed"))
+        .filter(|r| matches!(r.source.as_str(), "personal" | "workspace"))
         .count();
     let mcp_count = mcp_rows.len();
     let total_count = skill_rows.len() + mcp_count;
@@ -181,10 +196,14 @@ pub fn project_loaded_inspector(
             .into_iter()
             .filter(|r| r.source == "group" && matches_query(r, &needle))
             .collect(),
+        FILTER_MANAGED => skill_rows
+            .into_iter()
+            .filter(|r| r.source == "managed" && matches_query(r, &needle))
+            .collect(),
         FILTER_PERSONAL => skill_rows
             .into_iter()
             .filter(|r| {
-                matches!(r.source.as_str(), "personal" | "workspace" | "managed")
+                matches!(r.source.as_str(), "personal" | "workspace")
                     && matches_query(r, &needle)
             })
             .collect(),
@@ -204,6 +223,7 @@ pub fn project_loaded_inspector(
         all_count: total_count,
         org_count,
         group_count,
+        managed_count,
         personal_count,
         mcp_count,
         total_count,
@@ -301,7 +321,8 @@ mod tests {
         assert_eq!(vm.total_count, 6);
         assert_eq!(vm.org_count, 1);
         assert_eq!(vm.group_count, 1);
-        assert_eq!(vm.personal_count, 3);
+        assert_eq!(vm.managed_count, 1);
+        assert_eq!(vm.personal_count, 2);
         assert_eq!(vm.mcp_count, 1);
         // Ordering: Org -> Group -> Managed -> Workspace -> Personal -> MCP
         let names: Vec<&str> = vm.rows.iter().map(|r| r.name.as_str()).collect();
@@ -331,6 +352,14 @@ mod tests {
         let grp_only = project_loaded_inspector(&skills, &mcp, FILTER_GROUP, "");
         assert_eq!(grp_only.rows.len(), 1);
         assert_eq!(grp_only.rows[0].name, "sales-rfp");
+
+        let mng_only = project_loaded_inspector(&skills, &mcp, FILTER_MANAGED, "");
+        assert_eq!(mng_only.rows.len(), 1);
+        assert_eq!(mng_only.rows[0].name, "pod-documents");
+
+        let personal_only = project_loaded_inspector(&skills, &mcp, FILTER_PERSONAL, "");
+        assert_eq!(personal_only.rows.len(), 2);
+        assert!(personal_only.rows.iter().all(|r| r.source != "managed"));
 
         let mcp_only = project_loaded_inspector(&skills, &mcp, FILTER_MCP, "entra");
         assert_eq!(mcp_only.rows.len(), 1);

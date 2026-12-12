@@ -14,6 +14,7 @@ export struct LoadedSkillRow {
     description: string,
     version: string,
     source: string,
+    scope-label: string,
     badge-label: string,
     badge-tone: string,
     locked: bool,
@@ -33,13 +34,20 @@ export global SkillsInspectorBridge {
     in property <int> all-count;
     in property <int> org-count;
     in property <int> group-count;
+    in property <int> managed-count;
     in property <int> personal-count;
     in property <int> mcp-count;
     in property <[LoadedSkillRow]> rows;
+    in property <bool> has-selection;
+    in property <LoadedSkillRow> selected-row;
+    in property <bool> copied-id;
 
     callback open-for-session(string);
     callback set-filter(string);
     callback set-query(string);
+    callback select-row(string, string);
+    callback clear-selection();
+    callback copy-selected-id();
     callback refresh();
     callback close();
 }
@@ -129,25 +137,31 @@ export component SkillsInspector inherits Modal {
             }
         }
 
-        // Search input
-        search := Field {
-            text <=> SkillsInspectorBridge.query;
-            // i18n: Loaded Skills & Tools inspector, placeholder text in the search field
-            placeholder-text: @tr("Search skills, descriptions, or MCP tools…");
-            // i18n: Loaded Skills & Tools inspector, accessibility label of the search field
-            accessible-label: @tr("Search loaded skills and tools");
-            edited(t) => { SkillsInspectorBridge.set-query(t); }
+        // Search input (kept mounted so focus-search() stays valid across list/detail transitions)
+        Rectangle {
+            visible: !SkillsInspectorBridge.has-selection;
+            height: SkillsInspectorBridge.has-selection ? 0px : search.preferred-height;
+            clip: true;
+            search := Field {
+                width: parent.width;
+                text <=> SkillsInspectorBridge.query;
+                // i18n: Loaded Skills & Tools inspector, placeholder text in the search field
+                placeholder-text: @tr("Search skills, descriptions, or MCP tools…");
+                // i18n: Loaded Skills & Tools inspector, accessibility label of the search field
+                accessible-label: @tr("Search loaded skills and tools");
+                edited(t) => { SkillsInspectorBridge.set-query(t); }
+            }
         }
 
-        // Filter chips: All, Organization, Group, Personal, MCP Tools
-        HorizontalLayout {
+        // Filter chips: All, Organization, Group, Managed, Personal, MCP Tools
+        if !SkillsInspectorBridge.has-selection: HorizontalLayout {
             spacing: 6px;
             alignment: start;
             Chip {
                 chip-height: 28px;
                 chip-radius: Look.r-chip;
                 label-size: 11.5 * Look.unit;
-                pad-x: 10px;
+                pad-x: 9px;
                 // i18n: Loaded Skills & Tools inspector filter chip showing all skills and MCP tools; {} is the count
                 label: @tr("All ({})", SkillsInspectorBridge.all-count);
                 active: SkillsInspectorBridge.filter == "all";
@@ -157,7 +171,7 @@ export component SkillsInspector inherits Modal {
                 chip-height: 28px;
                 chip-radius: Look.r-chip;
                 label-size: 11.5 * Look.unit;
-                pad-x: 10px;
+                pad-x: 9px;
                 // i18n: Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
                 label: @tr("Organization ({})", SkillsInspectorBridge.org-count);
                 active: SkillsInspectorBridge.filter == "org";
@@ -167,7 +181,7 @@ export component SkillsInspector inherits Modal {
                 chip-height: 28px;
                 chip-radius: Look.r-chip;
                 label-size: 11.5 * Look.unit;
-                pad-x: 10px;
+                pad-x: 9px;
                 // i18n: Loaded Skills & Tools inspector filter chip for Group-scoped skills; {} is the count
                 label: @tr("Group ({})", SkillsInspectorBridge.group-count);
                 active: SkillsInspectorBridge.filter == "group";
@@ -177,8 +191,18 @@ export component SkillsInspector inherits Modal {
                 chip-height: 28px;
                 chip-radius: Look.r-chip;
                 label-size: 11.5 * Look.unit;
-                pad-x: 10px;
-                // i18n: Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
+                pad-x: 9px;
+                // i18n: Loaded Skills & Tools inspector filter chip for Pod-managed built-in skills; {} is the count
+                label: @tr("Managed ({})", SkillsInspectorBridge.managed-count);
+                active: SkillsInspectorBridge.filter == "managed";
+                clicked => { SkillsInspectorBridge.set-filter("managed"); }
+            }
+            Chip {
+                chip-height: 28px;
+                chip-radius: Look.r-chip;
+                label-size: 11.5 * Look.unit;
+                pad-x: 9px;
+                // i18n: Loaded Skills & Tools inspector filter chip for Personal and Workspace skills; {} is the count
                 label: @tr("Personal ({})", SkillsInspectorBridge.personal-count);
                 active: SkillsInspectorBridge.filter == "personal";
                 clicked => { SkillsInspectorBridge.set-filter("personal"); }
@@ -187,7 +211,7 @@ export component SkillsInspector inherits Modal {
                 chip-height: 28px;
                 chip-radius: Look.r-chip;
                 label-size: 11.5 * Look.unit;
-                pad-x: 10px;
+                pad-x: 9px;
                 // i18n: Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
                 label: @tr("MCP Tools ({})", SkillsInspectorBridge.mcp-count);
                 active: SkillsInspectorBridge.filter == "mcp";
@@ -236,8 +260,204 @@ export component SkillsInspector inherits Modal {
             }
         }
 
-        // Scrollable rows
-        ScrollView {
+        // Detail inspector view when a skill or MCP server row is clicked
+        if SkillsInspectorBridge.has-selection: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 12px;
+                padding-right: 6px;
+                padding-bottom: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    TextButton {
+                        // i18n: Loaded Skills & Tools detail view, button returning to the full list of skills
+                        text: @tr("← Back to list");
+                        clicked => { SkillsInspectorBridge.clear-selection(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    TextButton {
+                        // i18n: Loaded Skills & Tools detail view, button copying the skill or MCP server identifier
+                        text: SkillsInspectorBridge.copied-id ? @tr("Copied") : @tr("Copy ID");
+                        clicked => { SkillsInspectorBridge.copy-selected-id(); }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: SkillsInspectorBridge.selected-row.locked
+                        ? Palette.accent.with-alpha(0.4)
+                        : Palette.rule;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: SkillsInspectorBridge.selected-row.kind == "mcp"
+                                        ? "⚡ " + SkillsInspectorBridge.selected-row.name
+                                        : SkillsInspectorBridge.selected-row.name;
+                                    color: Palette.text;
+                                    font-size: 15 * Look.unit;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                }
+                                if SkillsInspectorBridge.selected-row.version != "": Text {
+                                    text: "v" + SkillsInspectorBridge.selected-row.version;
+                                    color: Palette.faint;
+                                    font-family: Palette.code-family;
+                                    font-size: 11.5 * Look.unit;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if SkillsInspectorBridge.selected-row.locked: Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: 20px;
+                                width: det-req-row.preferred-width + 12px;
+                                border-radius: 10px;
+                                background: Palette.accent.with-alpha(0.14);
+                                border-width: 1px;
+                                border-color: Palette.accent.with-alpha(0.45);
+                                det-req-row := HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 4px;
+                                    Text { text: "🔒"; font-size: 10 * Look.unit; vertical-alignment: center; }
+                                    Text {
+                                        // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
+                                        text: @tr("Required");
+                                        color: Palette.accent;
+                                        font-size: 10.5 * Look.unit;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            ProvenanceBadge {
+                                y: (parent.height - self.height) / 2;
+                                label: SkillsInspectorBridge.selected-row.badge-label;
+                                tone: SkillsInspectorBridge.selected-row.badge-tone;
+                            }
+                        }
+
+                        if SkillsInspectorBridge.selected-row.description != "": Text {
+                            text: SkillsInspectorBridge.selected-row.description;
+                            color: Palette.chrome-text;
+                            font-size: 13 * Look.unit;
+                            wrap: word-wrap;
+                        }
+
+                        Rectangle { height: 1px; background: Palette.rule; }
+
+                        VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    width: 110px;
+                                    // i18n: Loaded Skills & Tools detail view metadata label for item type (Skill vs MCP Server)
+                                    text: @tr("Type");
+                                    color: Palette.muted;
+                                    font-size: 12 * Look.unit;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    // i18n: Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
+                                    text: SkillsInspectorBridge.selected-row.kind == "mcp" ? @tr("MCP Server") : @tr("Skill");
+                                    color: Palette.text;
+                                    font-size: 12 * Look.unit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    width: 110px;
+                                    // i18n: Loaded Skills & Tools detail view metadata label for canonical identifier
+                                    text: @tr("Identifier");
+                                    color: Palette.muted;
+                                    font-size: 12 * Look.unit;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SkillsInspectorBridge.selected-row.id;
+                                    color: Palette.text;
+                                    font-family: Palette.code-family;
+                                    font-size: 11.5 * Look.unit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    width: 110px;
+                                    // i18n: Loaded Skills & Tools detail view metadata label for where the skill is loaded from
+                                    text: @tr("Source");
+                                    color: Palette.muted;
+                                    font-size: 12 * Look.unit;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SkillsInspectorBridge.selected-row.scope-label != ""
+                                        ? SkillsInspectorBridge.selected-row.scope-label
+                                        : SkillsInspectorBridge.selected-row.badge-label;
+                                    color: Palette.text;
+                                    font-size: 12 * Look.unit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if SkillsInspectorBridge.selected-row.policy != "" || SkillsInspectorBridge.selected-row.locked: HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    width: 110px;
+                                    // i18n: Loaded Skills & Tools detail view metadata label for governance policy
+                                    text: @tr("Policy");
+                                    color: Palette.muted;
+                                    font-size: 12 * Look.unit;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    // i18n: Loaded Skills & Tools detail view policy fallback when an item is locked/required
+                                    text: SkillsInspectorBridge.selected-row.policy != "" ? SkillsInspectorBridge.selected-row.policy : @tr("Required");
+                                    color: Palette.text;
+                                    font-size: 12 * Look.unit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if SkillsInspectorBridge.selected-row.meta != "": HorizontalLayout {
+                                spacing: 10px;
+                                Text {
+                                    width: 110px;
+                                    // i18n: Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
+                                    text: @tr("Connection");
+                                    color: Palette.muted;
+                                    font-size: 12 * Look.unit;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: SkillsInspectorBridge.selected-row.meta;
+                                    color: Palette.text;
+                                    font-family: Palette.code-family;
+                                    font-size: 11.5 * Look.unit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scrollable rows (list mode)
+        if !SkillsInspectorBridge.has-selection: ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: 8px;
@@ -263,9 +483,16 @@ export component SkillsInspector inherits Modal {
 
                 for item in SkillsInspectorBridge.rows: Rectangle {
                     border-radius: Look.r-control;
-                    background: Palette.sunken;
+                    background: row-touch.pressed ? Palette.control : row-touch.has-hover ? Palette.hover : Palette.sunken;
                     border-width: 1px;
-                    border-color: item.locked ? Palette.accent.with-alpha(0.35) : Palette.rule;
+                    border-color: row-touch.has-hover
+                        ? Palette.accent.with-alpha(0.45)
+                        : item.locked ? Palette.accent.with-alpha(0.35) : Palette.rule;
+                    animate background { duration: Look.t-fast; }
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { SkillsInspectorBridge.select-row(item.kind, item.id); }
+                    }
                     VerticalLayout {
                         padding: 11px;
                         spacing: 4px;
@@ -318,6 +545,12 @@ export component SkillsInspector inherits Modal {
                                 y: (parent.height - self.height) / 2;
                                 label: item.badge-label;
                                 tone: item.badge-tone;
+                            }
+                            Text {
+                                text: "›";
+                                color: row-touch.has-hover ? Palette.text : Palette.faint;
+                                font-size: 15 * Look.unit;
+                                vertical-alignment: center;
                             }
                         }
                         if item.description != "": Text {

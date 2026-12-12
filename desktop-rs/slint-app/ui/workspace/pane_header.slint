@@ -11,13 +11,11 @@ export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
     in property <string> header-info;
     callback toggle-sidebar();
-    callback open-terminal();
     property <bool> compact-artifacts: self.width < 430px;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= 380px;
     property <bool> show-profile-icon: !Look.keyboard-focus && self.width >= 355px;
-    property <bool> show-terminal-icon: !Look.keyboard-focus && !root.pane.managed-host && self.width >= 305px;
     property <length> right-icons-width: Look.keyboard-focus ? 8px
-        : (42px + (self.show-terminal-icon ? 36px : 0px) + (self.show-profile-icon ? 36px : 0px));
+        : (42px + (self.show-profile-icon ? 36px : 0px));
     property <length> actions-width: self.right-icons-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + 6px : 0px) + 12px;
     if !Look.keyboard-focus: TipButton {
       x: 8px;
@@ -262,17 +260,6 @@ export component PaneHeader inherits Rectangle {
       y: (parent.height - 32px) / 2;
       height: 32px;
       spacing: 4px;
-      if root.show-terminal-icon: TipButton {
-        corner-radius: Look.r-control;
-        tip-below: true;
-        icon: @image-url("../icons/terminal.svg");
-        // i18n: chat header, tooltip and accessibility label for opening the agent terminal
-        label: @tr("Open terminal");
-        tip: @tr("Open terminal");
-        tint: Palette.muted;
-        accessible-id: "header-terminal:" + root.pane.id;
-        clicked => { root.open-terminal(); }
-      }
       if root.show-profile-icon: TipButton {
         corner-radius: Look.r-control;
         tip-below: true;

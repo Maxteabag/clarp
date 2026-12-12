@@ -10267,3 +10267,44 @@ msgstr "可用"
 msgctxt "voice"
 msgid "Current"
 msgstr "当前"
+
+#. Loaded Skills & Tools inspector filter chip for Pod-managed built-in skills; {} is the count
+msgid "Managed ({})"
+msgstr "托管 ({})"
+
+#. Loaded Skills & Tools detail view, button returning to the full list of skills
+msgid "← Back to list"
+msgstr "← 返回列表"
+
+#. Loaded Skills & Tools detail view, button copying the skill or MCP server identifier
+msgid "Copy ID"
+msgstr "复制 ID"
+
+#. Loaded Skills & Tools detail view metadata label for item type (Skill vs MCP Server)
+msgid "Type"
+msgstr "类型"
+
+#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
+msgid "MCP Server"
+msgstr "MCP 服务器"
+
+#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
+msgid "Skill"
+msgstr "技能"
+
+#. Loaded Skills & Tools detail view metadata label for canonical identifier
+msgid "Identifier"
+msgstr "标识符"
+
+#. artifact side panel, raw source tab
+#. Loaded Skills & Tools detail view metadata label for where the skill is loaded from
+msgid "Source"
+msgstr "来源"
+
+#. Loaded Skills & Tools detail view metadata label for governance policy
+msgid "Policy"
+msgstr "策略"
+
+#. Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
+msgid "Connection"
+msgstr "连接"

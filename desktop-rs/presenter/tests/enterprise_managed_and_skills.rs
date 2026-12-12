@@ -6,7 +6,8 @@ use clarp_core::loaded_skills::{LoadedMcpServer, LoadedSkill};
 use clarp_core::org_client::{OrgMcpServer, OrgSkill};
 use clarp_core::protocol::Agent;
 use clarp_presenter::loaded_skills::{
-    FILTER_ALL, FILTER_GROUP, FILTER_MCP, FILTER_ORG, FILTER_PERSONAL, project_loaded_inspector,
+    FILTER_ALL, FILTER_GROUP, FILTER_MANAGED, FILTER_MCP, FILTER_ORG, FILTER_PERSONAL,
+    project_loaded_inspector,
 };
 use clarp_presenter::mentions::{project_model_popover_for_session, short_model_label_for_session};
 use clarp_presenter::org_governance::{
@@ -134,6 +135,15 @@ fn loaded_skills_inspector_filters_groups_and_badges_all_sources() {
             enabled: true,
             ..Default::default()
         },
+        LoadedSkill {
+            id: "4".into(),
+            name: "pod-documents".into(),
+            description: "Built-in Pod HTML reports".into(),
+            source: "managed".into(),
+            scope_label: "Pod Managed".into(),
+            enabled: true,
+            ..Default::default()
+        },
     ];
     let mcp = vec![LoadedMcpServer {
         id: "erp".into(),
@@ -150,16 +160,20 @@ fn loaded_skills_inspector_filters_groups_and_badges_all_sources() {
     }];
 
     let all = project_loaded_inspector(&skills, &mcp, FILTER_ALL, "");
-    assert_eq!(all.total_count, 4);
-    assert_eq!(all.rows.len(), 4);
+    assert_eq!(all.total_count, 5);
+    assert_eq!(all.managed_count, 1);
+    assert_eq!(all.personal_count, 1);
+    assert_eq!(all.rows.len(), 5);
     assert_eq!(all.rows[0].badge_tone, "accent");
     assert!(all.rows[0].locked);
     assert_eq!(all.rows[1].badge_tone, "indigo");
-    assert_eq!(all.rows[2].badge_tone, "muted");
-    assert_eq!(all.rows[3].kind, "mcp");
+    assert_eq!(all.rows[2].badge_tone, "emerald");
+    assert_eq!(all.rows[3].badge_tone, "muted");
+    assert_eq!(all.rows[4].kind, "mcp");
 
     assert_eq!(project_loaded_inspector(&skills, &mcp, FILTER_ORG, "").rows.len(), 1);
     assert_eq!(project_loaded_inspector(&skills, &mcp, FILTER_GROUP, "").rows.len(), 1);
+    assert_eq!(project_loaded_inspector(&skills, &mcp, FILTER_MANAGED, "").rows.len(), 1);
     assert_eq!(project_loaded_inspector(&skills, &mcp, FILTER_PERSONAL, "").rows.len(), 1);
     assert_eq!(project_loaded_inspector(&skills, &mcp, FILTER_MCP, "ledger").rows.len(), 1);
 }

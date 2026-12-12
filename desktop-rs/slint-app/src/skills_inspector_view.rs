@@ -16,6 +16,24 @@ pub const OVERLAY: &str = "skills-inspector";
 
 thread_local! {
     static TARGET_SESSION: RefCell<String> = const { RefCell::new(String::new()) };
+    static SELECTED_ITEM: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+}
+
+fn to_slint_row(r: clarp_presenter::loaded_skills::InspectorRowVm) -> LoadedSkillRow {
+    LoadedSkillRow {
+        id: r.id.into(),
+        kind: r.kind.into(),
+        name: r.name.into(),
+        description: r.description.into(),
+        version: r.version.into(),
+        source: r.source.into(),
+        scope_label: r.scope_label.into(),
+        badge_label: r.badge_label.into(),
+        badge_tone: r.badge_tone.into(),
+        locked: r.locked,
+        policy: r.policy.into(),
+        meta: r.meta.into(),
+    }
 }
 
 /// Opens the Loaded Skills & Tools inspector for `session` (empty = active
@@ -26,9 +44,12 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: Option<&str>) {
         None => app.engine.borrow().selected_session().to_owned(),
     };
     TARGET_SESSION.with(|s| *s.borrow_mut() = target.clone());
+    SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
     let bridge = window.global::<SkillsInspectorBridge>();
     bridge.set_filter(FILTER_ALL.into());
     bridge.set_query(SharedString::new());
+    bridge.set_has_selection(false);
+    bridge.set_copied_id(false);
     app.engine.borrow_mut().load_skills_and_mcp(&target);
     pump_now(app);
     sync(app, window);
@@ -78,26 +99,30 @@ pub fn sync(app: &App, window: &AppWindow) {
     bridge.set_all_count(vm.all_count as i32);
     bridge.set_org_count(vm.org_count as i32);
     bridge.set_group_count(vm.group_count as i32);
+    bridge.set_managed_count(vm.managed_count as i32);
     bridge.set_personal_count(vm.personal_count as i32);
     bridge.set_mcp_count(vm.mcp_count as i32);
 
-    let rows: Vec<LoadedSkillRow> = vm
-        .rows
-        .into_iter()
-        .map(|r| LoadedSkillRow {
-            id: r.id.into(),
-            kind: r.kind.into(),
-            name: r.name.into(),
-            description: r.description.into(),
-            version: r.version.into(),
-            source: r.source.into(),
-            badge_label: r.badge_label.into(),
-            badge_tone: r.badge_tone.into(),
-            locked: r.locked,
-            policy: r.policy.into(),
-            meta: r.meta.into(),
-        })
-        .collect();
+    let selected_key = SELECTED_ITEM.with(|s| s.borrow().clone());
+    if let Some((ref sel_kind, ref sel_id)) = selected_key {
+        let all_vm = project_loaded_inspector(&skills, &mcp, FILTER_ALL, "");
+        if let Some(found) = all_vm
+            .rows
+            .into_iter()
+            .find(|r| r.kind == *sel_kind && r.id == *sel_id)
+        {
+            bridge.set_selected_row(to_slint_row(found));
+            bridge.set_has_selection(true);
+        } else {
+            SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
+            bridge.set_has_selection(false);
+            bridge.set_copied_id(false);
+        }
+    } else {
+        bridge.set_has_selection(false);
+    }
+
+    let rows: Vec<LoadedSkillRow> = vm.rows.into_iter().map(to_slint_row).collect();
     model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
 }
 
@@ -121,6 +146,32 @@ pub fn wire(window: &AppWindow) {
             sync(&app, &window);
         }
     });
+    bridge.on_select_row(|kind, id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            SELECTED_ITEM.with(|s| *s.borrow_mut() = Some((kind.to_string(), id.to_string())));
+            window.global::<SkillsInspectorBridge>().set_copied_id(false);
+            sync(&app, &window);
+        }
+    });
+    bridge.on_clear_selection(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
+            let bridge = window.global::<SkillsInspectorBridge>();
+            bridge.set_has_selection(false);
+            bridge.set_copied_id(false);
+            sync(&app, &window);
+            window.invoke_focus_skills_inspector();
+        }
+    });
+    bridge.on_copy_selected_id(|| {
+        if let Some(window) = crate::window() {
+            let bridge = window.global::<SkillsInspectorBridge>();
+            let id = bridge.get_selected_row().id.to_string();
+            if !id.is_empty() && crate::platform::clipboard::copy(&id).is_ok() {
+                bridge.set_copied_id(true);
+            }
+        }
+    });
     bridge.on_refresh(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let target = TARGET_SESSION.with(|s| s.borrow().clone());
@@ -131,6 +182,8 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.on_close(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
+            window.global::<SkillsInspectorBridge>().set_has_selection(false);
             crate::commands::close_overlay(&app, &window);
         }
     });

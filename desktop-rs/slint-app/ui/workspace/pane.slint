@@ -546,7 +546,6 @@ export component Pane inherits Rectangle {
             pane: root.pane;
             header-info: root.header-info;
             toggle-sidebar => { root.toggle-sidebar(); }
-            open-terminal => { root.open-terminal(); }
           }
           // The find bar, at the top right of the chat (under its header).
           if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
