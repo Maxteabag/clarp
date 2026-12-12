@@ -5,6 +5,7 @@ edition = "2024"
 description = "Qt-free protocol, sync and text logic for the Clarp Rust desktop client"
 
 [dependencies]
+beauty-compiler = { path = "../beauty-compiler" }
 serde_json = "1"
 fancy-regex = "0.14"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
@@ -26,6 +27,7 @@ icu_plurals = "2.3"
 icu_list = "2.4"
 
 [build-dependencies]
+beauty-compiler = { path = "../beauty-compiler" }
 # The parser Slint's compiler reads the same .po files with.
 rspolib = "0.1"
 

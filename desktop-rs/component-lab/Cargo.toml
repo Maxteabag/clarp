@@ -23,4 +23,5 @@ slint = { version = "1.19", default-features = false, features = [
 ] }
 
 [build-dependencies]
+beauty-compiler = { path = "../beauty-compiler", features = ["slint-audit"] }
 slint-build = "1.19"

@@ -627,6 +627,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "beauty-compiler"
+version = "0.1.0"
+dependencies = [
+ "i-slint-compiler",
+ "serde",
+ "serde_json",
+ "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
 name = "bincode"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1001,6 +1011,7 @@ dependencies = [
 name = "clarp-component-lab"
 version = "0.1.0"
 dependencies = [
+ "beauty-compiler",
  "clarp-core",
  "image",
  "serde",
@@ -1013,6 +1024,7 @@ dependencies = [
 name = "clarp-core"
 version = "0.1.0"
 dependencies = [
+ "beauty-compiler",
  "chrono",
  "fancy-regex",
  "icu_calendar",
@@ -1090,6 +1102,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "backtrace",
+ "beauty-compiler",
  "chrono",
  "clarp-core",
  "clarp-engine",

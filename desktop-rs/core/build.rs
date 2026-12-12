@@ -12,6 +12,7 @@ const LANGUAGES: [&str; 5] = ["nb", "zh-Hans", "hi", "es", "fr"];
 mod fragments;
 
 fn main() {
+    beauty_compiler::generate::rust(Path::new("src"), Path::new(&std::env::var("OUT_DIR").unwrap()));
     let root = fragments::catalogs();
     let mut out = String::from("pub static CATALOG: [&[(&str, &str, &[&str])]; 6] = [\n    &[],\n");
     let mut headers = String::from("pub static PLURAL_HEADERS: &[(&str, &str)] = &[\n");

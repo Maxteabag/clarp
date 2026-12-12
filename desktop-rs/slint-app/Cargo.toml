@@ -16,6 +16,7 @@ embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
 
 [dependencies]
+beauty-compiler = { path = "../beauty-compiler" }
 clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
 # io-std, signal and sync: the agent terminal (`--agent-terminal`).
@@ -69,4 +70,5 @@ gtk = { version = "0.18", optional = true }
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
 
 [build-dependencies]
+beauty-compiler = { path = "../beauty-compiler", features = ["slint-audit"] }
 slint-build = "1.19.1"

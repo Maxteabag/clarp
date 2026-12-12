@@ -90,12 +90,18 @@ pub fn oklch(rgb: Rgb) -> (f64, f64, f64) {
 /// Test an OKLCH candidate before quantization. No clipping or chroma
 /// reduction. Hue is periodic. Only allow matrix roundoff at cube faces.
 pub fn in_gamut(lightness: f64, chroma: f64, hue: f64) -> bool {
+    to_srgb(lightness, chroma, hue).is_some()
+}
+
+/// Reject invalid coordinates before encoding. A valid candidate is rounded
+/// once. All contrast and harmony checks use those final display bytes.
+pub fn to_srgb(lightness: f64, chroma: f64, hue: f64) -> Option<Rgb> {
     if !(0.0..=1.0).contains(&lightness) || !chroma.is_finite() || chroma < 0.0 || !hue.is_finite()
     {
-        return false;
+        return None;
     }
     if lightness == 0.0 || lightness == 1.0 {
-        return chroma == 0.0;
+        return (chroma == 0.0).then_some([if lightness == 0. { 0 } else { 255 }; 3]);
     }
     // The inverse is homogeneous of degree three. Factor out L³ so
     // near-black candidates cannot hide negative channels in the tolerance.
@@ -113,6 +119,17 @@ pub fn in_gamut(lightness: f64, chroma: f64, hue: f64) -> bool {
     let scale = lightness.powi(3);
     rgb.into_iter()
         .all(|v| v >= -1e-8 && v * scale <= 1.0 + 1e-9)
+        .then(|| {
+            rgb.map(|channel| {
+                let v = channel * scale;
+                let c = if v <= 0.0031308 {
+                    12.92 * v
+                } else {
+                    1.055 * v.powf(1.0 / 2.4) - 0.055
+                };
+                (c * 255.).round() as u8
+            })
+        })
 }
 
 const SURFACES: [&str; 6] = ["window", "raised", "sunken", "control", "bubble", "hover"];
