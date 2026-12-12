@@ -34,6 +34,152 @@ impl StudioSnapshot {
     }
 }
 
+/// A live preference editor owns only the field it last wrote. A file
+/// reload can replace the window's settings while the editor is still open.
+#[derive(Debug)]
+pub struct PreferenceEdit {
+    spec: prefs::Spec,
+    theme: String,
+    before: Option<Value>,
+    expected: Option<Value>,
+    document: Option<Value>,
+}
+
+impl PreferenceEdit {
+    pub fn new(settings: &Settings, spec: &prefs::Spec, theme: &str) -> Self {
+        let before = prefs::stored(settings, spec, theme);
+        let mut edit = Self {
+            spec: *spec, theme: theme.into(), expected: before.clone(), before, document: None,
+        };
+        if edit.custom() {
+            edit.document = settings.get(reading_theme::CUSTOM_KEY).cloned();
+        }
+        edit
+    }
+
+    pub fn is_current(&self, settings: &Settings) -> bool {
+        self.matches(settings.values())
+    }
+
+    pub fn spec(&self) -> &prefs::Spec {
+        &self.spec
+    }
+
+    pub fn theme(&self) -> &str {
+        &self.theme
+    }
+
+    fn custom(&self) -> bool {
+        self.spec.scope != prefs::Scope::Global && self.theme == reading_theme::CUSTOM_ID
+    }
+
+    fn matches(&self, values: &Map<String, Value>) -> bool {
+        let current = values.get(self.spec.key);
+        let field = match self.spec.scope {
+            prefs::Scope::Global => current,
+            prefs::Scope::Theme { field } => current.and_then(|v| v.get(&self.theme)?.get(field)),
+        };
+        field == self.expected.as_ref()
+            && (!self.custom() || self.document.as_ref() == values.get(reading_theme::CUSTOM_KEY))
+    }
+
+    pub(crate) fn studio(&self) -> Result<Option<Verified>, String> {
+        if self.custom() {
+            return Settings::validate_studio(self.document.as_ref().ok_or_else(stale_edit)?).map(Some);
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn write(&mut self, settings: &mut Settings, raw: Option<Value>, studio: Option<Verified>) -> Result<(), String> {
+        settings.update(|_, current| {
+            if !self.matches(current) {
+                return Err(stale_edit());
+            }
+            let key = self.spec.key;
+            match self.spec.scope {
+                prefs::Scope::Global => replace(current, key, raw.clone()),
+                prefs::Scope::Theme { field } => {
+                    let mut themes = current.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+                    let mut entry = themes.get(&self.theme).and_then(Value::as_object).cloned().unwrap_or_default();
+                    replace(&mut entry, field, raw.clone());
+                    replace(&mut themes, &self.theme, (!entry.is_empty()).then_some(Value::Object(entry)));
+                    replace(current, key, (!themes.is_empty()).then_some(Value::Object(themes)));
+                    if key == prefs::COLOR_OVERRIDES_KEY && let Some(studio) = studio {
+                        Settings::check_custom_colors(&studio, current)?;
+                    }
+                }
+            }
+            Ok(None)
+        })?;
+        self.expected = raw;
+        Ok(())
+    }
+
+    pub fn reset(&mut self, settings: &mut Settings) -> Result<(), String> {
+        self.write(settings, None, self.studio()?)
+    }
+
+    /// Escape without a successful change has nothing to restore.
+    pub fn cancel(&mut self, settings: &mut Settings) -> Result<(), String> {
+        if self.expected != self.before {
+            self.write(settings, self.before.clone(), self.studio()?)?;
+        }
+        Ok(())
+    }
+}
+
+fn stale_edit() -> String {
+    // i18n: Settings, a different window changed the preference while its editor was open
+    crate::tr!("The theme or setting changed. Reopen the editor to use the new value.")
+}
+
+/// The picker previews both family and size without writing either.
+#[derive(Debug)]
+pub struct FontEdit {
+    theme: String,
+    before: Option<Value>,
+    document: Option<Value>,
+}
+
+impl FontEdit {
+    pub fn new(settings: &Settings, theme: &str) -> Self {
+        Self {
+            theme: theme.into(),
+            before: settings.get(prefs::FONT_OVERRIDES_KEY).and_then(|v| v.get(theme)).cloned(),
+            document: settings.get(reading_theme::CUSTOM_KEY).filter(|_| theme == reading_theme::CUSTOM_ID).cloned(),
+        }
+    }
+
+    pub fn is_current(&self, settings: &Settings) -> bool {
+        self.matches(settings.values())
+    }
+
+    fn matches(&self, values: &Map<String, Value>) -> bool {
+        self.before.as_ref() == values.get(prefs::FONT_OVERRIDES_KEY).and_then(|v| v.get(&self.theme))
+            && (self.theme != reading_theme::CUSTOM_ID
+                || self.document.is_some() && self.document.as_ref() == values.get(reading_theme::CUSTOM_KEY))
+    }
+
+    pub fn commit(&self, settings: &mut Settings, value: Option<&reading_theme::FontOverride>) -> Result<(), String> {
+        if let Some(document) = &self.document {
+            Settings::validate_studio(document)?;
+        }
+        settings.update(|_, current| {
+            if !self.matches(current) {
+                return Err(stale_edit());
+            }
+            let key = prefs::FONT_OVERRIDES_KEY;
+            let fonts = reading_theme::with_font_override(current.get(key), &self.theme, value);
+            if fonts.as_object().is_some_and(Map::is_empty) {
+                current.remove(key);
+            } else {
+                current.insert(key.into(), fonts);
+            }
+            Ok(None)
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Settings {
     path: Option<PathBuf>,
@@ -157,7 +303,7 @@ impl Settings {
     ) -> Result<(), String> {
         use crate::reading_theme::CUSTOM_ID;
         let verified = Self::validate_studio(document)?;
-        self.update(Some(verified), |_, current| {
+        self.update(|_, current| {
             let latest = StudioSnapshot::from_values(current);
             if latest != *baseline {
                 *baseline = latest;
@@ -178,7 +324,7 @@ impl Settings {
                 }
             }
             current.insert(prefs::THEME_KEY.into(), Value::from(CUSTOM_ID));
-            Ok(())
+            Ok(Some(verified))
         })
     }
 
@@ -194,7 +340,7 @@ impl Settings {
     /// Studio and imports require all-or-nothing publication and use update.
     fn save(&mut self, key: &str, value: Option<Value>) {
         if self.path.is_some() {
-            let result = self.update(None, |previous, current| {
+            let result = self.update(|previous, current| {
                 if OVERRIDE_KEYS.contains(&key)
                     && current.get(key) != previous.get(key)
                 {
@@ -202,7 +348,7 @@ impl Settings {
                 } else {
                     replace(current, key, value.clone());
                 }
-                Ok(())
+                Ok(None)
             });
             match result {
                 Ok(()) => return,
@@ -220,19 +366,18 @@ impl Settings {
     /// Neither the local snapshot nor the UI slot changes before rename.
     pub(crate) fn update(
         &mut self,
-        studio: Option<Verified>,
-        edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<(), String>,
+        edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<Option<Verified>, String>,
     ) -> Result<(), String> {
-        let stage = |next: &mut Map<String, Value>| -> Result<(), String> {
-            edit(&self.values, next)?;
+        let stage = |next: &mut Map<String, Value>| -> Result<Option<Verified>, String> {
+            let studio = edit(&self.values, next)?;
             if let Some(verified) = &studio {
                 next.insert(reading_theme::CUSTOM_KEY.into(), Value::Object(verified.spec.clone()));
             }
-            Ok(())
+            Ok(studio)
         };
         let Some(path) = self.path() else {
             let mut next = self.values.clone();
-            stage(&mut next)?;
+            let studio = stage(&mut next)?;
             self.adopt(next, studio);
             return Ok(());
         };
@@ -243,7 +388,7 @@ impl Settings {
             reading_theme::CUSTOM_KEY, prefs::THEME_KEY, prefs::COLOR_OVERRIDES_KEY,
             prefs::FONT_OVERRIDES_KEY, prefs::INTERACTION_MODE_KEY, prefs::VIM_KEY,
         ].into_iter().filter(|key| self.get(key) != next.get(*key)).collect::<Vec<_>>();
-        stage(&mut next)?;
+        let studio = stage(&mut next)?;
         write_settings(path, &next).map_err(failure)?;
         self.pending_theme.extend(foreign.into_iter().map(str::to_owned));
         self.adopt(next, studio);

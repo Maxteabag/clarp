@@ -352,10 +352,31 @@ pub fn display_local(spec: &Spec, value: &Value) -> String {
     }
 }
 
+impl crate::settings::PreferenceEdit {
+    /// The value editor previews numbers, text and colours as they are typed.
+    pub fn set(&mut self, settings: &mut Settings, value: Value) -> Result<(), String> {
+        let spec = self.spec();
+        let value = validate(spec, &value)?;
+        // The UI slot can still hold the previous theme. Use the exact
+        // document that write() compares with the file under its lock.
+        let studio = self.studio()?;
+        let default = match (&studio, spec.kind) {
+            (Some(theme), Kind::Color { role }) => validate(spec, &theme.spec[role])?,
+            (Some(theme), Kind::Number { .. }) => validate(spec, &theme.spec["fontPixelSize"])?,
+            _ => default_for(settings, spec, self.theme()),
+        };
+        let raw = (value != default).then(|| encode(spec, &value));
+        self.write(settings, raw, studio)
+    }
+}
+
 /// Stores `value` (already the meaning, e.g. `true` for "Spoken replies"
 /// on). Storing the default removes the key, so the file holds only what
 /// the user changed. Theme-scoped values touch only `theme`'s entry.
 pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> Result<(), String> {
+    if spec.scope != Scope::Global && theme == reading_theme::CUSTOM_ID {
+        return crate::settings::PreferenceEdit::new(settings, spec, theme).set(settings, value);
+    }
     let value = validate(spec, &value)?;
     if value == default_value(spec, theme) && spec.scope != Scope::Global {
         reset(settings, spec, theme);
@@ -400,6 +421,13 @@ pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> R
 
 /// Back to the default (for a theme-scoped value: this theme's only).
 pub fn reset(settings: &mut Settings, spec: &Spec, theme: &str) {
+    if spec.scope != Scope::Global && theme == reading_theme::CUSTOM_ID {
+        let mut edit = crate::settings::PreferenceEdit::new(settings, spec, theme);
+        if stored(settings, spec, theme).is_some() && let Err(error) = edit.reset(settings) {
+            eprintln!("prefs: {error}");
+        }
+        return;
+    }
     match spec.scope {
         Scope::Global => {
             if settings.get(spec.key).is_some() {

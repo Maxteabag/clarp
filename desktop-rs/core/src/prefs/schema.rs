@@ -6,7 +6,7 @@ use crate::tr;
 
 use super::{
     COLOR_OVERRIDES_KEY, FONT_OVERRIDES_KEY, Kind, SECTIONS, Scope, Spec, THEME_KEY, default_value, display,
-    display_local, section, set, specs, stored, theme_of, validate,
+    display_local, section, set, specs, theme_of, validate,
 };
 use super::io::{decode, encode, options_of, plain};
 
@@ -16,7 +16,7 @@ pub fn problems(settings: &Settings) -> Vec<String> {
     let theme = theme_of(settings);
     let mut out = Vec::new();
     if let Some(document) = settings.get(CUSTOM_KEY)
-        && let Err(error) = Settings::validate_studio(document)
+        && let Err(error) = Settings::validate_studio(document).and_then(|studio| Settings::check_custom_colors(&studio, settings.values()))
     {
         out.push(error);
     }
@@ -152,7 +152,8 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
     // temporarily replace the destination slot for a custom dependency.
     let mut updates = Map::new();
     let mut overrides = Vec::new();
-    let studio = match object.get(CUSTOM_KEY).map(Settings::validate_studio).transpose() {
+    let mut custom_colors = Map::new();
+    let mut studio = match object.get(CUSTOM_KEY).map(Settings::validate_studio).transpose() {
         Ok(studio) => studio,
         Err(error) => {
             // i18n: Settings, Theme Studio, import warning, {} is the theme validation problem
@@ -207,6 +208,9 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
                         None => Err(tr!("{0}: unknown entry {1}", format!("{key}.{theme_id}"), field)),
                     };
                     match checked {
+                        Ok(valid) if key == COLOR_OVERRIDES_KEY && theme_id == CUSTOM_ID => {
+                            custom_colors.insert(field.clone(), valid);
+                        }
                         Ok(valid) => overrides.push((key, theme_id, field, valid)),
                         Err(error) => {
                             // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is the problem (one of the "must be" lines); that value was not applied
@@ -244,25 +248,81 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
             None => problems.push(tr!("{} is not a setting; skipped", key)),
         }
     }
-    let applied = updates.len() + overrides.len() + usize::from(has_studio);
-    if applied == 0 {
+    if updates.is_empty() && overrides.is_empty() && !has_studio {
         return (0, problems);
     }
     // Merge only imported fields into the latest file under the writer
     // lock. No intermediate state can select the wrong Studio document.
-    let result = settings.update(studio, |_, current| {
+    let mut applied = 0;
+    let result = settings.update(|_, current| {
+        if let Some(incoming) = &studio {
+            match import_colors(current, &incoming.spec, custom_colors, &mut problems) {
+                Ok(count) => applied += 1 + count,
+                Err(error) => {
+                    // The destination has an override incompatible with this
+                    // document. Never silently clear it or rebind dependencies.
+                    if updates.get(THEME_KEY).is_some_and(is_custom) {
+                        updates.remove(THEME_KEY);
+                    }
+                    overrides.retain(|(_, theme, _, _)| *theme != CUSTOM_ID);
+                    studio = None;
+                    // i18n: Settings import, a Studio theme conflicts with saved colours. {} is the compiler diagnostic.
+                    let warning = tr!("Skipped the Studio theme and its settings because of saved colours: {}", error);
+                    if updates.is_empty() && overrides.is_empty() {
+                        return Err(warning);
+                    }
+                    problems.push(warning);
+                }
+            }
+        }
+        applied += updates.len() + overrides.len();
         current.extend(updates);
         for (key, theme, field, value) in overrides {
             let themes = object_at(current, key);
             object_at(themes, theme).insert(field.clone(), value);
         }
-        Ok(())
+        Ok(studio)
     });
     if let Err(error) = result {
         problems.push(error);
         return (0, problems);
     }
     (applied, problems)
+}
+
+/// Validate the whole batch first: two colours may only work together.
+/// For a bad batch keep each independently safe edit, never dropping an
+/// existing override when an incoming replacement fails.
+fn import_colors(
+    current: &mut Map<String, Value>,
+    document: &Map<String, Value>,
+    incoming: Map<String, Value>,
+    problems: &mut Vec<String>,
+) -> Result<usize, String> {
+    let saved = colors(current, CUSTOM_ID);
+    let mut merged = saved.cloned().unwrap_or_default();
+    let mut count = incoming.len();
+    merged.extend(incoming.clone());
+    if check_palette(document, Some(&merged)).is_err() {
+        merged = saved.cloned().unwrap_or_default();
+        for (role, value) in incoming {
+            let mut next = merged.clone();
+            next.insert(role.clone(), value);
+            match check_palette(document, Some(&next)) {
+                Ok(()) => merged = next,
+                Err(error) => {
+                    count -= 1;
+                    // i18n: Settings import, rejected Studio colour. {0} is the field path, {1} the compiler diagnostic.
+                    problems.push(tr!("{0}: {1}; skipped", format!("{COLOR_OVERRIDES_KEY}.{CUSTOM_ID}.{role}"), error));
+                }
+            }
+        }
+        check_palette(document, Some(&merged))?;
+    }
+    if count != 0 {
+        object_at(current, COLOR_OVERRIDES_KEY).insert(CUSTOM_ID.into(), Value::Object(merged));
+    }
+    Ok(count)
 }
 
 fn object_at<'a>(map: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<String, Value> {
@@ -414,10 +474,31 @@ pub fn palette(theme: &str) -> Vec<(String, String)> {
 
 /// The theme with the user's colour overrides applied.
 pub fn themed(settings: &Settings, theme: &str) -> crate::json::Object {
-    let mut object = reading_theme::effective(theme).into_owned();
+    with_colors(reading_theme::effective(theme).into_owned(), colors(settings.values(), theme))
+}
+
+impl Settings {
+    pub(crate) fn check_custom_colors(studio: &beauty_compiler::Verified, values: &Map<String, Value>) -> Result<(), String> {
+        check_palette(&studio.spec, colors(values, CUSTOM_ID))
+    }
+}
+
+fn colors<'a>(values: &'a Map<String, Value>, theme: &str) -> Option<&'a Map<String, Value>> {
+    values.get(COLOR_OVERRIDES_KEY)?.get(theme)?.as_object()
+}
+
+fn check_palette(document: &Map<String, Value>, colors: Option<&Map<String, Value>>) -> Result<(), String> {
+    if colors.is_some_and(|fields| !fields.is_empty()) {
+        beauty_compiler::validate(with_colors(document.clone(), colors))?;
+    }
+    Ok(())
+}
+
+fn with_colors(mut object: Map<String, Value>, colors: Option<&Map<String, Value>>) -> Map<String, Value> {
+    let Some(colors) = colors else { return object };
     for spec in specs() {
         if let Kind::Color { role } = spec.kind
-            && let Some(value) = stored(settings, spec, theme).and_then(|v| validate(spec, &v).ok())
+            && let Some(value) = colors.get(role).and_then(|v| validate(spec, v).ok())
         {
             object.insert(role.to_owned(), value);
         }
