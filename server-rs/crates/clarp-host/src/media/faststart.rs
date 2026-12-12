@@ -93,9 +93,7 @@ async fn remux(blob: Bytes, data_dir: &Path) -> Option<Bytes> {
     .ok()?
     .ok()?;
 
-    let mut child = Command::new("ffmpeg")
-        .env_clear()
-        .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
+    let mut child = Command::from(clarp_child::prepared("ffmpeg", Some(&["PATH"])))
         .current_dir(&scratch.0)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
