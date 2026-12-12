@@ -11,7 +11,10 @@ use image::{Rgba, RgbaImage};
 use serde::Serialize;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
-use slint::{Color, ComponentHandle, ModelRc, PhysicalSize, PlatformError, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, SharedString, VecModel};
+
+#[path = "../../slint_theme.rs"]
+mod slint_theme;
 
 slint::include_modules!();
 
@@ -25,52 +28,15 @@ impl Platform for LabPlatform {
     }
 }
 
-fn parse_hex_color(raw: &str) -> Option<Color> {
-    let s = raw.trim().strip_prefix('#')?;
-    match s.len() {
-        6 => {
-            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
-            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
-            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
-            Some(Color::from_rgb_u8(r, g, b))
-        }
-        8 => {
-            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
-            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
-            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
-            let a = u8::from_str_radix(&s[6..8], 16).ok()?;
-            Some(Color::from_argb_u8(a, r, g, b))
-        }
-        _ => None,
-    }
-}
-
 fn apply_theme(window: &LabWindow, theme_id: &str) {
     let theme = clarp_core::reading_theme::theme(theme_id);
-    let pick = |key: &str| theme.get(key).and_then(|v| v.as_str()).and_then(parse_hex_color);
     let palette = window.global::<Palette>();
-    let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
+    let design = window.global::<Design>();
+    slint_theme::apply(&palette, &design, theme_id);
+    window.global::<Look>().set_radius(design.get_radius());
+    let light = theme["light"].as_bool().unwrap();
     palette.set_light(light);
-    if let Some(c) = pick("window") { palette.set_window(c); }
-    if let Some(c) = pick("raised") { palette.set_raised(c); }
-    if let Some(c) = pick("sunken") { palette.set_sunken(c); }
-    if let Some(c) = pick("control") { palette.set_control(c); }
-    if let Some(c) = pick("hover") { palette.set_hover(c); }
-    if let Some(c) = pick("border") { palette.set_border(c); }
-    if let Some(c) = pick("rule") { palette.set_rule(c); }
-    if let Some(c) = pick("text") { palette.set_text(c); }
-    if let Some(c) = pick("chromeText") { palette.set_chrome_text(c); }
-    if let Some(c) = pick("mutedText") { palette.set_muted(c); }
-    if let Some(c) = pick("faintText") { palette.set_faint(c); }
-    if let Some(c) = pick("accent") { palette.set_accent(c); }
-    if let Some(c) = pick("accentText") { palette.set_accent_text(c); }
-    if let Some(c) = pick("bubble") { palette.set_bubble(c); }
-    if let Some(c) = pick("success") { palette.set_success(c); }
-    if let Some(c) = pick("warning") { palette.set_warning(c); }
-    if let Some(c) = pick("danger") { palette.set_danger(c); }
-    if let Some(c) = pick("dangerSurface") { palette.set_danger_surface(c); }
-    if let Some(c) = pick("link") { palette.set_link(c); }
-    if let Some(c) = pick("focus").or_else(|| pick("accent")) { palette.set_focus(c); }
+    // Keep the lab's fixed font fixtures for pixel symmetry comparisons.
     let body_size = theme.get("fontPixelSize").and_then(|v| v.as_f64()).unwrap_or(15.0) as f32;
     palette.set_body_size(body_size);
     palette.set_body_family("DejaVu Sans".into());

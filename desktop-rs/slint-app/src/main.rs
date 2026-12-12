@@ -102,6 +102,9 @@ pub(crate) use app::events::with_window;
 pub(crate) use app::refresh::sync_saved_hosts;
 pub(crate) use view::open_link;
 
+#[path = "../../slint_theme.rs"]
+mod slint_theme;
+
 slint::include_modules!();
 
 /// Coalesces rapid engine wakes so a burst of SSE events schedules a single
