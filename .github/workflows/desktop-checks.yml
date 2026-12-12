@@ -63,9 +63,14 @@ jobs:
           baseline=6a80900dd7c44972a393d285a47c4dbfb6ba7ad3
           git fetch --no-tags --depth=1 origin "$baseline"
           file=core/src/history_fold.rs
+          live=core/src/live_present/mod.rs
           cp "$file" /tmp/history-fold-candidate.rs
-          trap 'cp /tmp/history-fold-candidate.rs "$file"' EXIT
+          cp "$live" /tmp/live-present-candidate.rs
+          trap 'cp /tmp/history-fold-candidate.rs "$file"; cp /tmp/live-present-candidate.rs "$live"' EXIT
           git show "$baseline:desktop-rs/$file" > "$file"
+          # The one-part helper still exists, but the split module no longer
+          # exports it. Expose it at its old path only for the baseline.
+          printf '\npub(crate) use arrange::arrange;\n' >> "$live"
           # The baseline predates the hide_settled/fold_running fields (Hide
           # when done, #653; Hidden tool activity before it, 4f163940):
           # declare the field and set them false in the
@@ -94,6 +99,7 @@ jobs:
           grep -F 'the final must not move above the prompt sent during work' /tmp/reply-order-baseline.log
           grep -F '0 passed; 1 failed;' /tmp/reply-order-baseline.log
           cp /tmp/history-fold-candidate.rs "$file"
+          cp /tmp/live-present-candidate.rs "$live"
           trap - EXIT
       - uses: actions/upload-artifact@v4
         if: always()
