@@ -263,6 +263,7 @@ def launch(org=False, personal=False, suffix="", policy=None, pin_suffix=""):
                 else:
                     raise AssertionError("Host did not listen")
                 host = Host(int(match[1]))
+                assert host.request("/peers") == []
                 f.computer = host.request("/server-info")["server_id"]
                 f.phone = host.pair("full")
                 if policy is not None:
@@ -438,8 +439,19 @@ def opt_out():
     print("PASS subscription opt-out")
 
 
+def launch_with_contact(org):
+    # Creating the local scripted contact is a developer action. The Host
+    # requires the same signed grant here as it does for other raw backends.
+    if not org:
+        return launch()
+    return launch(True, policy={"routing": {
+        "managed_mode": True, "allow_raw_models": True,
+        "profiles": [{"id": "europe", "label": "Europe", "default": True}],
+    }})
+
+
 def profile(org, mode):
-    with launch(org) as (host, f):
+    with launch_with_contact(org) as (host, f):
         if not org:
             claim(host, f)
         select(host, "org" if org else "audio-central")
@@ -588,7 +600,7 @@ def invalid_pin(suffix):
 
 
 def history(org):
-    with launch(org) as (host, f):
+    with launch_with_contact(org) as (host, f):
         if not org:
             claim(host, f)
         select(host, "org" if org else "audio-central")
