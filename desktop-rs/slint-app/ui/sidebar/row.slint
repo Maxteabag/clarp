@@ -164,7 +164,7 @@ export component Row inherits SelectableRow {
     callback restore();
     // The avatar's line: room for the avatar size chosen.
     property <length> top-height: root.compact
-        ? Math.max(Design.row-height, AvatarArt.compact + Design.gap)
+        ? Math.max(Design.row-height, AvatarArt.compact + Math.max(8px, Design.gap))
         : Math.max(42px, AvatarArt.row) + 2 * Design.gap;
     // At narrow explorer widths put a busy duration on its own aligned line inside
     // the text column so the agent name keeps room and nothing overlaps the preview.
@@ -297,6 +297,8 @@ export component Row inherits SelectableRow {
                             font-size: ChromeText.body;
                             property <float> at: (i + 0.5) / shimmer.count;
                             property <float> glow: Math.max(0, 1 - Math.abs(self.at - shimmer.phase) * 4);
+                            // Clip the whole run at the edge of the column.
+                            overflow: clip;
                             text: letter;
                             color: Palette.success.mix(#ffffff, 1 - self.glow * 0.75);
                             font-weight: Design.weight;

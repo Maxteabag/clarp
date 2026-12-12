@@ -89,6 +89,7 @@ export component Sidebar inherits Surface {
     changed search-focus => { if (!self.search-focus && search.text == "") { root.searching = false; } }
     public function focus-search() { root.searching = true; search.focus(); }
     public function clear-search() { search.text = ""; root.searching = search.has-focus; root.filter-changed(); }
+    framed: Look.keyboard-focus;
     clip: true;
     property <string> shown-kind: root.showing-pairs ? "rooms" : root.showing-archive ? "archived" : "chats";
     property <[ChatRow]> shown: root.showing-pairs ? root.rooms : root.showing-archive ? root.archived : root.rows;
@@ -383,7 +384,7 @@ export component Sidebar inherits Surface {
         // Minimal UI keeps the list alone: scope, rooms and the archive stay
         // in Ctrl+K.
         // Compact single-row triage filter pill selector (All / Working /
-        // Needs you / Snoozed) keeps vertical height calm at 28px.
+        // Needs you / Snoozed) uses one target plus the two edges.
         if !root.minimal: VerticalLayout {
             vertical-stretch: 0;
             padding-left: Look.keyboard-focus ? 10px : 4px;
@@ -620,8 +621,7 @@ export component Sidebar inherits Surface {
         height: parent.height;
         background: Palette.rule;
     }
-    // Level with the panes' frames (their pane pads 2px); Standard mode uses
-    // borderless surface elevation (Palette.raised vs Palette.window).
+    // Keep the keyboard frame level with the pane frames.
     if Look.keyboard-focus: PaneFrame {
         x: 4px;
         y: 2px;
@@ -674,18 +674,23 @@ export component Sidebar inherits Surface {
             accessible-label: RowMenu.title;
             // Clicks inside stay inside.
             TouchArea { }
+            property <length> edge: Math.max(Design.stroke, Design.inset);
+            property <length> title-height: Math.max(22px, 13 * Look.unit * Design.ui-leading);
+            property <length> choice-height: Math.clamp(
+                (root.height - 16px - 2 * self.edge - self.title-height) / Math.max(1, RowMenu.choices.length),
+                28px, Design.target);
             row-menu-list := VerticalLayout {
-                padding: Math.max(Design.stroke, Design.inset);
+                padding: row-menu.edge;
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
-                    height: Math.max(22px, 13 * Look.unit * Design.ui-leading);
+                    height: row-menu.title-height;
                     SectionHeader {
                         text: RowMenu.title;
                     }
                 }
                 for choice in RowMenu.choices: MenuRow {
-                    height: Design.target;
+                    height: row-menu.choice-height;
                     down: item-touch.pressed;
                     hovered: item-touch.has-hover;
                     accessible-role: button;

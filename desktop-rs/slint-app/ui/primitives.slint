@@ -7,10 +7,14 @@ export component Surface inherits Rectangle {
     in property <bool> canvas;
     // Floating menus need an opaque backing even in a glass theme.
     in property <bool> opaque;
+    // The keyboard frame paints its title on the same solid colour.
+    in property <bool> framed;
+    property <color> highlight: Palette.raised.mix(Palette.accent, 0.90);
     background: root.canvas ? Palette.window
+        : root.framed ? Palette.raised
         : Design.recessed ? Palette.sunken
         : Design.glass ? @linear-gradient(160deg,
-            Palette.raised.mix(Palette.accent, 0.90).with-alpha(root.opaque ? 1 : 0.94) 0%,
+            root.highlight.with-alpha(root.opaque ? 1 : 0.94) 0%,
             Palette.raised.with-alpha(root.opaque ? 1 : 0.74) 100%)
         : Design.lifted ? Palette.raised : Palette.window;
 }
@@ -22,7 +26,7 @@ export component Panel inherits Surface {
         : Design.recessed ? Palette.rule : Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? 0px : Design.blur;
     drop-shadow-offset-y: Look.keyboard-focus ? 0px : Design.elevation;
-    drop-shadow-color: Palette.light ? #00000020 : #00000048;
+    drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent : Palette.light ? #00000020 : #00000048;
 }
 
 export component Row inherits Rectangle {
@@ -86,7 +90,8 @@ export component Composer inherits Panel {
     border-radius: Look.keyboard-focus ? Look.r-composer : Design.radius;
     border-width: Look.keyboard-focus ? 0px : Design.stroke;
     border-color: root.editing ? Palette.accent : Palette.border;
-    drop-shadow-color: root.editing ? Palette.accent.with-alpha(0.20) : #00000024;
+    drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent
+        : root.editing ? Palette.accent.with-alpha(0.20) : #00000024;
     animate border-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
     animate drop-shadow-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
 }
