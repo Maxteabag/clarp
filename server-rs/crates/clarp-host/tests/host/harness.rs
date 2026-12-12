@@ -439,7 +439,9 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
             }
         }
     }
-    let reads = ["env::var(", "var_os(", "env::vars("];
+    // The tool launcher resolves the legacy tool token through env_nonempty,
+    // with the variable name supplied by a constant from the Host library.
+    let reads = ["env::var(", "var_os(", "env::vars(", "env_nonempty("];
     let mut read = std::collections::BTreeMap::<String, String>::new();
     for (path, text) in &files {
         if !reads.iter().any(|mark| text.contains(mark)) {
@@ -450,7 +452,7 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
             read.entry(name).or_insert_with(|| file.clone());
         }
         // A read that names a constant: the constant's text.
-        for mark in ["env::var(", "var_os("] {
+        for mark in reads {
             for after in text.split(mark).skip(1) {
                 let named: String = after
                     .chars()
