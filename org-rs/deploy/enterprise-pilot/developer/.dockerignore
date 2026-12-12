@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!versions.json
+!install_tools.py
+!check-tools
+!start-host

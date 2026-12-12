@@ -1,0 +1,6 @@
+# Supply the endpoint and model list only through a verified member bundle.
+[gateway]
+enabled = true
+managed_mode = true
+allow_raw_models = false
+# Set api_key to a member-scoped virtual key in the private runtime copy.

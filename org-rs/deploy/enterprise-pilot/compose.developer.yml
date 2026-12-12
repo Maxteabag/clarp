@@ -1,0 +1,37 @@
+# Use a unique Compose project for each approved member. No shared pilot network.
+services:
+  pod-host-developer:
+    profiles: [developer-host]
+    build:
+      context: ./developer
+    image: ${POD_DEVELOPER_IMAGE:-pod-developer-host:local}
+    user: "10001:10001"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nodev,nosuid,mode=1777
+    ports:
+      - "127.0.0.1:${POD_DEVELOPER_PORT:-9102}:9000"
+    environment:
+      POD_DEVELOPER_ID: ${POD_DEVELOPER_ID:?set the approved member ID}
+      POD_ORG_URL: ${POD_ORG_URL:?set the HTTPS organization origin}
+    volumes:
+      - type: bind
+        source: ${POD_DEVELOPER_HOME:?set the encrypted home directory}
+        target: /home/pod
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${POD_DEVELOPER_CONFIG:?set the private Host settings directory}
+        target: /run/pod
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${POD_DEVELOPER_RELEASE:?set the Host release directory}
+        target: /opt/pod
+        read_only: true
+        bind:
+          create_host_path: false

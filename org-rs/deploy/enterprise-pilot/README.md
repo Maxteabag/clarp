@@ -1,184 +1,111 @@
-# Pod Enterprise Pilot Deploy Kit
+# Enterprise pilot
 
-Self-hosted, vendor-agnostic Enterprise Control Plane for **Pod Organizations**:
+The control plane signs each member's policy. The private inference service maps model choices to deployments. Assign a separate Host, workspace and scoped access to each member.
 
-- **Pod Org Control Plane (`pod-org-server`)**: OIDC SSO (Entra ID, Okta, Google Workspace, Keycloak), SCIM 2.0 provisioning/revocation, Managed Host registry & zero-touch user provisioning (`POST /v1/me/host`), Org > Group model routing profiles, Org > Group skills & MCP governance, Ed25519-signed policy bundles (`GET /v1/bundle`), and SHA-256 hash-chained audit logs.
-- **Private AI Gateway (`bifrost`)**: Apache-2.0 Go gateway running strictly inside the internal Docker network (`ai_gateway_internal`) with **zero public ports**. Maps abstract profiles (`pod-fast`, `pod-standard`, `pod-deep`, `pod-private`) to EU-sovereign cloud models (Azure AI Foundry Sweden Central EU, Google Vertex AI `eu`, Amazon Bedrock EU) and local vLLM GPUs.
-- **Isolated Per-User Managed Pod Hosts**: Each pilot user receives a dedicated `pod-host` container with isolated storage and scoped credentials; no raw cloud API keys ever enter user devices or Pod Hosts.
+- **Managed** is the standard option. Use the existing `managed-hosts` profile with an approved managed image. Keep provider keys at the inference service.
+- **Developer** is optional. A [separate Compose project](developer/README.md) provides six pinned CLIs and a private encrypted home for a named member. It requires an owner-approved exception and the developer's own sign-ins. Building it leaves the managed image and service unchanged.
 
----
+## Start the control plane
 
-## 1. Quickstart (3–5 User Pilot)
+From `org-rs/deploy/enterprise-pilot`, prepare the private deployment files in a protected checkout. Replace the bootstrap token with random bytes, set a distinct virtual key and configure the selected deployments. Keep these files out of version control. Pin approved container images by digest in the deployment environment.
 
 ```bash
-cd org-rs/deploy/enterprise-pilot
+umask 077
 cp .env.example .env
 cp bifrost-config.example.json bifrost-config.json
-# Edit .env with your org name, random bootstrap token, and EU provider keys.
-
+# Set the deployment values before continuing.
 docker compose up -d pod-org-server bifrost
+curl -fsS http://127.0.0.1:8787/healthz
+curl -fsS http://127.0.0.1:8787/.well-known/pod-org.json
 ```
 
-Verify health and public org discovery:
+Terminate HTTPS for the organization and each Host at separate ingress routes. Keep Bifrost ports unpublished. Provide a private TLS route for inference, with access restricted to the approved Hosts and inference path. The Rust Host requires HTTPS for non-loopback addresses. A Docker service name over plain HTTP does not satisfy that requirement.
+
+## Bootstrap the owner
+
+The examples use Bash and jq. Supply the bootstrap secret as `POD_ORG_BOOTSTRAP_TOKEN` in this shell from protected storage. Compose reads its own environment file separately. Keep shell tracing off. Set the owner identity to the intended account.
 
 ```bash
-curl -s http://127.0.0.1:8787/healthz | jq .
-curl -s http://127.0.0.1:8787/.well-known/pod-org.json | jq .
+set -euo pipefail
+ORG_URL=https://org.example.test
+OWNER_TOKEN=$(
+  printf '%s' "$POD_ORG_BOOTSTRAP_TOKEN" |
+    jq -Rs '{bootstrap_token:.,display_name:"Org Owner",email:"owner@example.test",device_name:"bootstrap-cli"}' |
+    curl -fsS "$ORG_URL/v1/auth/bootstrap" -H "Content-Type: application/json" --data-binary @- |
+    jq -er .access_token
+)
+unset POD_ORG_BOOTSTRAP_TOKEN
+
+owner_request() {
+  curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$OWNER_TOKEN") "$@"
+}
 ```
 
-Place a TLS reverse proxy (Caddy, Nginx, Envoy, or Azure Application Gateway) in front of `127.0.0.1:8787` at e.g. `https://org.pod.example.com`.
+## Configure OIDC sign-in
 
----
+Use your identity provider's discovery document to fill in a private `oidc.json`. The owner configures the issuer, PKCE client and signing key endpoint. Use the real group claim values issued by your provider. For example, some providers send IDs instead of names.
 
-## 2. Bootstrap the Org Owner
+```json
+{
+  "enabled": true,
+  "issuer_url": "https://identity.example.test",
+  "client_id": "pilot",
+  "jwks_uri": "https://identity.example.test/keys",
+  "authorization_endpoint": "https://identity.example.test/authorize",
+  "token_endpoint": "https://identity.example.test/token",
+  "group_claim": "groups",
+  "group_role_map": {
+    "pilot-admins": "org_admin",
+    "pilot-leads": "group_admin",
+    "pilot-members": "member"
+  }
+}
+```
+
+For a confidential client, set `client_secret` only in that protected file. Check the configured issuer against the token issuer, including tenant and realm paths. An OIDC role mapping cannot grant organization ownership or a raw model exception.
 
 ```bash
-ORG_URL="https://org.pod.example.com"
-
-OWNER_TOKEN=$(curl -sS -X POST "$ORG_URL/v1/auth/bootstrap" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "bootstrap_token": "'"$POD_ORG_BOOTSTRAP_TOKEN"'",
-    "display_name": "Org Owner",
-    "email": "owner@example.com",
-    "device_name": "bootstrap-cli"
-  }' | jq -r '.access_token')
+owner_request -X PUT "$ORG_URL/v1/auth/oidc/config" \
+  -H 'Content-Type: application/json' --data-binary @oidc.json
+curl -fsS "$ORG_URL/.well-known/pod-org.json" | jq -e .oidc_enabled
 ```
 
----
+## Map Local, Europe and Global
 
-## 3. Configure OIDC SSO (Entra ID, Okta, Google, or Keycloak)
+Copy [routing.example.json](routing.example.json) to `routing.json` and edit that private copy. The Host appends `/v1/chat/completions` to `gateway_url`, so give the HTTPS origin without `/v1`. The Host sends the selected profile ID as `model`. Configure the inference service to resolve it. The example uses [Bifrost routing rules](https://docs.getbifrost.ai/providers/routing-rules) under `governance.routing_rules`.
 
-`pod-org-server` accepts any standard OIDC IdP with PKCE (`S256`) and JWKS (`RS256` or `ES256`).
+- `local` → **Local** → `vllm-local/qwen3-32b-instruct-eu-local`. Set the local server's actual model name and URL.
+- `europe` → **Europe** → `azure/gpt-5-eu`. This is the default. Point the alias at an approved European deployment.
+- `global` → **Global** → `azure/gpt-5-global`. Point this alias at a separate deployment approved for global processing.
 
-### Microsoft Entra ID
+The names and targets are configurable. Match the IDs and targets in both files. `upstream_model` describes the mapping for administration. Keep deployment names and keys out of client labels. Supply a separate virtual key per Host, restrict it to the mapped models and validate the rules against the gateway version you deploy. The example uses one key for one Host.
+
+Keep the organization managed and set `allow_raw_models` explicitly to false. The example's `dlp_fallback_profile` is `local`. A Global prompt that triggers secret or personal data detection is scrubbed and rerouted there. A deployment that permits it can use `europe` instead. There is no cross-region failover in the sample. Validate each route with synthetic data and verify the destination before using real workloads. Offer effort on a route only if the deployed model accepts it.
 
 ```bash
-TENANT_ID="<your-entra-tenant-id>"
-curl -sS -X PUT "$ORG_URL/v1/auth/oidc/config" \
-  -H "Authorization: Bearer $OWNER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "enabled": true,
-    "issuer_url": "https://login.microsoftonline.com/'"$TENANT_ID"'/v2.0",
-    "client_id": "<entra-app-client-id>",
-    "client_secret": "<entra-app-client-secret>",
-    "jwks_uri": "https://login.microsoftonline.com/'"$TENANT_ID"'/discovery/v2.0/keys",
-    "authorization_endpoint": "https://login.microsoftonline.com/'"$TENANT_ID"'/oauth2/v2.0/authorize",
-    "token_endpoint": "https://login.microsoftonline.com/'"$TENANT_ID"'/oauth2/v2.0/token",
-    "group_claim": "groups",
-    "group_role_map": {
-      "Pod-Org-Admins": "org_admin",
-      "Pod-Engineering-Leads": "group_admin",
-      "Pod-Pilot-Users": "member"
-    }
-  }'
+owner_request -X PUT "$ORG_URL/v1/routing/org" \
+  -H 'Content-Type: application/json' --data-binary @routing.json
+owner_request "$ORG_URL/v1/routing/org" | jq '{managed_mode,allow_raw_models,dlp_fallback_profile,profiles}'
+curl -fsS "$ORG_URL/.well-known/pod-org.json" | jq .routing_profiles
 ```
 
-### Okta / Keycloak / Google Workspace
+## Assign a Host
 
-Swap the four OIDC endpoints for your IdP:
+[Invite members](../../member-api.md) or use your identity provider. For a standard Host use `docker compose --profile managed-hosts up -d pod-host-user1`. Give each additional Host separate data and workspace volumes, port, ingress, token and key. The managed template assumes an image that translates its `POD_*` settings into Host configuration. Verify the adapter and TLS endpoints before use. For a bare Rust Host, see the [developer image's runtime configuration](developer/README.md#prepare-one-host).
 
-- **Okta**:
-  - `issuer_url`: `https://<tenant>.okta.com/oauth2/default`
-  - `jwks_uri`: `https://<tenant>.okta.com/oauth2/default/v1/keys`
-  - `authorization_endpoint`: `https://<tenant>.okta.com/oauth2/default/v1/authorize`
-  - `token_endpoint`: `https://<tenant>.okta.com/oauth2/default/v1/token`
-- **Keycloak**:
-  - `issuer_url`: `https://sso.example.com/realms/<realm>`
-  - `jwks_uri`: `https://sso.example.com/realms/<realm>/protocol/openid-connect/certs`
-  - `authorization_endpoint`: `https://sso.example.com/realms/<realm>/protocol/openid-connect/auth`
-  - `token_endpoint`: `https://sso.example.com/realms/<realm>/protocol/openid-connect/token`
-- **Google Workspace**:
-  - `issuer_url`: `https://accounts.google.com`
-  - `jwks_uri`: `https://www.googleapis.com/oauth2/v3/certs`
-  - `authorization_endpoint`: `https://accounts.google.com/o/oauth2/v2/auth`
-  - `token_endpoint`: `https://oauth2.googleapis.com/token`
-
-Check that `/.well-known/pod-org.json` now reports `"oidc_enabled": true`.
-
----
-
-## 4. Configure Org Model Routing, Skills, and MCP Governance
-
-Lock the organization into **Managed Mode** (`allow_raw_models: false`, DLP fallback to `pod-private`):
+Register a revocable device credential from the corresponding Host for exactly one user. Supply `MEMBER_ID` from `GET /v1/users` and put only the device token in the protected file named by `DEVICE_TOKEN_FILE`. Keep the Host administrator token and organization bundle token separate.
 
 ```bash
-curl -sS -X PUT "$ORG_URL/v1/routing/org" \
-  -H "Authorization: Bearer $OWNER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "managed_mode": true,
-    "gateway_url": "http://bifrost:8080/v1",
-    "allow_raw_models": false,
-    "dlp_fallback_profile": "pod-private",
-    "profiles": [
-      {
-        "id": "pod-fast",
-        "label": "Fast (EU)",
-        "description": "Quick EU responses",
-        "default": false,
-        "local_only": false,
-        "upstream_model": "azure/gpt-5-mini-eu"
-      },
-      {
-        "id": "pod-standard",
-        "label": "Standard (EU)",
-        "description": "Default balanced EU model",
-        "default": true,
-        "local_only": false,
-        "upstream_model": "azure/gpt-5-eu"
-      },
-      {
-        "id": "pod-deep",
-        "label": "Deep Reasoning (EU)",
-        "description": "High-reasoning EU analysis",
-        "default": false,
-        "local_only": false,
-        "upstream_model": "bedrock/eu.anthropic.claude-opus-4-1-v1:0"
-      },
-      {
-        "id": "pod-private",
-        "label": "Private Local GPU",
-        "description": "Zero cloud egress — on-prem vLLM",
-        "default": false,
-        "local_only": true,
-        "upstream_model": "vllm-local/qwen3-32b-instruct-eu-local"
-      }
-    ]
-  }'
+jq -n --arg user "$MEMBER_ID" --rawfile token "$DEVICE_TOKEN_FILE" \
+  '{user_id:$user,host_name:"Workspace",host_url:"https://workspace.example.test",
+    host_token:($token | rtrimstr("\n")),host_mode:"managed"}' |
+  owner_request -X POST "$ORG_URL/v1/managed-hosts" \
+    -H 'Content-Type: application/json' --data-binary @-
+unset OWNER_TOKEN
 ```
 
-Notice that `GET /.well-known/pod-org.json` exposes only the safe public summary of `routing_profiles` (omitting `upstream_model` and `gateway_url`).
+After sign-in, `POST /v1/me/host` resolves a direct assignment first, then a group assignment, then the organization default. Check the returned Host ID without logging `session_token`. The Host verifies the signed member policy. On a normal managed Host confirm that `GET /server-info` reports managed mode and `GET /agent-model-options` offers only the configured profiles. Review the [developer grant and rollback](developer/README.md) separately.
 
----
+## Local-only operation
 
-## 5. Register 3–5 Pilot Users' Managed Hosts
-
-Start isolated per-user `pod-host` containers (`docker compose --profile managed-hosts up -d`) and register each host in the control plane:
-
-```bash
-# Assign a dedicated managed host to a specific user_id (or group_slug, or omit both for org default):
-curl -sS -X POST "$ORG_URL/v1/managed-hosts" \
-  -H "Authorization: Bearer $OWNER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "user_id": "<pilot-user-1-id>",
-    "host_name": "pilot-user-1-eu",
-    "host_url": "https://user1.hosts.pod.example.com",
-    "host_token": "'"$PILOT_USER1_HOST_TOKEN"'",
-    "host_mode": "managed"
-  }'
-```
-
-When a pilot user signs in on Pod Desktop or Pod iOS via OIDC, the client calls:
-
-1. `GET /.well-known/pod-org.json` — discovers `oidc_start_url`, `provision_url`, `bundle_url`, `org_public_key`, and safe `routing_profiles`.
-2. `POST /v1/me/host` — resolves the user's assigned Managed Host (`user_id` -> `group_slug` -> org default) and returns `{ host_url, host_mode, host_name, session_token, bundle_url, org_public_key }`.
-3. `GET /v1/bundle` — fetches the Ed25519-signed policy bundle containing effective routing, Org > Group skills, and Org > Group MCP governance.
-
----
-
-## 6. Air-Gapped / Local-Only Option
-
-To run a 100% air-gapped pilot using only on-prem vLLM GPUs, remove `ai_upstream_egress` from the `bifrost` service in `docker-compose.yml` and attach your local `vllm-local` container to `ai_gateway_internal`.
+Remove the cloud routes, providers and keys, make Local the sole default and keep raw access disabled. Remove the upstream egress network, connect only the local inference service to the private inference network and enforce outbound restrictions on the Hosts. Check sign-in, speech and external tool dependencies separately before calling a deployment offline.

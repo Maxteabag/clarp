@@ -1,28 +1,26 @@
 {
-  "$schema": "https://getbifrost.ai/schema/config.v1.json",
+  "$schema": "https://www.getbifrost.ai/schema",
   "client": {
     "drop_excess_requests": false,
-    "enable_logging": true,
-    "log_request_bodies": false,
-    "log_response_bodies": false
+    "enable_logging": false,
+    "disable_content_logging": true,
+    "enforce_auth_on_inference": true,
+    "allow_direct_keys": false
   },
   "providers": {
     "azure": {
       "keys": [
         {
+          "name": "approved-deployments",
           "value": "env.AZURE_FOUNDRY_API_KEY",
-          "models": [
-            "gpt-5-mini-eu",
-            "gpt-5-eu"
-          ],
-          "weight": 1.0,
+          "models": ["gpt-5-eu", "gpt-5-global"],
+          "weight": 1,
+          "aliases": {
+            "gpt-5-eu": "example-europe-deployment",
+            "gpt-5-global": "example-global-deployment"
+          },
           "azure_key_config": {
-            "endpoint": "env.AZURE_FOUNDRY_ENDPOINT",
-            "api_version": "2025-04-01-preview",
-            "deployments": {
-              "gpt-5-mini-eu": "pod-fast-sweden-eu",
-              "gpt-5-eu": "pod-standard-sweden-eu"
-            }
+            "endpoint": "env.AZURE_FOUNDRY_ENDPOINT"
           }
         }
       ],
@@ -31,99 +29,76 @@
         "max_retries": 2
       }
     },
-    "vertex": {
-      "keys": [
-        {
-          "value": "env.VERTEX_API_KEY",
-          "models": [
-            "gemini-2.5-flash",
-            "gemini-2.5-pro"
-          ],
-          "weight": 1.0,
-          "vertex_key_config": {
-            "project_id": "env.VERTEX_PROJECT_ID",
-            "region": "eu"
-          }
-        }
-      ]
-    },
-    "bedrock": {
-      "keys": [
-        {
-          "value": "env.AWS_ACCESS_KEY_ID",
-          "models": [
-            "eu.anthropic.claude-sonnet-4-5-v1:0",
-            "eu.anthropic.claude-opus-4-1-v1:0"
-          ],
-          "weight": 1.0,
-          "bedrock_key_config": {
-            "access_key": "env.AWS_ACCESS_KEY_ID",
-            "secret_key": "env.AWS_SECRET_ACCESS_KEY",
-            "region": "eu-central-1"
-          }
-        }
-      ]
-    },
     "vllm-local": {
       "custom_provider_config": {
-        "base_provider_type": "openai",
+        "base_provider_type": "openai"
+      },
+      "network_config": {
         "base_url": "env.VLLM_BASE_URL"
       },
       "keys": [
         {
+          "name": "local-inference",
           "value": "env.VLLM_API_KEY",
-          "models": [
-            "qwen3-32b-instruct-eu-local"
-          ],
-          "weight": 1.0
+          "models": ["qwen3-32b-instruct-eu-local"],
+          "weight": 1
         }
       ]
     }
   },
-  "routing_profiles": [
-    {
-      "id": "pod-fast",
-      "label": "Fast (EU Data Zone)",
-      "description": "Low-latency EU routing via Azure AI Foundry Sweden Central with Google Vertex AI EU failover.",
-      "default": false,
-      "local_only": false,
-      "primary": "azure/gpt-5-mini-eu",
-      "fallbacks": [
-        "vertex/gemini-2.5-flash"
-      ]
-    },
-    {
-      "id": "pod-standard",
-      "label": "Standard (EU Data Zone)",
-      "description": "Balanced everyday coding & knowledge work across Azure Sweden Central and Amazon Bedrock EU.",
-      "default": true,
-      "local_only": false,
-      "primary": "azure/gpt-5-eu",
-      "fallbacks": [
-        "bedrock/eu.anthropic.claude-sonnet-4-5-v1:0",
-        "vertex/gemini-2.5-pro"
-      ]
-    },
-    {
-      "id": "pod-deep",
-      "label": "Deep Reasoning (EU)",
-      "description": "Complex architecture, legal, and audit analysis routed strictly within EU inference regions.",
-      "default": false,
-      "local_only": false,
-      "primary": "bedrock/eu.anthropic.claude-opus-4-1-v1:0",
-      "fallbacks": [
-        "vertex/gemini-2.5-pro",
-        "azure/gpt-5-eu"
-      ]
-    },
-    {
-      "id": "pod-private",
-      "label": "Private Local GPU",
-      "description": "Confidential workloads and DLP fallback routed exclusively to self-hosted on-prem vLLM (zero cloud egress).",
-      "default": false,
-      "local_only": true,
-      "primary": "vllm-local/qwen3-32b-instruct-eu-local",
-      "fallbacks": []
-    }
-  ]
+  "governance": {
+    "virtual_keys": [
+      {
+        "id": "pilot-member",
+        "name": "pilot-member",
+        "value": "env.BIFROST_VIRTUAL_KEY_DEFAULT",
+        "is_active": true,
+        "provider_configs": [
+          {
+            "provider": "vllm-local",
+            "allowed_models": ["qwen3-32b-instruct-eu-local"]
+          },
+          {
+            "provider": "azure",
+            "allowed_models": ["gpt-5-eu", "gpt-5-global"]
+          }
+        ]
+      }
+    ],
+    "routing_rules": [
+      {
+        "name": "Local",
+        "scope": "global",
+        "priority": 10,
+        "enabled": true,
+        "cel_expression": "model == \"local\"",
+        "targets": [
+          {"provider": "vllm-local", "model": "qwen3-32b-instruct-eu-local", "weight": 1}
+        ],
+        "fallbacks": []
+      },
+      {
+        "name": "Europe",
+        "scope": "global",
+        "priority": 20,
+        "enabled": true,
+        "cel_expression": "model == \"europe\"",
+        "targets": [
+          {"provider": "azure", "model": "gpt-5-eu", "weight": 1}
+        ],
+        "fallbacks": []
+      },
+      {
+        "name": "Global",
+        "scope": "global",
+        "priority": 30,
+        "enabled": true,
+        "cel_expression": "model == \"global\"",
+        "targets": [
+          {"provider": "azure", "model": "gpt-5-global", "weight": 1}
+        ],
+        "fallbacks": []
+      }
+    ]
+  }
 }

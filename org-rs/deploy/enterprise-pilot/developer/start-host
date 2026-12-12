@@ -1,0 +1,101 @@
+#!/usr/bin/python3 -I
+"""Start one managed Rust Host on a dedicated, already unlocked Linux home."""
+import base64
+import os
+from pathlib import Path
+import stat
+import sys
+import tomllib
+from urllib.parse import urlsplit
+
+HOME = Path("/home/pod")
+CONFIG = Path("/run/pod")
+RELEASE = Path("/opt/pod")
+
+
+def check_home():
+    if (os.getuid(), os.getgid()) != (10001, 10001) or Path.home() != HOME:
+        raise SystemExit("expected the unprivileged pod account and /home/pod")
+    metadata = HOME.lstat()
+    if (not stat.S_ISDIR(metadata.st_mode) or not HOME.is_mount()
+            or metadata.st_uid != os.getuid() or metadata.st_gid != os.getgid()
+            or stat.S_IMODE(metadata.st_mode) != 0o700):
+        raise SystemExit("mount a private 0700 home owned by 10001:10001")
+    # A regular Docker volume or a missing encrypted mount must never receive logins.
+    device = f"{os.major(metadata.st_dev)}:{os.minor(metadata.st_dev)}"
+    try:
+        uuid = (Path("/sys/dev/block") / device / "dm/uuid").read_text()
+    except OSError:
+        uuid = ""
+    if not uuid.startswith(("CRYPT-LUKS1-", "CRYPT-LUKS2-")):
+        raise SystemExit("expected a filesystem directly on an unlocked LUKS device")
+    member = os.environ.get("POD_DEVELOPER_ID")
+    if not member or (HOME / ".pod-member").read_text().strip() != member:
+        raise SystemExit("home does not belong to this member")
+
+
+def read_setting(name):
+    value = (CONFIG / name).read_text().strip()
+    if not value or any(c.isspace() for c in value):
+        raise SystemExit(f"missing or malformed {name}")
+    return value
+
+
+def settings():
+    origin = os.environ.get("POD_ORG_URL", "")
+    url = urlsplit(origin)
+    if (not origin.startswith("https://") or not url.hostname or url.username is not None
+            or url.query or url.fragment or url.path not in ("", "/")
+            or any(c.isspace() for c in origin)):
+        raise SystemExit("set POD_ORG_URL to the HTTPS organization origin")
+    if read_setting("org-user-id") != os.environ.get("POD_DEVELOPER_ID"):
+        raise SystemExit("organization enrollment does not belong to this member")
+    key = read_setting("org-public-key")
+    if len(base64.b64decode(key, validate=True)) != 32:
+        raise SystemExit("expected a pinned Ed25519 organization public key")
+    host_token = read_setting("host-token")
+    org_token = read_setting("org-token")
+    if host_token == org_token:
+        raise SystemExit("Host administrator and organization tokens must be distinct")
+    with (CONFIG / "config.toml").open("rb") as file:
+        gateway = tomllib.load(file).get("gateway", {})
+    if (not isinstance(gateway, dict) or gateway.get("managed_mode") is not True
+            or gateway.get("allow_raw_models") is not False
+            or gateway.get("base_url") or gateway.get("profiles")):
+        raise SystemExit("require managed defaults with routing supplied by signed policy")
+    return {
+        "CLARP_HOST_TOKEN": host_token,
+        "POD_ORG_TOKEN": org_token,
+        "POD_ORG_PUBLIC_KEY": key,
+    }
+
+
+def main():
+    os.umask(0o077)
+    check_home()
+    if sys.argv[1:] == ["--check-home"]:
+        print("private LUKS home verified")
+        return
+    if len(sys.argv) != 1:
+        raise SystemExit("usage: start-host [--check-home]")
+    for binary in ("clarp-host", "clarp-shim"):
+        path = RELEASE / binary
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise SystemExit(f"missing release binary {path}")
+    os.environ.update(settings())
+    workspace = HOME / "workspace"
+    workspace.mkdir(exist_ok=True)
+    os.execv(RELEASE / "clarp-host", [
+        "clarp-host", "--launcher", "direct", "--shim", RELEASE / "clarp-shim",
+        "--listen", "0.0.0.0:9000", "--config", CONFIG, "--accounts", "select",
+        "--data", HOME / ".local/share/pod-host", "--run", "/tmp/pod-host",
+        "--cwd", workspace,
+    ])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError) as error:
+        # Parsing errors can contain secret material.
+        raise SystemExit(f"check mounted Host settings and storage ({type(error).__name__})")

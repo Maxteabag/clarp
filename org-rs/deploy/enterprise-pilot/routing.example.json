@@ -1,0 +1,34 @@
+{
+  "managed_mode": true,
+  "gateway_url": "https://inference.example.test",
+  "allow_raw_models": false,
+  "dlp_fallback_profile": "local",
+  "profiles": [
+    {
+      "id": "local",
+      "label": "Local",
+      "description": "Use the organization's own inference service.",
+      "default": false,
+      "local_only": true,
+      "upstream_model": "vllm-local/qwen3-32b-instruct-eu-local"
+    },
+    {
+      "id": "europe",
+      "label": "Europe",
+      "description": "Use an approved European deployment.",
+      "default": true,
+      "local_only": false,
+      "supports_effort": true,
+      "upstream_model": "azure/gpt-5-eu"
+    },
+    {
+      "id": "global",
+      "label": "Global",
+      "description": "Allow worldwide processing for eligible work.",
+      "default": false,
+      "local_only": false,
+      "supports_effort": true,
+      "upstream_model": "azure/gpt-5-global"
+    }
+  ]
+}

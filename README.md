@@ -118,13 +118,15 @@ Scan the QR code from the mobile or desktop app and start talking or typing.
 
 ### AI CLI backends
 
-Each turn executes the selected CLI on your machine and streams live output, tool activity, and artifacts to every connected client.
+A personal Host runs the selected CLI on your machine and streams its output, tool activity and artifacts to connected clients.
+
+[Organization Hosts](org-rs/README.md) can offer **Local**, **Europe** (the example default) and **Global** as managed choices. An owner can also approve a named developer to sign in to their own services on an [isolated developer Host](org-rs/deploy/enterprise-pilot/developer/README.md).
 
 | Backend | CLI flag (`--backend`) | Program |
 | --- | --- | --- |
 | Claude Code | `claude` | `claude` |
 | Codex CLI | `codex` | `codex` |
-| Antigravity (Gemini) | `agy` | `agy` |
+| Antigravity (Gemini) | `agy-acp` (`agy` alias) | `agy` |
 | OpenCode (incl. DeepSeek) | `opencode` / `deepseek` | `opencode` |
 | Grok Build | `grok` | `grok` |
 | Muse Code | `muse` | `muse` |

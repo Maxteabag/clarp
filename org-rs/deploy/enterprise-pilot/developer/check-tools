@@ -1,0 +1,38 @@
+#!/usr/bin/python3 -I
+"""Probe CLI paths and exact versions with an empty home. Run with --network none."""
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+LIB = Path("/usr/local/lib/pod")
+
+
+def check(name, expected, required):
+    binary = shutil.which(name)
+    if not binary and not required:
+        print(f"{name}: optional, absent")
+        return
+    if binary != f"/usr/local/bin/{name}":
+        raise SystemExit(f"{name}: missing or unexpected executable path")
+    with tempfile.TemporaryDirectory() as home:
+        result = subprocess.run(
+            [binary, "--version"], stdin=subprocess.DEVNULL, cwd=home,
+            env={"HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin",
+                 "DISABLE_AUTOUPDATER": "1", "OPENCODE_DISABLE_AUTOUPDATE": "true",
+                 "OPENCODE_DISABLE_MODELS_FETCH": "true"},
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30,
+        )
+    pattern = rf"(?<![\w.-])v?{re.escape(expected)}(?![\w.-])"
+    if result.returncode or not re.search(pattern, result.stdout):
+        raise SystemExit(f"{name}: expected {expected}, --version returned {result.returncode}: "
+                         f"{result.stdout[:160]!r}")
+    print(f"{binary} {expected}")
+
+
+if __name__ == "__main__":
+    installed = json.loads((LIB / "installed.json").read_text())
+    for tool, pin in json.loads((LIB / "versions.json").read_text()).items():
+        check(tool, pin["version"], tool in installed)
