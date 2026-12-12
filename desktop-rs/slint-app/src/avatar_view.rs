@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use clarp_core::media::{device_side, sized_portrait_path};
+use beauty_compiler::grammar::Avatar;
 use clarp_engine::Change;
 use slint::ComponentHandle;
 
@@ -154,12 +155,21 @@ impl Default for State {
 }
 
 thread_local! {
+    static SHAPE: std::cell::Cell<Avatar> = const { std::cell::Cell::new(Avatar::Round) };
     static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+pub(crate) fn set_shape(shape: Avatar) {
+    if SHAPE.replace(shape) != shape {
+        STATE.with_borrow_mut(|s| s.rings.clear());
+        remake();
+    }
 }
 
 /// What the decoder makes: `sources`' round portrait at `side` px,
 /// cached at `path`.
 struct Job {
+    shape: Avatar,
     path: PathBuf,
     sources: Vec<PathBuf>,
     side: u32,
@@ -174,7 +184,12 @@ impl Job {
         let sources: Vec<PathBuf> = sources.iter().map(|url| crate::profile_view::file_path(url)).collect::<Option<_>>()?;
         let side = device_side(logical, scale());
         let refs: Vec<&std::path::Path> = sources.iter().map(PathBuf::as_path).collect();
-        Some(Job { path: sized_portrait_path(&refs, side), sources, side })
+        let shape = SHAPE.get();
+        let mut path = sized_portrait_path(&refs, side);
+        if shape != Avatar::Round {
+            path.set_extension(format!("{}.png", shape.token()));
+        }
+        Some(Job { path, sources, side, shape })
     }
 }
 
@@ -277,7 +292,7 @@ fn scan_prewarm_jobs() -> Vec<Job> {
         .collect();
     files.sort_by_key(|a| std::cmp::Reverse(a.0));
     // Enough for a large roster at a size or two.
-    files.into_iter().take(400).map(|(_, path)| Job { path, sources: Vec::new(), side: 0 }).collect()
+    files.into_iter().take(400).map(|(_, path)| Job { path, sources: Vec::new(), side: 0, shape: Avatar::Round }).collect()
 }
 
 fn send_work(items: impl IntoIterator<Item = Work>) {
@@ -393,8 +408,8 @@ fn make(job: &Job) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
         }
     }
     let portrait = match sources.as_slice() {
-        [one] => clarp_core::media::round_portrait(one, job.side),
-        [left, right] => clarp_core::media::pair_portrait(left, right, job.side),
+        [one] => clarp_core::media::shaped_portrait(one, job.side, job.shape),
+        [left, right] => clarp_core::media::shaped_pair(left, right, job.side, job.shape),
         _ => return None,
     };
     match clarp_core::media::png(&portrait).map(|png| std::fs::write(&job.path, png)) {
@@ -468,7 +483,7 @@ fn ring(size: f32, stroke: f32) -> slint::Image {
     let key = (side, (stroke * 100.0).round() as u32);
     STATE.with(|s| {
         s.borrow_mut().rings.get_or_insert_with(key, || {
-            let mask = clarp_core::media::ring_mask(side, stroke);
+            let mask = clarp_core::media::shaped_ring(side, stroke, SHAPE.get());
             slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(mask.as_raw(), side, side))
         })
     })

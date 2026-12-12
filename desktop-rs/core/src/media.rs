@@ -210,11 +210,27 @@ fn coverage(side: u32, radius: f32, x: u32, y: u32) -> f32 {
 }
 
 /// Cuts `image` (a square) to a circle with soft edges.
-fn cut_round(image: &mut image::RgbaImage) {
+fn shape_coverage(side: u32, inset: f32, shape: Avatar, x: u32, y: u32) -> f32 {
+    let half = side as f32 / 2.;
+    if shape == Avatar::Round {
+        return coverage(side, (half - inset).max(0.), x, y);
+    }
+    // Signed distance to a rounded square. Insetting the perimeter also
+    // reduces its corner radius so both sides of the ring stay concentric.
+    let corner = half * if shape == Avatar::Tile { 0.12 } else { 0.52 };
+    let radius = (corner - inset).max(0.);
+    let axis = |p: u32| (p as f32 + 0.5 - half).abs() - (half - inset - radius);
+    let (u, v) = (axis(x), axis(y));
+    let distance = u.max(0.).hypot(v.max(0.)) + u.max(v).min(0.) - radius;
+    (0.5 - distance).clamp(0., 1.)
+}
+
+use beauty_compiler::grammar::Avatar;
+
+fn cut(image: &mut image::RgbaImage, shape: Avatar) {
     let side = image.width();
-    let radius = side as f32 / 2.0;
     for (x, y, pixel) in image.enumerate_pixels_mut() {
-        pixel[3] = (f32::from(pixel[3]) * coverage(side, radius, x, y)).round() as u8;
+        pixel[3] = (f32::from(pixel[3]) * shape_coverage(side, 0., shape, x, y)).round() as u8;
     }
 }
 
@@ -222,14 +238,22 @@ fn cut_round(image: &mut image::RgbaImage) {
 /// source and cut round with antialiased edges, so the software renderer
 /// draws it pixel for pixel, with no scaling and no clip.
 pub fn round_portrait(source: &image::RgbaImage, side: u32) -> image::RgbaImage {
+    shaped_portrait(source, side, Avatar::Round)
+}
+
+pub fn shaped_portrait(source: &image::RgbaImage, side: u32, shape: Avatar) -> image::RgbaImage {
     let mut portrait = square_at(source, side.max(1));
-    cut_round(&mut portrait);
+    cut(&mut portrait, shape);
     portrait
 }
 
 /// A pair room's portrait: the middle of `left`'s portrait on the left,
 /// of `right`'s on the right, in one soft-edged circle.
 pub fn pair_portrait(left: &image::RgbaImage, right: &image::RgbaImage, side: u32) -> image::RgbaImage {
+    shaped_pair(left, right, side, Avatar::Round)
+}
+
+pub fn shaped_pair(left: &image::RgbaImage, right: &image::RgbaImage, side: u32, shape: Avatar) -> image::RgbaImage {
     let side = side.max(2);
     let (a, b) = (square_at(left, side), square_at(right, side));
     let half = side / 2;
@@ -237,7 +261,7 @@ pub fn pair_portrait(left: &image::RgbaImage, right: &image::RgbaImage, side: u3
     let mut pair = image::RgbaImage::from_fn(side, side, |x, y| {
         if x < half { *a.get_pixel(from + x, y) } else { *b.get_pixel((from + x - half).min(side - 1), y) }
     });
-    cut_round(&mut pair);
+    cut(&mut pair, shape);
     pair
 }
 
@@ -245,11 +269,13 @@ pub fn pair_portrait(left: &image::RgbaImage, right: &image::RgbaImage, side: u3
 /// square, with soft edges both sides: drawn coloured (`colorize`) as an
 /// avatar's outline or its status ring, smooth in the software renderer.
 pub fn ring_mask(side: u32, stroke: f32) -> image::RgbaImage {
+    shaped_ring(side, stroke, Avatar::Round)
+}
+
+pub fn shaped_ring(side: u32, stroke: f32, shape: Avatar) -> image::RgbaImage {
     let side = side.max(1);
-    let outer = side as f32 / 2.0;
-    let inner = (outer - stroke.max(0.5)).max(0.0);
     image::RgbaImage::from_fn(side, side, |x, y| {
-        let alpha = coverage(side, outer, x, y) - coverage(side, inner, x, y);
+        let alpha = shape_coverage(side, 0., shape, x, y) - shape_coverage(side, stroke.max(0.5), shape, x, y);
         image::Rgba([255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8])
     })
 }

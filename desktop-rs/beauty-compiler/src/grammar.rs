@@ -15,6 +15,7 @@ macro_rules! vocabulary {
 vocabulary!(Material: Flat => "flat", Lifted => "lifted", Recessed => "recessed", Glass => "glass");
 vocabulary!(Rhythm: Compact => "compact", Regular => "regular", Airy => "airy");
 vocabulary!(Stream: Log => "log", Editorial => "editorial", Bubble => "bubble");
+vocabulary!(Avatar: Round => "round", Soft => "soft", Tile => "tile");
 vocabulary!(Chrome: Sans => "sans", Serif => "serif", Mono => "mono");
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -24,6 +25,7 @@ pub struct Grammar {
     pub rhythm: Rhythm,
     pub stream: Stream,
     pub chrome: Chrome,
+    pub avatar: Avatar,
     pub weight: u16,
     pub tracking: f64,
     pub stroke: u8,

@@ -707,7 +707,7 @@ pub(super) fn keymap_check(out: String) {
 }
 
 /// The keymap check's second pass: the same settings, a new app.
-pub(super) fn keymap_restart_check() {
+fn keymap_restart_check() {
     use slint::platform::Key;
     let first = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let (first2, first3) = (first.clone(), first.clone());

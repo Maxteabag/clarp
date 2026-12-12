@@ -167,6 +167,7 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let theme = active.as_ref();
     let design = window.global::<crate::Design>();
     let g = clarp_core::reading_theme::grammar(id);
+    crate::avatar_view::set_shape(g.avatar);
     design.set_material(g.material.token().into());
     design.set_rhythm(g.rhythm.token().into());
     design.set_stream(g.stream.token().into());

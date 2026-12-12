@@ -49,10 +49,10 @@ pub fn rust(root: &Path, out: &Path) {
     );
     for theme in themes {
         let g = theme.grammar;
-        writeln!(code, "{:?} => Grammar {{ material: Material::{:?}, rhythm: Rhythm::{:?}, stream: Stream::{:?}, chrome: Chrome::{:?},
+        writeln!(code, "{:?} => Grammar {{ material: Material::{:?}, rhythm: Rhythm::{:?}, stream: Stream::{:?}, chrome: Chrome::{:?}, avatar: Avatar::{:?},
             weight: {}, tracking: {:?}, stroke: {}, inset: {}, inner: {}, duration: {}, damping: {:?},
             ratio: {:?}, leading: {:?}, ui_leading: {:?}, target: {} }},",
-            theme.spec["id"].as_str().unwrap(), g.material, g.rhythm, g.stream, g.chrome,
+            theme.spec["id"].as_str().unwrap(), g.material, g.rhythm, g.stream, g.chrome, g.avatar,
             g.weight, g.tracking, g.stroke, g.inset, g.inner, g.duration, g.damping,
             g.ratio, g.leading, g.ui_leading, g.target).unwrap();
     }

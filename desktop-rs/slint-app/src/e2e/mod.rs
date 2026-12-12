@@ -31,7 +31,7 @@ mod theme_checks;
 mod workspace_checks;
 use workspace_checks::{composer_check, panes_check};
 mod preference_checks;
-use preference_checks::{switcher_check, settings_check, keymap_check, keymap_restart_check};
+use preference_checks::{switcher_check, settings_check, keymap_check};
 mod platform_checks;
 use platform_checks::{voice_check, desktop_check, instance_check, diagnostics_check, preview_check, connection_check};
 mod navigation_checks;
