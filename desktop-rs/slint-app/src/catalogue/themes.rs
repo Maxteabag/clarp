@@ -27,8 +27,24 @@ fn tagline(theme: &Object) -> String {
 }
 
 // Keep the richer description searchable even when a shorter tagline is shown.
-pub(super) fn choices(_: &App) -> Vec<Choice> {
-    reading_theme::available().map(|t| choice(&t)).collect()
+pub(super) fn choices(app: &App) -> Vec<Choice> {
+    choices_for_mode(clarp_core::prefs::keyboard_focus(app.engine.borrow().settings()))
+}
+
+fn choices_for_mode(keyboard_focus: bool) -> Vec<Choice> {
+    let default = reading_theme::default_theme_id_for_mode(keyboard_focus);
+    reading_theme::available()
+        .map(|t| {
+            let mut option = choice(&t);
+            if option.value == default {
+                // The picker uses the preview's tagline in place of the description.
+                option.label.push_str(" · ");
+                // i18n: Theme picker, beside the theme restored by Delete in the current mode
+                option.label.push_str(&clarp_core::tr!("The default"));
+            }
+            option
+        })
+        .collect()
 }
 
 fn choice(theme: &Object) -> Choice {
@@ -93,6 +109,19 @@ pub(crate) fn preview(theme: &Object) -> ThemeSample {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_marks_the_theme_that_delete_restores_in_this_mode() {
+        let marker = clarp_core::tr!("The default");
+        for (keyboard, expected) in [(false, "studio-dark"), (true, "terminal")] {
+            let marked: Vec<_> = choices_for_mode(keyboard)
+                .into_iter()
+                .filter(|choice| choice.label.ends_with(marker.as_str()))
+                .map(|choice| choice.value)
+                .collect();
+            assert_eq!(marked, [expected]);
+        }
+    }
 
     #[test]
     fn a_large_picker_finds_the_last_theme_by_grammar_and_preserves_its_target() {

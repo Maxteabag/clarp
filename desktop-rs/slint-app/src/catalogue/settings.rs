@@ -309,32 +309,15 @@ fn font(app: &App) -> (String, Option<FontOverride>, reading_theme::ResolvedFont
     (theme_id, chosen, resolved, theme_size)
 }
 
-/// The reading theme's font size: `None` is the theme's own (the family
-/// the reader chose stays).
-fn set_font_size(app: &App, size: Option<f64>) {
-    let (theme_id, chosen, ..) = font(app);
-    let family = chosen.map(|c| c.family).unwrap_or_default();
-    let next = (size.is_some() || !family.is_empty()).then_some(FontOverride { family, size });
-    app.engine.borrow_mut().set_font_override(&theme_id, next);
-}
-
 fn appearance() -> Vec<Setting> {
     vec![
         Setting::toggle(
             entry::NAV_RAIL,
             "APPEARANCE",
             |app| clarp_core::prefs::nav_rail_visible(app.engine.borrow().settings()),
-            |app, window, on| {
-                let is_default = on == clarp_core::prefs::keyboard_focus(app.engine.borrow().settings());
-                if is_default {
-                    app.engine.borrow_mut().settings_mut().remove("appearance/navRail");
-                } else {
-                    store(app, "appearance/navRail", on);
-                }
-                window.set_nav_rail_visible(on);
-            },
+            |app, window, on| crate::look::set_pref(app, window, "navrail", if on { "on" } else { "off" }),
         )
-        .default("off"),
+        .reset_preference(),
         Setting::toggle(
             entry::EXPLORER,
             "APPEARANCE",
@@ -405,16 +388,10 @@ fn appearance() -> Vec<Setting> {
         Setting::toggle(
             entry::SHORTCUT_BAR,
             "APPEARANCE",
-            |app| {
-                let engine = app.engine.borrow();
-                let settings = engine.settings();
-                settings.get("appearance/shortcutsVisible").and_then(Value::as_bool).unwrap_or_else(|| clarp_core::prefs::keyboard_focus(settings))
-            },
-            |app, window, on| {
-                store(app, "appearance/shortcutsVisible", on);
-                window.set_shortcuts_visible(on);
-            },
-        ),
+            |app| clarp_core::prefs::flag(app.engine.borrow().settings(), "shortcutbar"),
+            |app, window, on| crate::look::set_pref(app, window, "shortcutbar", if on { "on" } else { "off" }),
+        )
+        .reset_preference(),
         Setting::stored_toggle(
             entry::MINIMAL_UI,
             "APPEARANCE",
@@ -427,10 +404,10 @@ fn appearance() -> Vec<Setting> {
             "APPEARANCE",
             super::themes::choices,
             |app| app.engine.borrow().reading_theme(),
-            |app, _, value| app.engine.borrow_mut().set_reading_theme(value),
+            |app, window, value| crate::look::set_pref(app, window, "readingtheme", value),
         )
         .detail(super::themes::current_label)
-        .default(reading_theme::default_theme_id()),
+        .reset_preference(),
         Setting::action(entry::THEME_STUDIO, "APPEARANCE", crate::studio::open),
         // The picker shows the font in the chat, so it opens over the chats.
         Setting::action(
@@ -450,7 +427,7 @@ fn appearance() -> Vec<Setting> {
                 let (_, chosen, _, theme_size) = font(app);
                 chosen.and_then(|c| c.size).unwrap_or(theme_size)
             },
-            |app, _, size| set_font_size(app, Some(size)),
+            |app, window, size| crate::look::set_pref(app, window, "fontsize", &size.to_string()),
             presenter::FONT_SIZE_MIN,
             presenter::FONT_SIZE_MAX,
             1.0,
@@ -458,9 +435,9 @@ fn appearance() -> Vec<Setting> {
         )
         .detail(|app| {
             let (_, chosen, _, theme_size) = font(app);
-            presenter::format_font_size_detail(chosen.as_ref(), theme_size)
+            presenter::format_font_size_detail(chosen.as_ref().filter(|c| c.size != Some(theme_size)), theme_size)
         })
-        .reset_with(|app, _| set_font_size(app, None)),
+        .reset_preference(),
         Setting::action(
             entry::RESET_FONT,
             "APPEARANCE",
@@ -487,7 +464,7 @@ fn appearance() -> Vec<Setting> {
             "",
         )
         .detail(|app| super::shown_number((clarp_core::prefs::number_of(app.engine.borrow().settings(), "uiscale") * 100.0).round(), 1.0, "%"))
-        .default("1.15"),
+        .reset_preference(),
     ]
 }
 
@@ -686,7 +663,7 @@ fn keyboard() -> Vec<Setting> {
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "interactionmode"),
             |app, window, value| crate::look::set_pref(app, window, "interactionmode", value),
         )
-        .default("standard"),
+        .reset_preference(),
         Setting::choice(
             entry::IN_PANEL_WEBVIEW,
             "BEHAVIOUR",
@@ -694,7 +671,7 @@ fn keyboard() -> Vec<Setting> {
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "inpanelwebview"),
             |app, window, value| crate::look::set_pref(app, window, "inpanelwebview", value),
         )
-        .default("auto"),
+        .reset_preference(),
         Setting::choice(
             entry::ATTENTION_NUMBERS,
             "KEYBOARD",
@@ -702,7 +679,7 @@ fn keyboard() -> Vec<Setting> {
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "attentionnumbers"),
             |app, window, value| crate::look::set_pref(app, window, "attentionnumbers", value),
         )
-        .default("auto"),
+        .reset_preference(),
         Setting::choice(
             entry::DOUBLE_PRESS,
             "KEYBOARD",

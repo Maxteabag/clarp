@@ -169,6 +169,34 @@ fn resetting_inherited_grammar_values_never_pins_the_registry_defaults() {
 }
 
 #[test]
+fn appearance_reset_preserves_the_chosen_family_and_the_fallback_themes_size() {
+    let mut settings = Settings::in_memory();
+    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    let theme = prefs::find("readingtheme").unwrap();
+    let size = prefs::find("fontsize").unwrap();
+    let revision = settings.revision();
+    prefs::reset(&mut settings, theme, "terminal");
+    assert_eq!(settings.revision(), revision);
+    assert_eq!(prefs::theme_of(&settings), "terminal");
+
+    prefs::set_text(&mut settings, theme.name, "swiss-editorial").unwrap();
+    settings.set(size.key, json!({
+        "swiss-editorial": {"family": "Iosevka", "size": 19.0},
+        "terminal": {"size": 17.0}
+    }));
+    prefs::reset(&mut settings, size, "swiss-editorial");
+    assert_eq!(prefs::number_of(&settings, size.name), 16.0);
+    prefs::reset(&mut settings, theme, "swiss-editorial");
+    assert_eq!(prefs::theme_of(&settings), "terminal");
+    assert!(settings.get(theme.key).is_none());
+    assert_eq!(prefs::number_of(&settings, size.name), 17.0);
+    assert_eq!(settings.get(size.key), Some(&json!({
+        "swiss-editorial": {"family": "Iosevka"},
+        "terminal": {"size": 17.0}
+    })));
+}
+
+#[test]
 fn resetting_mode_defaults_removes_even_a_key_that_matches_the_active_mode() {
     let mut settings = Settings::in_memory();
     for (mode, theme, bars, detail, level) in [

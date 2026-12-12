@@ -46,28 +46,23 @@ pub(super) fn register() -> Vec<Setting> {
         let entry = Entry { id: spec.name, label: spec.label, description: spec.description, aliases: spec.aliases, group, actions: &[] };
         let name = spec.name;
         let setting = match spec.kind {
-            Kind::Toggle { default, .. } => Setting::toggle(
+            Kind::Toggle { .. } => Setting::toggle(
                 entry,
                 section,
                 move |app| prefs::flag(app.engine.borrow().settings(), name),
                 move |app, window, on| look::set_pref(app, window, name, if on { "on" } else { "off" }),
-            )
-            .default(if default { "on" } else { "off" }),
-            Kind::Choice { default, .. } => Setting::choice(
+            ),
+            Kind::Choice { options, .. } => Setting::choice(
                 entry,
                 section,
-                move |_| match spec.kind {
-                    Kind::Choice { options, .. } => options.iter().map(|(id, label)| Choice::new(*id, local(label))).collect(),
-                    _ => Vec::new(),
-                },
+                move |_| options.iter().map(|(id, label)| Choice::new(*id, local(label))).collect(),
                 move |app| prefs::choice_of(app.engine.borrow().settings(), name),
                 move |app, window, value| look::set_pref(app, window, name, value),
-            )
-            .default(default),
+            ),
             // A number steps from its value in the catalogue's own control; a
             // 0 that means "off" (Line length's full width) sits below its
             // least, with nothing in between.
-            Kind::Number { default, min, max, step, unit, zero } => Setting::number(
+            Kind::Number { min, max, step, unit, zero, .. } => Setting::number(
                 entry,
                 section,
                 move |app| prefs::number_of(app.engine.borrow().settings(), name),
@@ -81,12 +76,11 @@ pub(super) fn register() -> Vec<Setting> {
                 step,
                 unit,
             )
-            .default(number_text(default, step))
             .detail(move |app| prefs::shown(app.engine.borrow().settings(), spec)),
             Kind::Color { .. } | Kind::Text { .. } => Setting::action(entry, section, move |app, window| look::open_editor(app, window, name))
-                .detail(move |app| prefs::shown(app.engine.borrow().settings(), spec))
-                .reset_with(move |app, window| look::reset_pref(app, window, name)),
-        };
+                .detail(move |app| prefs::shown(app.engine.borrow().settings(), spec)),
+        }
+        .reset_preference();
         let setting = if spec.key.starts_with("credentials/") && spec.name != "credentialsbackend" {
             setting.when(move |app| {
                 let backend = prefs::choice_of(app.engine.borrow().settings(), "credentialsbackend");

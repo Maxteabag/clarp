@@ -39,6 +39,65 @@ fn every_setting_has_a_section_and_a_toggle_defaults_on_or_off() {
 }
 
 #[test]
+fn inherited_rows_reset_by_removing_overrides_before_the_theme_changes() {
+    for id in [
+        "reading-theme", "nav-rail", "shortcut-bar", "font-size", "radius", "headingscale",
+        "scrollbarwidth", "messagespacing", "color.text", "interaction-mode",
+    ] {
+        let row = setting(id).unwrap();
+        assert!(row.reset_to.is_some(), "{id} needs a reset callback");
+        assert!(row.default.is_none(), "{id} cannot reset to a fixed value");
+    }
+    let all = settings();
+    let appearance = reset_order(&all, "APPEARANCE");
+    assert!(appearance.iter().any(|row| row.id() == "font-size"));
+    assert_eq!(appearance.last().unwrap().id(), "reading-theme");
+}
+
+fn numeric_choices(settings: &Settings, id: &str) -> Vec<Choice> {
+    let row = setting(id).unwrap();
+    let Control::Number { min, max, step, unit, .. } = &row.control else {
+        panic!("{id} must be a number");
+    };
+    let spec = crate::look::pref_of(id).unwrap();
+    let now = core_prefs::number_of(settings, spec.name);
+    row.number_options(settings, (*min, *max), *step, unit, now)
+}
+
+#[test]
+fn picker_marks_the_live_default_even_when_current_and_default_are_between_steps() {
+    let mut settings = Settings::in_memory();
+    let marked = |settings: &Settings, id: &str, expected: &str| {
+        let choices = numeric_choices(settings, id);
+        let defaults: Vec<_> = choices.iter()
+            .filter(|c| !c.description.is_empty())
+            .map(|c| c.value.as_str())
+            .collect();
+        assert_eq!(defaults, [expected], "{id}");
+    };
+    marked(&settings, "messagespacing", "12");
+    marked(&settings, "ui-scale", "1.15");
+    core_prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    marked(&settings, "messagespacing", "6");
+    core_prefs::set_text(&mut settings, "messagespacing", "14").unwrap();
+    marked(&settings, "messagespacing", "6");
+    core_prefs::set_text(&mut settings, "readingtheme", "swiss-editorial").unwrap();
+    marked(&settings, "messagespacing", "12");
+    marked(&settings, "font-size", "16");
+    marked(&settings, "radius", "0");
+    marked(&settings, "scrollbarwidth", "4");
+    marked(&settings, "headingscale", "178");
+    core_prefs::set_text(&mut settings, "headingscale", "173").unwrap();
+    marked(&settings, "headingscale", "178");
+    let options = numeric_choices(&settings, "headingscale");
+    let values: Vec<_> = options.iter().map(|c| c.value.as_str()).collect();
+    assert!(values.windows(4).any(|w| w == ["170", "173", "178", "180"]));
+    core_prefs::set_text(&mut settings, "readingtheme", "studio-dark").unwrap();
+    marked(&settings, "headingscale", "144");
+    marked(&settings, "radius", "10");
+}
+
+#[test]
 fn peters_words_find_the_activity_bar() {
     for query in ["hide", "collapse", "toggle", "left bar", "icons", "rail", "activity", "colapse", "hdie", "navigation rail"] {
         top3(query, "nav-rail");
