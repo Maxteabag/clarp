@@ -65,6 +65,9 @@ pub(crate) fn run() {
     }
     // An agent's terminal on its Host, in the system terminal: no window.
     let settings = settings();
+    if let Err(e) = clarp_core::reading_theme::restore(settings.get(clarp_core::reading_theme::CUSTOM_KEY)) {
+        eprintln!("Theme Studio · {e}");
+    }
     if let Some(parsed) = agent_terminal::arguments(&args, &settings) {
         std::process::exit(agent_terminal::run(parsed, settings));
     }
@@ -252,6 +255,7 @@ pub(crate) fn run() {
     });
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     wire_window(&state, &window);
+    crate::studio::wire(&window);
 
     // `--theme` is the reading theme from now on, like choosing it.
     if arg("--theme").is_some() && state.engine.borrow().reading_theme() != theme {

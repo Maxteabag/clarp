@@ -11,8 +11,7 @@ use super::{
 /// The theme's options as (id, label), for the reading theme's choice.
 pub(super) fn options_of(spec: &Spec) -> Vec<(String, String)> {
     match spec.kind {
-        Kind::Choice { options, .. } if spec.name == "readingtheme" && options.is_empty() => reading_theme::themes()
-            .iter()
+        Kind::Choice { options, .. } if spec.name == "readingtheme" && options.is_empty() => reading_theme::available()
             .map(|t| {
                 let text = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
                 (text("id"), text("label"))
@@ -25,7 +24,7 @@ pub(super) fn options_of(spec: &Spec) -> Vec<(String, String)> {
 
 /// The default, which for theme-scoped values is the theme's own.
 pub fn default_value(spec: &Spec, theme: &str) -> Value {
-    let theme_object = reading_theme::theme(theme);
+    let theme_object = reading_theme::effective(theme);
     match spec.kind {
         Kind::Toggle { default, .. } => Value::Bool(default),
         Kind::Number { default, .. } if spec.name == "fontsize" => {

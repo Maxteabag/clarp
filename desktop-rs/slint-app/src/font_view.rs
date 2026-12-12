@@ -89,7 +89,7 @@ pub fn previewed() -> Option<FontOverride> {
 }
 
 fn theme_size(theme: &str) -> f64 {
-    reading::theme(theme).get("fontPixelSize").and_then(serde_json::Value::as_f64).unwrap_or(15.0)
+    reading::effective(theme).get("fontPixelSize").and_then(serde_json::Value::as_f64).unwrap_or(15.0)
 }
 
 /// Opens the picker for the current theme, on the family it uses now.
@@ -101,7 +101,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
         (theme, saved)
     };
     let fonts = crate::view::font_list();
-    let using = crate::view::resolved_font(reading::theme(&theme), saved.as_ref()).family;
+    let using = crate::view::resolved_font(&reading::effective(&theme), saved.as_ref()).family;
     let from = window.get_surface().to_string();
     PICKER.with(|p| {
         let mut p = p.borrow_mut();
@@ -129,7 +129,7 @@ fn show(app: &App, window: &AppWindow) {
     let bridge = window.global::<FontBridge>();
     PICKER.with(|p| {
         let p = p.borrow();
-        let label = clarp_core::reading_theme::local(reading::theme(&p.theme).get("label").and_then(serde_json::Value::as_str).unwrap_or_default());
+        let label = clarp_core::reading_theme::local(reading::effective(&p.theme).get("label").and_then(serde_json::Value::as_str).unwrap_or_default());
         // i18n: font picker title; {} is the reading theme's name
         bridge.set_title(tr!("Font · {} theme", label).into());
         let saved = p.saved.as_ref().map(|s| s.family.as_str()).unwrap_or_default();
@@ -149,7 +149,7 @@ fn show(app: &App, window: &AppWindow) {
         let missing = p.saved.as_ref().filter(|s| !s.family.is_empty() && !p.fonts.iter().any(|f| f.name == s.family));
         // i18n: font picker note: the saved font is missing on this computer; {} is the font's name
         bridge.set_note(missing.map_or_else(String::new, |s| tr!("{} is not installed; the theme's own font is used", s.family)).into());
-        let theme_font = crate::view::theme_font(reading::theme(&p.theme));
+        let theme_font = crate::view::theme_font(&reading::effective(&p.theme));
         let keys: Vec<FontKey> = KEYS
             .iter()
             .map(|(keys, label, action, _)| FontKey {

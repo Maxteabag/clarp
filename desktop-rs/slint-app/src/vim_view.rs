@@ -108,7 +108,7 @@ fn agent_names(window: &AppWindow) -> Vec<String> {
 }
 
 fn theme_ids() -> Vec<String> {
-    clarp_core::reading_theme::themes().iter().filter_map(|t| t.get("id").and_then(serde_json::Value::as_str)).map(str::to_owned).collect()
+    clarp_core::reading_theme::available().filter_map(|t| t.get("id").and_then(serde_json::Value::as_str)).map(str::to_owned).collect()
 }
 
 fn line_key(app: &Rc<App>, window: &AppWindow, chord: &str, text: &str) {

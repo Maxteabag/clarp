@@ -222,8 +222,10 @@ pub fn apply(app: &App, window: &AppWindow) {
     set_if!(look.get_pane_gap(), |v| look.set_pane_gap(v), n("panegap"));
     set_if!(look.get_border_width(), |v| look.set_border_width(v), n("borderwidth"));
     set_if!(look.get_focus_border_width(), |v| look.set_focus_border_width(v), n("focusborderwidth"));
-    set_if!(look.get_radius(), |v| look.set_radius(v), n("radius"));
-    set_if!(look.get_scrollbar_width(), |v| look.set_scrollbar_width(v), n("scrollbarwidth"));
+    let design = window.global::<crate::Design>();
+    let radius = if settings.get("layout/radius").is_some() { n("radius") } else { design.get_radius() };
+    set_if!(look.get_radius(), |v| look.set_radius(v), radius);
+    set_if!(look.get_scrollbar_width(), |v| look.set_scrollbar_width(v), if settings.get("layout/scrollbarWidth").is_some() { n("scrollbarwidth") } else { design.get_stroke() + 2.0 });
     let scrollbar = choice("scrollbar");
     if look.get_scrollbar().as_str() != scrollbar.as_str() {
         look.set_scrollbar(scrollbar.into());

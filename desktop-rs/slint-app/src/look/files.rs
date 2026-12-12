@@ -233,7 +233,12 @@ pub fn reload(app: &Rc<App>, window: &AppWindow) {
         }
         Ok(keys) => {
             BROKEN.with(|b| b.set(false));
-            let problems = prefs::problems(app.engine.borrow().settings());
+            let mut problems = prefs::problems(app.engine.borrow().settings());
+            if keys.iter().any(|k| k == clarp_core::reading_theme::CUSTOM_KEY)
+                && let Err(e) = clarp_core::reading_theme::restore(app.engine.borrow().settings().get(clarp_core::reading_theme::CUSTOM_KEY))
+            {
+                problems.push(e);
+            }
             eprintln!("clarp-slint: settings file changed: {}", keys.join(", "));
             notice(problems);
             everything_changed(app, window);

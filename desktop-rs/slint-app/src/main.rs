@@ -51,6 +51,7 @@ mod find_view;
 mod help;
 mod help_view;
 mod look;
+mod studio;
 mod mention_view;
 mod search_view;
 mod select_text;

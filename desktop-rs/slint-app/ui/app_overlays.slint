@@ -20,6 +20,7 @@ import { FormConfirmDialog } from "artifacts.slint";
 import { LinkHints, LinkHintLayer } from "link_hints.slint";
 import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_summon.slint";
 import { SkillsInspector } from "skills_inspector.slint";
+import { ThemeStudio } from "studio.slint";
 import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
 import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
 import { TeamsBridge } from "features/teams_bridge.slint";
@@ -263,6 +264,10 @@ export component AppOverlays inherits Rectangle {
         height: parent.height;
     }
     if root.overlay == "rename-agent": RenameAgentDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "theme-studio": ThemeStudio {
         width: parent.width;
         height: parent.height;
     }

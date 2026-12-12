@@ -313,7 +313,7 @@ pub fn reference() -> String {
 /// Rows of a colour picker for `role`: the theme's own palette, each
 /// distinct colour once (role, hex).
 pub fn palette(theme: &str) -> Vec<(String, String)> {
-    let theme_object = reading_theme::theme(theme);
+    let theme_object = reading_theme::effective(theme);
     let mut seen = std::collections::HashSet::new();
     specs()
         .iter()
@@ -335,7 +335,7 @@ pub fn palette(theme: &str) -> Vec<(String, String)> {
 
 /// The theme with the user's colour overrides applied.
 pub fn themed(settings: &Settings, theme: &str) -> crate::json::Object {
-    let mut object = reading_theme::theme(theme).clone();
+    let mut object = reading_theme::effective(theme).into_owned();
     for spec in specs() {
         if let Kind::Color { role } = spec.kind
             && let Some(value) = stored(settings, spec, theme).and_then(|v| validate(spec, &v).ok())

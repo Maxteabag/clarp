@@ -126,8 +126,13 @@ fn monospace(family: &str) -> bool {
 /// Interface font family: proportional sans-serif in Standard mode, and
 /// JetBrains Mono in Keyboard focus mode or terminal-styled themes.
 pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
-    if keyboard_focus || theme_id == "hacker" {
+    use beauty_compiler::grammar::Chrome;
+    let grammar = clarp_core::reading_theme::grammar(theme_id);
+    if keyboard_focus || grammar.chrome == Chrome::Mono {
         return "JetBrains Mono".to_owned();
+    }
+    if grammar.chrome == Chrome::Serif {
+        return theme_font(&clarp_core::reading_theme::effective(theme_id));
     }
     ["Inter", "Noto Sans", "Liberation Sans", "sans-serif"]
         .into_iter()
@@ -158,11 +163,31 @@ pub(crate) fn apply_app_theme(app: &crate::App, window: &AppWindow) {
 }
 
 pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOverride>) {
-    let theme = clarp_core::reading_theme::theme(id);
+    let active = clarp_core::reading_theme::effective(id);
+    let theme = active.as_ref();
+    let design = window.global::<crate::Design>();
+    let g = clarp_core::reading_theme::grammar(id);
+    design.set_material(g.material.token().into());
+    design.set_rhythm(g.rhythm.token().into());
+    design.set_stream(g.stream.token().into());
+    design.set_chrome(g.chrome.token().into());
+    design.set_weight(g.weight.into());
+    design.set_tracking(g.tracking as f32);
+    design.set_stroke(g.stroke.into());
+    design.set_inset(g.inset.into());
+    design.set_inner(g.inner.into());
+    design.set_duration_ms(g.duration.into());
+    design.set_damping(g.damping as f32);
+    design.set_ratio(g.ratio as f32);
+    design.set_leading(g.leading as f32);
+    design.set_ui_leading(g.ui_leading as f32);
+    design.set_target(g.target.into());
     let pick = |key: &str| theme.get(key).and_then(|v| v.as_str()).and_then(color);
     let palette = window.global::<Palette>();
     palette.set_light(theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false));
-    let pairs: [(&str, &dyn Fn(slint::Color)); 20] = [
+    let pairs: [(&str, &dyn Fn(slint::Color)); 22] = [
+        ("shadow", &|c| palette.set_shadow(c)),
+        ("scrim", &|c| palette.set_scrim(c)),
         ("window", &|c| palette.set_window(c)),
         ("raised", &|c| palette.set_raised(c)),
         ("sunken", &|c| palette.set_sunken(c)),
