@@ -176,10 +176,15 @@ async fn idle_guest_subscription_ends_without_a_publish() {
     let room = lab
         .room(&lab.owner, json!({"name":"guest","guest_user_ids":[id]}))
         .await;
+    let mut survivor = lab.events(&room, &lab.owner, "").await;
     let mut events = lab.events(&room, &guest, "").await;
+    assert!(survivor.next().now_or_never().is_none());
     assert!(events.next().now_or_never().is_none());
     lab.offboard(&id).await;
     closed(&mut events).await;
+    assert!(survivor.next().now_or_never().is_none());
+    lab.message(&room, &lab.owner, "after idle").await;
+    assert!(frame(&mut survivor).await.contains("after idle"));
 }
 
 #[tokio::test]
@@ -263,10 +268,25 @@ async fn inactive_members_and_guests_cannot_be_added_even_after_a_valid_recipien
     for body in [
         json!({"name":"one","member_user_ids":[valid,member]}),
         json!({"name":"two","member_user_ids":[valid],"guest_user_ids":[guest]}),
+        json!({"name":"three","guest_user_ids":["missing"]}),
     ] {
-        lab.post("/v1/rooms", &lab.owner, body, 400).await;
+        let error = lab.post("/v1/rooms", &lab.owner, body, 400).await;
+        assert_eq!(error["error"], "invalid_room_member");
         lab.assert_no_room_created();
     }
+}
+
+#[tokio::test]
+async fn recipient_offboarded_during_upload_aborts_the_whole_room() {
+    let lab = Lab::new();
+    let (id, _) = lab.account("recipient", Role::Member);
+    let body = lab.delayed_body(
+        id.clone(),
+        json!({"name":"stale invitation","member_user_ids":[id]}),
+    );
+    let response = lab.request("POST", "/v1/rooms", &lab.owner, body).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    lab.assert_no_room_created();
 }
 
 #[tokio::test]
