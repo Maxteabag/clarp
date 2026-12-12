@@ -257,6 +257,11 @@ pub fn validate(theme: &Map<String, Value>) -> Result<(), String> {
     let light = metadata(theme)?;
     let colors = palette(theme)?;
     hierarchy(&colors, light)?;
+    check_pairs(theme, &colors)?;
+    harmony(&colors)
+}
+
+fn check_pairs(theme: &Map<String, Value>, colors: &Palette) -> Result<(), String> {
     let pair = |fg: &str, bg: &str, ratio: f64, lc: f64| -> Result<(), String> {
         let measured = contrast(colors[fg], colors[bg]);
         let signed = apca(colors[fg], colors[bg]);
@@ -279,6 +284,308 @@ pub fn validate(theme: &Map<String, Value>) -> Result<(), String> {
     }
     pair("selectedText", "selection", 4.5, 60.0)?;
     pair("accentText", "accent", 4.5, 60.0)?;
-    pair("danger", "dangerSurface", 4.5, 60.0)?;
-    harmony(&colors)
+    pair("danger", "dangerSurface", 4.5, 60.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const BLACK: Rgb = [0; 3];
+    const WHITE: Rgb = [255; 3];
+
+    fn near(actual: f64, expected: f64, tolerance: f64) {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{actual} vs {expected}"
+        );
+    }
+
+    #[test]
+    fn reference_values_include_polarity_and_black_clamp() {
+        near(contrast(BLACK, WHITE), 21.0, 1e-12);
+        near(contrast(BLACK, [255, 0, 0]), 5.252, 1e-12);
+        near(
+            contrast(BLACK, [10; 3]),
+            1.0 + 20.0 * 10.0 / (255.0 * 12.92),
+            1e-12,
+        );
+        near(apca([136; 3], WHITE), 63.06, 0.05);
+        near(apca(WHITE, [136; 3]), -68.54, 0.05);
+        near(apca(BLACK, [170; 3]), 58.15, 0.05);
+        near(apca([170; 3], BLACK), -56.24, 0.05);
+        assert_eq!(apca([120; 3], [124; 3]), 0.0);
+        assert_eq!(apca([124; 3], [120; 3]), 0.0);
+        for (rgb, l, c, h) in [
+            ([255, 0, 0], 0.627955, 0.257683, 29.234),
+            ([0, 255, 0], 0.86644, 0.294827, 142.495),
+            ([0, 0, 255], 0.452014, 0.313214, 264.052),
+        ] {
+            let (actual_l, actual_c, actual_h) = oklch(rgb);
+            near(actual_l, l, 1e-5);
+            near(actual_c, c, 1e-5);
+            near(actual_h, h, 0.002);
+        }
+    }
+
+    #[test]
+    fn grayscale_contrast_and_polarity_properties() {
+        for a in 0..=255 {
+            let fg = [a; 3];
+            assert_eq!(oklch(fg).1, 0.0);
+            assert_eq!(contrast(fg, fg), 1.0);
+            assert_eq!(apca(fg, fg), 0.0);
+            let mut previous = 0.0;
+            for b in a..=255 {
+                let bg = [b; 3];
+                let ratio = contrast(fg, bg);
+                assert!(ratio > previous && ratio <= 21.0);
+                assert_eq!(ratio, contrast(bg, fg));
+                assert!(apca(fg, bg) >= 0.0 && apca(bg, fg) <= 0.0);
+                previous = ratio;
+            }
+        }
+    }
+
+    #[test]
+    fn srgb_grid_including_all_cube_faces_is_in_gamut() {
+        for r in (0..=255).step_by(17) {
+            for g in (0..=255).step_by(17) {
+                for b in (0..=255).step_by(17) {
+                    let (l, c, h) = oklch([r, g, b]);
+                    assert!((0.0..360.0).contains(&h));
+                    assert!(in_gamut(l, c, h), "{r} {g} {b} -> {l} {c} {h}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gamut_is_checked_before_clipping_or_byte_rounding() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!in_gamut(bad, 0.1, 30.0));
+            assert!(!in_gamut(0.5, bad, 30.0));
+            assert!(!in_gamut(0.5, 0.1, bad));
+        }
+        assert!(!in_gamut(-1e-10, 0.0, 0.0));
+        assert!(!in_gamut(1.00000001, 0.0, 0.0));
+        assert!(!in_gamut(0.5, -0.001, 0.0));
+        assert!(!in_gamut(1e-8, 1e-8, 10.0));
+        assert!(!in_gamut(0.0, 0.01, 0.0));
+        assert!(!in_gamut(1.0, 0.01, 0.0));
+        for rgb in [[255, 0, 0], [0, 255, 0], [0, 0, 255]] {
+            let (l, c, h) = oklch(rgb);
+            assert!(in_gamut(l, c, h - 360.0));
+            assert!(!in_gamut(l, c + 0.00001, h + 360.0));
+        }
+    }
+
+    // An independent enumeration of all legacy keys. Pure black/white are
+    // deliberate here to leave room for mutations that isolate one rule.
+    fn theme(light: bool) -> Map<String, Value> {
+        let (fg, bg, window, raised, control) = if light {
+            ("#000000", "#ffffff", "#f7f7f7", "#efefef", "#e7e7e7")
+        } else {
+            ("#ffffff", "#000000", "#080808", "#101010", "#181818")
+        };
+        json!({
+            "id": "proof", "label": "Proof", "detail": "Proof fixture",
+            "fontFamilies": ["sans-serif"], "fontPixelSize": 16, "measure": 700,
+            "radius": 8, "light": light,
+            "sunken": bg, "window": window, "raised": raised, "control": control,
+            "bubble": bg, "hover": bg, "background": window,
+            "text": fg, "chromeText": fg, "secondary": fg, "mutedText": fg,
+            "faintText": fg, "link": fg, "warning": fg, "success": fg, "danger": fg,
+            "dangerSurface": bg, "selection": bg, "selectedText": fg,
+            "accent": fg, "accentText": bg, "focus": fg, "rule": fg,
+            "border": fg, "shadow": bg, "scrim": "#66000000"
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    }
+
+    fn rejects(t: &Map<String, Value>, parts: &[&str]) {
+        let message = validate(t).unwrap_err();
+        for part in parts {
+            assert!(message.contains(part), "missing {part} in {message}");
+        }
+    }
+
+    #[test]
+    fn every_legacy_key_is_required_and_typed() {
+        let original = theme(false);
+        validate(&original).unwrap();
+        for key in original.keys() {
+            let mut changed = original.clone();
+            changed.remove(key);
+            rejects(&changed, &[key]);
+            changed.insert(key.clone(), Value::Null);
+            rejects(&changed, &[key]);
+        }
+    }
+
+    #[test]
+    fn malformed_and_translucent_inputs_cannot_be_measured_as_opaque() {
+        assert_eq!(parse_rgb("#aB01Ff"), Some([171, 1, 255]));
+        for value in [
+            "abcdef",
+            "#abc",
+            "#+12345",
+            "#1€23",
+            "#ff00gg",
+            "#123456 ",
+            "#00ffffff",
+        ] {
+            assert_eq!(parse_rgb(value), None);
+            for key in ["text", "control", "shadow", "rule"] {
+                let mut t = theme(false);
+                t.insert(key.into(), json!(value));
+                rejects(&t, &[key, "#RRGGBB"]);
+            }
+        }
+        let mut t = theme(false);
+        t.insert("scrim".into(), json!("#zz000000"));
+        rejects(&t, &["scrim"]);
+    }
+
+    #[test]
+    fn surface_order_is_directed_and_has_a_minimum_step_in_both_modes() {
+        for light in [true, false] {
+            let original = theme(light);
+            validate(&original).unwrap();
+            for (key, adjacent) in [
+                ("sunken", "window"),
+                ("raised", "window"),
+                ("control", "raised"),
+            ] {
+                let mut t = original.clone();
+                t.insert(key.into(), original[adjacent].clone());
+                rejects(&t, &[key, adjacent, "0.018"]);
+            }
+            let mut t = original.clone();
+            t.insert("control".into(), original["sunken"].clone());
+            rejects(&t, &["control", "raised"]);
+            t.insert(
+                "control".into(),
+                json!(if light { "#eeeeee" } else { "#111111" }),
+            );
+            rejects(&t, &["control", "raised"]);
+            t.insert("light".into(), json!(!light));
+            rejects(&t, &["light", "window"]);
+        }
+    }
+
+    #[test]
+    fn every_surface_pair_can_independently_fail_its_tier() {
+        // Hold the other five surfaces at black to isolate the contrast
+        // proof from surface ordering. White passes even on #505050.
+        let mut base = theme(false);
+        let surfaces = ["window", "raised", "sunken", "control", "bubble", "hover"];
+        for surface in surfaces {
+            base.insert(surface.into(), json!("#000000"));
+        }
+        for (roles, ink, wcag, lc) in [
+            (&["text", "chromeText"][..], "#d5d5d5", "7:1", "|Lc| 75"),
+            (
+                &[
+                    "mutedText",
+                    "faintText",
+                    "secondary",
+                    "link",
+                    "danger",
+                    "success",
+                    "warning",
+                    "accent",
+                ][..],
+                "#bbbbbb",
+                "4.5:1",
+                "|Lc| 60",
+            ),
+            (&["focus"][..], "#a5a5a5", "3:1", "|Lc| 45"),
+        ] {
+            for &role in roles {
+                let mut t = base.clone();
+                t.insert(role.into(), json!(ink));
+                check_pairs(&t, &palette(&t).unwrap()).unwrap();
+                for surface in surfaces {
+                    let mut changed = t.clone();
+                    changed.insert(surface.into(), json!("#505050"));
+                    let error = check_pairs(&changed, &palette(&changed).unwrap()).unwrap_err();
+                    for expected in [role, surface, wcag, lc] {
+                        assert!(error.contains(expected), "missing {expected} in {error}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wcag_and_apca_are_independent_floors() {
+        for (role, light_gray, dark_gray, ratio, lc) in [
+            ("text", 96, 187, 7.0, 75.0),
+            ("mutedText", 128, 170, 4.5, 60.0),
+            ("focus", 160, 136, 3.0, 45.0),
+        ] {
+            for (light, byte, surface) in [(true, light_gray, WHITE), (false, dark_gray, BLACK)] {
+                assert_eq!(contrast([byte; 3], surface) < ratio, light);
+                assert_eq!(apca([byte; 3], surface).abs() < lc, !light);
+                let mut t = theme(light);
+                t.insert(
+                    role.into(),
+                    json!(format!("#{byte:02x}{byte:02x}{byte:02x}")),
+                );
+                rejects(&t, &[role, "WCAG", "APCA"]);
+                // Check each floor in isolation, including on the easiest surface.
+                for key in SURFACES {
+                    t.insert(key.into(), json!(if light { "#ffffff" } else { "#000000" }));
+                }
+                assert!(check_pairs(&t, &palette(&t).unwrap()).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn standalone_pairs_are_checked_in_drawing_order() {
+        for (fg, bg) in [
+            ("selectedText", "selection"),
+            ("accentText", "accent"),
+            ("danger", "dangerSurface"),
+        ] {
+            let mut t = theme(false);
+            let key = if fg == "danger" { bg } else { fg };
+            let other = if key == bg { fg } else { bg };
+            let same = t[other].clone();
+            t.insert(key.into(), same);
+            rejects(&t, &[fg, bg, "4.5:1", "|Lc| 60"]);
+        }
+        let mut t = theme(false);
+        t.insert("selection".into(), json!("#000000"));
+        t.insert("selectedText".into(), json!("#aaaaaa"));
+        rejects(&t, &["selectedText", "selection", "-56."]);
+    }
+
+    #[test]
+    fn status_harmony_compares_every_chromatic_pair_across_the_hue_seam() {
+        let mut original = theme(false);
+        original.insert("danger".into(), json!("#ffbbcc"));
+        original.insert("warning".into(), json!("#ffe375"));
+        original.insert("success".into(), json!("#85ffe0"));
+        validate(&original).unwrap();
+        for (first, second) in [
+            ("danger", "warning"),
+            ("warning", "success"),
+            ("danger", "success"),
+        ] {
+            let mut t = original.clone();
+            t.insert(second.into(), original[first].clone());
+            rejects(&t, &[first, second, "30°"]);
+        }
+        let mut t = original;
+        t.insert("warning".into(), json!("#ffbbdd"));
+        let colors = palette(&t).unwrap();
+        assert!((oklch(colors["danger"]).2 - oklch(colors["warning"]).2).abs() > 330.0);
+        rejects(&t, &["danger", "warning", "30°"]);
+    }
 }
