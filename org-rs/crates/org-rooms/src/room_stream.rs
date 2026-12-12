@@ -56,12 +56,6 @@ struct RoomSource {
 }
 
 impl RoomSource {
-    fn still_present(&self) -> Result<bool, ApiError> {
-        self.state
-            .db
-            .with_conn(|conn| self.principal.account_is_active(conn))
-    }
-
     fn subscribe(&self, after: Option<i64>) -> Result<RoomStream, ApiError> {
         self.state.db.with_active_account(&self.principal, |conn| {
             let (room, _) = authorize_room(conn, &self.principal, &self.room_id)?;
@@ -75,6 +69,7 @@ impl RoomSource {
             let mut stream = RoomStream {
                 receiver,
                 removals: self.state.room_events.account_removals(),
+                recheck_through: 0,
                 through,
                 cursor: after.unwrap_or(through).clamp(0, through),
                 pending: Vec::new().into_iter(),
@@ -92,6 +87,7 @@ impl RoomSource {
 struct RoomStream {
     receiver: Receiver<RoomSseEvent>,
     removals: watch::Receiver<()>,
+    recheck_through: i64,
     through: i64,
     cursor: i64,
     pending: std::vec::IntoIter<RoomMessage>,
@@ -100,6 +96,37 @@ struct RoomStream {
 }
 
 impl RoomStream {
+    /// Recheck only rows that might already have been buffered at removal.
+    /// AUTOINCREMENT retains the last assigned sequence even if that row was
+    /// deleted. Keeping the existing receiver preserves pause events and order.
+    fn account_changed(&mut self, source: &RoomSource) -> Result<bool, ApiError> {
+        self.removals.borrow_and_update();
+        source.state.db.with_conn(|conn| {
+            if !source.principal.account_is_active(conn)? {
+                return Ok(false);
+            }
+            self.recheck_through = conn.query_row(
+                "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='room_messages'), 0)",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok(true)
+        })
+    }
+
+    fn retained(&self, source: &RoomSource, seq: i64) -> Result<bool, ApiError> {
+        if seq > self.recheck_through {
+            return Ok(true);
+        }
+        source.state.db.with_conn(|conn| {
+            Ok(conn
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM room_messages WHERE seq = ?1 AND room_id = ?2)",
+                )?
+                .query_row(rusqlite::params![seq, source.room_id], |row| row.get(0))?)
+        })
+    }
+
     fn load_page(&mut self, conn: &Connection, room: &str) -> Result<(), ApiError> {
         let mut rows = load_messages_after(conn, room, self.cursor, PAGE)?;
         // A later page can race appends. Those rows belong to the live tail.
@@ -112,14 +139,14 @@ impl RoomStream {
 
     async fn next(&mut self, source: &RoomSource) -> Result<Option<Event>, ApiError> {
         loop {
-            if self.removals.has_changed().unwrap_or(true) {
-                self.removals.borrow_and_update();
-                if !source.still_present()? {
-                    return Ok(None);
-                }
+            if self.removals.has_changed().unwrap_or(true) && !self.account_changed(source)? {
+                return Ok(None);
             }
             if let Some(message) = self.pending.next() {
                 self.cursor = message.seq;
+                if !self.retained(source, message.seq)? {
+                    continue;
+                }
                 let event = Event::default()
                     .event("message")
                     .id(message.seq.to_string())
@@ -146,7 +173,7 @@ impl RoomStream {
             let received = tokio::select! {
                 biased;
                 changed = self.removals.changed() => {
-                    if changed.is_err() || !source.still_present()? {
+                    if changed.is_err() || !self.account_changed(source)? {
                         return Ok(None);
                     }
                     continue;
@@ -159,12 +186,20 @@ impl RoomStream {
                     *self = source.subscribe(Some(self.cursor))?;
                 }
                 Ok(update) => {
+                    if self.removals.has_changed().unwrap_or(true)
+                        && !self.account_changed(source)?
+                    {
+                        return Ok(None);
+                    }
                     if update.event_type == "message" {
                         if let Ok(seq) = update.id.parse::<i64>() {
                             if seq <= self.cursor {
                                 continue;
                             }
                             self.cursor = seq;
+                            if !self.retained(source, seq)? {
+                                continue;
+                            }
                         }
                     } else if update.event_type == "room-stopped"
                         && !source.status

@@ -309,3 +309,55 @@ async fn a_delayed_post_cannot_recreate_contributions_after_account_deletion() {
         })
         .unwrap();
 }
+
+#[tokio::test]
+async fn undelivered_history_and_live_rows_respect_a_completed_account_removal() {
+    let mut fixture = Fixture::new();
+    let author = fixture.token.clone();
+    let (_, reader) = create_test_user_and_token(
+        &fixture.state,
+        "reader@example.test",
+        "Reader",
+        Role::Member,
+        &["design"],
+        &[],
+    )
+    .unwrap();
+    let first = fixture.post("messages").await;
+    fixture.token = reader.clone();
+    let mut replay = fixture.subscribe(Some(0), false).await;
+    let mut live = fixture.subscribe(None, false).await;
+    fixture.token = author;
+    fixture.post("messages").await;
+    fixture
+        .state
+        .db
+        .with_conn(|conn| {
+            let id = first["from_user_id"].as_str().unwrap();
+            let tx = conn.unchecked_transaction()?;
+            tx.execute("DELETE FROM room_messages WHERE from_user_id = ?1", [id])?;
+            tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
+            tx.commit()?;
+            fixture.state.room_events.account_removed();
+            Ok(())
+        })
+        .unwrap();
+    fixture.token = reader;
+    let third = fixture.post("messages").await;
+    assert_eq!(read_event(&mut replay).await["seq"], third["seq"]);
+    assert_eq!(read_event(&mut live).await["seq"], third["seq"]);
+}
+
+#[tokio::test]
+async fn an_unrelated_removal_preserves_backlog_and_pause_order_for_legacy_readers() {
+    let f = Fixture::new();
+    let mut live = f.subscribe(None, false).await;
+    let first = f.post("messages").await;
+    f.post("stop").await;
+    f.state.room_events.account_removed();
+    f.post("resume").await;
+    let next = f.post("messages").await;
+    assert_eq!(read_event(&mut live).await, first);
+    assert_eq!(read_event(&mut live).await["stopped"], true);
+    assert_eq!(read_event(&mut live).await, next);
+}
