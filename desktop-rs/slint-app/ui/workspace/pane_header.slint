@@ -13,10 +13,8 @@ export component PaneHeader inherits Rectangle {
     callback toggle-sidebar();
     property <bool> compact-artifacts: self.width < 430px;
     property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= 380px;
-    property <bool> show-profile-icon: !Look.keyboard-focus && self.width >= 355px;
-    property <length> right-icons-width: Look.keyboard-focus ? 8px
-        : (42px + (self.show-profile-icon ? 36px : 0px));
-    property <length> actions-width: self.right-icons-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + 6px : 0px) + 12px;
+    property <length> menu-width: Look.keyboard-focus ? 8px : 42px;
+    property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + 6px : 0px) + 12px;
     if !Look.keyboard-focus: TipButton {
       x: 8px;
       y: (parent.height - self.height) / 2;
@@ -199,7 +197,7 @@ export component PaneHeader inherits Rectangle {
       property <bool> compact: parent.compact-artifacts;
       property <bool> active-bg: ArtifactPanelBridge.open && root.pane.active;
       property <bool> lit: self.active-bg || art-touch.has-hover;
-      x: Math.max(header-avatar.x + header-avatar.width + 8px, parent.width - root.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px));
+      x: Math.max(header-avatar.x + header-avatar.width + 8px, parent.width - root.menu-width - self.width - (Look.keyboard-focus ? 0px : 4px));
       y: (parent.height - self.height) / 2;
       width: header-art-row.preferred-width;
       height: 28px;
@@ -256,35 +254,19 @@ export component PaneHeader inherits Rectangle {
         clicked => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
       }
     }
-    if !Look.keyboard-focus: HorizontalLayout {
-      x: parent.width - self.preferred-width - 8px;
-      y: (parent.height - 32px) / 2;
-      height: 32px;
-      spacing: 4px;
-      if root.show-profile-icon: TipButton {
-        corner-radius: Look.r-control;
-        tip-below: true;
-        icon: @image-url("../icons/agent.svg");
-        // i18n: chat header, tooltip and accessibility label for opening the agent profile
-        label: @tr("Agent profile");
-        // i18n: Conversation pane header, tooltip for opening the current agent's profile
-        tip: @tr("Agent profile");
-        tint: Palette.muted;
-        accessible-id: "header-profile:" + root.pane.id;
-        clicked => { ProfileBridge.open-for-pane(root.pane.id); }
-      }
-      TipButton {
-        corner-radius: Look.r-control;
-        tip-below: true;
-        icon: @image-url("../icons/more.svg");
-        // i18n: chat header, tooltip and accessibility label for opening the chat menu
-        label: @tr("Chat menu");
-        // i18n: Conversation pane header, tooltip for opening the chat actions menu
-        tip: ChatMenu.open == root.pane.id ? "" : @tr("Chat menu");
-        tint: ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
-        accessible-id: "chat-menu:" + root.pane.id;
-        clicked => { ChatMenu.opened(root.pane.id); }
-      }
+    if !Look.keyboard-focus: TipButton {
+      x: parent.width - self.width - 8px;
+      y: (parent.height - self.height) / 2;
+      corner-radius: Look.r-control;
+      tip-below: true;
+      icon: @image-url("../icons/more.svg");
+      // i18n: chat header, tooltip and accessibility label for opening the chat menu
+      label: @tr("Chat menu");
+      // i18n: Conversation pane header, tooltip for opening the chat actions menu
+      tip: ChatMenu.open == root.pane.id ? "" : @tr("Chat menu");
+      tint: ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
+      accessible-id: "chat-menu:" + root.pane.id;
+      clicked => { ChatMenu.opened(root.pane.id); }
     }
     if !Look.keyboard-focus: Rectangle {
       y: parent.height - 1px;

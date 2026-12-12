@@ -120,6 +120,7 @@ fn shows(name: &'static str, header_prefix: &'static str, row_prefix: &'static s
         check(line.starts_with(header_prefix), &format!("{name}: the pane's line reads {header_prefix:?}: {line:?}"));
         check(header.contains(header_prefix), &format!("{name}: the header shows it under the name: {header:?} (drawn: {:?})", if header.is_empty() { drawn_ids() } else { vec![] }));
         check(drawn("pane-name:").as_deref() == Some("Agent profile"), &format!("{name}: the agent's name is drawn beside its avatar: {:?}", drawn("pane-name:")));
+        check(drawn("header-profile:").is_none(), "the header has no duplicate profile button");
         check(drawn("pane-info:").is_none(), &format!("{name}: and not on the frame's border: {:?}", drawn("pane-info:")));
         check(!header.contains("working"), &format!("{name}: it takes the place of the header's working: {header:?}"));
         shot(&out, shot_name);

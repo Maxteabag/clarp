@@ -220,7 +220,15 @@ pub(super) fn profile_check(out: String) {
                 return false;
             }
             drop(engine);
-            window.global::<ProfileBridge>().invoke_open_for_pane(app_now().active_id());
+            window.global::<crate::ChatMenu>().invoke_opened(app_now().active_id());
+            true
+        })),
+        ("profile from chat menu", Box::new(|_, window, _| {
+            use i_slint_backend_testing::ElementQuery;
+            let Some(item) = ElementQuery::from_root(window)
+                .match_predicate(|e| e.accessible_id().is_some_and(|id| id == "chat-menu-profile") && e.size().height > 0.0)
+                .find_first() else { return false };
+            item.invoke_accessible_default_action();
             true
         })),
         ("no prompt history", Box::new(move |_, window, elapsed| {
@@ -229,6 +237,7 @@ pub(super) fn profile_check(out: String) {
             if window.get_overlay() != "profile" || info.prompts_shown || info.prompts_loading || info.plan_loading || elapsed < Duration::from_millis(300) {
                 return false;
             }
+            check(window.global::<crate::ChatMenu>().get_open().is_empty() && info.session == "rachel", "the chat menu closes and opens Rachel's profile");
             check(info.error.is_empty(), &format!("a Host without prompt history shows no error: {:?}", info.error));
             check(texts(|t| t == "PROMPT HISTORY").is_empty(), "and no prompt history section");
             let models: Vec<String> = bridge.get_models().iter().map(|m| m.to_string()).collect();
