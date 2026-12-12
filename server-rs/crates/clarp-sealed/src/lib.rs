@@ -261,25 +261,14 @@ pub const ABSENT: &[(&str, &str)] = &[
 /// Names shaped like a variable in a file that reads the environment that are not read from it:
 /// a marker, a word of a protocol, a file's name.
 pub const NOT_READ: &[&str] = &[
-    "AGENT",
-    "AGY_OK",
-    "AGY_TOOL_OK",
     "ASKED_AS",
-    "CLARP",
     "CLARP_",
-    "POD_",
-    "CLARP_X",
-    "CLARP_Y",
     "CLAUDE_PWA_",
     "CLAUDE_PWA_EXTRA",
-    "DELETE",
     "DEPLOYED_VERSION",
-    "DISABLED",
-    "DONE",
-    "ENABLED",
     "GET",
-    "INGRID",
     "LS",
+    "POD_",
     // Set from the chosen cwd for the shim child, never read from the ambient environment.
     "PWD",
     // Looked up in an OpenCode turn's own environment, which names the file the lane's server
@@ -287,10 +276,5 @@ pub const NOT_READ: &[&str] = &[
     "OPENCODE_CONFIG",
     "POST",
     "SIGINT",
-    "SIGKILL",
-    "SIGTERM",
     "SIGUSR1",
-    "SUCCESS",
-    // Terminal test output marker printed by the fixture shell; never read from env.
-    "WHILE_DETACHED",
 ];
