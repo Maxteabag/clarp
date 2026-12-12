@@ -401,14 +401,12 @@ impl Engine {
 
     /// The reading theme's id, remembered (C++ `setReadingTheme`).
     pub fn reading_theme(&self) -> String {
-        clarp_core::reading_theme::normalized_theme_id(
-            &self.settings.string("appearance/readingTheme", clarp_core::reading_theme::default_theme_id()),
-        )
+        clarp_core::prefs::theme_of(&self.settings)
     }
     pub fn set_reading_theme(&mut self, id: &str) {
         let id = clarp_core::reading_theme::normalized_theme_id(id);
         if id != self.reading_theme() {
-            self.settings.set("appearance/readingTheme", id);
+            self.settings.set(clarp_core::prefs::THEME_KEY, id);
             self.changes.push(Change::Preferences);
         }
     }
