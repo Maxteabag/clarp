@@ -191,7 +191,7 @@ async fn create_invite(
     let groups_json = serde_json::to_string(&req.groups)?;
     let room_ids_json = serde_json::to_string(&req.room_ids)?;
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let existing_target: Option<(String, String, i64)> = conn
             .query_row(
                 "SELECT id, role, active FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1",
@@ -636,7 +636,7 @@ async fn revoke_device(
     principal: Principal,
     Path(device_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let owner_user_id: Option<String> = conn
             .query_row(
                 "SELECT user_id FROM devices WHERE id = ?1",
@@ -750,7 +750,7 @@ async fn device_approve(
     }
     let normalized_code = req.user_code.trim().to_uppercase();
 
-    let host_id = state.db.with_conn(|conn| {
+    let host_id = state.db.with_active_account(&principal, |conn| {
         let row: Option<(String, String, i64)> = conn
             .query_row(
                 "SELECT device_code, status, expires_at FROM device_auth_sessions WHERE user_code = ?1",
@@ -923,7 +923,7 @@ async fn create_runner(
     let token_hash = sha256_hex(enrollment_token.as_bytes());
     let groups_json = serde_json::to_string(&req.groups)?;
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         conn.execute(
             "INSERT INTO runners (id, name, groups_json, enrollment_token_hash, enrolled, created_at)
              VALUES (?1, ?2, ?3, ?4, 0, ?5)",

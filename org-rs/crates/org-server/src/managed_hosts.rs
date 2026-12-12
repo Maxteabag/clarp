@@ -154,7 +154,7 @@ async fn create_managed_host(
     let has_token = !raw_token.is_empty();
     let now = now_ms();
 
-    let created_at_ms = state.db.with_conn(|conn| {
+    let created_at_ms = state.db.with_active_account(&principal, |conn| {
         let existing_created: Option<i64> = conn
             .query_row(
                 "SELECT created_at_ms FROM managed_hosts WHERE id = ?1",
@@ -242,7 +242,7 @@ async fn delete_managed_host(
         ));
     }
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let deleted = conn.execute(
             "DELETE FROM managed_hosts WHERE id = ?1 AND org_id = ?2",
             params![id, state.org_id],
@@ -287,7 +287,7 @@ async fn provision_my_host(
         ));
     }
 
-    let (resolved, session_token) = state.db.with_conn(|conn| {
+    let (resolved, session_token) = state.db.with_active_account(&principal, |conn| {
         type RowTuple = (String, String, String, String, String);
 
         // 1. Exact user_id match first.

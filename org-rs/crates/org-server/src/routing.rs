@@ -205,7 +205,7 @@ async fn put_org_routing(
     let policy_json = serde_json::to_string(&policy)?;
     let now = now_ms();
 
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.with_active_account(&principal, |conn| {
         conn.execute(
             "INSERT INTO routing_policies (scope, policy_json, updated_by, updated_at_ms)
              VALUES ('org', ?1, ?2, ?3)
@@ -311,7 +311,7 @@ async fn put_group_routing(
     let now = now_ms();
     let scope = format!("group:{slug}");
 
-    let (effective, rev) = state.db.with_conn(|conn| {
+    let (effective, rev) = state.db.with_active_account(&principal, |conn| {
         let group_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE slug = ?1",

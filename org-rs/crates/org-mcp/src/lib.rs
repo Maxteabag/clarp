@@ -402,7 +402,7 @@ async fn register_server(
     let requires_approval_json = serde_json::to_string(&req.requires_approval_tools)?;
     let upstream_headers_json = serde_json::to_string(&req.upstream_headers)?;
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let existing_scope: Option<String> = conn
             .query_row(
                 "SELECT scope FROM mcp_servers WHERE id = ?1",
@@ -615,7 +615,7 @@ async fn update_server(
     let requires_approval_json = serde_json::to_string(&requires_approval_tools)?;
     let upstream_headers_json = serde_json::to_string(&upstream_headers)?;
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         check_org_mcp_lock(conn, &principal, &scope, &name, Some(&server_id))?;
         conn.execute(
             "UPDATE mcp_servers SET
@@ -694,7 +694,7 @@ async fn delete_server(
     principal: Principal,
     Path(server_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.with_active_account(&principal, |conn| {
         let existing_scope: Option<String> = conn
             .query_row(
                 "SELECT scope FROM mcp_servers WHERE id = ?1",
@@ -939,7 +939,7 @@ async fn gateway_proxy(
     }
 
     let org_denied_by_name = if server.public.scope != "org" {
-        state.db.with_conn(|conn| {
+        state.db.with_active_account(&principal, |conn| {
             let count: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM mcp_servers
                  WHERE scope = 'org'
@@ -1023,7 +1023,7 @@ async fn gateway_proxy(
                     let incoming_args = normalized_approval_arguments(&req.params);
                     let (incoming_canonical, incoming_hash) =
                         canonical_arguments_digest(&incoming_args);
-                    state.db.with_conn(|conn| {
+                    state.db.with_active_account(&principal, |conn| {
                         type ApprovalRow = (String, String, String, String, String, i64, i64);
                         let row: Option<ApprovalRow> = conn
                             .query_row(
@@ -1143,7 +1143,7 @@ async fn gateway_proxy(
                     let (args_str, _) = canonical_arguments_digest(&arguments);
                     let now = now_ms();
                     let expires_at = now.saturating_add(APPROVAL_TTL_MS);
-                    state.db.with_conn(|conn| {
+                    state.db.with_active_account(&principal, |conn| {
                         conn.execute(
                             "INSERT INTO mcp_approvals (
                                 id, server_id, tool_name, arguments_json, requested_by_user_id,
@@ -1369,7 +1369,7 @@ async fn resolve_approval(
     };
 
     let now = now_ms();
-    let (server_id, tool_name) = state.db.with_conn(|conn| {
+    let (server_id, tool_name) = state.db.with_active_account(&principal, |conn| {
         type ResolveRow = (String, String, String, String, i64, i64);
         let row: Option<ResolveRow> = conn
             .query_row(

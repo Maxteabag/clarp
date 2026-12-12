@@ -33,6 +33,29 @@ Register the callback destinations that your identity provider supports for nati
 
 Owners can edit group mappings without resubmitting a stored client secret. Changing the issuer, client ID or token endpoint requires a new secret for a confidential client. Explicitly submitting an empty string or `null` removes it. See the [organization protocol](../contract/org/SPEC.md).
 
+## Account data and retention
+
+Signing out disconnects the current client. **Delete Account** permanently
+removes a personal account from the connected organization server. Verify the
+organization before confirming. The last active owner must arrange an active
+successor first. The service does not transfer ownership automatically.
+
+The [account endpoint](../contract/org/SPEC.md) removes the user, memberships,
+device sessions, personal Host assignments, invitations to that address,
+authored room messages and agent turns, owned artifacts, and approval requests.
+A removed file can have been shared with other people. Embedded copies are
+independent. The service retains other members’ work, shared rooms, previously
+transferred agents, administrative settings and the append-only audit log.
+Earlier audit entries may still identify the account.
+
+Operators should document backup retention and handle copies already
+delivered to clients. Deletion does not erase workstations or revoke
+independent Host credentials and subscriptions. Coordinate identity-provider
+and directory provisioning separately to prevent automatic re-enrollment.
+Before offering deletion, test with a disposable member, a second device and
+another member. Check that the second session loses access and shared work
+is still available to its other authors.
+
 ## Build and test
 
 From this directory with a stable Rust toolchain, run the following commands.

@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/v1/me", get(get_me))
+        .route("/v1/me", get(get_me).delete(crate::account::delete_me))
         .route("/v1/users", get(list_users))
         .route("/v1/groups", post(create_group))
         .route("/v1/groups/{slug}/members", post(add_group_member))
@@ -136,7 +136,7 @@ async fn create_group(
     let now = now_ms();
     let group_id = format!("grp_{}", uuid::Uuid::new_v4().simple());
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let dup: i64 = conn.query_row(
             "SELECT COUNT(1) FROM groups WHERE slug = ?1",
             params![slug],
@@ -202,7 +202,7 @@ async fn add_group_member(
         ));
     }
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let group_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE slug = ?1",
@@ -284,7 +284,7 @@ async fn put_org_policy(
     }
 
     let policy_json = serde_json::to_string(&policy)?;
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.with_active_account(&principal, |conn| {
         set_meta_conn(conn, "org_policy", &policy_json)?;
         let rev = bump_policy_revision_conn(conn)?;
         record_audit(
@@ -323,7 +323,7 @@ async fn put_group_policy(
         ));
     }
 
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.with_active_account(&principal, |conn| {
         let group_row: Option<(String, String)> = conn
             .query_row(
                 "SELECT id, data_classification FROM groups WHERE slug = ?1",
@@ -535,7 +535,7 @@ async fn create_skill(
     let new_skill_id = format!("skl_{}", uuid::Uuid::new_v4().simple());
     let tags_json = serde_json::to_string(&req.tags)?;
 
-    let (skill_id, rev) = state.db.with_conn(|conn| {
+    let (skill_id, rev) = state.db.with_active_account(&principal, |conn| {
         if let Some(slug) = scope.strip_prefix("group:") {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM groups WHERE slug = ?1",
@@ -634,7 +634,7 @@ async fn update_skill(
 ) -> Result<Json<Value>, ApiError> {
     let now = now_ms();
 
-    let (updated, rev) = state.db.with_conn(|conn| {
+    let (updated, rev) = state.db.with_active_account(&principal, |conn| {
         type SkillRow = (
             String,
             String,
@@ -855,7 +855,7 @@ async fn delete_skill(
     principal: Principal,
     Path(skill_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.with_active_account(&principal, |conn| {
         let existing_scope: Option<String> = conn
             .query_row(
                 "SELECT scope FROM skills WHERE id = ?1",

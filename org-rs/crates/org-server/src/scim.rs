@@ -60,7 +60,7 @@ async fn create_scim_token(
     }
     let scim_token = format!("pod_scim_{}", random_token_hex(24));
     let hash = sha256_hex(scim_token.as_bytes());
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         set_meta_conn(conn, "scim_token_hash", &hash)?;
         record_audit(
             conn,

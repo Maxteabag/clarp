@@ -109,7 +109,7 @@ async fn create_artifact(
     let artifact_id = format!("art_{}", uuid::Uuid::new_v4().simple());
     let sha256 = sha256_hex(req.content.as_bytes());
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         if let Some(slug) = req.scope.strip_prefix("group:") {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM groups WHERE slug = ?1",

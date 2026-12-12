@@ -124,7 +124,7 @@ pub(super) async fn put_oidc_config(
     if cfg.enabled || !cfg.issuer_url.trim().is_empty() {
         validate_outbound_url(&cfg.issuer_url, state.allow_loopback_outbound)?;
     }
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         // Read the current credential under the same transaction as the
         // replacement. A failed audit append must roll back the edit too.
         let tx = conn.unchecked_transaction()?;

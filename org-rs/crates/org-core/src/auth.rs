@@ -25,6 +25,16 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// An enrolled runner has a separate lifetime and no personal account.
+    pub fn account_is_active(&self, conn: &Connection) -> Result<bool, ApiError> {
+        if self.is_runner {
+            return Ok(true);
+        }
+        Ok(conn
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1 AND active = 1)")?
+            .query_row([&self.user_id], |row| row.get(0))?)
+    }
+
     pub fn is_org_owner(&self) -> bool {
         self.role == Role::OrgOwner
     }

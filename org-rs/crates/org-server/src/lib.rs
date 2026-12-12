@@ -1,3 +1,4 @@
+mod account;
 pub mod artifacts;
 pub mod audit;
 pub mod auth;

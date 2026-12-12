@@ -255,7 +255,7 @@ async fn create_room(
     let room_id = format!("room_{}", uuid::Uuid::new_v4().simple());
     let now = now_ms();
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         conn.execute(
             "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
@@ -397,7 +397,7 @@ async fn post_message(
         ));
     }
 
-    let message = state.db.with_conn(|conn| {
+    let message = state.db.with_active_account(&principal, |conn| {
         let (room, is_room_guest) = authorize_room(conn, &principal, &room_id)?;
         if room.stopped {
             return Err(ApiError::conflict(
@@ -543,7 +543,7 @@ fn set_room_stopped(
     room_id: &str,
     stopped: bool,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(principal, |conn| {
         authorize_room(conn, principal, room_id)?;
         let tx = conn.unchecked_transaction()?;
         tx.execute(

@@ -214,7 +214,7 @@ async fn transfer_agent(
     let transcript_json = serde_json::to_string(&scrubbed_transcript)?;
     let redacted_fields_json = serde_json::to_string(&redacted_fields)?;
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         conn.execute(
             "INSERT INTO shared_agents (
                 id, name, group_slug, mode, summary, skills_json, artifacts_json,
@@ -357,7 +357,7 @@ async fn post_agent_turn(
     let attributed_prompt = format_attributed_prompt(&principal.display_name, &body);
     let now = now_ms();
 
-    state.db.with_conn(|conn| {
+    state.db.with_active_account(&principal, |conn| {
         let group_slug: Option<String> = conn
             .query_row(
                 "SELECT group_slug FROM shared_agents WHERE id = ?1",

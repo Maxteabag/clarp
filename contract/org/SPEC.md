@@ -58,6 +58,11 @@ Required subcommands / flags:
 ### Roles & Enforcement
 Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 - `GET /v1/me` -> returns caller's user profile, role, group memberships, and group_admin group IDs.
+- `DELETE /v1/me` removes only the signed-in user's account on this organization server. The request uses a personal device session and takes no user selector. Ask for irreversible confirmation in the client and bind the confirmation to that same session.
+  - `204 No Content` confirms the commit. Clear local credentials and cached account data. A pending response such as `202` does not confirm deletion. Old servers can return `404`, `405` or `501`.
+  - `401` indicates an absent or expired session. `403 device_sign_in_required` rejects Host and runner identities. `409 last_owner` protects the final active owner. An organization needs another active owner before that account can be removed.
+  - The service removes personal sessions and linked records in one transaction with an `account.delete` audit entry. A failure to append the entry rolls back the removal. Active room streams recheck membership after the commit.
+  - See [account data and retention](../../org-rs/README.md#account-data-and-retention) for the service boundary. This action does not close a whole organization or affect independent billing.
 - `POST /v1/groups` (org_owner/org_admin) -> `{"slug":"sales","name":"Sales","data_classification":"public|internal|confidential_local"}` -> `201`.
 - `POST /v1/groups/:slug/members` (org_owner/org_admin/group_admin of that group) -> `{"user_id":"...","is_group_admin":false}` -> `200`.
 - **RBAC invariant:** `group_admin` of `sales` CAN publish rules/skills/MCP bindings for `sales`, CANNOT mutate `engineering` (`403`) or org-level mandatory rules (`403`). `member` CANNOT publish mandatory rules (`403`). `external_guest` CANNOT list org directory, skills, or MCP catalog (`403`) — only access explicitly assigned Room(s) and Artifact(s).

@@ -13,6 +13,7 @@ use org_core::RoomSseEvent;
 use rusqlite::Connection;
 use serde_json::json;
 use tokio::sync::broadcast::{error::RecvError, Receiver};
+use tokio::sync::watch;
 
 const PAGE: i64 = 500;
 
@@ -55,8 +56,14 @@ struct RoomSource {
 }
 
 impl RoomSource {
+    fn still_present(&self) -> Result<bool, ApiError> {
+        self.state
+            .db
+            .with_conn(|conn| self.principal.account_is_active(conn))
+    }
+
     fn subscribe(&self, after: Option<i64>) -> Result<RoomStream, ApiError> {
-        self.state.db.with_conn(|conn| {
+        self.state.db.with_active_account(&self.principal, |conn| {
             let (room, _) = authorize_room(conn, &self.principal, &self.room_id)?;
             // Writers notify the hub while holding this same connection.
             // The global row ID bounds the snapshot, but is never sent as
@@ -67,6 +74,7 @@ impl RoomSource {
                 .query_row([], |r| r.get::<_, i64>(0))?;
             let mut stream = RoomStream {
                 receiver,
+                removals: self.state.room_events.account_removals(),
                 through,
                 cursor: after.unwrap_or(through).clamp(0, through),
                 pending: Vec::new().into_iter(),
@@ -83,6 +91,7 @@ impl RoomSource {
 
 struct RoomStream {
     receiver: Receiver<RoomSseEvent>,
+    removals: watch::Receiver<()>,
     through: i64,
     cursor: i64,
     pending: std::vec::IntoIter<RoomMessage>,
@@ -103,6 +112,12 @@ impl RoomStream {
 
     async fn next(&mut self, source: &RoomSource) -> Result<Option<Event>, ApiError> {
         loop {
+            if self.removals.has_changed().unwrap_or(true) {
+                self.removals.borrow_and_update();
+                if !source.still_present()? {
+                    return Ok(None);
+                }
+            }
             if let Some(message) = self.pending.next() {
                 self.cursor = message.seq;
                 let event = Event::default()
@@ -128,7 +143,17 @@ impl RoomStream {
                     .map_err(|_| ApiError::internal("could not encode room state"))?;
                 return Ok(Some(event));
             }
-            match self.receiver.recv().await {
+            let received = tokio::select! {
+                biased;
+                changed = self.removals.changed() => {
+                    if changed.is_err() || !source.still_present()? {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                event = self.receiver.recv() => event,
+            };
+            match received {
                 Err(RecvError::Closed) => return Ok(None),
                 Err(RecvError::Lagged(_)) => {
                     *self = source.subscribe(Some(self.cursor))?;

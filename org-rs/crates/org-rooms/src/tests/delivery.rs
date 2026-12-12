@@ -276,3 +276,36 @@ async fn an_empty_history_can_resume_at_zero_and_legacy_live_only_stays_live_onl
     assert_eq!(read_event(&mut after_empty).await["seq"], 2);
     assert_eq!(read_event(&mut future).await["seq"], 2);
 }
+
+#[tokio::test]
+async fn a_delayed_post_cannot_recreate_contributions_after_account_deletion() {
+    let f = Fixture::new();
+    let member = f
+        .state
+        .db
+        .with_conn(|db| {
+            let member = org_core::authenticate_token(db, &f.token)?;
+            // Account removal can commit between request extraction and the
+            // actual write. The extracted member still has its original groups.
+            db.execute("DELETE FROM users WHERE id=?1", [&member.user_id])?;
+            Ok(member)
+        })
+        .unwrap();
+    let message = serde_json::from_value(json!({"body":"Delayed"})).unwrap();
+    let result = post_message(
+        State(f.state.clone()),
+        member,
+        Path("first".into()),
+        Json(message),
+    )
+    .await;
+    assert!(result.is_err());
+    f.state
+        .db
+        .with_conn(|db| {
+            let rows: i64 = db.query_row("SELECT COUNT(*) FROM room_messages", [], |r| r.get(0))?;
+            assert_eq!(rows, 0);
+            Ok(())
+        })
+        .unwrap();
+}

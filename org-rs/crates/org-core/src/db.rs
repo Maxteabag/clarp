@@ -1,4 +1,5 @@
 use crate::audit::record_audit;
+use crate::auth::Principal;
 use crate::error::ApiError;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -315,6 +316,25 @@ impl Db {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         f(&guard)
+    }
+
+    /// A request can be suspended after authentication while reading its
+    /// body or contacting an upstream. Check account lifetime again inside
+    /// the same critical section as a write, so a departed user cannot
+    /// recreate personal data after a successful deletion.
+    pub fn with_active_account<F, T>(&self, actor: &Principal, f: F) -> Result<T, ApiError>
+    where
+        F: FnOnce(&Connection) -> Result<T, ApiError>,
+    {
+        self.with_conn(|conn| {
+            if !actor.account_is_active(conn)? {
+                return Err(ApiError::unauthorized(
+                    "account_ended",
+                    "Account is no longer active",
+                ));
+            }
+            f(conn)
+        })
     }
 
     pub fn audit(
