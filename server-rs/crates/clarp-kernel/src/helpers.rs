@@ -75,34 +75,8 @@ pub fn shown_state(stored: Option<&str>, in_turn: bool) -> Option<&str> {
     }
 }
 
-/// An agent as [`above_work`] reads the fleet: who it is, who made it, and whether it is a
-/// helper at work that is not put away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Line<'a> {
-    pub agent_id: &'a str,
-    pub parent: Option<&'a str>,
-    pub works: bool,
-}
-
-/// The agents with a helper at work below them, at any depth: every maker up the line of each
-/// agent in `lines` that works (issue 936). A maker is walked through once, so a walk ends at
-/// one already counted, and a line that turns back on itself ends too.
-pub fn above_work<'a>(lines: &[Line<'a>]) -> std::collections::HashSet<&'a str> {
-    let parents: std::collections::HashMap<&str, &str> = lines
-        .iter()
-        .filter_map(|line| Some((line.agent_id, line.parent?)))
-        .collect();
-    let mut above = std::collections::HashSet::new();
-    for line in lines.iter().filter(|line| line.works) {
-        let mut maker = line.parent;
-        while let Some(id) = maker
-            && above.insert(id)
-        {
-            maker = parents.get(id).copied();
-        }
-    }
-    above
-}
+mod ancestry;
+pub use ancestry::{Line, above_work};
 
 /// The state a helper is shown in where `below_works` says whether a helper below it, at any
 /// depth, works ([`above_work`]): `running` while one does, whatever it says itself, and what
