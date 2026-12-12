@@ -137,6 +137,6 @@ async fn invited_member_uses_one_metered_voice_exchange_before_offboarding() {
     lab.denied(stt(), 401).await;
     lab.denied(ask(), 401).await;
     lab.denied(speak(), 401).await;
-    lab.denied(post("me/host").bearer_auth(access), 401).await;
+    lab.denied(post("me/host").bearer_auth(access), 403).await;
     assert_eq!(lab.count(), 3);
 }

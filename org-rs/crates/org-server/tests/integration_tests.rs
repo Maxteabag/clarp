@@ -796,7 +796,7 @@ async fn test_section2_tier2_oidc_pkce_and_scim_revocation() {
         .send()
         .await
         .expect("carol host after");
-    assert_eq!(carol_host_after.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(carol_host_after.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

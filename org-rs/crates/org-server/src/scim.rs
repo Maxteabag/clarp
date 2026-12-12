@@ -1,3 +1,5 @@
+mod user_patch;
+
 use crate::members::{account, require_other_owner, Session};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -297,45 +299,10 @@ async fn patch_scim_user(
     Path(user_id): Path<String>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let mut active_update: Option<bool> = body.get("active").and_then(Value::as_bool);
-    let mut display_name_update: Option<String> = body
-        .get("displayName")
-        .and_then(Value::as_str)
-        .map(ToString::to_string);
-
-    if let Some(ops) = body
-        .get("Operations")
-        .or_else(|| body.get("operations"))
-        .and_then(Value::as_array)
-    {
-        for op in ops {
-            let path = op
-                .get("path")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let val = op.get("value");
-            if path == "active" {
-                if let Some(b) = val.and_then(Value::as_bool) {
-                    active_update = Some(b);
-                }
-            } else if path == "displayname" {
-                if let Some(s) = val.and_then(Value::as_str) {
-                    display_name_update = Some(s.to_string());
-                }
-            } else if path.is_empty() {
-                if let Some(obj) = val.and_then(Value::as_object) {
-                    if let Some(b) = obj.get("active").and_then(Value::as_bool) {
-                        active_update = Some(b);
-                    }
-                    if let Some(s) = obj.get("displayName").and_then(Value::as_str) {
-                        display_name_update = Some(s.to_string());
-                    }
-                }
-            }
-        }
-    }
-
+    let user_patch::UserUpdate {
+        active: active_update,
+        display_name: display_name_update,
+    } = user_patch::UserUpdate::parse(&body)?;
     let updated = state.db.write(|conn| {
         auth.check(conn)?;
         let (role, was_active) = account(conn, &user_id)?;

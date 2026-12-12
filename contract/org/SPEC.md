@@ -39,6 +39,21 @@ Required subcommands / flags:
    - `POST /v1/runners` -> `{"name":"...","groups":["engineering"]}` -> `201 {"runner_id":"...","enrollment_token":"..."}`
    - `POST /v1/runners/enroll` -> `{"enrollment_token":"...","host_public_key":"<b64?>"}` -> `200 {"runner_id":"...","host_token":"..."}` (single-use).
 
+### Member offboarding
+
+A signed-in owner or administrator sends `POST /v1/users/{id}/offboard`
+with no body or an empty JSON object. The same transaction runs for
+`PATCH /v1/users/{id}` with `{"active":false}` and SCIM deactivation.
+It revokes the user's credentials and invitations, suspends personal
+assignments and appends an immutable `user_offboarded` receipt. Removing
+the last active owner returns 409. An administrator cannot retire an owner.
+
+The member API returns 200 with `user`, `counts` and `pending_stops`.
+Access ends before any stop callback. An inactive member's unexpired
+access and Host credentials receive 403 for `/v1/me/host` and `/v1/bundle`.
+See the [offboarding contract](../../org-rs/member-api.md#offboard-a-member)
+for counts, retries and reactivation rules.
+
 ### Tier 2 — Enterprise OIDC/PKCE & SCIM 2.0
 1. **OIDC Config (Org Owner only):**
    - `PUT /v1/auth/oidc/config` -> `{"enabled":true,"issuer_url":"...","client_id":"...","jwks_uri":"...","authorization_endpoint":"...","token_endpoint":"...","group_claim":"groups","group_role_map":{"Sales":"member","Platform-Admins":"org_admin"}}` -> `200 {"ok":true}`

@@ -30,7 +30,7 @@ async fn a_stop_acknowledgment_does_not_prove_shutdown() {
     hooks.mode("stopping");
     let result = s.offboard(&owner, &id, 200).await;
     assert_eq!(result["pending_stops"], 1);
-    s.bundle(&member, 401).await;
+    s.bundle(&member, 403).await;
     assert_eq!(
         s.count("SELECT count(*) FROM host_jobs WHERE phase='stopping'"),
         1
@@ -134,5 +134,5 @@ async fn pending_shutdown_drains_after_restart_without_another_user_request() {
     let stops = hooks.stops();
     assert_eq!(stops.len(), 1);
     assert_eq!(stops[0]["host_id"], assignment["host_id"]);
-    s.bundle(&member, 401).await;
+    s.bundle(&member, 403).await;
 }

@@ -323,6 +323,7 @@ async fn get_group_routing(
 async fn put_group_routing(
     State(state): State<AppState>,
     principal: Principal,
+    headers: axum::http::HeaderMap,
     Path(slug): Path<String>,
     Json(mut policy): Json<GroupRoutingPolicy>,
 ) -> Result<Json<Value>, ApiError> {
@@ -342,7 +343,8 @@ async fn put_group_routing(
     let now = now_ms();
     let scope = format!("group:{slug}");
 
-    let (effective, rev) = state.db.with_conn(|conn| {
+    let (effective, rev) = state.db.write(|conn| {
+        org_core::control::recheck(conn, &headers, &principal)?;
         let group_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE slug = ?1",

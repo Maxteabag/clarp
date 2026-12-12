@@ -344,8 +344,33 @@ impl Session {
         authenticate_token(conn, &self.0)
     }
 
+    // These two Managed Host resources distinguish a suspended account from an
+    // ordinary sign-in failure. Never turn a stale grant back into authority.
+    pub fn managed_principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        match self.principal(conn) {
+            Err(err) if err.status == axum::http::StatusCode::UNAUTHORIZED => {
+                let suspended: bool = conn.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM tokens t JOIN users u ON u.id=t.user_id
+                        WHERE t.token_hash=?1 AND t.kind IN ('access','host')
+                          AND t.expires_at>?2 AND u.active=0)",
+                    (self.fingerprint(), now_ms()),
+                    |row| row.get(0),
+                )?;
+                if suspended {
+                    return Err(ApiError::forbidden("user_inactive", "Account is inactive"));
+                }
+                Err(err)
+            }
+            other => other,
+        }
+    }
+
     pub fn human(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.principal(conn)?;
+        Self::require_device(self.principal(conn)?)
+    }
+
+    pub fn require_device(p: Principal) -> Result<Principal, ApiError> {
         if !p.is_human() {
             return Err(ApiError::forbidden(
                 "forbidden",

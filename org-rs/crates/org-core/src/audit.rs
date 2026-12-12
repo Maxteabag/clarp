@@ -42,6 +42,15 @@ pub fn record_audit(
     outcome: &str,
     metadata: &Value,
 ) -> Result<i64, ApiError> {
+    // A standalone append must acquire the writer before reading its
+    // predecessor. Otherwise an offboarding transaction on a second
+    // connection can commit between the SELECT and INSERT, forking the chain.
+    let transaction = conn
+        .is_autocommit()
+        .then(|| {
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        })
+        .transpose()?;
     let prev_hash: String = conn
         .query_row(
             "SELECT entry_hash FROM audit_log ORDER BY seq DESC LIMIT 1",
@@ -77,7 +86,11 @@ pub fn record_audit(
             entry_hash
         ],
     )?;
-    Ok(conn.last_insert_rowid())
+    let seq = conn.last_insert_rowid();
+    if let Some(tx) = transaction {
+        tx.commit()?;
+    }
+    Ok(seq)
 }
 
 pub fn verify_audit_chain(conn: &Connection) -> Result<(bool, usize), ApiError> {

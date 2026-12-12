@@ -1,7 +1,8 @@
 mod directory;
 pub(crate) mod offboard;
 use crate::managed_hosts::retire;
-use axum::extract::{Path, State};
+use axum::body::HttpBody;
+use axum::extract::{FromRequest, Path, Request, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
@@ -93,8 +94,21 @@ async fn offboard_user(
     session: Session,
     id: Path<String>,
     headers: axum::http::HeaderMap,
-    Json(_): Json<Offboard>,
+    request: Request,
 ) -> Result<Json<Value>, ApiError> {
+    // No entity is needed for a targeted command. Existing clients send {}.
+    // Any nonempty payload still goes through Axum's normal JSON validation.
+    if !request.body().is_end_stream() {
+        Json::<Offboard>::from_request(request, &())
+            .await
+            .map_err(|err| {
+                ApiError::new(
+                    err.status(),
+                    "invalid_offboard",
+                    "Expected an empty JSON object",
+                )
+            })?;
+    }
     patch_user(
         state,
         session,

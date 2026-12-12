@@ -144,8 +144,8 @@ async fn owner_two_members_developer_consent_provision_revoke_and_rejoin() {
     s.usage(other_org, other, 201).await;
     s.join(&stale, 403).await;
     for token in [access, org] {
-        s.provision(token, 401).await;
-        s.bundle(token, 401).await;
+        s.provision(token, 403).await;
+        s.bundle(token, 403).await;
         s.usage(token, uid, 401).await;
     }
     s.call(
@@ -373,7 +373,7 @@ async fn only_the_assigned_member_can_bind_a_precreated_host_for_gateway_and_wak
     s.bundle(key, 401).await;
     s.usage(next, &uid, 201).await;
     s.offboard(&owner, &uid, 200).await;
-    s.bundle(next, 401).await;
+    s.bundle(next, 403).await;
     s.call(Method::POST, path, &access, request, 401).await;
     let auto = s.provision(&owner, 200).await;
     s.call(

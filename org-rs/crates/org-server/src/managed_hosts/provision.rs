@@ -26,7 +26,7 @@ enum Start {
 }
 
 fn member(session: &Session, conn: &Connection) -> Result<Principal, ApiError> {
-    let who = session.human(conn)?;
+    let who = Session::require_device(session.managed_principal(conn)?)?;
     if who.is_external_guest() {
         return Err(ApiError::forbidden(
             "forbidden",

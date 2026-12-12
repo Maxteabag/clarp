@@ -64,13 +64,18 @@ pub(super) async fn stop(state: &AppState, user: &str, host: &str) -> Result<(),
         .deprovision
         .as_deref()
         .ok_or_else(failure)?;
-    tokio::time::timeout(
+    let reply = tokio::time::timeout(
         Duration::from_secs(30),
         post(state, url, identity(state, user, host)),
     )
     .await
     .map_err(|_| failure())??;
-    Ok(())
+    // Only the two documented acknowledgements confirm the stop. Preserve
+    // the retry job on ambiguous success statuses (including 201 and 206).
+    match reply.status() {
+        StatusCode::OK | StatusCode::NO_CONTENT => Ok(()),
+        _ => Err(failure()),
+    }
 }
 
 #[derive(Deserialize)]

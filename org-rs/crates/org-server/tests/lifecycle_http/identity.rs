@@ -261,7 +261,7 @@ async fn shared_assignments_survive_patch_disable_and_are_never_stopped() {
         s.count("SELECT count(*) FROM audit_log WHERE action='user_offboarded'"),
         1
     );
-    s.bundle(string(&a, "session_token"), 401).await;
+    s.bundle(string(&a, "session_token"), 403).await;
     s.bundle(string(&b, "session_token"), 200).await;
     s.bundle(string(&default, "session_token"), 200).await;
     assert!(hooks.calls().is_empty() && hooks.stops().is_empty());
