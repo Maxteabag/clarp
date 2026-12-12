@@ -5,6 +5,10 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 # pair runs the command line, not the window (and runs on macOS too).
 [ "$1" = pair ] && exec slint-app/tests/pair-check.sh "${2:-slint-app/docs/checks/pair}"
+# The in-chat picker uses a fixed catalog. The standalone manager must
+# launch its helper even though there is no chat engine.
+[ "$1" = preview ] && export CLARP_TEST_PREVIEW_FIXTURE=1
+[ "$1" = preview-manager ] && exec bash slint-app/tests/preview-manager-check.sh "${2:-slint-app/docs/checks}"
 # screens-LANG: the main screens in one language, for translation review.
 case $1 in screens-*) exec slint-app/tests/screens.sh "${1#screens-}" "${2:-slint-app/docs/checks/$1}" ;; esac
 # Use the same viewer driver and assertions in each shipped language.

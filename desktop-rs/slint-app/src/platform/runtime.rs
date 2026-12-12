@@ -1,5 +1,6 @@
-//! The tokio runtime the platform services run on: the engine's, handed
-//! over at startup. Results come back to the UI thread through
+//! The Tokio runtime used by platform services. The engine owns it in
+//! chat windows. The standalone preview manager supplies its own.
+//! Results come back to the UI thread through
 //! `slint::invoke_from_event_loop`.
 
 use std::sync::OnceLock;

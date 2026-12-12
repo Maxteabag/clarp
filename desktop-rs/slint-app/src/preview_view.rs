@@ -261,6 +261,14 @@ fn relaunch() {
 
 /// `--preview-versions`: the manager window alone.
 pub fn run_manager() -> ! {
+    // Standalone mode never constructs the chat engine that normally
+    // owns our runtime. Keep a blocking pool for the catalog and pin
+    // helpers while Slint drives this thread.
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap_or_else(|error| {
+        eprintln!("clarp-slint: cannot start the preview helper runtime: {error}");
+        std::process::exit(1);
+    });
+    crate::platform::runtime::set(runtime.handle().clone());
     let window = match PreviewWindow::new() {
         Ok(window) => window,
         Err(error) => {
