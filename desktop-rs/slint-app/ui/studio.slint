@@ -13,6 +13,9 @@ export global Studio {
     in property <string> feedback;
     in property <string> name;
     in property <bool> valid;
+    in property <bool> has-overrides;
+    in property <bool> memory-only;
+    in property <bool> save-failed;
     in property <ThemeSample> sample;
     callback edited(string);
     callback apply();
@@ -33,7 +36,10 @@ export component ThemeStudio inherits Modal {
             TextButton { text: @tr("Open JSON or TOML…"); clicked => { Studio.load(); } }
         }
         Text {
-            text: @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme.");
+            text: (Studio.memory-only
+                ? @tr("Applying replaces your custom theme for this session only.")
+                : @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme."))
+                + (Studio.has-overrides ? " " + @tr("By applying, you agree to clear this custom theme’s colour and font overrides. Other themes keep theirs.") : "");
             font-size: ChromeText.label;
             color: Palette.muted;
             wrap: word-wrap;
@@ -75,7 +81,7 @@ export component ThemeStudio inherits Modal {
         Text {
             accessible-id: "studio-feedback";
             text: Studio.feedback;
-            color: Studio.valid ? Palette.success : Palette.danger;
+            color: Studio.valid && !Studio.save-failed ? Palette.success : Palette.danger;
             font-size: ChromeText.label;
             wrap: word-wrap;
             overflow: elide;
@@ -85,7 +91,13 @@ export component ThemeStudio inherits Modal {
             alignment: end;
             spacing: Space.room;
             TextButton { text: @tr("Cancel"); clicked => { Studio.cancel(); } }
-            TextButton { text: @tr("Apply theme"); primary: true; enabled: Studio.valid; clicked => { Studio.apply(); } }
+            TextButton {
+                accessible-id: "studio-apply";
+                text: Studio.has-overrides ? @tr("Apply and clear overrides") : @tr("Apply theme");
+                primary: true;
+                enabled: Studio.valid;
+                clicked => { Studio.apply(); }
+            }
         }
     }
 }

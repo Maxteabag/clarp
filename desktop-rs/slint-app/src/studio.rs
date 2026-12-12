@@ -1,14 +1,21 @@
 //! A draft only styles the sample. Applying it atomically replaces the
-//! in-memory Studio slot, then selects it through the ordinary preference path.
-use std::rc::Rc;
+//! saved document and selection before publishing the new Studio slot.
+use std::{cell::RefCell, rc::Rc};
 
-use clarp_core::reading_theme::{self, CUSTOM_ID, CUSTOM_KEY};
+use clarp_core::{
+    reading_theme::{self, CUSTOM_ID},
+    settings::StudioSnapshot,
+};
 use clarp_engine::Change;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, Studio, commands, with_window};
 
 const OVERLAY: &str = "theme-studio";
+
+thread_local! {
+    static BASELINE: RefCell<Option<StudioSnapshot>> = const { RefCell::new(None) };
+}
 
 pub fn open(app: &Rc<App>, window: &AppWindow) {
     let id = app.engine.borrow().reading_theme();
@@ -19,6 +26,10 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
         spec.insert("label".into(), name.into());
     }
     let studio = window.global::<Studio>();
+    let snapshot = app.engine.borrow().settings().studio_snapshot();
+    studio.set_has_overrides(snapshot.has_overrides());
+    studio.set_memory_only(app.engine.borrow().settings().path().is_none());
+    BASELINE.with_borrow_mut(|baseline| *baseline = Some(snapshot));
     studio.set_epoch(studio.get_epoch().wrapping_add(1));
     set_source(window, serde_json::to_string_pretty(&spec).unwrap());
     commands::open_overlay(app, window, OVERLAY);
@@ -31,6 +42,7 @@ fn set_source(window: &AppWindow, source: String) {
 
 fn preview(window: &AppWindow, source: &str) {
     let studio = window.global::<Studio>();
+    studio.set_save_failed(false);
     match beauty_compiler::parse(source) {
         Ok(theme) => {
             studio.set_valid(true);
@@ -48,22 +60,29 @@ fn preview(window: &AppWindow, source: &str) {
 fn apply(app: &Rc<App>, window: &AppWindow) {
     let studio = window.global::<Studio>();
     let source = studio.get_source();
-    let Ok(mut verified) = beauty_compiler::parse(&source) else {
+    let Ok(verified) = beauty_compiler::parse(&source) else {
         preview(window, &source);
         return;
     };
-    verified.spec.insert("id".into(), CUSTOM_ID.into());
     let value = serde_json::Value::Object(verified.spec);
-    if let Err(e) = reading_theme::restore(Some(&value)) {
-        studio.set_feedback(e.into());
-        studio.set_valid(false);
+    let Some((result, has_overrides)) = BASELINE.with_borrow_mut(|slot| {
+        let baseline = slot.as_mut()?;
+        let result = app.engine.borrow_mut().settings_mut().apply_studio(
+            &value,
+            baseline,
+            studio.get_has_overrides(),
+        );
+        Some((result, baseline.has_overrides()))
+    }) else {
+        return;
+    };
+    if let Err(error) = result {
+        studio.set_has_overrides(has_overrides);
+        studio.set_save_failed(true);
+        studio.set_feedback(error.into());
         return;
     }
-    {
-        let mut engine = app.engine.borrow_mut();
-        engine.settings_mut().set(CUSTOM_KEY, value);
-        engine.set_reading_theme(CUSTOM_ID);
-    }
+    BASELINE.with_borrow_mut(|slot| *slot = None);
     commands::close_overlay(app, window);
     app.refresh(&[Change::Panes, Change::Preferences]);
     crate::pump_now(app);

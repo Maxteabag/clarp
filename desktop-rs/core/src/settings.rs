@@ -10,6 +10,29 @@ use crate::{prefs, reading_theme};
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
 
+/// Exactly what the user was offered to replace. A new selection,
+/// another theme's overrides and unrelated edits do not invalidate it.
+#[derive(Debug, PartialEq)]
+pub struct StudioSnapshot {
+    document: Option<Value>,
+    overrides: [Option<Value>; 2],
+}
+
+const OVERRIDE_KEYS: [&str; 2] = [prefs::COLOR_OVERRIDES_KEY, prefs::FONT_OVERRIDES_KEY];
+
+impl StudioSnapshot {
+    fn from_values(values: &Map<String, Value>) -> Self {
+        Self {
+            document: values.get(reading_theme::CUSTOM_KEY).cloned(),
+            overrides: OVERRIDE_KEYS.map(|key| values.get(key)?.get(reading_theme::CUSTOM_ID).cloned()),
+        }
+    }
+
+    pub fn has_overrides(&self) -> bool {
+        self.overrides.iter().any(Option::is_some)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Settings {
     path: Option<PathBuf>,
@@ -57,7 +80,7 @@ impl Settings {
         changed.extend(fresh.keys().chain(self.values.keys())
             .filter(|k| fresh.get(*k) != self.values.get(*k)).cloned());
         if !changed.is_empty() {
-            self.adopt(fresh);
+            self.adopt(fresh, false);
         }
         Ok(changed.into_iter().collect())
     }
@@ -66,9 +89,9 @@ impl Settings {
         !self.pending_theme.is_empty()
     }
 
-    fn adopt(&mut self, fresh: Map<String, Value>) {
+    fn adopt(&mut self, fresh: Map<String, Value>, restore_studio: bool) {
         let key = reading_theme::CUSTOM_KEY;
-        if self.values.get(key) != fresh.get(key) {
+        if restore_studio || self.values.get(key) != fresh.get(key) {
             // Invalid hand edits keep the last verified theme. The watcher
             // reports the error with the other preference problems.
             let _ = reading_theme::restore(fresh.get(key));
@@ -117,6 +140,44 @@ impl Settings {
         self.get(key).and_then(Value::as_i64).unwrap_or(fallback)
     }
 
+    pub fn studio_snapshot(&self) -> StudioSnapshot {
+        StudioSnapshot::from_values(&self.values)
+    }
+
+    /// Install the exact draft shown in Studio. A concurrent replacement
+    /// returns the new baseline for a fresh decision, without writing.
+    pub fn apply_studio(
+        &mut self,
+        document: &Value,
+        baseline: &mut StudioSnapshot,
+        clear_overrides: bool,
+    ) -> Result<(), String> {
+        use reading_theme::{CUSTOM_ID, CUSTOM_KEY};
+        let verified = Self::validate_studio(document)?;
+        self.update(true, |_, current| {
+            let latest = StudioSnapshot::from_values(current);
+            if latest != *baseline {
+                *baseline = latest;
+                return Err(crate::tr!("The saved theme or its overrides changed. Apply again to replace the new version."));
+            }
+            if latest.has_overrides() && !clear_overrides {
+                return Err(crate::tr!("Confirm clearing the custom theme’s colour and font overrides to apply this draft."));
+            }
+            if clear_overrides {
+                for key in OVERRIDE_KEYS {
+                    if let Some(all) = current.get_mut(key).and_then(Value::as_object_mut)
+                        && all.remove(CUSTOM_ID).is_some() && all.is_empty()
+                    {
+                        current.remove(key);
+                    }
+                }
+            }
+            current.insert(CUSTOM_KEY.into(), Value::Object(verified.spec));
+            current.insert(prefs::THEME_KEY.into(), Value::from(CUSTOM_ID));
+            Ok(())
+        })
+    }
+
     pub fn set(&mut self, key: &str, value: impl Into<Value>) {
         self.save(key, Some(value.into()));
     }
@@ -129,8 +190,8 @@ impl Settings {
     /// Studio and imports require all-or-nothing publication and use update.
     fn save(&mut self, key: &str, value: Option<Value>) {
         if self.path.is_some() {
-            let result = self.update(|previous, current| {
-                if matches!(key, prefs::COLOR_OVERRIDES_KEY | prefs::FONT_OVERRIDES_KEY)
+            let result = self.update(key == reading_theme::CUSTOM_KEY, |previous, current| {
+                if OVERRIDE_KEYS.contains(&key)
                     && current.get(key) != previous.get(key)
                 {
                     merge_overrides(current, key, previous.get(key), value.as_ref());
@@ -155,12 +216,13 @@ impl Settings {
     /// Neither the local snapshot nor the UI slot changes before rename.
     pub(crate) fn update<T>(
         &mut self,
+        restore_studio: bool,
         edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<T, String>,
     ) -> Result<T, String> {
         let Some(path) = self.path() else {
             let mut next = self.values.clone();
             let result = edit(&self.values, &mut next)?;
-            self.adopt(next);
+            self.adopt(next, restore_studio);
             return Ok(result);
         };
         let failure = |e: std::io::Error| format!("cannot save {}: {e}", path.display());
@@ -173,7 +235,7 @@ impl Settings {
         let result = edit(&self.values, &mut next)?;
         write_settings(path, &next).map_err(failure)?;
         self.pending_theme.extend(foreign.into_iter().map(str::to_owned));
-        self.adopt(next);
+        self.adopt(next, restore_studio);
         Ok(result)
     }
 }
