@@ -175,6 +175,19 @@ fn authorize_room(
     }
 }
 
+/// Room history stores string lists as JSON. Decode directly from SQLite's
+/// borrowed text and avoid an allocation for the common empty columns.
+struct StoredList(Vec<String>);
+
+impl rusqlite::types::FromSql for StoredList {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        Ok(Self(match value.as_str()? {
+            "[]" => Vec::new(),
+            text => serde_json::from_str(text).unwrap_or_default(),
+        }))
+    }
+}
+
 fn load_messages_after(
     conn: &Connection,
     room_id: &str,
@@ -192,8 +205,6 @@ fn load_messages_after(
     let mut rows = stmt.query(params![room_id, after_seq, limit])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
-        let mentions_json: String = r.get(8)?;
-        let artifacts_json: String = r.get(11)?;
         out.push(RoomMessage {
             id: r.get(0)?,
             seq: r.get(1)?,
@@ -203,10 +214,10 @@ fn load_messages_after(
             from_agent: r.get(5)?,
             trust_tier: r.get(6)?,
             body: r.get(7)?,
-            mentions: serde_json::from_str(&mentions_json).unwrap_or_default(),
+            mentions: r.get::<_, StoredList>(8)?.0,
             reply_to: r.get(9)?,
             hop_count: r.get(10)?,
-            artifacts: serde_json::from_str(&artifacts_json).unwrap_or_default(),
+            artifacts: r.get::<_, StoredList>(11)?.0,
             ts_ms: r.get(12)?,
             org_signature: r.get(13)?,
         });
@@ -485,7 +496,10 @@ async fn post_message(
             ts_ms,
             org_signature,
         };
-        let data = serde_json::to_value(&message)?;
+        // The signed fields already are the event payload. Reuse them
+        // instead of copying every string into a second JSON object.
+        let mut data = signable;
+        data["org_signature"] = json!(message.org_signature);
         tx.commit()?;
         // Publish before another writer on this connection can commit
         // a later sequence. RoomEventHub never waits for a reader.

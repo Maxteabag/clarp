@@ -114,7 +114,7 @@ pub fn load_user_groups(
     conn: &Connection,
     user_id: &str,
 ) -> Result<(Vec<String>, Vec<String>), ApiError> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT g.slug, gm.is_group_admin
          FROM group_members gm
          JOIN groups g ON g.id = gm.group_id
@@ -127,10 +127,10 @@ pub fn load_user_groups(
     while let Some(row) = rows.next()? {
         let slug: String = row.get(0)?;
         let is_admin: i64 = row.get(1)?;
-        groups.push(slug.clone());
         if is_admin != 0 {
-            admin_groups.push(slug);
+            admin_groups.push(slug.clone());
         }
+        groups.push(slug);
     }
     Ok((groups, admin_groups))
 }

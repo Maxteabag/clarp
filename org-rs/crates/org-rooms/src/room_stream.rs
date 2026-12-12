@@ -15,6 +15,8 @@ use serde_json::json;
 use tokio::sync::broadcast::{error::RecvError, Receiver};
 use tokio::sync::watch;
 
+// Deliver the first events promptly, then amortize later database visits.
+const FIRST_PAGE: i64 = 32;
 const PAGE: i64 = 500;
 
 pub(super) async fn stream_events(
@@ -62,24 +64,43 @@ impl RoomSource {
             // Writers notify the hub while holding this same connection.
             // The global row ID bounds the snapshot, but is never sent as
             // an event ID: clients see only their own room's messages.
-            let receiver = self.state.room_events.subscribe(&self.room_id);
-            let through = conn
-                .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM room_messages")?
-                .query_row([], |r| r.get::<_, i64>(0))?;
-            let mut stream = RoomStream {
+            let (receiver, start) = self.state.room_events.subscribe_with_history(&self.room_id);
+            let after = after.map(|n| n.max(start));
+            let rows = match after {
+                Some(cursor) => load_messages_after(conn, &self.room_id, cursor, FIRST_PAGE)?,
+                None => vec![],
+            };
+            // A caller that resumed later in history tells us nothing about
+            // the preceding rows. Only extend a gap proven from the start.
+            if after == Some(start) {
+                if let Some(first) = rows.first() {
+                    if first.seq - 1 > start {
+                        self.state
+                            .room_events
+                            .note_empty_prefix(&self.room_id, first.seq - 1);
+                    }
+                }
+            }
+            // A short nonempty result already identifies the end of this
+            // room's history. Otherwise bound future pages (or an ahead
+            // cursor) by the latest committed sequence in the same snapshot.
+            let through = match (rows.last(), rows.len() < FIRST_PAGE as usize) {
+                (Some(last), true) => last.seq,
+                (None, _) if after == Some(0) => 0,
+                _ => conn
+                    .prepare_cached("SELECT COALESCE(MAX(seq), 0) FROM room_messages")?
+                    .query_row([], |r| r.get::<_, i64>(0))?,
+            };
+            Ok(RoomStream {
                 receiver,
                 removals: self.state.room_events.account_removals(),
                 recheck_through: 0,
                 through,
-                cursor: after.unwrap_or(through).clamp(0, through),
-                pending: Vec::new().into_iter(),
-                more: false,
+                cursor: after.unwrap_or(through).min(through),
+                more: rows.last().is_some_and(|r| r.seq < through),
+                pending: rows.into_iter(),
                 snapshot: self.status.then_some(room.stopped),
-            };
-            if stream.cursor < through {
-                stream.load_page(conn, &self.room_id)?;
-            }
-            Ok(stream)
+            })
         })
     }
 }
@@ -147,11 +168,15 @@ impl RoomStream {
                 if !self.retained(source, message.seq)? {
                     continue;
                 }
+                // JSON escapes embedded newlines. Format once and hand the
+                // complete line to SSE instead of writing each token through
+                // the line splitter.
+                let data = serde_json::to_string(&message)
+                    .map_err(|_| ApiError::internal("could not encode room message"))?;
                 let event = Event::default()
                     .event("message")
                     .id(message.seq.to_string())
-                    .json_data(message)
-                    .map_err(|_| ApiError::internal("could not encode room message"))?;
+                    .data(data);
                 return Ok(Some(event));
             }
             if self.more {
@@ -207,11 +232,12 @@ impl RoomStream {
                     {
                         continue;
                     }
+                    let data = serde_json::to_string(&update.data)
+                        .map_err(|_| ApiError::internal("could not encode room update"))?;
                     let event = Event::default()
                         .event(update.event_type)
                         .id(update.id)
-                        .json_data(update.data)
-                        .map_err(|_| ApiError::internal("could not encode room update"))?;
+                        .data(data);
                     return Ok(Some(event));
                 }
             }

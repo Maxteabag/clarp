@@ -349,6 +349,39 @@ async fn undelivered_history_and_live_rows_respect_a_completed_account_removal()
 }
 
 #[tokio::test]
+async fn replay_boundaries_and_live_events_are_identical_for_multiline_content() {
+    for count in [0, 1, 31, 32, 33, 531, 532, 533] {
+        let fixture = Fixture::new();
+        fixture.seed(7, "other");
+        fixture.seed(count, "first");
+        let mut resumed = fixture.subscribe(Some(0), false).await;
+        let mut live = fixture.subscribe(None, false).await;
+        let mut ahead = fixture.subscribe(Some(i64::MAX), false).await;
+        let (status, sent) = send_json(
+            &fixture.app,
+            "POST",
+            "/v1/rooms/first/messages",
+            Some(&fixture.token),
+            Some(json!({
+                "body": "First\r\nSecond\n\nThird\rFourth 🐈\n\"quoted\"",
+                "mentions": ["Jo", "楓"], "artifacts": ["a", "b"],
+                "from_agent": "notes", "reply_to": "m1", "hop_count": 1,
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        for i in 1..=count {
+            assert_eq!(read_event(&mut resumed).await["seq"], 7 + i);
+        }
+        assert_eq!(read_event(&mut resumed).await, sent);
+        assert_eq!(read_event(&mut live).await, sent);
+        assert_eq!(read_event(&mut ahead).await, sent);
+        let mut other = fixture.subscribe(Some(7 + count), false).await;
+        assert_eq!(read_event(&mut other).await, sent);
+    }
+}
+
+#[tokio::test]
 async fn an_unrelated_removal_preserves_backlog_and_pause_order_for_legacy_readers() {
     let f = Fixture::new();
     let mut live = f.subscribe(None, false).await;
@@ -360,4 +393,23 @@ async fn an_unrelated_removal_preserves_backlog_and_pause_order_for_legacy_reade
     assert_eq!(read_event(&mut live).await, first);
     assert_eq!(read_event(&mut live).await["stopped"], true);
     assert_eq!(read_event(&mut live).await, next);
+}
+
+#[tokio::test]
+async fn a_later_cursor_cannot_hide_prior_messages_from_other_subscribers() {
+    let f = Fixture::new();
+    f.seed(12, "other");
+    f.seed(3, "first");
+    let mut newer = f.subscribe(Some(14), false).await;
+    assert_eq!(read_event(&mut newer).await["seq"], 15);
+    for cursor in [Some(0), Some(3), Some(12), Some(-1)] {
+        let mut from_start = f.subscribe(cursor, false).await;
+        for seq in 13..=15 {
+            assert_eq!(read_event(&mut from_start).await["seq"], seq);
+        }
+    }
+    let mut only_live = f.subscribe(None, false).await;
+    let next = f.post("messages").await;
+    assert_eq!(read_event(&mut newer).await, next);
+    assert_eq!(read_event(&mut only_live).await, next);
 }
