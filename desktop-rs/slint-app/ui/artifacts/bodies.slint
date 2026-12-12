@@ -50,7 +50,7 @@ export component CountdownBody inherits VerticalLayout {
         height: Grid.u15 * ChatText.scale;
         text: ArtifactBridge.countdown-clock(root.artifact.countdown-at, ArtifactBridge.now);
         color: Palette.text;
-        font-family: "JetBrains Mono";
+        font-family: Palette.code-family;
         font-size: Grid.u12 * ChatText.scale;
         font-weight: 600;
         vertical-alignment: center;
@@ -304,7 +304,7 @@ export component VideoBody inherits VerticalLayout {
             y: parent.height - self.height - Grid.u3;
             text: root.artifact.media-length;
             color: Palette.text;
-            font-family: "JetBrains Mono";
+            font-family: Palette.code-family;
             font-size: ChatText.note;
         }
     }
@@ -340,7 +340,7 @@ export component MediaBody inherits VerticalLayout {
         Text {
             text: root.position + (root.artifact.media-length != "" ? " / " + root.artifact.media-length : "");
             color: Palette.muted;
-            font-family: "JetBrains Mono";
+            font-family: Palette.code-family;
             font-size: ChatText.note;
             vertical-alignment: center;
         }
@@ -377,7 +377,7 @@ export component ProgressBody inherits VerticalLayout {
                 background: root.tint;
             }
         }
-        if root.artifact.progress-count != "": Text { text: root.artifact.progress-count; color: Palette.muted; font-family: "JetBrains Mono"; font-size: ChatText.note; vertical-alignment: center; }
+        if root.artifact.progress-count != "": Text { text: root.artifact.progress-count; color: Palette.muted; font-family: Palette.code-family; font-size: ChatText.note; vertical-alignment: center; }
     }
     // One line, there whenever the plan is known: a step finishing, the
     // next beginning or the plan completing never changes the height.

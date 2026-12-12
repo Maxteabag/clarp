@@ -64,7 +64,7 @@ pub fn fonts_check(out: String) {
         })),
         // The installed families load off the UI thread.
         ("hacker", Box::new(|_, window, elapsed| {
-            if family(window) != "JetBrains Mono" || elapsed < Duration::from_millis(1500) {
+            if family(window) != crate::view::mono_family() || elapsed < Duration::from_millis(1500) {
                 return false;
             }
             command("choose font");
@@ -104,7 +104,7 @@ pub fn fonts_check(out: String) {
             true
         })),
         ("cancelled", Box::new(|_, window, _| {
-            if window.get_overlay() != "" || family(window) != "JetBrains Mono" {
+            if window.get_overlay() != "" || family(window) != crate::view::mono_family() {
                 return false;
             }
             check(saved("hacker").is_none(), "Escape cancels: the theme's font is back and nothing is saved");
@@ -171,7 +171,7 @@ pub fn fonts_check(out: String) {
                 return false;
             }
             check(family(window) != "DejaVu Sans Mono" && saved("paper").is_none(), &format!("Paper keeps its own font: {}", family(window)));
-            check(window.global::<crate::Palette>().get_code_family() == "JetBrains Mono", "and its code blocks theirs");
+            check(window.global::<crate::Palette>().get_code_family() == crate::view::mono_family(), "and its code blocks theirs");
             // A family chosen once and since uninstalled.
             app.engine.borrow_mut().set_reading_theme("terminal");
             app.engine.borrow_mut().set_font_override("terminal", Some(clarp_core::reading_theme::FontOverride { family: "Gone Mono".into(), size: None }));
@@ -179,7 +179,7 @@ pub fn fonts_check(out: String) {
             true
         })),
         ("missing", Box::new(|_, window, _| {
-            if size(window) != 15.0 || family(window) != "JetBrains Mono" {
+            if size(window) != 15.0 || family(window) != crate::view::mono_family() {
                 return false;
             }
             check(true, "a chosen family that is not installed falls back to the theme's");
@@ -191,7 +191,7 @@ pub fn fonts_check(out: String) {
                 return false;
             }
             let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
-            check(detail.contains("Gone Mono") && detail.contains("not installed") && detail.contains("JetBrains Mono"), &format!("Settings says so: {detail}"));
+            check(detail.contains("Gone Mono") && detail.contains("not installed") && detail.contains(crate::view::mono_family()), &format!("Settings says so: {detail}"));
             shot(&out4, "fonts-04-missing");
             headless::press(Key::Escape);
             true
@@ -274,7 +274,7 @@ fn fonts_restart_check(out: String) {
                 return false;
             }
             check(saved("hacker").is_none(), "Ctrl+R removes Hacker's font");
-            check(family(window) == "JetBrains Mono" && size(window) == 15.0, &format!("the theme's default is back: {} {}", family(window), size(window)));
+            check(family(window) == crate::view::mono_family() && size(window) == 15.0, &format!("the theme's default is back: {} {}", family(window), size(window)));
             check(window.get_surface() == "settings", "back in Settings, where it was opened");
             let detail = setting(window, "Font").map(|r| r.detail.to_string()).unwrap_or_default();
             check(detail.contains("theme default"), &format!("Settings says so: {detail}"));

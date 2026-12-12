@@ -127,9 +127,7 @@ export component MessageBubble inherits Rectangle {
 }
 
 export component ChromeLabel inherits Text {
-    font-family: Look.keyboard-focus ? Palette.chrome-family
-        : Design.chrome == "serif" ? "DejaVu Serif"
-        : Design.chrome == "mono" ? "JetBrains Mono" : Palette.chrome-family;
+    font-family: Palette.chrome-family;
     letter-spacing: Design.tracking;
     line-height-factor: self.font-size * Design.ui-leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
     vertical-alignment: center;

@@ -355,7 +355,7 @@ export component MediaPlayer inherits Rectangle {
                 Text {
                     text: PlaybackBridge.clock(PlaybackBridge.position);
                     color: Palette.chrome-text;
-                    font-family: "JetBrains Mono";
+                    font-family: Palette.code-family;
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
@@ -371,7 +371,7 @@ export component MediaPlayer inherits Rectangle {
                 Text {
                     text: PlaybackBridge.duration > 0 ? PlaybackBridge.clock(PlaybackBridge.duration) : "--:--";
                     color: Palette.muted;
-                    font-family: "JetBrains Mono";
+                    font-family: Palette.code-family;
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }

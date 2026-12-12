@@ -207,7 +207,7 @@ export component KeymapEditor inherits Modal {
                             Text {
                                 text: row.keys;
                                 color: row.custom ? Palette.accent : Palette.text;
-                                font-family: "JetBrains Mono";
+                                font-family: Palette.code-family;
                                 font-size: ChromeText.detail;
                                 font-weight: row.custom ? 700 : 400;
                                 vertical-alignment: center;
@@ -264,7 +264,7 @@ export component KeymapEditor inherits Modal {
             visible: root.show-json;
             height: root.show-json ? Grid.u55 : 0px;
             text <=> root.profile;
-            font-family: "JetBrains Mono";
+            font-family: Palette.code-family;
             // i18n: Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
             accessible-label: @tr("Keymap JSON");
         }

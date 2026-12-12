@@ -48,7 +48,7 @@ export component Chip inherits Rectangle {
         if root.key != "": Text {
             text: root.key;
             color: root.solid && root.active ? Palette.accent-text : Palette.accent.with-alpha(0.7);
-            font-family: "JetBrains Mono";
+            font-family: Palette.code-family;
             font-size: ChromeText.micro;
             vertical-alignment: center;
         }

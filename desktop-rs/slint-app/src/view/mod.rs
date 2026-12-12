@@ -25,7 +25,7 @@ pub(crate) use rows::{
 };
 #[allow(unused_imports)]
 pub(crate) use theme::{
-    apply_app_theme, apply_theme, chrome_family, color, font_list, load_fonts, resolved_font,
+    apply_app_theme, apply_theme, chrome_family, color, font_list, load_fonts, mono_family, resolved_font,
     theme_font,
 };
 

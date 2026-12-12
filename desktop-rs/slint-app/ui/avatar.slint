@@ -52,7 +52,7 @@ export component AgentAvatar inherits Rectangle {
     if !root.has-portrait: Text {
         text: root.symbol != "" ? root.symbol : root.initial;
         color: root.initial-color;
-        font-family: "JetBrains Mono";
+        font-family: Palette.code-family;
         font-size: Math.max(root.min-letter, root.size * 0.38);
         font-weight: 600;
     }
@@ -172,7 +172,7 @@ export component StatusPill inherits Rectangle {
         if !root.quiet: Text {
             text: Look.keyboard-focus ? root.label.to-uppercase() : root.label;
             color: root.tone;
-            font-family: Look.keyboard-focus ? "JetBrains Mono" : Palette.chrome-family;
+            font-family: Palette.chrome-family;
             font-size: ChromeText.caption;
             font-weight: 600;
             vertical-alignment: center;

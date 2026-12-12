@@ -8,7 +8,7 @@ import { Palette, Look } from "../theme.slint";
 // A small uppercase/muted section title above a card or group.
 export component SectionTitle inherits Text {
     color: Palette.muted;
-    font-family: Look.keyboard-focus ? "JetBrains Mono" : Palette.chrome-family;
+    font-family: Palette.chrome-family;
     font-size: ChromeText.note;
     font-weight: 600;
     letter-spacing: Grid.optical0_8;
@@ -64,7 +64,7 @@ export component Card inherits Rectangle {
                 key-lbl := Text {
                     text: root.key;
                     color: Palette.muted;
-                    font-family: "JetBrains Mono";
+                    font-family: Palette.code-family;
                     font-size: ChromeText.micro;
                     horizontal-alignment: center;
                     vertical-alignment: center;

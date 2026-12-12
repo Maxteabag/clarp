@@ -52,7 +52,7 @@ component KeyBadge inherits Rectangle {
     label := Text {
         text: root.text;
         color: Palette.muted;
-        font-family: "JetBrains Mono";
+        font-family: Palette.code-family;
         font-size: ChromeText.micro;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -315,7 +315,7 @@ export component AgentProfile inherits Modal {
                                 font-weight: 600;
                                 horizontal-stretch: 1;
                             }
-                            if !root.info.plan-loading: Text { text: root.info.plan-progress; color: Palette.chrome-text; font-family: "JetBrains Mono"; font-size: ChromeText.note; }
+                            if !root.info.plan-loading: Text { text: root.info.plan-progress; color: Palette.chrome-text; font-family: Palette.code-family; font-size: ChromeText.note; }
                             if root.info.plan-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
                         }
                     }
@@ -493,7 +493,7 @@ export component AgentProfile inherits Modal {
                     for team in ProfileBridge.teams: HorizontalLayout {
                         spacing: Space.normal;
                         Text { text: team.name; color: Palette.chrome-text; font-size: ChromeText.detail; horizontal-stretch: 1; }
-                        Text { text: team.id; color: Palette.faint; font-family: "JetBrains Mono"; font-size: ChromeText.note; }
+                        Text { text: team.id; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.note; }
                     }
                 }
                 if root.info.mcp-shown: Card {

@@ -122,7 +122,12 @@
   "label": "Terminal",
   "detail": "JetBrains Mono and lavender on dark indigo.",
   "fontFamilies": [
-   "JetBrains Mono"
+   "JetBrains Mono",
+   "Fira Code",
+   "DejaVu Sans Mono",
+   "Menlo",
+   "Liberation Mono",
+   "monospace"
   ],
   "fontPixelSize": 15,
   "measure": 840,

@@ -73,14 +73,14 @@ export component DisplayCellCard inherits Rectangle {
                     : root.cell.phase == "failed" ? @tr("failed")
                     : root.cell.phase;
                 color: root.phase-color;
-                font-family: "JetBrains Mono";
+                font-family: Palette.code-family;
                 font-size: ChatText.note;
                 vertical-alignment: center;
             }
             Text {
                 text: root.cell.title;
                 color: Palette.text;
-                font-family: "JetBrains Mono";
+                font-family: Palette.code-family;
                 font-size: ChatText.detail;
                 font-weight: 600;
                 overflow: elide;
@@ -120,7 +120,7 @@ export component DisplayCellCard inherits Rectangle {
                     height: parent.height - Grid.u2;
                     text: line.text;
                     color: line.kind == "error" ? Palette.danger : Palette.chrome-text;
-                    font-family: "JetBrains Mono";
+                    font-family: Palette.code-family;
                     font-size: ChatText.detail;
                     wrap: word-wrap;
                 }
@@ -129,7 +129,7 @@ export component DisplayCellCard inherits Rectangle {
                 // i18n: chat, activity cell, last line when lines are hidden; {n} is how many more lines there are
                 text: @tr("+{n} more" | "+{n} more" % root.cell.more);
                 color: Palette.muted;
-                font-family: "JetBrains Mono";
+                font-family: Palette.code-family;
                 font-size: ChatText.note;
             }
         }

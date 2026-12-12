@@ -123,13 +123,17 @@ fn monospace(family: &str) -> bool {
     family == "monospace" || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
 }
 
-/// Interface font family: proportional sans-serif in Standard mode, and
-/// JetBrains Mono in Keyboard focus mode or terminal-styled themes.
+pub(crate) fn mono_family() -> &'static str {
+    ["JetBrains Mono", "Fira Code", "DejaVu Sans Mono", "Menlo", "Liberation Mono"]
+        .into_iter().find(|f| installed(f)).unwrap_or("monospace")
+}
+
+/// Resolve the interface family separately from the user's reading override.
 pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
     use beauty_compiler::grammar::Chrome;
     let grammar = clarp_core::reading_theme::grammar(theme_id);
     if keyboard_focus || grammar.chrome == Chrome::Mono {
-        return "JetBrains Mono".to_owned();
+        return mono_family().to_owned();
     }
     if grammar.chrome == Chrome::Serif {
         return theme_font(&clarp_core::reading_theme::effective(theme_id));
@@ -178,9 +182,9 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     window.global::<WidgetPalette>().set_color_scheme(if light { slint::language::ColorScheme::Light } else { slint::language::ColorScheme::Dark });
     let font = resolved_font(theme, chosen);
     palette.set_body_size(font.size as f32);
-    // Code keeps JetBrains Mono unless the reader chose a monospace family.
+    // Code keeps its monospaced fallback unless the reader chose a monospace family.
     let own = chosen.is_some_and(|c| !c.family.is_empty()) && font.missing.is_none();
-    palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { "JetBrains Mono" }.into());
+    palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { mono_family() }.into());
     palette.set_body_family(font.family.into());
     let keyboard_focus = window.global::<crate::Look>().get_keyboard_focus();
     palette.set_chrome_family(chrome_family(id, keyboard_focus).into());

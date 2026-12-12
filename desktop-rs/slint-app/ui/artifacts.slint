@@ -156,24 +156,24 @@ export component ArtifactCard inherits Rectangle {
             }
             if root.artifact.first-row.length > 0: HorizontalLayout {
                 spacing: Space.small;
-                for cell in root.artifact.first-row: Text { text: cell; color: Palette.text; font-family: "JetBrains Mono"; font-size: ChatText.note; overflow: elide; horizontal-stretch: 1; min-width: 0; preferred-width: 0; }
+                for cell in root.artifact.first-row: Text { text: cell; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.note; overflow: elide; horizontal-stretch: 1; min-width: 0; preferred-width: 0; }
             }
             Text { text: root.artifact.rows-count; color: Palette.faint; font-size: ChatText.note; }
         }
         if root.artifact.data-note != "": Text { text: root.artifact.data-note; color: Palette.warning; font-size: ChatText.detail; }
         // A change's where and how much, one line each (iOS's monospaced row).
-        if root.artifact.kind == "code_change" || root.artifact.kind == "directory" || root.artifact.kind == "workflow_run": Text { text: root.artifact.repo; color: Palette.text; font-family: "JetBrains Mono"; font-size: ChatText.detail; overflow: elide; }
+        if root.artifact.kind == "code_change" || root.artifact.kind == "directory" || root.artifact.kind == "workflow_run": Text { text: root.artifact.repo; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.detail; overflow: elide; }
         if root.artifact.files != "" || root.artifact.additions != "" || root.artifact.deletions != "": HorizontalLayout {
             alignment: start;
             spacing: Space.room;
-            if root.artifact.files != "": Text { text: root.artifact.files; color: Palette.muted; font-family: "JetBrains Mono"; font-size: ChatText.detail; }
-            if root.artifact.additions != "": Text { text: root.artifact.additions; color: Palette.success; font-family: "JetBrains Mono"; font-size: ChatText.detail; }
-            if root.artifact.deletions != "": Text { text: root.artifact.deletions; color: Palette.danger; font-family: "JetBrains Mono"; font-size: ChatText.detail; }
+            if root.artifact.files != "": Text { text: root.artifact.files; color: Palette.muted; font-family: Palette.code-family; font-size: ChatText.detail; }
+            if root.artifact.additions != "": Text { text: root.artifact.additions; color: Palette.success; font-family: Palette.code-family; font-size: ChatText.detail; }
+            if root.artifact.deletions != "": Text { text: root.artifact.deletions; color: Palette.danger; font-family: Palette.code-family; font-size: ChatText.detail; }
         }
         // iOS's release row: the revision large, its state marked.
         if root.artifact.kind == "release": HorizontalLayout {
             spacing: Space.normal;
-            Text { text: root.artifact.revision; color: Palette.text; font-family: "JetBrains Mono"; font-size: ChatText.body; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.artifact.revision; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.body; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
             Text {
                 text: root.artifact.release-state == "ready"
                     // i18n: release card in the chat, state after the revision: the release is out (past participle)
@@ -194,7 +194,7 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.file-info != "" && !root.inline-file-info: Text {
             text: root.artifact.file-info;
             color: Palette.warning;
-            font-family: "JetBrains Mono";
+            font-family: Palette.code-family;
             font-size: ChatText.note;
             overflow: elide;
         }
