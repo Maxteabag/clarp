@@ -156,6 +156,7 @@ pub fn project_artifact_card(
             } else if !sub.is_empty() {
                 sub
             } else {
+                // i18n: Artifact cards, fallback label for an attached file
                 tr!("File")
             };
             let size = number(artifact, "size_bytes");
@@ -224,6 +225,7 @@ pub fn project_artifact_card(
             let branch = text(artifact, "branch");
             // i18n: code change card, in place of a repository it does not name (noun)
             let repo = if repository.is_empty() {
+                // i18n: Artifact cards, fallback label for a source repository
                 tr!("Repository")
             } else {
                 repository

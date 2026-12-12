@@ -94,6 +94,7 @@ export component RenameAgentDialog inherits Modal {
             alignment: end;
             // i18n: Rename contact dialog, cancel button (verb)
             TextButton {
+                // i18n: Agent dialogs, button closing the rename form without changing the name
                 text: @tr("Cancel");
                 clicked => { AgentDialogs.cancel(); }
             }
@@ -238,6 +239,7 @@ export component AssignAgentDialog inherits Modal {
                 alignment: end;
                 // i18n: Assign contact dialog, cancel button (verb)
                 TextButton {
+                    // i18n: Agent dialogs, button abandoning the assignment choice
                     text: @tr("Cancel");
                     enabled: !AgentDialogs.submitting;
                     clicked => { AgentDialogs.cancel(); }

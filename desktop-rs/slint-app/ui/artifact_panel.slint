@@ -656,6 +656,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             accessible-label: @tr("Open in browser");
                             accessible-action-default => { ArtifactPanelBridge.open-browser(); }
                             open-br-lbl := Text {
+                                // i18n: Artifact viewer, button opening the displayed content in an external browser
                                 text: @tr("Open in browser");
                                 color: Palette.chrome-text;
                                 font-size: 11 * Look.unit;

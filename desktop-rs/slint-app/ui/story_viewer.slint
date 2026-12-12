@@ -396,7 +396,9 @@ export component StoryViewer inherits Rectangle {
                         }
                         Text {
                             text: StoryViewerBridge.duration-label != ""
+                                // i18n: Story viewer, button to play the current video, followed by its duration
                                 ? @tr("Play video") + " · " + StoryViewerBridge.duration-label
+                                // i18n: Story viewer, button to start a video when no duration is available
                                 : @tr("Play video");
                             color: #ffffff;
                             font-size: 13 * Look.unit;
@@ -460,6 +462,7 @@ export component StoryViewer inherits Rectangle {
                                         colorize: #ffffff;
                                     }
                                     Text {
+                                        // i18n: Story viewer, action to follow the story's link
                                         text: @tr("Open link");
                                         color: #ffffff;
                                         font-size: 11.5 * Look.unit;

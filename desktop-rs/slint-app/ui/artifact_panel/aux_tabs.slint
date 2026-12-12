@@ -380,6 +380,7 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
                         CopyIcon {
                             size: 13px;
                             text: entry.output != "" ? entry.output : entry.command;
+                            // i18n: Artifact details, button copying command output to the clipboard
                             label: @tr("Copy output");
                         }
                     }
@@ -510,6 +511,7 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
                             vertical-alignment: center;
                         }
                         Text {
+                            // i18n: Artifact details, source row link opening a file in Canvas or visiting an external location
                             text: src.kind == "file" ? @tr("Canvas →") : @tr("Open ↗");
                             color: Palette.muted;
                             font-size: 10.5 * Look.unit;

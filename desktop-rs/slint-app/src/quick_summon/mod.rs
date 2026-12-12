@@ -120,6 +120,7 @@ fn sync_bridge(app: &App, window: &AppWindow) {
             bridge.set_target_name(selected.name.clone().into());
             bridge.set_target_is_new(selected.is_new);
         } else {
+            // i18n: Quick chat, destination label for starting a conversation instead of continuing one
             bridge.set_target_name(tr!("New quick chat").into());
             bridge.set_target_is_new(true);
         }

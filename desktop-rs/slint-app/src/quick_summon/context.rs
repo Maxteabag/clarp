@@ -140,6 +140,7 @@ fn screenshot_output_path() -> Result<PathBuf, String> {
     let dir = clarp_core::media::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("quick-summon-captures");
+    // i18n: Quick chat window capture, error creating temporary storage for the screenshot
     std::fs::create_dir_all(&dir).map_err(|_| tr!("Could not capture window screenshot"))?;
     Ok(dir.join(format!("window-{}.png", uuid::Uuid::new_v4())))
 }
@@ -151,10 +152,12 @@ pub(super) fn capture_window_screenshot_blocking(
     let run_ok = capture_screenshot_command(&path, active_window.as_ref());
     if !run_ok {
         let _ = std::fs::remove_file(&path);
+        // i18n: Quick chat window capture, error when capturing the selected window fails
         return Err(tr!("Could not capture window screenshot"));
     }
     let bytes = std::fs::read(&path).map_err(|_| {
         let _ = std::fs::remove_file(&path);
+        // i18n: Quick chat window capture, error reading the captured screenshot
         tr!("Could not capture window screenshot")
     })?;
     if bytes.is_empty()
@@ -162,6 +165,7 @@ pub(super) fn capture_window_screenshot_blocking(
         || !clarp_core::media::is_png(&bytes)
     {
         let _ = std::fs::remove_file(&path);
+        // i18n: Quick chat window capture, error when the screenshot is unavailable for attachment
         return Err(tr!("Could not capture window screenshot"));
     }
     let dimensions = image::image_dimensions(&path).ok();

@@ -254,6 +254,7 @@ pub fn project_update_artifact(
             "failure" => tr!("Failed"),
             other => status_word(other),
         },
+        // i18n: Updates, default title for a shared item without its own name
         title: first(artifact, &["file_name", "title"], &tr!("Artifact")),
         summary: text(artifact, "summary"),
         progress,

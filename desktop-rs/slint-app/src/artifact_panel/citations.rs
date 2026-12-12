@@ -69,6 +69,7 @@ pub fn open_message_sources(app: &App, window: &AppWindow, pane_id: &str, messag
             .cloned()
             .unwrap_or_default()
     });
+    // i18n: Sources panel, heading with the number of references for the selected item
     let title = clarp_core::tr!("Sources ({})", list.len());
     PINNED_SOURCES.with(|p| *p.borrow_mut() = Some((title.clone(), list.clone())));
     let bridge = window.global::<ArtifactPanelBridge>();
@@ -412,6 +413,7 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
                 }
             }
         }
+        // i18n: Sources panel, heading with the total number of references in this conversation
         let title = clarp_core::tr!("Conversation sources ({})", agg.len());
         apply_sources_model(&bridge, &title, &agg);
     }

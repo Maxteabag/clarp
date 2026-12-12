@@ -161,6 +161,7 @@ export component PrefConfirmDialog inherits Modal {
                 alignment: end;
                 // i18n: settings confirmation dialog (before an action that cannot be undone), button: answer no; "Esc" is the key that does the same, a key name left as is
                 TextButton {
+                    // i18n: Preferences confirmation dialog, button cancelling the change, optionally followed by the Escape key
                     text: Look.keyboard-focus ? @tr("Cancel · Esc") : @tr("Cancel");
                     primary: PrefEditor.confirm-danger;
                     clicked => { PrefEditor.cancel(); }
@@ -169,6 +170,7 @@ export component PrefConfirmDialog inherits Modal {
                 TextButton {
                     text: PrefEditor.confirm-verb != ""
                         ? (Look.keyboard-focus && !PrefEditor.confirm-danger ? PrefEditor.confirm-verb + " · Enter" : PrefEditor.confirm-verb)
+                        // i18n: Preferences confirmation dialog, button accepting the change, optionally followed by the Enter key
                         : (Look.keyboard-focus ? @tr("Yes · Enter") : @tr("Confirm"));
                     primary: !PrefEditor.confirm-danger;
                     danger: PrefEditor.confirm-danger;

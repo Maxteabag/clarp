@@ -546,8 +546,10 @@ pub fn snapshot_for_session(
                 session: text(helper, "session").into(),
                 name: text(helper, "name").into(),
                 detail: if status.is_empty() {
+                    // i18n: Running processes, label for a supporting agent without an extra status
                     tr!("helper").into()
                 } else {
+                    // i18n: Running processes, short supporting agent label followed by its current status
                     format!("{} · {status}", tr!("helper")).into()
                 },
             }

@@ -131,6 +131,7 @@ pub fn when(ms: i64) -> String {
 pub fn filters(chosen: Option<Kind>) -> Vec<PublicationFilterVm> {
     // i18n: artifacts gallery, filter chip: every kind (adjective used as a noun)
     let mut all = vec![PublicationFilterVm {
+        // i18n: Publications, filter showing publications of every kind
         label: tr!("filter" => "All"),
         key: "0".to_owned(),
         chosen: chosen.is_none(),

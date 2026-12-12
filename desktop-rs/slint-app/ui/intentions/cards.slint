@@ -133,6 +133,7 @@ export component IntentionCard inherits Rectangle {
             spacing: 8px;
             alignment: start;
             TonePill { label: root.item.status-label; tone: root.item.tone; }
+            // i18n: Intention cards, badge for a suggested item that is not being tracked yet
             if !root.item.tracked: TonePill { label: @tr("Projected"); tone: "warning"; }
             if root.item.live-working: Rectangle {
                 width: 8px;
@@ -206,6 +207,7 @@ export component IntentionCard inherits Rectangle {
                 vertical-alignment: center;
             }
             if root.item.evidence-count > 0: Text {
+                // i18n: Intention cards, count of supporting items attached to the request
                 text: @tr("{n} evidence" | "{n} evidence" % root.item.evidence-count);
                 color: Palette.success;
                 font-size: 11 * Look.unit;
@@ -213,6 +215,7 @@ export component IntentionCard inherits Rectangle {
                 vertical-alignment: center;
             }
             if root.item.prompt-count > 0: Text {
+                // i18n: Intention cards, count of messages that led to the request
                 text: @tr("{n} prompt" | "{n} prompts" % root.item.prompt-count);
                 color: Palette.muted;
                 font-size: 11 * Look.unit;
@@ -222,16 +225,19 @@ export component IntentionCard inherits Rectangle {
             if !root.item.tracked: TextButton {
                 height: 26px;
                 primary: true;
+                // i18n: Intention cards, button adding a suggested item to the tracked list
                 text: @tr("Track");
                 clicked => { root.promote(root.item.id, root.item.linked-plan-id); }
             }
             if root.item.owner-session != "": TextButton {
                 height: 26px;
+                // i18n: Intention cards, button returning to the related conversation
                 text: @tr("Chat");
                 clicked => { root.open-chat(root.item.owner-session); }
             }
             if root.item.tracked && root.item.status != "closed" && root.item.status != "dismissed": TextButton {
                 height: 26px;
+                // i18n: Intention cards, button removing a suggestion from view
                 text: @tr("Dismiss");
                 clicked => { root.dismiss(root.item.id); }
             }

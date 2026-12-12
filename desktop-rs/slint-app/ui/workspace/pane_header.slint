@@ -26,6 +26,7 @@ export component PaneHeader inherits Rectangle {
       icon: @image-url("../icons/sidebar.svg");
       // i18n: chat header, tooltip and accessibility label for toggling the sidebar
       label: @tr("Toggle sidebar");
+      // i18n: Conversation pane header, tooltip for showing or hiding the chat list
       tip: @tr("Toggle sidebar");
       tint: Palette.muted;
       accessible-id: "header-sidebar-toggle:" + root.pane.id;
@@ -266,6 +267,7 @@ export component PaneHeader inherits Rectangle {
         icon: @image-url("../icons/agent.svg");
         // i18n: chat header, tooltip and accessibility label for opening the agent profile
         label: @tr("Agent profile");
+        // i18n: Conversation pane header, tooltip for opening the current agent's profile
         tip: @tr("Agent profile");
         tint: Palette.muted;
         accessible-id: "header-profile:" + root.pane.id;
@@ -277,6 +279,7 @@ export component PaneHeader inherits Rectangle {
         icon: @image-url("../icons/more.svg");
         // i18n: chat header, tooltip and accessibility label for opening the chat menu
         label: @tr("Chat menu");
+        // i18n: Conversation pane header, tooltip for opening the chat actions menu
         tip: ChatMenu.open == root.pane.id ? "" : @tr("Chat menu");
         tint: ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
         accessible-id: "chat-menu:" + root.pane.id;

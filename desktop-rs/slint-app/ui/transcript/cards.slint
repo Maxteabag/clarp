@@ -256,6 +256,7 @@ export component PlanPreflightControls inherits VerticalLayout {
                 root.editing = !root.editing;
             }
             edit-lbl := Text {
+                // i18n: Chat plan card, switch between editing plan steps and finishing the edits
                 text: root.editing ? @tr("Done editing") : @tr("Edit steps");
                 color: root.editing ? Palette.accent : Palette.chrome-text;
                 font-size: ChatText.note;
@@ -290,6 +291,7 @@ export component PlanPreflightControls inherits VerticalLayout {
                 root.editing = false;
             }
             approve-lbl := Text {
+                // i18n: Chat plan card, button approving the plan and starting execution
                 text: @tr("Approve & Run");
                 color: Palette.window;
                 font-size: ChatText.note;
@@ -323,6 +325,7 @@ export component PlanPreflightControls inherits VerticalLayout {
                 root.editing = false;
             }
             revise-lbl := Text {
+                // i18n: Chat plan card, button asking the agent to revise its plan
                 text: @tr("Request Changes");
                 color: Palette.muted;
                 font-size: ChatText.note;

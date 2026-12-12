@@ -466,21 +466,31 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "intentions" => vec![
+            // i18n: Intentions keyboard shortcuts, F5 action for reloading the intentions list
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            // i18n: Intentions keyboard shortcuts, Escape action returning to conversations
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Intentions keyboard shortcuts, help action showing available shortcuts
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "intentions-search" => vec![
+            // i18n: Intentions keyboard shortcuts, Escape action for returning to conversations from the search field
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
         ],
         "dashboards" => vec![
+            // i18n: Dashboard keyboard shortcuts, F5 action for refreshing dashboards
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            // i18n: Dashboard keyboard shortcuts, Escape action returning to conversations
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Dashboard keyboard shortcuts, help action showing available shortcuts
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "organization" => vec![
+            // i18n: Organization keyboard shortcuts, F5 action for refreshing the current organization view
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            // i18n: Organization keyboard shortcuts, Escape action returning to conversations
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Organization keyboard shortcuts, help action showing available shortcuts
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "launch" => vec![

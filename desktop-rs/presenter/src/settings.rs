@@ -333,6 +333,7 @@ pub fn format_reset_font_detail(
 pub fn tts_provider_choices(tts: &Object, with_none: bool) -> Vec<Choice> {
     // i18n: Settings > Voice fallback, the first option: no second voice when the main one fails
     let mut out = if with_none {
+        // i18n: Settings, voice option that disables switching to a second voice on failure
         vec![Choice::new("none", tr!("No fallback"))]
     } else {
         Vec::new()
@@ -528,6 +529,7 @@ pub fn double_press_choices() -> Vec<Choice> {
         .map(|ms| {
             // i18n: Settings > Double-press window, the line beside the usual value (300 ms)
             let about = if *ms == 300 {
+                // i18n: Settings, description beside the standard 300 millisecond double-press interval
                 tr!("The usual")
             } else {
                 String::new()

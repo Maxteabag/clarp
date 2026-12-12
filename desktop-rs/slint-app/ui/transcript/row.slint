@@ -317,6 +317,7 @@ export component TranscriptRow inherits HorizontalLayout {
                         colorize: root.message.expanded ? Palette.accent : Palette.faint;
                     }
                     Text {
+                        // i18n: Chat transcript, expandable heading for reasoning, the value describes the activity
                         text: @tr("Thought · {}", root.message.activity-label);
                         color: root.message.expanded ? Palette.chrome-text : Palette.muted;
                         font-family: Palette.body-family;

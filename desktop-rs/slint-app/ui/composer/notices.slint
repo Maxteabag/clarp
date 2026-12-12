@@ -201,11 +201,13 @@ export component ComposerNotices inherits VerticalLayout {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "active-chip-plan";
+            // i18n: Message composer, accessibility label for removing planning mode from the next message
             accessible-label: @tr("Remove Plan mode");
             mp-row := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 5px;
+                // i18n: Message composer, badge showing that planning mode is selected
                 Text { text: "✦ " + @tr("Plan"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
             }
@@ -221,11 +223,13 @@ export component ComposerNotices inherits VerticalLayout {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "active-chip-canvas";
+            // i18n: Message composer, accessibility label for clearing the Canvas mode selection
             accessible-label: @tr("Remove Canvas mode");
             mc-row := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 5px;
+                // i18n: Message composer, selected mode badge for working on an editable canvas
                 Text { text: "◫ " + @tr("Canvas"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
             }
@@ -241,11 +245,13 @@ export component ComposerNotices inherits VerticalLayout {
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "active-chip-research";
+            // i18n: Message composer, accessibility label for turning off in-depth research
             accessible-label: @tr("Remove Deep Research mode");
             mr-row := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 5px;
+                // i18n: Message composer, badge showing that in-depth research is selected
                 Text { text: "◎ " + @tr("Deep Research"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
             }

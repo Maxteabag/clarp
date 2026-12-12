@@ -213,6 +213,7 @@ fn wire_workspace_and_composer(window: &AppWindow) {
                 Some(Err(error)) => app
                     .engine
                     .borrow_mut()
+                    // i18n: Desktop clipboard, error on copying a chat message, the value describes the system failure
                     .report_error(&clarp_core::tr!("Could not copy: {}", error)),
                 None => eprintln!("clarp-slint: no message {id} to copy"),
             }
@@ -536,6 +537,7 @@ fn wire_bridges(window: &AppWindow) {
                 // i18n: error banner: the clipboard did not take the text; {} is the reason
                 app.engine
                     .borrow_mut()
+                    // i18n: Desktop clipboard, error when the clipboard operation fails, the value is diagnostic text
                     .report_error(&clarp_core::tr!("Could not copy: {}", error));
             }
         })

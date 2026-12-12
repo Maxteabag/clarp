@@ -632,6 +632,7 @@ fn settle_fetches(app: &App, window: &AppWindow) {
 }
 
 fn save_and_open_video(artifact_id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+    // i18n: Story viewer, error detail when local cache storage cannot be located
     let root = clarp_core::media::cache_dir().ok_or_else(|| tr!("no cache folder"))?;
     let path = clarp_core::links::safe_cache_file_path(&root, "stories", artifact_id, name, "story.mp4")?;
     let folder = path.parent().ok_or_else(|| "invalid cache path".to_owned())?;

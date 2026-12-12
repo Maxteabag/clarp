@@ -90,6 +90,7 @@ pub fn project_backend_row(
             let target_model = model_label(target, &flow.target_model);
             // i18n: agent profile, Backend row while the model changes, in place of a model's name ("Switching to the default model…")
             let shown_model = if target_model.is_empty() {
+                // i18n: Agent profile model change, description referring to the provider's default model in a sentence
                 tr!("the default model")
             } else {
                 target_model
@@ -167,6 +168,7 @@ pub fn project_backend_row(
             let label = model_label(chosen, target);
             // i18n: agent profile, confirmation title, in place of a model's name ("Switch Theo to default model?")
             let label = if label.is_empty() {
+                // i18n: Agent profile model change, short label for the default model choice
                 tr!("default model")
             } else {
                 label
