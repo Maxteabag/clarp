@@ -811,7 +811,15 @@ pub fn send_check(out: String) {
                 return false;
             }
             check(!window.global::<crate::ChatLook>().get_reduced_motion() && window.global::<crate::SendFlight>().get_fade() == 200, "normal motion is restored before testing Send animation off");
-            check(crate::settings_view::rows(&app_now()).iter().any(|r| r.id == "send-animation" && !r.on), "Settings show Send animation off");
+            // The public control is Reduce motion. The send preference is
+            // retained in the catalogue for older settings files.
+            let app = app_now();
+            let settings = crate::settings_view::rows(&app);
+            check(settings.iter().any(|r| r.id == "reduced-motion" && !r.on)
+                && !settings.iter().any(|r| r.id == "send-animation"),
+                "Settings show the single Reduce motion control, currently off");
+            check(crate::catalogue::setting("send-animation").is_some_and(|s| !s.on(&app)),
+                "the separate send preference is off in the catalogue");
             send_and_sample(false, &[]);
             true
         })),
