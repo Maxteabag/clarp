@@ -45,6 +45,10 @@ def finish(turn_id, stopped):
         notify("item/completed", turnId=turn_id, item={
             "id": turn_id + "-reply", "type": "agentMessage", "text": "Worked on " + turn_id
         })
+        if turn_id == "goal-turn-2":
+            state["goal"]["status"] = "complete"
+            state["goal"]["updatedAt"] += 1
+            notify("thread/goal/updated", goal=state["goal"])
         notify("turn/completed", turn={"id": turn_id, "status": "completed"})
         return
 
@@ -149,11 +153,14 @@ fn a_goal_whose_folder_is_gone_waits_without_a_turn_and_goes_on_once_it_is_back(
         turns_of_the_goal() == "2" && host.state("ada") == "thinking"
     });
 
-    // A running lane refuses retirement. Pause this fixture's goal and let
-    // the interrupted turn settle before the lane guard asks it to leave.
-    host.post("/stop", json!({"session": "ada"}));
-    wait_for("the resumed goal to pause", || {
-        host.get("/agent-goal?session=ada")["goal"]["status"] == "paused"
-            && host.state("ada") == "interrupted"
+    // The first turn must leave the goal active. The resumed turn can now
+    // finish it. A paused goal still owns a lane and refuses retirement.
+    std::fs::write(place.root.join("finish-turn"), "").unwrap();
+    wait_for("the resumed goal to finish", || {
+        host.get("/agent-goal?session=ada")["goal"]["status"] == "complete"
+            && host.state("ada") == "done"
+            && host
+                .conversation("ada")
+                .contains(&said("assistant", "Worked on goal-turn-2"))
     });
 }
