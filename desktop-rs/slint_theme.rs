@@ -20,7 +20,7 @@ pub(crate) fn apply(palette: &crate::Palette<'_>, design: &crate::Design<'_>, id
     design.set_ui_leading(g.ui_leading as f32);
     design.set_target(g.target.into());
     let paint = clarp_core::reading_theme::paint(id);
-    let tint = |[a, r, g, b]| slint::Color::from_argb_u8(a, r, g, b);
+    let tint = |[a, r, g, b]: [u8; 4]| slint::Color::from_argb_u8(a, r, g, b);
     palette.set_window(tint(paint.window));
     palette.set_raised(tint(paint.raised));
     palette.set_sunken(tint(paint.sunken));
