@@ -344,6 +344,9 @@ impl Audit {
 
 pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     let scale = w.window().scale_factor();
+    let look = w.global::<crate::Look>();
+    let unit = look.get_unit();
+    let zoom = look.get_zoom();
     let size = w.window().size();
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let screen = bounds(&root);
@@ -372,11 +375,11 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         );
     }
     audit.require(
-        (scale - case.scale).abs() < 0.001
+        (unit - case.scale).abs() < 0.001 && (zoom - case.scale).abs() < 0.001 && (scale - 1.).abs() < 0.001
             && (screen.2 * scale - size.width as f32).abs() <= 1.
             && (screen.3 * scale - size.height as f32).abs() <= 1.,
         format!(
-            "window {screen:?} at {scale} does not match {:?} at {}",
+            "window {screen:?} at {scale} with unit {unit}, zoom {zoom} does not match {:?} at {}",
             size, case.scale
         ),
     );
@@ -395,7 +398,7 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     }
     let report = json!({
         "scene":scene, "file":file, "surface":w.get_surface().to_string(), "overlay":w.get_overlay().to_string(),
-        "theme":case.theme, "layout":case.layout, "scale":scale, "screen":screen, "physical":[size.width,size.height],
+        "theme":case.theme, "layout":case.layout, "scale":unit, "chatZoom":zoom, "deviceScale":scale, "screen":screen, "physical":[size.width,size.height],
         "frame":headless::frames_drawn(), "logicalXYWH":audit.boxes, "pixels":audit.pixels, "errors":audit.errors,
     });
     if let Err(e) = fs::write(format!("{}/{scene}.json", case.out), report.to_string()) {

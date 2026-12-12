@@ -71,7 +71,10 @@ impl Case {
     fn prepare(&self, w: &AppWindow) {
         let app = app_now();
         let pref = |key: &str, value: &str| crate::look::set_pref(&app, w, key, value);
-        pref("uiscale", &self.scale.to_string());
+        pref("uiscale", "1");
+        let percent = format!("{:.0}", self.scale * 100.0);
+        pref("chromesize", &percent);
+        pref("chatzoom", &percent);
         if let Some(width) = self.width {
             pref("explorerwidth", &width.to_string());
         }

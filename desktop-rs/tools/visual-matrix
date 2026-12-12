@@ -7,7 +7,7 @@ From desktop-rs with a prebuilt target/debug/clarp-slint (feature e2e):
 
 CLARP_CHECK_PROFILE=release selects target/release. Each invocation publishes
 OUT/manifest.json with paths relative to OUT, preserving previous run folders.
-The interface scales within a fixed physical viewport, as on the desktop.
+The interface text and chat zoom scale independently of the fixed viewport.
 """
 import argparse
 import hashlib
@@ -123,7 +123,7 @@ def render(folder, axes, definitions, out):
 
 
 def main():
-    themes = read(ROOT / "core/src/reading_themes.json")
+    themes = read(ROOT / "core/src/reading_themes.json") + read(ROOT / "core/src/personalities.json")
     definitions = {entry["id"]: entry for entry in themes}
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path)
