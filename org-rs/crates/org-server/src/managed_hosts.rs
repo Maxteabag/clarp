@@ -1,4 +1,5 @@
 mod hooks;
+mod provision;
 pub(crate) mod retire;
 use crate::members::Session;
 use axum::extract::{Path, State};
@@ -21,7 +22,7 @@ pub fn router() -> Router<AppState> {
             get(list_managed_hosts).post(create_managed_host),
         )
         .route("/v1/managed-hosts/{id}", delete(delete_managed_host))
-        .route("/v1/me/host", post(provision_my_host))
+        .route("/v1/me/host", post(provision::provision_my_host))
 }
 
 #[derive(Debug, Deserialize)]
@@ -364,25 +365,22 @@ impl Assignments {
     }
 }
 
-async fn provision_my_host(
-    State(state): State<AppState>,
-    session: Session,
+fn assignment(
+    conn: &rusqlite::Connection,
+    state: &AppState,
+    principal: &Principal,
+    host: &HostLabel,
+    match_type: &str,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.write(|conn| {
-        let principal = session.human(conn)?;
-        if principal.is_external_guest() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "external guests cannot provision a managed host",
-            ));
-        }
-        let assignments = Assignments::load(conn, &state.org_id)?;
-        let Some((host, match_type)) = assignments.resolve(&principal.user_id, &principal.groups) else {
-            return Err(ApiError::not_found(
-                "managed_host_not_assigned",
-                "no managed host is assigned for this user, their groups, or organization default",
-            ));
-        };
+    let inactive: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM host_jobs j LEFT JOIN tokens t ON j.org_hash=t.token_hash
+         WHERE j.host_id=?1 AND (j.phase!='ready' OR t.token_hash IS NULL OR t.revoked!=0
+             OR t.expires_at<=?2 OR t.user_id IS NOT ?3 OR t.host_id IS NOT ?1 OR t.kind!='host'))",
+        params![host.id,now_ms(),principal.user_id], |r| r.get(0),
+    )?;
+    if inactive {
+        return Err(ApiError::forbidden("host_inactive", "Host credential is inactive"));
+    }
         let (url, token, mode): (String, String, String) = conn.query_row(
             "SELECT host_url, host_token_enc, host_mode FROM managed_hosts WHERE id = ?1 AND org_id = ?2 AND disabled=0",
             params![host.id, state.org_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -425,5 +423,4 @@ async fn provision_my_host(
             "bundle_url": "/v1/bundle",
             "org_public_key": state.signing_key.public_key_b64(),
         })))
-    })
 }

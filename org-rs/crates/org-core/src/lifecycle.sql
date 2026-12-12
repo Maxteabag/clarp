@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS host_jobs (
     phase TEXT NOT NULL CHECK (phase IN ('pending','ready','stopping','stopped')),
     developer INTEGER NOT NULL DEFAULT 0,
     org_hash TEXT,
+    authority TEXT,
     pending_secret TEXT,
     owner_hash TEXT UNIQUE,
     lease TEXT,

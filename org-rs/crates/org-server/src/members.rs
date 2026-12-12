@@ -34,6 +34,10 @@ impl FromRequestParts<AppState> for Session {
 }
 
 impl Session {
+    pub(crate) fn fingerprint(&self) -> String {
+        org_core::sha256_hex(self.0.as_bytes())
+    }
+
     pub(crate) fn principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
         authenticate_token(conn, &self.0)
     }
