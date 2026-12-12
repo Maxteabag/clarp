@@ -68,19 +68,31 @@ struct Jump {
 
 type Act = Box<dyn Fn(&Rc<crate::App>, &crate::AppWindow)>;
 
+struct JumpTiming {
+    watch_ms: u64,
+    rebase_ms: Option<u64>,
+}
+
 /// A reader at the end and following (or, `following` false, one wheel
 /// notch up from it), `focus` on the transcript or the composer; then
 /// `steps` run at their times and the reader is watched for `watch_ms`
 /// (and until `ready`). A reader at the end must end at the end, and no
 /// poll may find them more than a viewport above where they were.
 fn jump_case(state: Rc<RefCell<Jump>>, label: &'static str, following: bool, transcript: bool, steps: Vec<(u64, Act)>, watch_ms: u64, ready: Box<dyn Fn() -> bool>) -> Vec<Stage> {
-    jump_case_from(state, label, following, transcript, steps, watch_ms, ready, None)
+    jump_case_from(state, label, following, transcript, steps, JumpTiming { watch_ms, rebase_ms: None }, ready)
 }
 
-/// `jump_case`, with the reader's place taken again at `rebase` ms (after
+/// `jump_case`, with the reader's place taken again at `rebase_ms` (after
 /// steps that moved them on purpose).
-#[allow(clippy::too_many_arguments)]
-fn jump_case_from(state: Rc<RefCell<Jump>>, label: &'static str, following: bool, transcript: bool, steps: Vec<(u64, Act)>, watch_ms: u64, ready: Box<dyn Fn() -> bool>, rebase: Option<u64>) -> Vec<Stage> {
+fn jump_case_from(
+    state: Rc<RefCell<Jump>>,
+    label: &'static str,
+    following: bool,
+    transcript: bool,
+    steps: Vec<(u64, Act)>,
+    timing: JumpTiming,
+    ready: Box<dyn Fn() -> bool>,
+) -> Vec<Stage> {
     let place = state.clone();
     let place_label: &'static str = Box::leak(format!("place: {label}").into_boxed_str());
     vec![
@@ -139,7 +151,7 @@ fn jump_case_from(state: Rc<RefCell<Jump>>, label: &'static str, following: bool
                 (steps[st.done].1)(&app, window);
                 st.done += 1;
             }
-            if rebase.is_some_and(|at| ms >= at) && st.stable != usize::MAX {
+            if timing.rebase_ms.is_some_and(|at| ms >= at) && st.stable != usize::MAX {
                 st.stable = usize::MAX;
                 st.before = seen();
                 st.above = 0;
@@ -155,7 +167,7 @@ fn jump_case_from(state: Rc<RefCell<Jump>>, label: &'static str, following: bool
                     st.lowest = Some(now);
                 }
             }
-            if ms < watch_ms || st.done < steps.len() || (!ready() && ms < 12_000) {
+            if ms < timing.watch_ms || st.done < steps.len() || (!ready() && ms < 12_000) {
                 return false;
             }
             let after = seen().unwrap_or_default();
@@ -319,7 +331,7 @@ pub(in crate::e2e) fn scroll_jump_check(out: String) {
         (1200, k()),
         (1800, j_to_mid()),
         (2400, j_to_mid()),
-        (2700, act(|_, _| headless::press_with(&[slint::platform::Key::Control], slint::platform::Key::End)))], 7000, always(), Some(3300)));
+        (2700, act(|_, _| headless::press_with(&[slint::platform::Key::Control], slint::platform::Key::End)))], JumpTiming { watch_ms: 7000, rebase_ms: Some(3300) }, always()));
     // The owner clicks the chat (to bring the window forward, or on a
     // message) and types a reply: the click gave the chat the keyboard.
     stages.extend(jump_case(s(), "a click on the chat, then typing \"ok\"", true, false, vec![
@@ -340,7 +352,7 @@ pub(in crate::e2e) fn scroll_jump_check(out: String) {
     // find its top laid out once before the end, between frames.)
     stages.extend(jump_case_from(s(), "another chat and back", true, true, vec![
         (0, act(|app, _| { app.engine.borrow_mut().select("rachel"); crate::pump(); })),
-        (800, act(|app, _| { app.engine.borrow_mut().select("jump"); crate::pump(); }))], 2500, always(), Some(1300)));
+        (800, act(|app, _| { app.engine.borrow_mut().select("jump"); crate::pump(); }))], JumpTiming { watch_ms: 2500, rebase_ms: Some(1300) }, always()));
     stages.extend(jump_case(s(), "a split, zoom and close", true, true, vec![
         (0, act(|app, window| { crate::commands::run(app, window, "split-right"); })),
         (700, act(|app, window| { crate::commands::run(app, window, "zoom"); })),
