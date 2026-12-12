@@ -1,6 +1,7 @@
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
+mod live;
 pub mod managed_hosts;
 mod members;
 pub mod oidc;
@@ -27,6 +28,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(usage::router())
         .merge(artifacts::router())
         .merge(audit::router())
+        .merge(live::router())
         .merge(org_mcp::router())
         .merge(org_rooms::router())
         .merge(org_agents::router())
