@@ -30,6 +30,10 @@ export global Design {
     out property <bool> log: self.stream == "log";
     out property <bool> bubbles: self.stream == "bubble";
     out property <float> stream-spacing: self.density * (self.log ? 0.5 : self.bubbles ? 0.85 : 1.15);
+    // Before scaling by the reader's chat zoom. The copy that flies from
+    // the editor uses these same insets at its destination.
+    out property <length> message-y: self.log ? 2px : 4px + self.gap / 2 + self.inset / 2;
+    out property <length> message-x: self.log ? 8px : self.message-y + 4px;
     // ScrollBook caches the height of each message. Invalidate it even when a
     // studio edit leaves font size, window width and user preferences intact.
     out property <string> layout-key: self.stream + "/" + self.rhythm + "/" + self.leading

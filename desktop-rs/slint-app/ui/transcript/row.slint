@@ -1,3 +1,5 @@
+import { Design } from "../design.slint";
+import { MessageBubble, Badge, Chip, Panel } from "../primitives.slint";
 import { Palette, Focus, ChatLook, Look, VimBridge, ChatText, SendFlight, RevealText, Motion } from "../theme.slint";
 import { DisplayCellCard } from "../cells.slint";
 import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
@@ -68,22 +70,32 @@ export component TranscriptRow inherits HorizontalLayout {
     // aligning transcript prose, bubbles, and disclosures with the centered composer.
     property <length> lane: Look.measure > 0px ? Math.min(root.list-width, Look.measure * Look.zoom + 32px) : root.list-width;
     property <length> gutter: Math.max(16px, (root.list-width - root.lane) / 2 + 16px);
-    property <length> content-width: Math.min(root.lane - 32px, root.message.author == "user" ? (root.lane - 32px) * Look.bubble-share : root.lane - 32px)
-        - 2 * root.inset - root.icon-room;
+    property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
+    property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
+        && root.message.blocks.length > 0 && root.message.work-box == "";
+    // A log aligns prompts at the start, leaving room for their copy action.
+    property <length> action-gutter: root.outgoing && Design.log ? 28px * ChatText.scale : 0px;
+    property <length> available: Math.max(1px, root.lane - 32px - root.action-gutter);
+    property <length> envelope: root.outgoing && !Design.log ? root.available * Look.bubble-share : root.available;
+    property <length> content-width: Math.max(1px, root.envelope - 2 * root.side-pad - root.icon-room);
     // Hover actions appear in a sleek floating pill when hovered;
     // exclude activity, system, live, error, receipt, and pure tool-call fold rows.
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "system" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "" && root.message.blocks.length > 0;
     property <bool> editorial-system: !Look.keyboard-focus && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose" && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
     property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 28px * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
-    // The space round a message's content: its bubble's, sized with its text.
-    property <length> inset: (root.message.receipt.key != "" ? 0px : root.message.prompt.key != "" && !root.message.prompt.expanded ? 5px : root.message.author == "user" ? 10px : 2px) * ChatText.scale;
-    padding-left: root.gutter;
+    property <bool> padded: root.outgoing || (root.reply-body && Design.bubbles);
+    property <length> inset: (root.message.receipt.key != "" ? 0px
+        : root.message.prompt.key != "" && !root.message.prompt.expanded ? 5px
+        : root.padded ? Design.message-y : 2px) * ChatText.scale;
+    property <length> side-pad: root.padded ? Design.message-x * ChatText.scale : root.inset;
+    property <length> half-gap: Look.message-spacing * Look.zoom * Design.stream-spacing / 2;
+    padding-left: root.gutter + root.action-gutter;
     padding-right: root.gutter;
-    padding-top: Look.message-spacing * Look.zoom / 2;
-    padding-bottom: Look.message-spacing * Look.zoom / 2;
-    alignment: root.message.author == "user" ? end : stretch;
-    bubble := Rectangle {
+    padding-top: root.half-gap;
+    padding-bottom: root.half-gap;
+    alignment: root.outgoing && !Design.log ? end : stretch;
+    bubble := MessageBubble {
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
         visible: root.reveal > 0;
@@ -91,20 +103,16 @@ export component TranscriptRow inherits HorizontalLayout {
         // One message of the list; the id finds it in the checks.
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
-        property <bool> user-bubble: root.message.author == "user" && root.message.receipt.key == "";
-        background: root.marked ? Palette.accent.with-alpha(0.14) : self.user-bubble ? Palette.bubble : transparent;
-        border-width: root.marked ? 2px : 0px;
-        border-color: Palette.accent;
-        border-radius: !(root.marked || self.user-bubble) ? 0px
-            : Look.keyboard-focus ? Look.radius / 3
-            : self.user-bubble ? 16px : 8px;
-        max-width: root.message.author == "user" ? Math.min(root.lane, root.list-width * Look.bubble-share) : root.lane;
+        outgoing: root.outgoing;
+        reply: root.reply-body;
+        highlighted: root.marked;
+        max-width: root.envelope;
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
         // Opened work (#727): each row of the box draws its band, the box's
         // sides through its spacing so the bands join into one border.
         if root.message.work-box != "": band := Rectangle {
-            property <length> gap: Look.message-spacing * Look.zoom / 2;
+            property <length> gap: root.half-gap;
             property <bool> is-top: root.message.work-box == "top" || root.message.work-box == "only";
             property <bool> is-bottom: root.message.work-box == "bottom" || root.message.work-box == "only";
             x: -8px;
@@ -199,9 +207,9 @@ export component TranscriptRow inherits HorizontalLayout {
             // A folded prompt is one line in a slim bubble; user bubbles get clean horizontal breathing room.
             padding-top: root.inset;
             padding-bottom: root.inset;
-            padding-left: root.message.author == "user" && !Look.keyboard-focus ? 14px * ChatText.scale : root.inset;
-            padding-right: (root.message.author == "user" && !Look.keyboard-focus ? 14px * ChatText.scale : root.inset) + root.icon-room;
-            spacing: Look.paragraph-spacing * Look.zoom;
+            padding-left: root.side-pad;
+            padding-right: root.side-pad + root.icon-room;
+            spacing: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
             if root.message.receipt.key != "": DecisionReceipt {
                 receipt: root.message.receipt;
                 preferred-width: 420px * Look.zoom;
@@ -268,13 +276,10 @@ export component TranscriptRow inherits HorizontalLayout {
             if root.message.live.kind == "message" && root.message.live.meta != "": HorizontalLayout {
                 alignment: start;
                 padding-top: 2px * ChatText.scale;
-                Rectangle {
+                Badge {
                     height: 20px * ChatText.scale;
                     width: stopped-meta-row.preferred-width;
-                    border-radius: 10px * ChatText.scale;
-                    background: Palette.warning.with-alpha(0.09);
-                    border-width: 1px;
-                    border-color: Palette.warning.with-alpha(0.26);
+                    tone: Palette.warning;
                     stopped-meta-row := HorizontalLayout {
                         padding-left: 8px * ChatText.scale;
                         padding-right: 9px * ChatText.scale;
@@ -297,14 +302,13 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                 }
             }
-            if root.message.activity-label != "": Rectangle {
-                height: 30px * ChatText.scale;
-                border-radius: 8px * ChatText.scale;
-                background: act-touch.pressed ? Palette.control : act-touch.has-hover ? Palette.hover : (!Look.keyboard-focus ? Palette.raised.with-alpha(0.55) : transparent);
-                border-width: !Look.keyboard-focus ? 1px : 0px;
+            if root.message.activity-label != "": Chip {
+                height: Math.max(Design.target, 30px * ChatText.scale);
+                down: act-touch.pressed;
+                hovered: act-touch.has-hover;
+                chosen: root.message.expanded;
+                border-width: Look.keyboard-focus ? 0px : Design.stroke;
                 border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 HorizontalLayout {
                     padding-left: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
                     padding-right: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
@@ -464,7 +468,7 @@ export component TranscriptRow inherits HorizontalLayout {
         // Hover-only floating action pill for assistant messages (rendered on top in z-order;
         // zero permanent icon clutter and zero wasted vertical gap between messages;
         // Expand & Save only on substantive replies).
-        if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Rectangle {
+        if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Panel {
             property <bool> has-panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
@@ -473,10 +477,8 @@ export component TranscriptRow inherits HorizontalLayout {
             y: 0px;
             width: float-row.preferred-width;
             height: 26px * ChatText.scale;
-            border-radius: 8px;
-            background: Palette.raised.with-alpha(0.94);
-            border-width: 1px;
-            border-color: Palette.border;
+            opaque: true;
+            border-radius: Design.inner;
             visible: self.active;
             float-row := HorizontalLayout {
                 padding-left: 3px;

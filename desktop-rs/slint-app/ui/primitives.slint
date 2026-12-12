@@ -95,16 +95,18 @@ export component MessageBubble inherits Rectangle {
     in property <bool> outgoing;
     in property <bool> reply;
     in property <bool> highlighted;
+    in property <float> arrival: 1;
     property <bool> filled: Design.bubbles && (root.outgoing || root.reply);
     background: root.highlighted ? Palette.accent.with-alpha(0.14)
-        : root.filled && root.outgoing ? Palette.bubble
+        : root.filled && root.outgoing ? Palette.bubble.with-alpha(root.arrival)
         : root.filled ? (Design.recessed ? Palette.sunken : Palette.raised)
-        : root.outgoing && !Design.log ? Palette.bubble.with-alpha(0.55) : transparent;
-    border-width: root.highlighted ? Math.max(2px, Design.stroke) : root.filled ? Design.stroke : 0px;
+        : root.outgoing && !Design.log ? Palette.bubble.with-alpha(0.55 * root.arrival) : transparent;
+    border-width: root.highlighted ? Math.max(2px, Design.stroke) : root.filled ? Design.stroke * root.arrival : 0px;
     border-color: root.highlighted ? Palette.accent
         : root.outgoing ? Palette.accent.with-alpha(0.32) : Palette.rule;
-    border-radius: Look.keyboard-focus ? Look.radius / 3 : root.filled ? Design.radius
+    property <length> corner: Look.keyboard-focus ? Look.radius / 3 : root.filled ? Design.radius
         : root.highlighted ? Design.inner : 0px;
+    border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
     // A compact log has a short author mark. Editorial prompts have a
     // continuous margin rule. Bubble mode carries authorship in the fill.
     if root.outgoing && !Design.bubbles && !root.highlighted: Rectangle {
@@ -112,7 +114,7 @@ export component MessageBubble inherits Rectangle {
         y: 0px;
         width: Design.log ? Design.stroke * 3 : Design.stroke * 2;
         height: Design.log ? Math.min(parent.height, 12px) : parent.height;
-        background: Palette.accent;
+        background: Palette.accent.with-alpha(root.arrival);
     }
     @children
 }

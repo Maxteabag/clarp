@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Surface } from "primitives.slint";
 import { Palette, Focus, ChatLook, Look, VimBridge, ChatText, SendFlight, RevealText, Motion } from "theme.slint";
 import { ListView } from "std-widgets.slint";
 import { DisplayCell, DisplayCellCard } from "cells.slint";
@@ -95,7 +97,7 @@ export component Transcript inherits FocusScope {
     property <bool> holding;
     property <string> held-first;
     property <int> held-count;
-    if Look.keyboard-focus: Rectangle { background: Palette.window; }
+    if Look.keyboard-focus: Surface { canvas: true; }
     // The cards' clock: the chat ticks with them, so a card whose row the
     // list dropped lapses even when no other card is drawn.
     Timer {
@@ -255,7 +257,7 @@ export component Transcript inherits FocusScope {
             changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
         }
     }
-    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
+    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
 
     // The scrollbar. The chat's height is the sum of its rows' measured

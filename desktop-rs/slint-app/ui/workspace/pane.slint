@@ -1,3 +1,5 @@
+import { Design } from "../design.slint";
+import { MessageBubble } from "../primitives.slint";
 import { Palette, Focus, FocusRing, Frame, PaneFrame, ChatLook, Look, VimBridge, ChatText, SendFlight, ChromeText } from "../theme.slint";
 import { Composer, Attachment, MentionRow, MentionBridge, TipButton, ComposerKeys, QueueStrip, WaitingTurn } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
@@ -738,7 +740,7 @@ export component Pane inherits Rectangle {
     // The sent text in flight: from the editor to the bubble, taking on
     // the bubble's colour, corners, padding and text size on the way; at
     // the bubble it fades over the real one.
-    if root.copy-shown: Rectangle {
+    if root.copy-shown: MessageBubble {
         accessible-role: text;
         accessible-id: "send-flight";
         accessible-label: flown.text;
@@ -747,16 +749,15 @@ export component Pane inherits Rectangle {
         width: root.fly-width;
         height: root.fly-height;
         opacity: root.copy-opacity;
-        background: Palette.bubble.with-alpha(Math.min(1, root.flight-t));
-        // From the composer field's corners to the bubble's own.
-        border-radius: Math.max(0px, SendFlight.from-radius + (SendFlight.to-radius - SendFlight.from-radius) * root.flight-t);
+        outgoing: true;
+        arrival: Math.clamp(root.flight-t, 0, 1);
         clip: true;
-        // The bubble's own padding (transcript.slint) at the reading size.
-        property <length> inset: 10px * ChatText.scale * root.flight-t;
+        property <length> side-pad: Design.message-x * ChatText.scale * self.arrival;
+        property <length> inset: Design.message-y * ChatText.scale * self.arrival;
         flown := Text {
-            x: parent.inset;
+            x: parent.side-pad;
             y: parent.inset;
-            width: parent.width - 2 * parent.inset;
+            width: Math.max(1px, parent.width - 2 * parent.side-pad);
             text: root.flown-text;
             color: Palette.text;
             font-size: ChatText.body * (SendFlight.from-text-scale + (1 - SendFlight.from-text-scale) * root.flight-t);
