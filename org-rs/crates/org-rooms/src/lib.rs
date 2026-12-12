@@ -432,7 +432,8 @@ async fn post_message(
         let mentions_json = serde_json::to_string(&req.mentions)?;
         let artifacts_json = serde_json::to_string(&req.artifacts)?;
 
-        conn.execute(
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
             "INSERT INTO room_messages (
                 id, room_id, from_user_id, from_display_name, from_agent, trust_tier,
                 body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature
@@ -452,7 +453,7 @@ async fn post_message(
                 ts_ms
             ],
         )?;
-        let seq = conn.last_insert_rowid();
+        let seq = tx.last_insert_rowid();
 
         let signable = json!({
             "id": id,
@@ -471,12 +472,12 @@ async fn post_message(
         });
         let org_signature = state.signing_key.sign_b64(&canonical_json_bytes(&signable));
 
-        conn.execute(
+        tx.execute(
             "UPDATE room_messages SET org_signature = ?1 WHERE seq = ?2",
             params![org_signature, seq],
         )?;
 
-        Ok(RoomMessage {
+        let message = RoomMessage {
             id,
             seq,
             room_id: room.id,
@@ -491,18 +492,21 @@ async fn post_message(
             artifacts: req.artifacts,
             ts_ms,
             org_signature,
-        })
+        };
+        let data = serde_json::to_value(&message)?;
+        tx.commit()?;
+        // Publish before another writer on this connection can commit
+        // a later sequence. RoomEventHub never waits for a reader.
+        state.room_events.publish(
+            &room_id,
+            RoomSseEvent {
+                event_type: "message".to_string(),
+                id: message.seq.to_string(),
+                data,
+            },
+        );
+        Ok(message)
     })?;
-
-    let event_data = serde_json::to_value(&message)?;
-    state.room_events.publish(
-        &room_id,
-        RoomSseEvent {
-            event_type: "message".to_string(),
-            id: message.seq.to_string(),
-            data: event_data,
-        },
-    );
 
     Ok((StatusCode::CREATED, Json(message)))
 }
@@ -701,6 +705,8 @@ async fn get_peer_card(
 
 #[cfg(test)]
 mod tests {
+    mod delivery;
+
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
