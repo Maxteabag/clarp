@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use clarp_core::prefs::{self, Kind, Spec};
+use clarp_core::settings::PreferenceEdit;
 use clarp_engine::Change;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -21,13 +22,9 @@ use clarp_core::tr;
 pub const EDITOR: &str = "pref-editor";
 pub const CONFIRM: &str = "pref-confirm";
 
-/// What the value editor is editing, and the value to put back on Escape.
-#[derive(Debug, Clone)]
-struct Editing {
-    /// A setting's name, or "import" for the import path.
-    name: String,
-    theme: String,
-    before: Option<Value>,
+enum Editing {
+    Value(Box<PreferenceEdit>),
+    Import,
 }
 
 type ConfirmCallback = Box<dyn FnOnce(&Rc<App>, &AppWindow)>;
@@ -74,6 +71,10 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
     let Ok(engine) = app.engine.try_borrow() else { return };
     let settings = engine.settings();
     let palette = window.global::<Palette>();
+    // The code font is independent of any colour fallback below.
+    if let Some(code) = prefs::find("codefont").and_then(|s| prefs::stored(settings, s, theme)).and_then(|v| v.as_str().map(str::to_owned)).filter(|c| !c.trim().is_empty()) {
+        palette.set_code_family(code.trim().into());
+    }
     // A foreign settings edit must never replace Studio's verified colours
     // with a palette the editor itself would have rejected.
     if theme == clarp_core::reading_theme::CUSTOM_ID
@@ -121,11 +122,6 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
         && let Some(accent) = prefs::find("color.accent").and_then(|s| prefs::stored(settings, s, theme)).and_then(|v| v.as_str().and_then(crate::view::color))
     {
         palette.set_focus(accent);
-    }
-    // The font size is the font picker's override (apply_theme reads it);
-    // a code font of one's own replaces the one the theme's font gives.
-    if let Some(code) = prefs::find("codefont").and_then(|s| prefs::stored(settings, s, theme)).and_then(|v| v.as_str().map(str::to_owned)).filter(|c| !c.trim().is_empty()) {
-        palette.set_code_family(code.trim().into());
     }
 }
 
@@ -505,11 +501,12 @@ fn range_of(spec: &Spec, theme: &str) -> String {
 /// The value editor for `name`, on its current value.
 pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
     let Some(spec) = prefs::find(name) else { return };
-    let (theme, before, current) = {
+    let (theme, edit, current) = {
         let engine = app.engine.borrow();
         let settings = engine.settings();
         let theme = prefs::theme_of(settings);
-        (theme.clone(), prefs::stored(settings, spec, &theme), prefs::shown(settings, spec))
+        let edit = PreferenceEdit::new(settings, spec, &theme);
+        (theme, edit, prefs::shown(settings, spec))
     };
     let editor = window.global::<PrefEditor>();
     editor.set_name(spec.name.into());
@@ -524,8 +521,7 @@ pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
         Kind::Number { .. } => prefs::current(app.engine.borrow().settings(), spec, &theme).as_f64().map(|n| n.to_string()).unwrap_or(current),
         _ => current,
     };
-    editor.set_text(text.clone().into());
-    editor.set_error("".into());
+    editor.set_text(text.into());
     let swatches: Vec<Swatch> = if colour {
         prefs::palette(&theme)
             .into_iter()
@@ -535,8 +531,8 @@ pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
         Vec::new()
     };
     editor.set_swatches(ModelRc::new(VecModel::from(swatches)));
-    EDITING.with(|e| *e.borrow_mut() = Some(Editing { name: spec.name.to_owned(), theme, before }));
-    preview(app, window, &text);
+    EDITING.with_borrow_mut(|e| *e = Some(Editing::Value(Box::new(edit))));
+    show_preview(app, window, spec);
     crate::commands::open_overlay(app, window, EDITOR);
     editor.set_focus_request(editor.get_focus_request() + 1);
 }
@@ -556,78 +552,104 @@ pub(crate) fn open_import(app: &Rc<App>, window: &AppWindow) {
     editor.set_error("".into());
     editor.set_warnings(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
     editor.set_swatches(ModelRc::new(VecModel::from(Vec::<Swatch>::new())));
-    EDITING.with(|e| *e.borrow_mut() = Some(Editing { name: "import".into(), theme: String::new(), before: None }));
+    EDITING.with_borrow_mut(|e| *e = Some(Editing::Import));
     crate::commands::open_overlay(app, window, EDITOR);
     editor.set_focus_request(editor.get_focus_request() + 1);
 }
 
-/// Applies what is typed as it is typed (a value that is not valid yet is
-/// said, and changes nothing).
-pub(super) fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
-    let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
+/// Opening the editor shows the current swatch and warnings without saving.
+fn show_preview(app: &App, window: &AppWindow, spec: &Spec) {
     let editor = window.global::<PrefEditor>();
-    if editing.name == "import" {
-        return;
-    }
-    let Some(spec) = prefs::find(&editing.name) else { return };
-    let result = {
-        let mut engine = app.engine.borrow_mut();
-        let settings = engine.settings_mut();
-        let current = prefs::current(settings, spec, &editing.theme);
-        prefs::parse(spec, &current, text).and_then(|value| {
-            if editing.theme == clarp_core::reading_theme::CUSTOM_ID && let Kind::Color { role } = spec.kind {
-                let mut candidate = prefs::themed(settings, &editing.theme);
-                candidate.insert(role.into(), value.clone());
-                beauty_compiler::validate(candidate)?;
-            }
-            prefs::set(settings, spec, &editing.theme, value)
-        })
+    editor.set_error("".into());
+    let (warnings, shown) = {
+        let engine = app.engine.borrow();
+        let settings = engine.settings();
+        let warnings = match spec.kind {
+            Kind::Color { role } => prefs::readability_warnings(settings, &prefs::theme_of(settings), role),
+            _ => Vec::new(),
+        };
+        (warnings, prefs::shown(settings, spec))
     };
-    match result {
-        Ok(()) => {
-            editor.set_error("".into());
-            let (warnings, shown) = {
-                let engine = app.engine.borrow();
-                let settings = engine.settings();
-                let warnings = match spec.kind {
-                    Kind::Color { role } => prefs::readability_warnings(settings, &editing.theme, role),
-                    _ => Vec::new(),
-                };
-                (warnings, prefs::shown(settings, spec))
-            };
-            if let Some(color) = crate::view::color(&shown) {
-                editor.set_preview(color);
-            }
-            editor.set_warnings(ModelRc::new(VecModel::from(warnings.into_iter().map(SharedString::from).collect::<Vec<_>>())));
-            changed(app, window, spec);
-        }
-        Err(error) => editor.set_error(error.into()),
+    if let Some(color) = crate::view::color(&shown) {
+        editor.set_preview(color);
     }
+    editor.set_warnings(ModelRc::new(VecModel::from(warnings.into_iter().map(SharedString::from).collect::<Vec<_>>())));
 }
 
-/// Puts the value from before the editor opened back.
-fn restore(app: &Rc<App>, editing: &Editing) {
-    let Some(spec) = prefs::find(&editing.name) else { return };
-    let mut engine = app.engine.borrow_mut();
-    let settings = engine.settings_mut();
-    match &editing.before {
-        Some(value) => {
-            if let Err(error) = prefs::set(settings, spec, &editing.theme, value.clone()) {
-                eprintln!("clarp-slint: could not put {} back: {error}", spec.name);
-                prefs::reset(settings, spec, &editing.theme);
+pub(super) fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
+    edit_value(app, window, Some(text));
+}
+
+pub(super) fn reset_editor(app: &Rc<App>, window: &AppWindow) {
+    edit_value(app, window, None);
+}
+
+/// A reset is a preview too. Commit just one field and remember exactly
+/// what made it to disk before any refresh can deliver another edit.
+fn edit_value(app: &Rc<App>, window: &AppWindow, text: Option<&str>) {
+    let result = EDITING.with_borrow_mut(|slot| {
+        let Editing::Value(edit) = slot.as_mut()? else { return None };
+        let spec = *edit.spec();
+        let mut engine = app.engine.borrow_mut();
+        let settings = engine.settings_mut();
+        let result = match text {
+            Some(text) => {
+                let current = prefs::current(settings, &spec, edit.theme());
+                prefs::parse(&spec, &current, text).and_then(|value| edit.set(settings, value))
             }
-        }
-        None => prefs::reset(settings, spec, &editing.theme),
+            None => edit.reset(settings),
+        };
+        Some((spec, result))
+    });
+    let Some((spec, result)) = result else { return };
+    let editor = window.global::<PrefEditor>();
+    if let Err(error) = result {
+        editor.set_error(error.into());
+        return;
     }
+    if text.is_none() {
+        let engine = app.engine.borrow();
+        let settings = engine.settings();
+        let shown = match spec.kind {
+            Kind::Number { .. } => prefs::current(settings, &spec, &prefs::theme_of(settings)).as_f64().map(|n| n.to_string()).unwrap_or_default(),
+            _ => prefs::shown(settings, &spec),
+        };
+        drop(engine);
+        editor.set_text(shown.into());
+    }
+    show_preview(app, window, &spec);
+    changed(app, window, &spec);
+}
+
+/// An external write can arrive before the next watch tick. Refresh the
+/// window even when the rejected edit never changed its local settings.
+pub(crate) fn edit_failed(app: &Rc<App>, window: &AppWindow, error: String) {
+    reload(app, window);
+    notice(vec![error]);
+    refresh_views(app, window);
+}
+
+fn dismiss_stale_editor(app: &Rc<App>, window: &AppWindow) {
+    let stale = EDITING.with_borrow_mut(|slot| {
+        if let Some(Editing::Value(edit)) = slot && !edit.is_current(app.engine.borrow().settings()) {
+            *slot = None;
+            return true;
+        }
+        false
+    });
+    if stale && window.get_overlay() == EDITOR {
+        crate::commands::close_overlay(app, window);
+    }
+    crate::font_view::dismiss_stale(app, window);
 }
 
 pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
-    if let Some(editing) = EDITING.with(|e| e.borrow_mut().take())
-        && editing.name != "import"
-    {
-        restore(app, &editing);
-        if let Some(spec) = prefs::find(&editing.name) {
-            changed(app, window, spec);
+    if let Some(Editing::Value(mut edit)) = EDITING.with_borrow_mut(Option::take) {
+        let result = edit.cancel(app.engine.borrow_mut().settings_mut());
+        match result {
+            Ok(true) => changed(app, window, edit.spec()),
+            Ok(false) => reload(app, window),
+            Err(error) => edit_failed(app, window, error),
         }
     }
     CONFIRMING.with(|c| c.borrow_mut().clear());
@@ -637,11 +659,11 @@ pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
 }
 
 pub(super) fn accept_editor(app: &Rc<App>, window: &AppWindow) {
-    let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
+    let Some(importing) = EDITING.with_borrow(|e| e.as_ref().map(|edit| matches!(edit, Editing::Import))) else { return };
     let text = window.global::<PrefEditor>().get_text().to_string();
-    if editing.name == "import" {
+    if importing {
         if import(app, window, &text) {
-            EDITING.with(|e| e.borrow_mut().take());
+            EDITING.with_borrow_mut(Option::take);
             crate::commands::close_overlay(app, window);
         }
         return;
@@ -650,21 +672,9 @@ pub(super) fn accept_editor(app: &Rc<App>, window: &AppWindow) {
     if !window.global::<PrefEditor>().get_error().is_empty() {
         return;
     }
-    EDITING.with(|e| e.borrow_mut().take());
+    EDITING.with_borrow_mut(Option::take);
     crate::commands::close_overlay(app, window);
     refresh_views(app, window);
-}
-
-pub(super) fn reset_editor(app: &Rc<App>, window: &AppWindow) {
-    let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
-    let Some(spec) = prefs::find(&editing.name) else { return };
-    prefs::reset(app.engine.borrow_mut().settings_mut(), spec, &editing.theme);
-    let shown = match spec.kind {
-        Kind::Number { .. } => prefs::current(app.engine.borrow().settings(), spec, &editing.theme).as_f64().map(|n| n.to_string()).unwrap_or_default(),
-        _ => prefs::shown(app.engine.borrow().settings(), spec),
-    };
-    window.global::<PrefEditor>().set_text(shown.clone().into());
-    preview(app, window, &shown);
 }
 
 mod files;

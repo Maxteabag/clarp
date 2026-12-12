@@ -247,6 +247,7 @@ pub fn reload(app: &Rc<App>, window: &AppWindow) {
             BROKEN.with(|b| b.set(false));
             // Settings has already restored the slot, including a first
             // custom selection adopted during an unrelated local save.
+            dismiss_stale_editor(app, window);
             let problems = prefs::problems(app.engine.borrow().settings());
             eprintln!("clarp-slint: settings file changed: {}", keys.join(", "));
             notice(problems);

@@ -7,7 +7,7 @@ use clarp_core::features::{DesktopFeatureRegistry, FeatureDataRequirement};
 use clarp_core::json::{self, Object};
 use clarp_core::protocol::{Agent, display_name};
 use clarp_core::roster::Roster;
-use clarp_core::settings::Settings;
+use clarp_core::settings::{FontEdit, Settings};
 use serde_json::Value;
 
 use crate::{ARCHIVED_PAGE_LIMIT, Change, Engine, HIDDEN_INACTIVE_CONVERSATIONS, blocks, roster_freshness};
@@ -419,6 +419,13 @@ impl Engine {
     /// Sets `theme`'s own font, or removes it (None: the theme's default).
     pub fn set_font_override(&mut self, theme: &str, value: Option<clarp_core::reading_theme::FontOverride>) {
         use clarp_core::reading_theme as reading;
+        if theme == reading::CUSTOM_ID {
+            let edit = FontEdit::new(&self.settings, theme);
+            if let Err(error) = self.commit_font_override(&edit, value) {
+                eprintln!("settings: {error}");
+            }
+            return;
+        }
         let theme = reading::normalized_theme_id(theme);
         if self.font_override(&theme) == value {
             return;
@@ -430,6 +437,12 @@ impl Engine {
             self.settings.set(reading::FONT_OVERRIDES_KEY, all);
         }
         self.changes.push(Change::Preferences);
+    }
+
+    pub fn commit_font_override(&mut self, edit: &FontEdit, value: Option<clarp_core::reading_theme::FontOverride>) -> Result<(), String> {
+        edit.commit(&mut self.settings, value.as_ref())?;
+        self.changes.push(Change::Preferences);
+        Ok(())
     }
 
     /// Voice replies on or off, remembered (C++ `setMuted`).

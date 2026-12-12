@@ -120,11 +120,12 @@ impl PreferenceEdit {
     }
 
     /// Escape without a successful change has nothing to restore.
-    pub fn cancel(&mut self, settings: &mut Settings) -> Result<(), String> {
-        if self.expected != self.before {
-            self.write(settings, self.before.clone(), self.studio()?)?;
+    pub fn cancel(&mut self, settings: &mut Settings) -> Result<bool, String> {
+        if self.expected == self.before {
+            return Ok(false);
         }
-        Ok(())
+        self.write(settings, self.before.clone(), self.studio()?)?;
+        Ok(true)
     }
 }
 
