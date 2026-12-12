@@ -12,10 +12,13 @@ pub const MANAGED_AGY_ENV: &str = "CLARP_AGY_MANAGED_TURN";
 /// a turn's environment is read by every command an agent runs, and what an agent prints is in
 /// its conversation.
 pub const OWN_SECRETS: &[&str] = &[
-    "POD_HOST_TOKEN",
-    "POD_TOOL_TOKEN",
     "CLARP_HOST_TOKEN",
     "CLARP_HOST_TOKEN_ALIASES",
+    "POD_HOST_TOKEN",
+    // A launch order can supply the tool credentials scoped to this Host.
+    "CLARP_TOOL_TOKEN",
+    "POD_TOOL_TOKEN",
+    "CLARP_AUTH_TOKEN",
     "CLARP_PUSH_CREDENTIAL",
     "CLARP_SOURCE_TOKEN",
     "CLARP_PEER_TOKEN",
@@ -103,4 +106,33 @@ pub fn prepared(program: impl AsRef<OsStr>, keeps: Option<&[&str]>) -> Command {
 
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     prepared(program, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_and_tool_credentials_require_an_explicit_launch_order() {
+        let mut child = command("fixture");
+        for name in [
+            "CLARP_HOST_TOKEN",
+            "CLARP_HOST_TOKEN_ALIASES",
+            "POD_HOST_TOKEN",
+            "CLARP_TOOL_TOKEN",
+            "POD_TOOL_TOKEN",
+            "CLARP_AUTH_TOKEN",
+        ] {
+            assert!(
+                child
+                    .get_envs()
+                    .any(|(key, value)| key == name && value.is_none()),
+                "missing removal for {name}"
+            );
+        }
+        child.env("CLARP_TOOL_TOKEN", "fixture-only");
+        assert!(child.get_envs().any(|(key, value)| {
+            key == "CLARP_TOOL_TOKEN" && value == Some(OsStr::new("fixture-only"))
+        }));
+    }
 }

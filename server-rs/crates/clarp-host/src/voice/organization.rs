@@ -319,7 +319,7 @@ mod tests {
         org.set_verified(bundle());
         let record = AgentRecord {
             cloud_speech: Some(false),
-            ..AgentRecord::default()
+            ..Default::default()
         };
         assert!(matches!(
             resolve(&config, &org, Some(&record)),

@@ -11,8 +11,8 @@ pub enum Class {
     Words(Names),
     /// SSE event stream: redacted frame by frame.
     Stream,
-    /// Non-JSON surfaces (files, terminals, audio, sockets): allowed only when naming
-    /// readable agents, refused while any agent is withheld from the reader.
+    /// Private operator status and non-JSON surfaces such as files or audio.
+    /// If any agent is withheld, only a named readable agent can be served.
     OwnerOnly(Names),
 }
 
@@ -71,9 +71,9 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/artifacts/{*rest}", Words(Artifact(1))),
     ("/attention", Words(Query)),
     ("/attention/inbox", Words(Query)),
+    ("/audio-central/status", OwnerOnly(Nobody)),
     ("/audio/", OwnerOnly(Nobody)),
     ("/audio/{*name}", OwnerOnly(Nobody)),
-    ("/audio-central/status", OwnerOnly(Nobody)),
     ("/automation-settings", NoWords),
     ("/avatar-settings", NoWords),
     ("/avatars/{agent}", NoWords),
@@ -93,7 +93,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/clips/recoverable", Words(Query)),
     ("/clips/{clip}/complete.mp3", OwnerOnly(Clip(1))),
     ("/clips/{clip}/stream", OwnerOnly(Clip(1))),
-    // Connector reads return public configuration and account metadata only.
+    // Configuration and status carry no conversation content. Only
+    // operators can see the arguments awaiting their approval.
     ("/connectors", NoWords),
     ("/connectors/{id}", NoWords),
     ("/connectors/{id}/{action}", NoWords),

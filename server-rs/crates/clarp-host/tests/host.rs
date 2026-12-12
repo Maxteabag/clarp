@@ -10430,6 +10430,9 @@ fn a_limited_device_is_refused_as_the_python_host_refuses_it_and_let_through_whe
     assert_eq!(status, 200);
     let full_info = host.ask_as(&full, "GET", "/server-info", None).1;
     assert!(full_info.get("default_cwd").is_some());
+    assert_eq!(info["host_mode"], "self_hosted");
+    assert_eq!(info["routing_profiles"], json!([]));
+    assert!(info.get("managed_org_name").is_none());
     let allowed_keys = [
         "server_id",
         "name",
@@ -17961,8 +17964,7 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
     assert_eq!(rows[0]["sender_session"], "maker");
     let brief = rows[0]["text"].as_str().unwrap();
     assert!(
-        brief
-            .starts_with("You are the Pod helper agent `counter` (counter), working for `maker`"),
+        brief.starts_with("You are the Pod helper agent `counter` (counter), working for `maker`"),
         "{brief}"
     );
     assert!(brief.contains("Count the files here and report."));
@@ -21112,8 +21114,12 @@ fn a_clip_is_heard_by_an_engine_over_the_network_with_a_key_read_where_the_owner
     assert_eq!(usable, ["elevenlabs"]);
     let models = settings["models"].as_array().unwrap();
     assert_eq!(models.len(), 7);
-    for model in &clarp_kernel::heard::GEMINI_TRANSCRIBE_MODELS {
-        assert!(models.iter().any(|item| item["id"] == model.id && item["available"] == false));
+    for id in [
+        "google:gemini-transcribe-1",
+        "google:gemini-transcribe-1-smart",
+    ] {
+        let model = models.iter().find(|model| model["id"] == id).unwrap();
+        assert_eq!(model["available"], false, "{id}");
     }
 
     // The owner takes the key away. Now this Host has nothing to listen with, and says so

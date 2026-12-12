@@ -257,7 +257,7 @@ fn install_host_defaults_malloc_arena_max_to_two_in_systemd_unit() {
 }
 
 #[test]
-fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() {
+fn install_host_wires_clarp_aliases_alongside_pod_and_never_installs_bare_pod() {
     let tool = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/install-host");
     let place = Place::new("pod-layer2-aliases");
     let from = place.root.join("from");
@@ -327,16 +327,16 @@ fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() 
         "sub-agent",
         "media-publish",
     ] {
-        let legacy = format!("clarp-{suffix}");
-        let alias = format!("pod-{suffix}");
+        let primary = format!("pod-{suffix}");
+        let alias = format!("clarp-{suffix}");
         assert!(
-            share.join("tools").join(&legacy).is_file(),
-            "missing legacy tool {legacy}"
+            share.join("tools").join(&primary).is_file(),
+            "missing primary tool {primary}"
         );
         assert_eq!(
-            std::fs::read_link(share.join("tools").join(&legacy)).unwrap(),
-            std::path::PathBuf::from(&alias),
-            "expected {legacy} -> {alias}"
+            std::fs::read_link(share.join("tools").join(&alias)).unwrap(),
+            std::path::PathBuf::from(&primary),
+            "expected {alias} -> {primary}"
         );
     }
 
