@@ -1,0 +1,133 @@
+import { Design } from "design.slint";
+import { Palette, Look, ChatLook, Focus } from "theme.slint";
+
+// Visual containers leave hit testing, focus, shortcuts and accessible actions
+// with their callers. No extra layout between the container and its children.
+export component Surface inherits Rectangle {
+    in property <bool> canvas;
+    // Floating menus need an opaque backing even in a glass theme.
+    in property <bool> opaque;
+    background: root.canvas ? Palette.window
+        : Design.recessed ? Palette.sunken
+        : Design.glass ? @linear-gradient(160deg,
+            Palette.raised.mix(Palette.accent, 0.90).with-alpha(root.opaque ? 1 : 0.94) 0%,
+            Palette.raised.with-alpha(root.opaque ? 1 : 0.74) 100%)
+        : Design.lifted ? Palette.raised : Palette.window;
+}
+
+export component Panel inherits Surface {
+    border-radius: Look.keyboard-focus ? Look.r-card : Design.radius;
+    border-width: Design.stroke;
+    border-color: Design.glass ? Palette.chrome-text.with-alpha(0.34)
+        : Design.recessed ? Palette.rule : Palette.border;
+    drop-shadow-blur: Look.keyboard-focus ? 0px : Design.blur;
+    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Design.elevation;
+    drop-shadow-color: Palette.light ? #00000020 : #00000048;
+}
+
+export component Row inherits Rectangle {
+    in property <bool> hovered;
+    in property <bool> down;
+    in property <bool> chosen;
+    in property <bool> current;
+    in property <bool> quiet: ChatLook.reduced-motion;
+    border-radius: Look.keyboard-focus ? 0px : Design.inner;
+    border-width: root.current || root.chosen ? Design.stroke : 0px;
+    border-color: root.current ? Palette.accent.with-alpha(0.55) : Palette.border.with-alpha(0.65);
+    background: root.down ? Palette.control.darker(0.08) : root.current ? Focus.cursor
+        : root.chosen ? (Design.glass ? Palette.accent.with-alpha(0.17) : Palette.control)
+        : root.hovered ? Palette.hover : transparent;
+    animate background { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
+    animate border-color { duration: root.quiet ? 0ms : Design.feedback; easing: ease-out; }
+}
+
+export component Chip inherits Row {
+    border-radius: Look.keyboard-focus ? Look.r-chip : Design.inner;
+    border-color: Palette.border;
+}
+
+export component Button inherits Rectangle {
+    in property <bool> hovered;
+    in property <bool> down;
+    in property <bool> primary;
+    in property <bool> destructive;
+    in property <bool> tinted;
+    in property <bool> selected;
+    in property <bool> subtle;
+    accessible-role: button;
+    border-radius: Look.keyboard-focus ? Look.r-control : Design.inner;
+    border-width: root.subtle || root.primary ? 0px : Design.stroke;
+    border-color: root.destructive ? Palette.danger.with-alpha(root.hovered ? 0.75 : 0.45)
+        : root.selected ? Palette.accent
+        : root.tinted ? Palette.accent.with-alpha(root.hovered ? 0.6 : 0.35) : Palette.border;
+    background: root.destructive ? (root.down ? Palette.danger.darker(0.14)
+            : root.hovered ? Palette.danger.with-alpha(0.24) : Palette.danger-surface)
+        : root.primary ? (root.down ? Palette.accent.darker(0.14)
+            : root.hovered ? Palette.accent.brighter(10%) : Palette.accent)
+        : root.tinted ? Palette.accent.with-alpha(root.down ? 0.28 : root.hovered ? 0.22 : 0.13)
+        : root.down ? Palette.control.darker(0.10) : root.selected ? Palette.accent.with-alpha(0.16)
+        : root.hovered ? Palette.hover : root.subtle ? transparent : Palette.control;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : Design.feedback; easing: ease-out; }
+}
+
+export component Badge inherits Rectangle {
+    in property <color> tone: Palette.faint;
+    in property <bool> solid;
+    border-radius: Math.min(self.height / 2, Design.inner);
+    background: root.solid ? root.tone : root.tone.with-alpha(0.16);
+    border-width: root.solid ? 0px : Design.stroke;
+    border-color: root.tone.with-alpha(0.35);
+}
+
+export component Composer inherits Panel {
+    in property <bool> editing;
+    canvas: Look.keyboard-focus;
+    border-radius: Look.keyboard-focus ? Look.r-composer : Design.radius;
+    border-width: Look.keyboard-focus ? 0px : Design.stroke;
+    border-color: root.editing ? Palette.accent : Palette.border;
+    drop-shadow-color: root.editing ? Palette.accent.with-alpha(0.20) : #00000024;
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
+    animate drop-shadow-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
+}
+
+export component MessageBubble inherits Rectangle {
+    in property <bool> outgoing;
+    in property <bool> reply;
+    in property <bool> highlighted;
+    property <bool> filled: Design.bubbles && (root.outgoing || root.reply);
+    background: root.highlighted ? Palette.accent.with-alpha(0.14)
+        : root.filled && root.outgoing ? Palette.bubble
+        : root.filled ? (Design.recessed ? Palette.sunken : Palette.raised)
+        : root.outgoing && !Design.log ? Palette.bubble.with-alpha(0.55) : transparent;
+    border-width: root.highlighted ? Math.max(2px, Design.stroke) : root.filled ? Design.stroke : 0px;
+    border-color: root.highlighted ? Palette.accent
+        : root.outgoing ? Palette.accent.with-alpha(0.32) : Palette.rule;
+    border-radius: Look.keyboard-focus ? Look.radius / 3 : root.filled ? Design.radius
+        : root.highlighted ? Design.inner : 0px;
+    // A compact log has a short author mark. Editorial prompts have a
+    // continuous margin rule. Bubble mode carries authorship in the fill.
+    if root.outgoing && !Design.bubbles && !root.highlighted: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: Design.log ? Design.stroke * 3 : Design.stroke * 2;
+        height: Design.log ? Math.min(parent.height, 12px) : parent.height;
+        background: Palette.accent;
+    }
+    @children
+}
+
+export component ChromeLabel inherits Text {
+    font-family: Look.keyboard-focus ? Palette.chrome-family
+        : Design.chrome == "serif" ? "DejaVu Serif"
+        : Design.chrome == "mono" ? "JetBrains Mono" : Palette.chrome-family;
+    letter-spacing: Design.tracking;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component SectionHeader inherits ChromeLabel {
+    color: Palette.chrome-text;
+    font-weight: Design.weight;
+    font-size: 11 * Look.unit * Design.ratio;
+}

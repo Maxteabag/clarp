@@ -1,0 +1,38 @@
+// The grammar is independent of the palette so theme.slint can consume it too.
+// Rust sets the lengths in logical pixels and the duration in milliseconds.
+export global Design {
+    in property <string> material: "lifted";
+    in property <string> rhythm: "regular";
+    in property <string> stream: "editorial";
+    in property <string> chrome: "sans";
+    in property <int> weight: 600;
+    in property <length> tracking: 0px;
+    in property <length> stroke: 1px;
+    in property <length> inset: 6px;
+    in property <length> inner: 8px;
+    in property <length> radius: self.inner + self.inset;
+    in property <duration> duration: 160ms;
+    in property <float> damping: 1;
+    in property <float> ratio: 1.2;
+    in property <float> leading: 1.45;
+    in property <float> ui-leading: 1.3;
+    in property <length> target: 32px;
+
+    out property <bool> lifted: self.material == "lifted";
+    out property <bool> recessed: self.material == "recessed";
+    out property <bool> glass: self.material == "glass";
+    out property <length> elevation: self.lifted ? 4px : self.glass ? 2px : 0px;
+    out property <length> blur: self.elevation * 4;
+    out property <length> gap: self.rhythm == "compact" ? 4px : self.rhythm == "airy" ? 12px : 8px;
+    out property <float> density: self.rhythm == "compact" ? 0.75 : self.rhythm == "airy" ? 1.35 : 1;
+    out property <length> row-height: Math.max(self.target, 24px * self.ui-leading + self.gap);
+    out property <duration> feedback: self.duration * 0.7 * self.damping;
+    out property <bool> log: self.stream == "log";
+    out property <bool> bubbles: self.stream == "bubble";
+    out property <float> stream-spacing: self.density * (self.log ? 0.5 : self.bubbles ? 0.85 : 1.15);
+    // ScrollBook caches the height of each message. Invalidate it even when a
+    // studio edit leaves font size, window width and user preferences intact.
+    out property <string> layout-key: self.stream + "/" + self.rhythm + "/" + self.leading
+        + "/" + self.ui-leading + "/" + self.ratio + "/" + self.chrome + "/" + self.weight
+        + "/" + (self.tracking / 1px) + "/" + (self.inset / 1px) + "/" + (self.target / 1px);
+}
