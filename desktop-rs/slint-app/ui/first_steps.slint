@@ -78,3 +78,73 @@ export component FirstSteps inherits VerticalLayout {
         clicked => { root.show-install = !root.show-install; }
     }
 }
+
+// Both first-run surfaces copy the exact same one-line command. Allow it to
+// wrap in a small window so the copy action never falls outside the card.
+export component ComputerSetup inherits Rectangle {
+    in property <string> command;
+    in property <string> prefix;
+    in property <string> guidance;
+    in property <bool> copied;
+    callback copy-command();
+    border-radius: Look.r-card;
+    border-width: 1px;
+    border-color: Palette.border;
+    background: Palette.raised;
+    min-width: 0px;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                // i18n: Welcome, heading for the optional personal setup instructions
+                text: @tr("Setting up your own computer?");
+                color: Palette.chrome-text;
+                font-size: 12 * Look.unit;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            TextButton {
+                // i18n: Welcome, confirmation after copying the command
+                text: root.copied ? @tr("Copied")
+                    // i18n: Welcome, button to copy the complete one-line command
+                    : @tr("Copy");
+                accessible-id: root.prefix + "copy-install";
+                clicked => { root.copy-command(); }
+            }
+        }
+        Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.rule;
+            background: Palette.sunken;
+            min-width: 0px;
+            clip: true;
+            VerticalLayout {
+                padding: 8px;
+                TextInput {
+                    text: root.command;
+                    min-width: 0px;
+                    read-only: true;
+                    text-cursor-width: 0px;
+                    wrap: char-wrap;
+                    font-family: Palette.code-family;
+                    font-size: 11 * Look.unit;
+                    color: Palette.text;
+                    accessible-id: root.prefix + "install-cmd";
+                    // i18n: Welcome, accessibility label for the copyable command
+                    accessible-label: @tr("Install Pod Host command");
+                }
+            }
+        }
+        Text {
+            text: root.guidance;
+            color: Palette.muted;
+            font-size: 12 * Look.unit;
+            wrap: word-wrap;
+        }
+    }
+}

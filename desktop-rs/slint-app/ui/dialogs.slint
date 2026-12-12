@@ -1,5 +1,5 @@
 import { OrgGovBridge } from "org/enterprise_models.slint";
-import { FirstSteps } from "first_steps.slint";
+import { FirstSteps, ComputerSetup } from "first_steps.slint";
 import { ScrollView, ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -349,65 +349,13 @@ export component ConnectionPage inherits Modal {
                 invite-enabled: HostDownBridge.invite-enabled;
                 invite => { HostDownBridge.open-invite(); }
             }
-            if root.show-first-run && HostDownBridge.show-install: Rectangle {
-                border-radius: 8px;
-                border-width: 1px;
-                border-color: Palette.border;
-                background: Palette.raised;
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-                    Text {
-                        // i18n: Connection page first-run card heading above one-line install command
-                        text: @tr("Setting up your own computer?");
-                        color: Palette.chrome-text;
-                        font-size: 12 * Look.unit;
-                        font-weight: 600;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: 6px;
-                            border-width: 1px;
-                            border-color: Palette.rule;
-                            background: Palette.sunken;
-                            VerticalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
-                                TextInput {
-                                    text: HostDownBridge.install-cmd;
-                                    read-only: true;
-                                    text-cursor-width: 0px;
-                                    single-line: true;
-                                    font-family: Palette.code-family;
-                                    font-size: 10.5 * Look.unit;
-                                    color: Palette.text;
-                                    accessible-id: "connection-install-cmd";
-                                    // i18n: Connection page accessibility label for the copyable install command
-                                    accessible-label: @tr("Install Pod Host command");
-                                }
-                            }
-                        }
-                        TextButton {
-                            // i18n: Connection page button after copying the install command (past participle)
-                            text: HostDownBridge.install-copied ? @tr("Copied")
-                                // i18n: Connection page button to copy the one-line install command (verb)
-                                : @tr("Copy");
-                            accessible-id: "connection-copy-install";
-                            clicked => { HostDownBridge.copy-install(); }
-                        }
-                    }
-                    Text {
-                        // i18n: Connection page first-run note explaining loopback auto-probe
-                        text: @tr("Run this command in Terminal, then choose Connect.");
-                        color: Palette.faint;
-                        font-size: 11 * Look.unit;
-                        wrap: word-wrap;
-                    }
-                }
+            if root.show-first-run && HostDownBridge.show-install: ComputerSetup {
+                command: HostDownBridge.install-cmd;
+                prefix: "connection-";
+                copied: HostDownBridge.install-copied;
+                copy-command => { HostDownBridge.copy-install(); }
+                // i18n: Welcome, next step after copying the optional setup command
+                guidance: @tr("Run this command in Terminal, then choose Connect.");
             }
             // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
             if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: 11 * Look.unit; }
