@@ -57,9 +57,9 @@ fn sound(path: &str) -> (f64, f64) {
     let (format, channels, rate, bits) = (u16_at(fmt + 8), u16_at(fmt + 10), u32_at(fmt + 12), u16_at(fmt + 22));
     let samples = &data[(at + 8).min(data.len())..];
     let values: Vec<f64> = match (format, bits) {
-        (1, 16) => samples.chunks_exact(2).map(|c| f64::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0).collect(),
-        (3, 32) | (0xfffe, 32) => samples.chunks_exact(4).map(|c| f64::from(f32::from_le_bytes([c[0], c[1], c[2], c[3]]))).collect(),
-        (1, 32) => samples.chunks_exact(4).map(|c| f64::from(i32::from_le_bytes([c[0], c[1], c[2], c[3]])) / 2147483648.0).collect(),
+        (1, 16) => samples.as_chunks::<2>().0.iter().map(|&c| f64::from(i16::from_le_bytes(c)) / 32768.0).collect(),
+        (3, 32) | (0xfffe, 32) => samples.as_chunks::<4>().0.iter().map(|&c| f64::from(f32::from_le_bytes(c))).collect(),
+        (1, 32) => samples.as_chunks::<4>().0.iter().map(|&c| f64::from(i32::from_le_bytes(c)) / 2147483648.0).collect(),
         _ => return (0.0, 0.0),
     };
     if values.is_empty() || channels == 0 || rate == 0 {

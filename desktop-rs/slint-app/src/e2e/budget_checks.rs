@@ -144,9 +144,9 @@ thread_local! {
     static SCROLLED: Rc<RefCell<Vec<f32>>> = Rc::default();
 }
 
-fn input_every(interval: Duration, mut send: impl FnMut() + 'static) {
+fn input_every(interval: Duration, send: impl FnMut() + 'static) {
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, interval, move || send());
+    timer.start(slint::TimerMode::Repeated, interval, send);
     INPUT.with(|i| *i.borrow_mut() = Some(timer));
 }
 

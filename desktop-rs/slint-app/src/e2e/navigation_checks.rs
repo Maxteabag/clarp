@@ -437,7 +437,7 @@ pub(super) fn sidebar_check(out: String) {
                 return false;
             }
             let width = window.get_explorer_compact_width();
-            check(width < 320.0 && width >= 120.0, &format!("the compact explorer narrows to an average row: {width}px"));
+            check((120.0..320.0).contains(&width), &format!("the compact explorer narrows to an average row: {width}px"));
             check(compact_marks().is_empty(), "nothing runs, so no compact row shows a work mark");
             WIDTH_BEFORE.with(|w| w.set(width));
             QUEUED_BEFORE.with(|q| q.set(window.get_chats().iter().any(|c| c.queue > 0)));

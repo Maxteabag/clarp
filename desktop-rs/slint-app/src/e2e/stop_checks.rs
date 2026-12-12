@@ -225,7 +225,7 @@ pub fn stop_receipt_check(out: String) {
         ("said once", Box::new(move |app, window, elapsed| {
             let ids: Vec<String> = super::rows(window).iter().map(|r| r.id.to_string()).collect();
             let line = clarp_core::turn_reason::key("s-t");
-            let drawn = ids.iter().any(|i| i == "s-a") && ids.iter().any(|i| *i == line);
+            let drawn = ids.iter().any(|i| i == "s-a") && ids.contains(&line);
             if !drawn || !notice().is_empty() || elapsed < Duration::from_millis(600) {
                 check(elapsed < Duration::from_secs(8), &format!("the stopped turn keeps its answer and closes with its line: {ids:?}, composer {:?}", notice()));
                 return elapsed >= Duration::from_secs(8);

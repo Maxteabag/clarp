@@ -1,7 +1,7 @@
 //! `--check customize --out DIR`: every preference reached the ways people
 //! reach it (owner feedback, 2026-10-06: "customise everything… font size is missing
 //! in Ctrl+K"). Ctrl+K finds "font size" with its description and value,
-//! + steps it in place and the chat is drawn again at the new size without
+//! `+` steps it in place and the chat is drawn again at the new size without
 //! rows overlapping or the reader's place moving; Backspace in Settings
 //! resets it; a colour typed in the picker below the readability rules
 //! warns and still previews, Escape puts it back, Enter keeps one; editing
@@ -73,7 +73,7 @@ pub fn customize_check(out: String) {
             if !open || !report().composer_focused || !report().at_end {
                 return false;
             }
-            check(settings_path().as_os_str().len() > 0, "the check has a settings file");
+            check(!settings_path().as_os_str().is_empty(), "the check has a settings file");
             headless::press_with(&[Key::Control], "k");
             true
         })),

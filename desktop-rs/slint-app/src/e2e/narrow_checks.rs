@@ -48,7 +48,7 @@ pub(super) fn narrow_check(out: String) {
             if app.engine.borrow().connection_state() != "live" {
                 return false;
             }
-            if app.engine.borrow().conversation("rachel").map_or(true, |c| c.loading() || c.rows().is_empty()) {
+            if app.engine.borrow().conversation("rachel").is_none_or(|c| c.loading() || c.rows().is_empty()) {
                 return false;
             }
             if !prepared.get() {

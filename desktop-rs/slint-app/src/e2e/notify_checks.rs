@@ -348,8 +348,8 @@ static QUESTION_FROM: AtomicU32 = AtomicU32::new(0);
 fn approval_key(body: &str) -> Option<String> {
     let calls = since(QUESTION_FROM.load(Ordering::Relaxed) as usize);
     let call = calls.iter().find(|call| call["call"] == "Notify" && call["body"] == body)?;
-    call["actions"].as_array()?.chunks_exact(2).find_map(|pair| {
-        let key = pair[0].as_str()?;
+    call["actions"].as_array()?.as_chunks::<2>().0.iter().find_map(|[key, _]| {
+        let key = key.as_str()?;
         let (_, action) = key.split_once(':')?;
         (action == "choice:accepted").then(|| key.to_owned())
     })

@@ -388,7 +388,7 @@ fn verdict(label: &str, samples: &[Sample], down: bool, first: bool) {
     let backwards: Vec<String> = steady
         .iter()
         .enumerate()
-        .filter(|(_, w)| back(*w) > 1.0)
+        .filter(|(_, w)| back(w) > 1.0)
         .map(|(n, w)| format!("step {}: {:.1} → {:.1} (offset {:.0} → {:.0}, read {:.0} → {:.0}, book {:.1} → {:.1}, viewport {:.1} → {:.1}, measured {:?} → {:?})", n + 1, w[0].thumb.top, w[1].thumb.top, w[0].offset, w[1].offset, w[0].truth, w[1].truth, w[0].book_total, w[1].book_total, w[0].viewport_height, w[1].viewport_height, w[0].measured, w[1].measured))
         .collect();
     let read_back = steady.iter().filter(|w| w[0].truth >= 0.0 && w[1].truth >= 0.0 && if down { w[1].truth < w[0].truth - 1.0 } else { w[1].truth > w[0].truth + 1.0 }).count();

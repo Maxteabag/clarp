@@ -49,7 +49,7 @@ pub(super) fn updates_check(out: String) {
             check(window.get_overlay() == "processes", "clicking the row's indicator opens the process popover");
             check(!spinners(true).is_empty(), "Rachel's row shows a turning spinner for the job");
             check(
-                jobs.len() == 1 && jobs[0].title == "Index the docs" && jobs[0].detail == "watch · 12 of 48 files" && jobs[0].elapsed != "",
+                jobs.len() == 1 && jobs[0].title == "Index the docs" && jobs[0].detail == "watch · 12 of 48 files" && !jobs[0].elapsed.is_empty(),
                 &format!("it lists the job with its kind, detail and running time: {:?}", jobs.first().map(|j| (j.detail.clone(), j.elapsed.clone()))),
             );
             check(window.global::<crate::ProcessesBridge>().get_count() == "1 running", &format!("and counts it: {}", window.global::<crate::ProcessesBridge>().get_count()));

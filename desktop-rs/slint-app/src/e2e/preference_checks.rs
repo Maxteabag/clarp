@@ -274,8 +274,7 @@ pub(super) fn switcher_check(out: String) {
             let size = || {
                 let app = app_now();
                 let engine = app.engine.borrow();
-                let size = engine.font_override(&engine.reading_theme()).and_then(|f| f.size);
-                size
+                engine.font_override(&engine.reading_theme()).and_then(|f| f.size)
             };
             let theme_size = {
                 let engine = app.engine.borrow();

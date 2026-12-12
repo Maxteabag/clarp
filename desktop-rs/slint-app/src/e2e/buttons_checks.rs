@@ -23,7 +23,7 @@ use std::time::Duration;
 use serde_json::json;
 use slint::{ComponentHandle, Model};
 
-use super::{Stage, app_now, check, check_window_size_free, control, posts, report, run_stages, sends, shot, view};
+use super::{Rect, Stage, app_now, check, check_window_size_free, control, posts, report, run_stages, sends, shot, view};
 use crate::headless;
 
 fn element(id: &str) -> Option<i_slint_backend_testing::ElementHandle> {
@@ -101,7 +101,7 @@ pub fn buttons_check(out: String) {
         return tier_checks::run(out);
     }
     let (out1, out2, out3, out4, out5, out6, out7, out8) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out);
-    let box_at_end: Rc<Cell<Option<(f32, f32, f32, f32)>>> = Rc::new(Cell::new(None));
+    let box_at_end: Rc<Cell<Option<Rect>>> = Rc::new(Cell::new(None));
     let (end1, end2, end3) = (box_at_end.clone(), box_at_end.clone(), box_at_end);
     let stop_baseline = Rc::new(Cell::new(0));
     let direct_stop_baseline = stop_baseline.clone();
@@ -263,9 +263,9 @@ pub fn buttons_check(out: String) {
             // not the reader back at the end: the news stays.
             let (real, pane) = (report(), app_now().active_id());
             if let Some(window) = crate::window() {
-                window.invoke_pane_reported(pane.clone().into(), false, true, real.offset, real.transcript_focused, real.composer_focused, real.top);
+                window.invoke_pane_reported(pane.clone(), false, true, real.offset, real.transcript_focused, real.composer_focused, real.top);
                 check(view_news(), "the end showing for a frame, the reader not following it, leaves the news");
-                window.invoke_pane_reported(pane.into(), real.follows, real.at_end, real.offset, real.transcript_focused, real.composer_focused, real.top);
+                window.invoke_pane_reported(pane, real.follows, real.at_end, real.offset, real.transcript_focused, real.composer_focused, real.top);
             }
             shot(&out3, "buttons-03-jump");
             check(press(&jump_id()), "the jump button is pressed");

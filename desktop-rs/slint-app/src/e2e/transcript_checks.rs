@@ -278,7 +278,9 @@ pub(super) fn transcript_check(out: String) {
             }
             check(scroll.as_ref().and_then(|e| e.accessible_label()).is_some_and(|l| l.starts_with("8 columns")), "it names its eight columns");
             shot(&out_wide_start, "transcript-wide-table-start");
-            scroll.map(|e| e.invoke_accessible_default_action());
+            if let Some(e) = scroll {
+                e.invoke_accessible_default_action();
+            }
             true
         })),
         ("wide table end", Box::new(move |_, _, elapsed| {
