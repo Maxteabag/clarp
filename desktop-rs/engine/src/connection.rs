@@ -13,6 +13,19 @@ use clarp_core::tr;
 // i18n-screen: pairing
 
 impl Engine {
+    /// A fresh desktop may probe the default address before the user has
+    /// installed anything. Pairing refusals and saved connections still
+    /// report their own errors.
+    pub fn waiting_for_first_setup(&self) -> bool {
+        self.error_source == "server-info"
+            && self.error_is_transport
+            && self.connection_state == "offline"
+            && clarp_core::settings::is_loopback_url(&self.base_url)
+            && !self.has_stored_credential
+            && self.roster().agents().is_empty()
+            && self.saved_hosts().is_empty()
+    }
+
     pub fn has_stored_credential(&self) -> bool {
         self.has_stored_credential
     }

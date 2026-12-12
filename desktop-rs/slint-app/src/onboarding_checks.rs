@@ -36,6 +36,8 @@ impl Walk {
                     return false;
                 }
                 assert!(down.get_invite_enabled());
+                assert!(w.get_error().is_empty(), "first run must not report a failed local probe");
+                assert!(w.global::<crate::ConnectionBridge>().get_dialog_error().is_empty());
                 self.shot("welcome");
                 click(w, &format!("{}demo", self.prefix));
             }

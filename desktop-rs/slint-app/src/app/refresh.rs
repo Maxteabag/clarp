@@ -265,10 +265,11 @@ impl App {
                 }
                 let repair_target = window.get_repair_target();
                 let peer_dialog = !repair_target.is_empty();
+                let first_setup = engine.waiting_for_first_setup();
                 let dialog = if peer_dialog {
                     engine.repair_state(&repair_target)
                 } else {
-                    Some((conn, engine.error()))
+                    Some((conn, if first_setup { "" } else { engine.error() }))
                 };
                 let unavailable = if dialog.is_none() {
                     // i18n: peer repair dialog when the original saved Host disappeared during editing
@@ -332,7 +333,7 @@ impl App {
                 let primary_down = engine.host_down(engine.base_url()).is_some();
                 let chat_down = engine.host_down_for_session(&selected).is_some();
                 let conversation_error = conversation_error.filter(|_| !chat_down);
-                let error_str = if engine.error().is_empty() || primary_down {
+                let error_str = if engine.error().is_empty() || primary_down || first_setup {
                     conversation_error.unwrap_or("")
                 } else {
                     engine.error()
