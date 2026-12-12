@@ -1,0 +1,71 @@
+name: Update README media
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_readme_media:
+        description: Record the desktop demo and propose a media-only pull request
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-desktop
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    if: github.repository == 'Maxteabag/pod' && github.ref == 'refs/heads/main' && inputs.update_readme_media
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check PR credentials
+        env:
+          TOKEN: ${{ secrets.README_MEDIA_TOKEN }}
+        run: test -n "$TOKEN" || { echo "::error::Configure README_MEDIA_TOKEN per docs/readme-media.md"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record and encode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool dbus-daemon ffmpeg \
+            libasound2t64 libfontconfig1 libxkbcommon-x11-0 libwebkit2gtk-4.1-0 fonts-liberation
+          scripts/readme-media/desktop.sh "$RUNNER_TEMP/raw"
+          scripts/readme-media/encode.sh desktop "$RUNNER_TEMP/raw" "$RUNNER_TEMP/media"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop
+          path: ${{ runner.temp }}/media
+          if-no-files-found: error
+          retention-days: 2
+
+  propose:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop
+          path: ${{ runner.temp }}/media
+      - name: Propose the three desktop assets
+        env:
+          GH_TOKEN: ${{ secrets.README_MEDIA_TOKEN }}
+        run: |
+          install -m 644 "$RUNNER_TEMP"/media/desktop.{png,gif,mp4} docs/readme-media/
+          git add -- docs/readme-media/desktop.{png,gif,mp4}
+          if git diff --cached --quiet; then echo "Media is unchanged"; exit 0; fi
+          branch="docs/desktop-media-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Refresh the Pod Desktop walkthrough'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title 'Refresh the Pod Desktop walkthrough' \
+            --body "Review the split view and unsent draft. Recorded with scripted sample chats from $GITHUB_SHA."
