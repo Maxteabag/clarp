@@ -119,6 +119,9 @@ pub(super) enum Ask {
     ComputerJobs {
         answer: Answer<Vec<Job>>,
     },
+    ActiveComputerJobs {
+        answer: Answer<usize>,
+    },
     ComputerJob {
         id: String,
         answer: Answer<Option<ComputerJob>>,
@@ -289,6 +292,7 @@ impl Ask {
             Self::Revoke { .. } => "Revoke",
             Self::PairedDeviceHistory { .. } => "PairedDeviceHistory",
             Self::ComputerJobs { .. } => "ComputerJobs",
+            Self::ActiveComputerJobs { .. } => "ActiveComputerJobs",
             Self::ComputerJob { .. } => "ComputerJob",
             Self::WatchComputerJob { .. } => "WatchComputerJob",
             Self::ChangeComputerJob { .. } => "ChangeComputerJob",

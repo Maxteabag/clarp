@@ -367,6 +367,10 @@ impl FleetHandle {
         let _ = self.tx.send(Ask::Pushed { token, outcome });
     }
 
+    pub(crate) async fn active_computer_jobs(&self) -> Result<usize, Unavailable> {
+        self.ask(|answer| Ask::ActiveComputerJobs { answer }).await
+    }
+
     pub async fn computer_jobs(&self) -> Result<Vec<Job>, Unavailable> {
         self.ask(|answer| Ask::ComputerJobs { answer }).await
     }

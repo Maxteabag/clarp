@@ -1,5 +1,5 @@
 use org_core::AppState;
-use org_server::build_app;
+use org_server::try_build_app;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -99,12 +99,19 @@ async fn main() -> ExitCode {
         listen_addr, state.org_id
     );
 
-    let app = build_app(state);
+    let Ok(app) = try_build_app(state.clone()) else {
+        eprintln!("failed to initialize managed Host activity");
+        return ExitCode::FAILURE;
+    };
     let server = axum::serve(listener, app).with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     });
 
-    if let Err(err) = server.await {
+    let result = tokio::select! {
+        result = server => result,
+        () = org_server::activity::run(state) => return ExitCode::FAILURE,
+    };
+    if let Err(err) = result {
         eprintln!("server error: {err}");
         return ExitCode::FAILURE;
     }

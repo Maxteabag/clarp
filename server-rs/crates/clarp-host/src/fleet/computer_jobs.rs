@@ -93,6 +93,10 @@ impl ComputerJobs {
         // is not its key is kept out too, and its id stays taken.
         Ok(jobs)
     }
+    pub(super) fn active_count(&self) -> usize {
+        self.book.active().count()
+    }
+
     pub(super) fn list(&self) -> Vec<Job> {
         self.book.jobs().cloned().collect()
     }
@@ -260,6 +264,37 @@ impl Fleet {
 mod portrait_count_tests {
     use super::*;
     use clarp_kernel::jobs::Worker;
+    #[test]
+    fn activity_counts_queued_and_running_computer_jobs_but_drops_completed_work() {
+        let mut jobs = ComputerJobs::default();
+        for (id, queued) in [("pending", true), ("working", false)] {
+            let register = JobCommand::Register {
+                id: id.into(),
+                queued,
+                kind: "test".into(),
+                title: "Test task".into(),
+                detail: String::new(),
+                worker: Worker::none(),
+                restart_cancelled: false,
+                started_trace_id: String::new(),
+                heartbeat_timeout_ms: None,
+                metadata: serde_json::Value::Null,
+            };
+            let change = jobs.book.decide(register, 1, 1).unwrap();
+            jobs.book.apply(&change.record.unwrap());
+        }
+        assert_eq!(jobs.active_count(), 2);
+        let finish = JobCommand::Finish {
+            id: "working".into(),
+            worker: Worker::none(),
+            generation: 1,
+            failed: None,
+        };
+        let change = jobs.book.decide(finish, 86_400_001, 2).unwrap();
+        jobs.book.apply(&change.record.unwrap());
+        assert_eq!(jobs.active_count(), 1);
+    }
+
     #[test]
     fn portrait_attempts_count_their_own_kind_at_both_edges_of_the_day() {
         let mut jobs = ComputerJobs::default();

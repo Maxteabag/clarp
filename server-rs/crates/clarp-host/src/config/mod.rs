@@ -719,18 +719,15 @@ impl Config {
             modules,
             gateway,
             org_url: {
-                let raw = org_url_flag.or_else(|| std::env::var("POD_ORG_URL").ok().filter(|v| !v.trim().is_empty()));
-                match raw {
-                    None => None,
-                    Some(url) => {
-                        let trimmed = url.trim().trim_end_matches('/').to_string();
-                        let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
-                        if !trimmed.starts_with("https://") && !local.iter().any(|p| trimmed.starts_with(p)) {
-                            return Err(format!("--org {trimmed}: must be https:// or a loopback http:// address"));
-                        }
-                        Some(trimmed)
-                    }
-                }
+                let raw = org_url_flag.or_else(|| {
+                    std::env::var("POD_ORG_URL").ok().filter(|v| !v.trim().is_empty())
+                });
+                raw.map(|url| {
+                    crate::org::org_base(url.trim()).ok_or(
+                        "--org must be https:// or a loopback http:// address without credentials, query or fragment",
+                    )
+                })
+                .transpose()?
             },
         })
     }

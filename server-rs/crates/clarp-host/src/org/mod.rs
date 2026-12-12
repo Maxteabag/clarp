@@ -4,6 +4,8 @@
 //! from [`clarp_org`] and adds the stateful [`OrgBundleClient`] HTTP poller (`ETag` /
 //! `If-None-Match` + monotonic revision guard).
 
+pub mod activity;
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -266,18 +268,48 @@ fn discover_org_public_key(org_url: &str) -> Result<String, OrgError> {
         .ok_or_else(|| OrgError::InvalidPayload("discovery missing org_public_key".into()))
 }
 
+/// Validate the parsed destination and use that same canonical spelling in
+/// the HTTP client. Never accept userinfo or a query containing a secret.
+pub(crate) fn org_base(raw: &str) -> Option<String> {
+    if !raw.starts_with("https://") && !raw.starts_with("http://") {
+        return None;
+    }
+    let url = url::Url::parse(raw).ok()?;
+    let local = match url.host()? {
+        url::Host::Domain(name) => name == "localhost",
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    (url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && (url.scheme() == "https" || local))
+        .then(|| url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn host_token() -> Option<String> {
+    std::env::var("POD_ORG_TOKEN")
+        .or_else(|_| std::env::var("CLARP_ORG_TOKEN"))
+        .ok()
+        .or_else(|| {
+            if std::env::var("POD_HOST_MODE").as_deref() == Ok("managed") {
+                std::env::var("POD_ORG_HOST_TOKEN").ok()
+            } else {
+                None
+            }
+        })
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 /// Starts a background poller that keeps `org_state` synced with the Ed25519-signed
 /// `GET /v1/bundle` when `--org <URL>` and `POD_ORG_TOKEN` (or `CLARP_ORG_TOKEN`) are configured.
 pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
-    let Some(raw_url) = org_url.map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(url) = org_url.and_then(org_base) else {
         return;
     };
-    let token = std::env::var("POD_ORG_TOKEN")
-        .or_else(|_| std::env::var("CLARP_ORG_TOKEN"))
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let Some(host_token) = token else {
+    let Some(host_token) = host_token() else {
         return;
     };
     org_state.require_bundle();
@@ -286,7 +318,6 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let url = raw_url.trim_end_matches('/').to_string();
     let _ = std::thread::Builder::new()
         .name("org-bundle-poller".to_string())
         .spawn(move || {
@@ -306,8 +337,8 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
                             };
                             client = Some(OrgBundleClient::new(cfg));
                         }
-                        Err(err) => {
-                            eprintln!("clarp-host: org discovery failed: {err}");
+                        Err(_) => {
+                            eprintln!("clarp-host: org discovery failed");
                         }
                     }
                 }
@@ -323,8 +354,8 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
                             org_state.set_verified(bundle);
                         }
                         Ok(BundleFetchOutcome::NotModified(_)) => {}
-                        Err(err) => {
-                            eprintln!("clarp-host: org bundle poll failed: {err}");
+                        Err(_) => {
+                            eprintln!("clarp-host: org bundle poll failed");
                         }
                     }
                 }

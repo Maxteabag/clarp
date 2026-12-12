@@ -17,6 +17,9 @@ pub const OWN_SECRETS: &[&str] = &[
     "CLARP_PUSH_CREDENTIAL",
     "CLARP_SOURCE_TOKEN",
     "CLARP_PEER_TOKEN",
+    "POD_ORG_TOKEN",
+    "POD_ORG_HOST_TOKEN",
+    "CLARP_ORG_TOKEN",
 ];
 
 /// The common part of the launch order, captured when the Host starts. A

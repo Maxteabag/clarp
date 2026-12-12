@@ -153,6 +153,7 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/server-info", get(server_info))
         .route("/host/start", get(host_start))
+        .route("/host/activity", get(crate::org::activity::get))
         .route("/message-tool-details", get(tool_details))
         .route("/agents/snapshot", get(snapshot))
         .route("/agents", post(create_agent))

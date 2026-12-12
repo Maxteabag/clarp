@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
@@ -17,13 +18,19 @@ use org_core::AppState;
 use serde_json::{json, Value};
 
 pub fn build_app(state: AppState) -> Router {
-    Router::new()
+    try_build_app(state).expect("initialize Org routes")
+}
+
+pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
+    activity::initialize(&state)?;
+    Ok(Router::new()
         .route("/healthz", get(healthz))
         .merge(auth::router())
         .merge(oidc::router())
         .merge(scim::router())
         .merge(routing::router())
         .merge(managed_hosts::router())
+        .merge(activity::router())
         .merge(policy::router())
         .merge(usage::router())
         .merge(artifacts::router())
@@ -32,7 +39,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(org_mcp::router())
         .merge(org_rooms::router())
         .merge(org_agents::router())
-        .with_state(state)
+        .with_state(state))
 }
 
 async fn healthz(State(state): State<AppState>) -> Json<Value> {

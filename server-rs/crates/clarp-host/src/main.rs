@@ -597,6 +597,7 @@ async fn serve(config: Config) -> Result<(), String> {
                 .map_err(|error| error.to_string());
         }
     }
+    clarp_host::org::activity::start(&app);
     server
         .await
         .map_err(|error| error.to_string())?

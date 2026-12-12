@@ -437,6 +437,9 @@ impl Fleet {
                 Ask::ComputerJobs { answer } => {
                     let _ = answer.send(Ok(self.computer_jobs.list()));
                 }
+                Ask::ActiveComputerJobs { answer } => {
+                    let _ = answer.send(Ok(self.computer_jobs.active_count()));
+                }
                 Ask::ComputerJob { id, answer } => {
                     let _ = answer.send(Ok(self.computer_jobs.get(&id)));
                 }
