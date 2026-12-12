@@ -360,3 +360,50 @@ async fn a_runner_with_the_same_group_cannot_act_as_a_member() {
     assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
     assert_eq!(s.count("SELECT count(*) FROM skill_proposals"), 0);
 }
+
+#[tokio::test]
+async fn offboard_ends_desk_access_and_pending_consent_without_removing_the_team_publication() {
+    let s = Server::memory().await;
+    let (_, admin) = s.account("admin", Role::OrgOwner);
+    let (uid, departing) = s.person("curator", "ops", true);
+    let (_, peer) = s.person("peer", "ops", false);
+    let host = s.enrolled(&uid);
+    let source = s.register(&departing, &uid).await;
+    s.consent(&departing, "group:ops", true).await;
+    s.consent(&peer, "group:ops", true).await;
+    let pending = s.post(PROPOSALS, &departing, draft("group:ops"), 201).await;
+    let question = json!({"question":"May I skip the release checklist?"});
+    let card = s.post(ASK, &peer, question, 200).await;
+    assert_eq!(card["escalation"]["decision_card"]["owner_user_id"], uid);
+    assert_eq!(s.post(ASK, &host, lookup(), 200).await["answer"], PUBLIC);
+    assert_eq!(s.count("SELECT count(*) FROM skill_subscriptions"), 2);
+    assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 1);
+
+    let result = s
+        .post(&format!("/v1/users/{uid}/offboard"), &admin, json!({}), 200)
+        .await;
+    assert_eq!(result["counts"]["sessions"], 1);
+    assert_eq!(result["counts"]["host_tokens"], 1);
+    for token in [&departing, &host] {
+        s.post(ASK, token, lookup(), 401).await;
+        s.expect(Method::GET, "/v1/bundle", token, Value::Null, 403)
+            .await;
+    }
+    s.post(ASK, &peer, lookup(), 403).await;
+    s.post(&review(&pending, "approve"), &admin, json!({}), 409)
+        .await;
+    assert_eq!(
+        s.count("SELECT count(*) FROM skill_proposals WHERE status='withdrawn' AND content=''"),
+        1
+    );
+    assert_eq!(s.count("SELECT count(*) FROM front_desks"), 0);
+    assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
+    assert_eq!(s.count("SELECT count(*) FROM skill_subscriptions"), 1);
+    assert_eq!(
+        s.count(&format!(
+            "SELECT count(*) FROM artifacts WHERE id='{source}'"
+        )),
+        1
+    );
+    s.audit();
+}
