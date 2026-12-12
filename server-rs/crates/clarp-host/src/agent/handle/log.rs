@@ -3,6 +3,13 @@ use std::sync::RwLock;
 
 use super::super::*;
 
+/// Cache stamp for settled/committed conversation rows of an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PairCacheStamp {
+    pub(crate) conversation_id: String,
+    pub(crate) head_revision: u64,
+}
+
 /// Snapshot of committed delivery receipts so awake `GET /log` requests can annotate user rows
 /// and serve delivery bootstrap feeds without queuing behind an in-flight agent commit (issue 848).
 #[derive(Clone, Default)]
@@ -389,6 +396,34 @@ impl AgentHandle {
         } else {
             None
         }
+    }
+
+    /// Returns a cache stamp when this agent's committed conversation tail is uniquely determined
+    /// by `(conversation_id, head_revision)` with no live in-memory drafts, so fleet-wide scans
+    /// like `GET /agent-conversations` can skip reopening unchanged `log.db` files.
+    pub(crate) fn pair_cache_stamp(&self, conversation_id: &str) -> Option<PairCacheStamp> {
+        let view = self.view.borrow().clone();
+        if view.broken.is_some() || view.glanced {
+            return None;
+        }
+        if self.is_dormant() {
+            if view.status.live.is_some() {
+                return None;
+            }
+            return Some(PairCacheStamp {
+                conversation_id: conversation_id.to_owned(),
+                head_revision: view.status.head_revision,
+            });
+        }
+        let (_, snapshot) = self.committed_log.load();
+        let snapshot = snapshot?;
+        if snapshot.has_drafts || snapshot.head_revision != view.status.head_revision {
+            return None;
+        }
+        Some(PairCacheStamp {
+            conversation_id: conversation_id.to_owned(),
+            head_revision: snapshot.head_revision,
+        })
     }
 
     pub async fn tail(&self, limit: usize, which: Which) -> Result<Page, Unavailable> {

@@ -410,6 +410,7 @@ async fn serve(config: Config) -> Result<(), String> {
         snapshot_cache: Arc::default(),
         library_cache: Arc::default(),
         log_cache: Arc::default(),
+        pair_cache: Arc::default(),
         tool_calls: Arc::default(),
         org,
         ears: {

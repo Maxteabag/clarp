@@ -5,8 +5,8 @@
 //! `pair:<lower>:<higher>`. Only agent-to-agent exchanges (`Origin::Agent`) are projected;
 //! private user chats are never included.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Json;
 use axum::extract::{Extension, State};
@@ -17,6 +17,7 @@ use clarp_kernel::turn::Origin;
 use futures_util::stream::{self, StreamExt as _};
 use serde_json::{Value, json};
 
+use crate::agent::PairCacheStamp;
 use crate::bound_privacy;
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{AgentRecord, Directory, Member};
@@ -60,6 +61,7 @@ enum PairRowKind {
     PrivateReply,
 }
 
+#[derive(Clone)]
 struct ProjectedRow {
     version: Versioned,
     /// Agent whose log owns this row (the recipient for `Sent`, the author for `PrivateReply`).
@@ -68,6 +70,131 @@ struct ProjectedRow {
     other_agent_id: String,
     kind: PairRowKind,
     pair_revision: u64,
+}
+
+type RowBatch = Arc<Vec<ProjectedRow>>;
+
+struct CachedAgentPairs {
+    stamp: PairCacheStamp,
+    rows: RowBatch,
+}
+
+struct LookupOutcome {
+    hits: Vec<RowBatch>,
+    misses: Vec<(Arc<Member>, Option<PairCacheStamp>)>,
+}
+
+/// Per-agent cache of extracted agent-to-agent pair rows for `GET /agent-conversations`.
+///
+/// Keyed by each agent's `(conversation_id, head_revision)` stamp so repeated polls never
+/// reopen and rescan hundreds of unchanged dormant `log.db` files on the `clarp-heavy` thread.
+pub struct PairCache {
+    entries: Mutex<HashMap<String, CachedAgentPairs>>,
+    refresh_lock: tokio::sync::Mutex<()>,
+    empty: RowBatch,
+}
+
+impl Default for PairCache {
+    fn default() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+            refresh_lock: tokio::sync::Mutex::new(()),
+            empty: Arc::new(Vec::new()),
+        }
+    }
+}
+
+impl PairCache {
+    fn lookup_all(&self, eligible: &[Arc<Member>]) -> LookupOutcome {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut hits = Vec::with_capacity(eligible.len());
+        let mut misses = Vec::new();
+        for member in eligible {
+            let stamp = member.agent.pair_cache_stamp(&member.record.conversation_id);
+            if let Some(ref current) = stamp
+                && let Some(cached) = guard.get(&member.record.agent_id)
+                && cached.stamp == *current
+            {
+                if !cached.rows.is_empty() {
+                    hits.push(Arc::clone(&cached.rows));
+                }
+                continue;
+            }
+            misses.push((Arc::clone(member), stamp));
+        }
+        if misses.is_empty() && guard.len() > eligible.len() {
+            let keep: HashSet<&str> = eligible
+                .iter()
+                .map(|m| m.record.agent_id.as_str())
+                .collect();
+            guard.retain(|id, _| keep.contains(id.as_str()));
+        }
+        LookupOutcome { hits, misses }
+    }
+
+    async fn collect_rows(&self, eligible: &[Arc<Member>]) -> Vec<RowBatch> {
+        let outcome = self.lookup_all(eligible);
+        if outcome.misses.is_empty() {
+            return outcome.hits;
+        }
+
+        // Coalesce concurrent cold/stale refreshes so multiple clients polling at once
+        // never stampede `clarp-heavy` with duplicate fleet-wide SQLite scans.
+        let _refresh_guard = self.refresh_lock.lock().await;
+        let LookupOutcome { mut hits, misses } = self.lookup_all(eligible);
+        if misses.is_empty() {
+            return hits;
+        }
+
+        let empty = Arc::clone(&self.empty);
+        let scanned: Vec<_> = stream::iter(misses.into_iter().map(|(member, stamp_before)| {
+            let empty = Arc::clone(&empty);
+            async move {
+                let page = member
+                    .agent
+                    .tail_without_waking(PAIR_LIST_SCAN_LIMIT, Which::chat(true))
+                    .await;
+                let stamp_after = member.agent.pair_cache_stamp(&member.record.conversation_id);
+                let cacheable_stamp = match (stamp_before, stamp_after) {
+                    (Some(before), Some(after)) if before == after => Some(after),
+                    _ => None,
+                };
+                let rows = page.map(|page| {
+                    let extracted = extract_pair_rows(&member.record.agent_id, page.entries, None);
+                    if extracted.is_empty() {
+                        empty
+                    } else {
+                        Arc::new(extracted)
+                    }
+                });
+                (member.record.agent_id.clone(), cacheable_stamp, rows)
+            }
+        }))
+        .buffer_unordered(PAIR_LIST_CONCURRENCY)
+        .collect()
+        .await;
+
+        let keep: HashSet<&str> = eligible
+            .iter()
+            .map(|m| m.record.agent_id.as_str())
+            .collect();
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        for (agent_id, cacheable_stamp, rows) in scanned {
+            let Some(rows) = rows else {
+                continue;
+            };
+            if !rows.is_empty() {
+                hits.push(Arc::clone(&rows));
+            }
+            if let Some(stamp) = cacheable_stamp {
+                guard.insert(agent_id, CachedAgentPairs { stamp, rows });
+            }
+        }
+        if guard.len() > keep.len() {
+            guard.retain(|id, _| keep.contains(id.as_str()));
+        }
+        hits
+    }
 }
 
 impl ProjectedRow {
@@ -283,28 +410,16 @@ pub async fn list(
         .cloned()
         .collect();
 
-    let pages: Vec<_> = stream::iter(eligible.into_iter().map(|member| async move {
-        let page = member
-            .agent
-            .tail_without_waking(PAIR_LIST_SCAN_LIMIT, Which::chat(true))
-            .await;
-        (member.record.agent_id.clone(), page)
-    }))
-    .buffer_unordered(PAIR_LIST_CONCURRENCY)
-    .collect()
-    .await;
+    let cached_batches = app.pair_cache.collect_rows(&eligible).await;
 
     let mut grouped: BTreeMap<(String, String), Vec<ProjectedRow>> = BTreeMap::new();
-    for (owner_id, page) in pages {
-        let Some(page) = page else {
-            continue;
-        };
-        for row in extract_pair_rows(&owner_id, page.entries, None) {
+    for batch in cached_batches {
+        for row in batch.iter() {
             if find_member(&directory, &row.other_agent_id).is_none() {
                 continue;
             }
             let (_, low, high) = canonical_pair_id(&row.owner_agent_id, &row.other_agent_id);
-            grouped.entry((low, high)).or_default().push(row);
+            grouped.entry((low, high)).or_default().push(row.clone());
         }
     }
 

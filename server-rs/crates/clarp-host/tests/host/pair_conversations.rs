@@ -148,6 +148,16 @@ fn pair_conversations_list_log_pagination_and_bound_privacy() {
     assert_eq!(delta_turns[1]["sender_agent_id"], alice_id);
     assert_eq!(delta_turns[1]["reply_to_agent_id"], bob_id);
 
+    // Pair cache invalidates immediately when either participant's head_revision advances.
+    let list_after_reply = host.get("/agent-conversations");
+    let convs_after = list_after_reply["conversations"].as_array().unwrap();
+    assert_eq!(convs_after.len(), 1, "{list_after_reply}");
+    assert_eq!(convs_after[0]["message_count"], 4, "{list_after_reply}");
+    assert!(
+        convs_after[0]["latest_revision"].as_u64().unwrap() > rev1,
+        "{list_after_reply}"
+    );
+
     let cursor_id = delta_turns[0]["id"].as_str().unwrap();
     let older = host.get(&format!(
         "/log?session={pair_id}&before={cursor_id}&limit=1"
@@ -224,4 +234,21 @@ fn pair_conversations_list_log_pagination_and_bound_privacy() {
         !alice_list.to_string().contains("secret-bound-exchange"),
         "withheld prompt leaked in /agent-conversations: {alice_list}"
     );
+
+    // After restart (dormant agents), repeated GET /agent-conversations polls return identical
+    // results via PairCache without re-opening unchanged dormant log.db files.
+    drop(host);
+    let host = place.start_in(
+        "pair-owner-token",
+        &[],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    let cold_list = host.get("/agent-conversations");
+    assert_eq!(
+        cold_list["conversations"].as_array().unwrap().len(),
+        2,
+        "{cold_list}"
+    );
+    let warm_list = host.get("/agent-conversations");
+    assert_eq!(warm_list, cold_list);
 }

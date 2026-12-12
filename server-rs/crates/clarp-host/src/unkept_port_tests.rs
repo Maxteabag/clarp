@@ -193,6 +193,7 @@ impl Place {
             snapshot_cache: Arc::default(),
             library_cache: Arc::default(),
             log_cache: Arc::default(),
+            pair_cache: Arc::default(),
             tool_calls: Arc::default(),
             org: self.org.clone(),
         }

@@ -122,6 +122,8 @@ pub struct App {
     pub library_cache: Arc<crate::library::LibraryCache>,
     /// Pre-serialized `/log` response cache for settled chats on owner/device reads.
     pub log_cache: Arc<LogCache>,
+    /// Per-agent extracted pair-row cache for `GET /agent-conversations`.
+    pub pair_cache: Arc<crate::pairs::PairCache>,
     /// Idempotency ledger for retried `/tools/run` write invocations (issue 884).
     pub tool_calls: Arc<crate::tools::CallLedger>,
     /// Active verified `clarp_org` policy bundle (empty in default self-hosted mode).

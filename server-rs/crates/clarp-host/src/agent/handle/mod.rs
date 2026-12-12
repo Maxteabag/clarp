@@ -8,6 +8,7 @@ mod log;
 mod services;
 
 pub(super) use log::CommittedLogSlot;
+pub(crate) use log::PairCacheStamp;
 
 impl AgentHandle {
     /// Resolves once the agent's row is its own (issue 935): read from what its log committed,
