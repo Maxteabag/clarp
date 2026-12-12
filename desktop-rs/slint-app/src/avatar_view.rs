@@ -53,12 +53,6 @@ pub fn sizes(app: &App) -> Sizes {
     CHOICES[choice(app)].2
 }
 
-/// The setting's label, for its Settings row ("Medium · 44 px").
-pub fn label(app: &App) -> String {
-    let (_, label, sizes) = CHOICES[choice(app)];
-    format!("{label} · {} px", sizes.row)
-}
-
 pub fn current(app: &App) -> &'static str {
     CHOICES[choice(app)].0
 }

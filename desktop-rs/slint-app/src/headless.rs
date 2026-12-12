@@ -86,7 +86,7 @@ pub fn after_draw(hook: Option<Box<dyn Fn()>>) {
 
 /// A partial frame that differs from a whole repaint of the same state:
 /// what the screen showed was not what the window holds.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Stale {
     /// The frame's number (`frames_drawn`).
     pub frame: u64,
@@ -94,6 +94,16 @@ pub struct Stale {
     /// height, in physical pixels).
     pub pixels: u64,
     pub rect: [usize; 4],
+}
+
+impl std::fmt::Debug for Stale {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stale")
+            .field("frame", &self.frame)
+            .field("pixels", &self.pixels)
+            .field("rect", &self.rect)
+            .finish()
+    }
 }
 
 /// What the paint check found so far: partial frames compared, and those

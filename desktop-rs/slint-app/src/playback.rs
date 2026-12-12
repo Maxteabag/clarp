@@ -28,7 +28,7 @@ pub enum Kind {
 #[derive(Clone)]
 pub struct Request {
     /// The item's stable key (Publications: `media:<asset_id>` or
-    /// `artifact:<id>`); `active_key` gives it back.
+    /// `artifact:<id>`).
     pub key: String,
     /// The chat it was published in, as the engine knows it (a peer
     /// Host's is prefixed): its media comes from that chat's Host with that
@@ -121,11 +121,6 @@ pub fn install(window: &AppWindow) {
 /// Whether an item is open in the player.
 pub fn active() -> bool {
     NOW.with(|now| now.borrow().is_some())
-}
-
-/// The key of the item open in the player.
-pub fn active_key() -> Option<String> {
-    NOW.with(|now| now.borrow().as_ref().map(|p| p.artifact.clone()))
 }
 
 thread_local! {

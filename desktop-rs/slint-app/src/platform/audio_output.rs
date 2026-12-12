@@ -31,9 +31,6 @@ pub trait AudioOutput: Send {
     fn seek(&mut self, _to: Duration) {}
 }
 
-pub const MISSING_BACKEND: &str = "No audio output device is available";
-
-/// `MISSING_BACKEND` in the app's language.
 fn missing_backend() -> String {
     // i18n: voice replies error: this computer has no speaker or headphones to play on
     clarp_core::tr!("No audio output device is available")

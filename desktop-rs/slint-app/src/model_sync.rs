@@ -12,15 +12,6 @@ use std::hash::Hash;
 
 use slint::{Model, ModelRc, VecModel};
 
-/// Returns `true` when two `ModelRc<T>` instances hold equal elements in order.
-/// Uses pointer identity as an O(1) fast path before comparing rows.
-pub(crate) fn model_rc_eq<T: PartialEq + Clone + 'static>(a: &ModelRc<T>, b: &ModelRc<T>) -> bool {
-    if a == b {
-        return true;
-    }
-    a.row_count() == b.row_count() && a.iter().zip(b.iter()).all(|(left, right)| left == right)
-}
-
 /// Synchronizes a `VecModel<T>` in place with `next`, updating only indices
 /// where `old != new` and pushing or removing only the tail length delta.
 /// Returns `true` if any row was modified, inserted, or removed.

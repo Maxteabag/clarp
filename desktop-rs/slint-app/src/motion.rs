@@ -88,6 +88,7 @@ impl Demand {
         self.spin || self.glow
     }
 
+    #[cfg(test)]
     pub fn wants(self, hand: Hand) -> bool {
         match hand {
             Hand::Spin => self.spin,

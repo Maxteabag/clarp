@@ -12,16 +12,11 @@ use clarp_core::transcription::Pcm16kChunker;
 
 use super::live_dictation::LiveAudioPipe;
 
-pub const NO_MICROPHONE: &str = "No microphone is available";
-pub const NOT_STARTED: &str = "The microphone could not be started";
-
-/// `NO_MICROPHONE` in the app's language.
 fn no_microphone() -> String {
     // i18n: dictation error: this computer has no microphone
     clarp_core::tr!("No microphone is available")
 }
 
-/// `NOT_STARTED` in the app's language.
 fn not_started() -> String {
     // i18n: dictation error: the microphone did not start
     clarp_core::tr!("The microphone could not be started")

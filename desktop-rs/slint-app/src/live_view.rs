@@ -49,10 +49,6 @@ pub(crate) fn conversation_view(engine: &Engine, session: &str, rows: &[Message]
     presenter::conversation_view(engine, session, rows)
 }
 
-pub(crate) fn stall_words(engine: &Engine, session: &str) -> Option<String> {
-    presenter::stall_words(engine, session, now_ms())
-}
-
 pub(crate) fn running_box_shown(engine: &Engine, session: &str) -> bool {
     presenter::running_box_shown(engine, session)
 }

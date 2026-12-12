@@ -27,10 +27,6 @@ fn stored(engine: &Engine) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-pub fn snooze_of(engine: &Engine, row: &AgentRow) -> Option<Snooze> {
-    snooze_for_message(engine, &row.session, &row.last_message)
-}
-
 pub fn snooze_for_message(engine: &Engine, session: &str, last_message: &str) -> Option<Snooze> {
     let map = engine.settings().get(SETTING)?.as_object()?;
     snooze_entry(map, session, last_message, now_ms())
@@ -199,11 +195,4 @@ pub fn tick(app: &App) {
         return;
     }
     app.refresh(&[clarp_engine::Change::Roster]);
-}
-
-pub fn counts(engine: &Engine) -> (i32, i32, i32) {
-    let rows = engine.roster().sidebar_rows();
-    let pending = pending(engine);
-    let snoozes = active_snoozes(engine, &rows);
-    counts_from(&rows, &pending, &snoozes)
 }

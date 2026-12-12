@@ -30,8 +30,9 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-#[allow(unused_imports)]
-pub use entries::{ENTRIES, entries, find, order};
+#[cfg(test)]
+use entries::entries;
+pub use entries::{find, order};
 pub use search::{as_typed, score};
 
 
@@ -113,18 +114,6 @@ impl Setting {
         Self::with(entry, section, Control::Choice { options: Rc::new(options), get: Rc::new(get), set: Rc::new(set) })
     }
 
-    /// A choice kept in the app's settings under `key`, as its value.
-    pub fn stored_choice(entry: Entry, section: &'static str, key: &'static str, options: Vec<Choice>, default: &'static str) -> Self {
-        Self::choice(
-            entry,
-            section,
-            move |_| options.clone(),
-            move |app| app.engine.borrow().settings().string(key, default),
-            move |app, _, value| app.engine.borrow_mut().settings_mut().set(key, value),
-        )
-        .default(default)
-    }
-
     /// A number from `min` to `max` in `step`s, shown with its `unit` ("px", "%", "").
     #[allow(clippy::too_many_arguments)]
     pub fn number(
@@ -139,22 +128,6 @@ impl Setting {
     ) -> Self {
         debug_assert!(step > 0.0 && min <= max, "{}: a number needs a step and min <= max", entry.id);
         Self::with(entry, section, Control::Number { get: Rc::new(get), set: Rc::new(set), min, max, step, unit })
-    }
-
-    /// A number kept in the app's settings under `key`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn stored_number(entry: Entry, section: &'static str, key: &'static str, default: f64, min: f64, max: f64, step: f64, unit: &'static str) -> Self {
-        Self::number(
-            entry,
-            section,
-            move |app| app.engine.borrow().settings().get(key).and_then(serde_json::Value::as_f64).unwrap_or(default),
-            move |app, _, value| app.engine.borrow_mut().settings_mut().set(key, value),
-            min,
-            max,
-            step,
-            unit,
-        )
-        .default(number_text(default, step))
     }
 
     pub fn action(entry: Entry, section: &'static str, run: impl Fn(&Rc<App>, &AppWindow) + 'static) -> Self {
@@ -411,11 +384,6 @@ pub fn reset_section_in_scope(
         })
         .filter(|s| s.reset(app, window))
         .count()
-}
-
-/// Puts every setting back to its default; how many it could.
-pub fn reset_all(app: &Rc<App>, window: &AppWindow) -> usize {
-    settings().iter().filter(|s| s.reset(app, window)).count()
 }
 
 thread_local! {

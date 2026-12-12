@@ -113,13 +113,6 @@ pub fn focused_selected_text(window: &slint::Window) -> Option<String> {
     text.get(anchor..cursor).map(str::to_owned)
 }
 
-/// True when the currently focused Slint item is a `TextInput` with a non-empty
-/// text selection (so `Ctrl+C` copies the selection rather than triggering a
-/// window shortcut like `stop-agent`).
-pub fn focused_text_has_selection(window: &slint::Window) -> bool {
-    focused_selected_text(window).is_some()
-}
-
 /// Copies the active `TextInput` selection to BOTH the OS/Wayland clipboard
 /// (`platform::clipboard`, via `arboard` with `wayland-data-control`) AND
 /// Slint's backend clipboard (so pasting works across XWayland and Wayland

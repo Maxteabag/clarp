@@ -1,6 +1,4 @@
-pub use clarp_presenter::catalogue::ENTRIES;
-
-use super::{Entry, SETTINGS, setting, settings};
+use super::{Entry, SETTINGS, setting};
 
 /// A setting's or a command's text.
 pub fn find(id: &str) -> Option<Entry> {
@@ -9,12 +7,13 @@ pub fn find(id: &str) -> Option<Entry> {
         .or_else(|| clarp_presenter::catalogue::find_command(id))
 }
 
+#[cfg(test)]
 /// Every setting's and command's text, in `order`.
 pub fn entries() -> Vec<Entry> {
-    let mut all: Vec<Entry> = settings()
+    let mut all: Vec<Entry> = super::settings()
         .iter()
         .map(|s| s.entry)
-        .chain(ENTRIES.iter().copied())
+        .chain(clarp_presenter::catalogue::ENTRIES.iter().copied())
         .collect();
     all.sort_by_key(|entry| order(entry.id));
     all
