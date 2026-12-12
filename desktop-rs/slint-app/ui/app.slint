@@ -208,12 +208,13 @@ export component AppWindow inherits Window {
     in property <bool> nav-rail-visible: true;
     in property <bool> explorer-compact;
     in property <length> explorer-compact-width: 200px;
-    // On a new desktop there are no chats to display yet. Leave the
-    // sign-in form enough room without changing the saved sidebar choice.
+    // A member may be signed in before any Host is paired. Keep the
+    // workspace usable without changing the saved sidebar choice.
     private property <length> preferred-sidebar-width: root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
-    private property <bool> sign-in-needs-space: root.surface == "organization" && !OrgBridge.signed-in
+    private property <bool> workspace-needs-space: root.surface == "organization"
+        && (!OrgBridge.signed-in || ConnectionBridge.saved-hosts.length == 0)
         && !ConnectionBridge.has-agents && root.width - root.preferred-sidebar-width < 480px;
-    property <length> target-sidebar-width: root.sidebar-visible && !root.sign-in-needs-space ? root.preferred-sidebar-width : 0px;
+    property <length> target-sidebar-width: root.sidebar-visible && !root.workspace-needs-space ? root.preferred-sidebar-width : 0px;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);

@@ -595,6 +595,14 @@ pub fn unassigned_check(out: String) {
                 "the role title is translated without changing the stored role");
             check(bridge.invoke_role_title("custom_role".into()) == "custom_role",
                 "unknown roles keep their service name");
+            check(label("Overview") != label("Agents"),
+                "the account overview and the agent directory have distinct labels");
+            let (width, _, _) = crate::headless::size_from_env();
+            if width <= 640 {
+                let button = super::labelled(&label("Open rooms"));
+                check(button.is_some_and(|(x, _, w, _)| x < 120. && x + w <= width as f32),
+                    "a narrow unpaired workspace uses the space of its empty sidebar");
+            }
             action(&label("Open rooms"));
             true
         })),

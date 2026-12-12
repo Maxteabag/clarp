@@ -5776,7 +5776,7 @@ msgstr ""
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
 #. Vim mode, the which-key panel: what the keys "<Space> o" do in the chat and the explorer (noun): goes to or opens it
 msgid "Overview"
-msgstr "Agents"
+msgstr "Vue d’ensemble"
 
 #. Intention assignment, label before the agent responsible for the request.
 msgid "Owner"
