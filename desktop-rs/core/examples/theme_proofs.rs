@@ -9,6 +9,11 @@ fn main() {
         let id = spec["id"].as_str().unwrap();
         let verified = beauty_compiler::validate(spec.clone()).expect("compiled theme still valid");
         assert_eq!(grammar(id), verified.grammar, "generated grammar for {id}");
+        assert_eq!(
+            clarp_core::reading_theme::paint(id),
+            verified.paint,
+            "generated palette for {id}"
+        );
         let rgb = |key: &str| color::parse_rgb(spec[key].as_str().unwrap()).unwrap();
         let pairs: Vec<_> = color::pair_rules()
             .map(|(fg, bg, ratio, lc)| {

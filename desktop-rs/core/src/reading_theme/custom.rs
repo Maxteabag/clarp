@@ -54,6 +54,20 @@ pub fn available() -> impl Iterator<Item = Cow<'static, Object>> {
         .chain(custom().map(Cow::Owned))
 }
 
+pub(super) fn installed() -> bool {
+    SLOT.with_borrow(Option::is_some)
+}
+
+pub fn paint(id: &str) -> beauty_compiler::paint::Paint {
+    if id == CUSTOM_ID
+        && let Some(p) = SLOT.with_borrow(|s| s.as_ref().map(|t| t.paint))
+    {
+        return p;
+    }
+    super::generated::colors(id)
+        .unwrap_or_else(|| super::generated::colors(default_theme_id()).unwrap())
+}
+
 pub fn grammar(id: &str) -> Grammar {
     if id == CUSTOM_ID
         && let Some(g) = SLOT.with_borrow(|s| s.as_ref().map(|t| t.grammar))

@@ -47,7 +47,7 @@ pub fn rust(root: &Path, out: &Path) {
     let mut code = String::from(
         "use beauty_compiler::grammar::*;\npub fn builtin(id: &str) -> Option<Grammar> { Some(match id {\n",
     );
-    for theme in themes {
+    for theme in &themes {
         let g = theme.grammar;
         writeln!(code, "{:?} => Grammar {{ material: Material::{:?}, rhythm: Rhythm::{:?}, stream: Stream::{:?}, chrome: Chrome::{:?}, avatar: Avatar::{:?},
             weight: {}, tracking: {:?}, stroke: {}, inset: {}, inner: {}, duration: {}, damping: {:?},
@@ -55,6 +55,13 @@ pub fn rust(root: &Path, out: &Path) {
             theme.spec["id"].as_str().unwrap(), g.material, g.rhythm, g.stream, g.chrome, g.avatar,
             g.weight, g.tracking, g.stroke, g.inset, g.inner, g.duration, g.damping,
             g.ratio, g.leading, g.ui_leading, g.target).unwrap();
+    }
+    code.push_str("_ => return None,\n}) }\n");
+    code.push_str("use beauty_compiler::paint::Paint;\npub fn colors(id: &str) -> Option<Paint> { Some(match id {\n");
+    for theme in &themes {
+        write!(code, "{:?} => ", theme.spec["id"].as_str().unwrap()).unwrap();
+        theme.paint.emit(&mut code);
+        code.push_str(",\n");
     }
     code.push_str("_ => return None,\n}) }\n");
     fs::write(out.join("themes.rs"), code).unwrap();
@@ -68,7 +75,7 @@ pub fn slint(root: &Path, out: &Path) {
         .unwrap()
         .spec;
     let mut code = String::from("export global Defaults {\n");
-    for &role in readability_roles() {
+    for &role in crate::paint::Paint::KEYS {
         let name = role.chars().fold(String::new(), |mut s, c| {
             if c.is_uppercase() {
                 s.push('-');
@@ -134,35 +141,6 @@ export global Grid {
     }
     code.push_str("}\n");
     fs::write(out.join("tokens.slint"), code).unwrap();
-}
-
-fn readability_roles() -> &'static [&'static str] {
-    &[
-        "window",
-        "raised",
-        "sunken",
-        "control",
-        "hover",
-        "border",
-        "rule",
-        "text",
-        "chromeText",
-        "mutedText",
-        "faintText",
-        "accent",
-        "focus",
-        "accentText",
-        "bubble",
-        "success",
-        "warning",
-        "danger",
-        "dangerSurface",
-        "link",
-        "selection",
-        "selectedText",
-        "shadow",
-        "scrim",
-    ]
 }
 
 #[cfg(feature = "slint-audit")]

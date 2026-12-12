@@ -2,6 +2,7 @@
 pub mod color;
 pub mod generate;
 pub mod grammar;
+pub mod paint;
 #[cfg(feature = "slint-audit")]
 pub mod purity;
 pub mod readability;
@@ -15,6 +16,7 @@ pub type Object = Map<String, Value>;
 pub struct Verified {
     pub spec: Object,
     pub grammar: Grammar,
+    pub paint: paint::Paint,
 }
 
 impl Verified {
@@ -62,7 +64,11 @@ pub fn validate(mut spec: Object) -> Result<Verified, String> {
         }
     }
     let grammar = check(&spec).map_err(|e| format!("theme ‘{id}’ · {e}"))?;
-    Ok(Verified { grammar, spec })
+    Ok(Verified {
+        grammar,
+        paint: paint::Paint::compile(&spec),
+        spec,
+    })
 }
 
 fn check(t: &Object) -> Result<Grammar, String> {

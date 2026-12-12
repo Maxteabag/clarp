@@ -183,56 +183,36 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     design.set_leading(g.leading as f32);
     design.set_ui_leading(g.ui_leading as f32);
     design.set_target(g.target.into());
-    let pick = |key: &str| theme.get(key).and_then(|v| v.as_str()).and_then(color);
     let palette = window.global::<Palette>();
-    palette.set_light(theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false));
-    let pairs: [(&str, &dyn Fn(slint::Color)); 22] = [
-        ("shadow", &|c| palette.set_shadow(c)),
-        ("scrim", &|c| palette.set_scrim(c)),
-        ("window", &|c| palette.set_window(c)),
-        ("raised", &|c| palette.set_raised(c)),
-        ("sunken", &|c| palette.set_sunken(c)),
-        ("control", &|c| palette.set_control(c)),
-        ("hover", &|c| palette.set_hover(c)),
-        ("border", &|c| palette.set_border(c)),
-        ("rule", &|c| palette.set_rule(c)),
-        ("text", &|c| palette.set_text(c)),
-        ("chromeText", &|c| palette.set_chrome_text(c)),
-        ("mutedText", &|c| palette.set_muted(c)),
-        ("faintText", &|c| palette.set_faint(c)),
-        ("accent", &|c| palette.set_accent(c)),
-        ("accentText", &|c| palette.set_accent_text(c)),
-        ("bubble", &|c| palette.set_bubble(c)),
-        ("success", &|c| palette.set_success(c)),
-        ("warning", &|c| palette.set_warning(c)),
-        ("danger", &|c| palette.set_danger(c)),
-        ("dangerSurface", &|c| palette.set_danger_surface(c)),
-        ("link", &|c| palette.set_link(c)),
-        ("selection", &|c| palette.set_selection(c)),
-    ];
-    // The focused frame's colour: the theme's own, else its accent.
-    if let Some(focus) = pick("focus").or_else(|| pick("accent")) {
-        palette.set_focus(focus);
-    }
-    // Text selection colours: the theme's own, else a translucent accent wash
-    // over the theme's normal text colour.
-    if pick("selection").is_none()
-        && let Some(accent) = pick("accent")
-    {
-        palette.set_selection(slint::Color::from_argb_u8(90, accent.red(), accent.green(), accent.blue()));
-    }
-    if let Some(text) = pick("selectedText").or_else(|| pick("text")) {
-        palette.set_selected_text(text);
-    }
-    for (key, apply) in pairs {
-        match pick(key) {
-            Some(value) => apply(value),
-            None if key != "selection" => eprintln!("clarp-slint: theme {id} has no colour {key}"),
-            None => {}
-        }
-    }
+    let paint = clarp_core::reading_theme::paint(id);
+    let tint = |[a, r, g, b]| slint::Color::from_argb_u8(a, r, g, b);
+    palette.set_window(tint(paint.window));
+    palette.set_raised(tint(paint.raised));
+    palette.set_sunken(tint(paint.sunken));
+    palette.set_control(tint(paint.control));
+    palette.set_hover(tint(paint.hover));
+    palette.set_border(tint(paint.border));
+    palette.set_rule(tint(paint.rule));
+    palette.set_text(tint(paint.text));
+    palette.set_chrome_text(tint(paint.chrome_text));
+    palette.set_muted(tint(paint.muted));
+    palette.set_faint(tint(paint.faint));
+    palette.set_accent(tint(paint.accent));
+    palette.set_focus(tint(paint.focus));
+    palette.set_accent_text(tint(paint.accent_text));
+    palette.set_bubble(tint(paint.bubble));
+    palette.set_success(tint(paint.success));
+    palette.set_warning(tint(paint.warning));
+    palette.set_danger(tint(paint.danger));
+    palette.set_danger_surface(tint(paint.danger_surface));
+    palette.set_link(tint(paint.link));
+    palette.set_selection(tint(paint.selection));
+    palette.set_selected_text(tint(paint.selected_text));
+    palette.set_shadow(tint(paint.shadow));
+    palette.set_scrim(tint(paint.scrim));
     // The standard widgets follow the theme's light or dark scheme.
     let light = theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false);
+    palette.set_light(light);
     window.global::<WidgetPalette>().set_color_scheme(if light { slint::language::ColorScheme::Light } else { slint::language::ColorScheme::Dark });
     let font = resolved_font(theme, chosen);
     palette.set_body_size(font.size as f32);
