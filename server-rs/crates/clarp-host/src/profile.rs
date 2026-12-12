@@ -48,6 +48,7 @@ pub fn view(mouth: &Mouth, ears: &Ears, directory: &Directory, owners: &toml::Ta
     view.names_version = signature;
     view.gone = saved.gone;
     let (cloud, own, language) = ears.as_profiled(directory);
+    view.organization = mouth.organization_profile(directory);
     view.cloud_engine = cloud;
     view.own_engine = own;
     view.language = language;
@@ -62,6 +63,11 @@ pub async fn migrate_at_start(app: &crate::edge::App) {
     let directory = app.fleet.directory();
     let owners = app.mouth.owners_from(&directory);
     let profile = view(&app.mouth, &app.ears, &directory, &owners);
+    // A temporary management policy cannot be used to migrate the owner's
+    // stored personal voice assignments.
+    if profile.organization.is_some() {
+        return;
+    }
     let result = app
         .fleet
         .migrate_voices(profile, crate::fleet::VoiceMigration::AtStart)

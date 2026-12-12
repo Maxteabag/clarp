@@ -1,6 +1,7 @@
 //! HTTP endpoints and provider/capability projection for speech transcription.
 
 use super::*;
+mod upload;
 
 pub(super) fn refuse(status: StatusCode, why: impl Into<String>) -> Told {
     (status, json!({ "error": why.into() }))
@@ -115,14 +116,6 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         None
     };
 
-    let fingerprint = heard::scoped_fingerprint(
-        &audio,
-        &content_type,
-        &requested,
-        hands_free,
-        scope.as_ref(),
-    );
-
     // The same job is answered once at a time: a request that comes again while the first
     // is still being heard waits for it, and is then given what the first was given.
     let ears = app.ears.clone();
@@ -131,29 +124,6 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         Some(turn) => Some(turn.lock().await),
         None => None,
     };
-    if !job.is_empty() {
-        let (asked, named, print) = (ears.clone(), job.clone(), fingerprint.clone());
-        let before = tokio::task::spawn_blocking(move || asked.answered(&named, &print)).await;
-        match before {
-            Ok(Ok(Some(answer))) => {
-                crate::voice_timeline::record(
-                    app,
-                    "retry",
-                    clarp_heard::build_retry_timeline_payload(
-                        &uid,
-                        client_ts,
-                        &answer,
-                        length,
-                        &content_type,
-                    ),
-                );
-                return Ok(heard::again(answer));
-            }
-            Ok(Err(why)) => return Err(refuse(StatusCode::CONFLICT, why)),
-            Ok(Ok(None)) | Err(_) => {}
-        }
-    }
-
     let trace = ids::hex(8);
     let began = std::time::Instant::now();
     let directory = app.fleet.directory();
@@ -191,6 +161,45 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         .map(|s| s.session.as_str())
         .or_else(|| recorded_for.map(|m| m.record.session.as_str()))
         .unwrap_or("");
+    let upload = upload::plan(app, &directory, &parts, session, &requested, scope.is_some())?;
+    let personal = upload.is_none();
+    // A managed retry cannot replay a different agent's cached transcript.
+    let scoped_model = if personal {
+        requested.clone()
+    } else {
+        format!("organization\0{session}\0{requested}")
+    };
+    let fingerprint = heard::scoped_fingerprint(
+        &audio,
+        &content_type,
+        &scoped_model,
+        hands_free,
+        scope.as_ref(),
+    );
+
+    if !job.is_empty() {
+        let (asked, named, print) = (ears.clone(), job.clone(), fingerprint.clone());
+        let before = tokio::task::spawn_blocking(move || asked.answered(&named, &print)).await;
+        match before {
+            Ok(Ok(Some(answer))) => {
+                crate::voice_timeline::record(
+                    app,
+                    "retry",
+                    clarp_heard::build_retry_timeline_payload(
+                        &uid,
+                        client_ts,
+                        &answer,
+                        length,
+                        &content_type,
+                    ),
+                );
+                return Ok(heard::again(answer));
+            }
+            Ok(Err(why)) => return Err(refuse(StatusCode::CONFLICT, why)),
+            Ok(Ok(None)) | Err(_) => {}
+        }
+    }
+
     let failed = |err: Told| {
         let details = match err.0 {
             StatusCode::TOO_MANY_REQUESTS => Failure::Busy.voice_detail(),
@@ -209,7 +218,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         }
         err
     };
-    let (said, report, run_id, engine_fallback) = if scope.is_some() {
+    let (said, report, run_id, engine_fallback) = if let Some(upload) = upload {
+        let (said, report) = upload.hear(app, &audio, &content_type).await.map_err(failed)?;
+        (said, Some(report), 0, None)
+    } else if scope.is_some() {
         let (said, report, id) = call::hear(
             app,
             session,
@@ -258,7 +270,13 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         .unwrap_or(model_used)
         .to_string();
     // What the engine was sure was speech, unless it is something engines invent on silence.
-    let text = crate::vocabulary::judge::kept(app, heard::joined(&said.segments)).await;
+    let joined = heard::joined(&said.segments);
+    let text = if personal {
+        crate::vocabulary::judge::kept(app, joined).await
+    } else {
+        // Never submit managed transcripts to a personal judgment provider.
+        heard::kept(&joined)
+    };
     let mut answer = heard::answer(&text, &trace, hands_free);
     // A yes or a no to an agent whose hand is up is a word to the herald, and no message:
     // the app is told, and sends nothing.
@@ -267,7 +285,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
     }
     let duration = clarp_heard::format_duration_ms(said.seconds);
     let model_label = clarp_heard::effective_model_label(
-        &requested,
+        if personal { &requested } else { &retained_model },
         engine_fallback.as_ref().and_then(|r| r["to"].as_str()),
     );
     crate::voice_timeline::record(

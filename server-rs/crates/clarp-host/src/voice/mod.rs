@@ -30,6 +30,7 @@ mod names;
 mod catalog;
 pub(crate) mod central;
 mod herald;
+pub(crate) mod organization;
 mod port;
 mod preview;
 mod profile;
@@ -148,6 +149,7 @@ impl Speaks {
 
 /// Who was told to speak before the one that speaks runs: kept, and spoken once it does.
 pub struct Waiting {
+    org: crate::org::OrgState,
     counts: QueueCounts,
     rx: mpsc::UnboundedReceiver<String>,
 }
@@ -161,7 +163,7 @@ pub fn mouth() -> (Speaks, Waiting) {
             tx,
             counts: counts.clone(),
         },
-        Waiting { rx, counts },
+        Waiting { rx, counts, org: Default::default() },
     )
 }
 
@@ -351,6 +353,8 @@ use clarp_voice::herald::OutsideClipKind as OutsideClip;
 
 /// The one that speaks, and where its clips are.
 pub struct Mouth {
+    org: crate::org::OrgState,
+    gateway: crate::config::GatewayConfig,
     pub(crate) central: Arc<central::Central>,
     counts: QueueCounts,
     pub bindings_ready: tokio::sync::Notify,
@@ -458,6 +462,11 @@ enum SpeechUse {
 }
 
 impl Waiting {
+    pub fn with_org(mut self, org: crate::org::OrgState) -> Self {
+        self.org = org;
+        self
+    }
+
     /// Starts the one that speaks, on the Host's runtime, and answers the way to its clips.
     pub fn run(self, works: Works) -> Arc<Mouth> {
         self.start(works, String::new())
@@ -472,6 +481,8 @@ impl Waiting {
     fn start(mut self, works: Works, computer: String) -> Arc<Mouth> {
         let audio = works.config.data_dir.join("audio");
         let mouth = Arc::new(Mouth {
+            org: self.org,
+            gateway: works.config.gateway.clone(),
             central: central::Central::open(works.config.data_dir.clone(), computer),
             counts: self.counts.clone(),
             bindings_ready: Default::default(),

@@ -75,6 +75,7 @@ pub struct GatewayInterpreter {
     turn: u64,
     name: String,
     draft: String,
+    speech: Speech,
     replies: u32,
     notices: u32,
     tools: BTreeMap<String, ToolCall>,
@@ -83,12 +84,20 @@ pub struct GatewayInterpreter {
     ended: bool,
 }
 
+enum Speech {
+    Marked,
+    Silent,
+    AwaitingFinal,
+    Final,
+}
+
 impl GatewayInterpreter {
     pub fn new(turn: u64, name: &str) -> Self {
         Self {
             turn,
             name: name.to_string(),
             draft: String::new(),
+            speech: Speech::Marked,
             replies: 0,
             notices: 0,
             tools: BTreeMap::new(),
@@ -153,6 +162,12 @@ impl GatewayInterpreter {
                 }
             }
             Some("model") => {
+                // Re-evaluate on every profile change, including DLP reroutes.
+                self.speech = match obj.get("managed_speech").and_then(Value::as_bool) {
+                    Some(false) => Speech::Silent,
+                    Some(true) => Speech::AwaitingFinal,
+                    None => Speech::Marked,
+                };
                 if let Some(model) = str_field("model").filter(|s| !s.is_empty()) {
                     out.push(Signal::Model(model.to_string()));
                 }
@@ -260,6 +275,9 @@ impl GatewayInterpreter {
                 }
             }
             Some("answered") => {
+                if matches!(self.speech, Speech::AwaitingFinal) && self.failure.is_none() {
+                    self.speech = Speech::Final;
+                }
                 self.settle(out);
                 let running = self
                     .tools
@@ -275,6 +293,17 @@ impl GatewayInterpreter {
 }
 
 impl Interpreter for GatewayInterpreter {
+    fn speech_text<'a>(&self, reply: &'a str) -> std::borrow::Cow<'a, str> {
+        use std::borrow::Cow;
+        match self.speech {
+            Speech::Silent | Speech::AwaitingFinal => Cow::Borrowed(""),
+            // Plain completions do not necessarily know the Host's markup.
+            // Never widen marked speech to include screen-only material.
+            Speech::Final if !reply.contains('<') => Cow::Owned(format!("<speak>{reply}</speak>")),
+            Speech::Final | Speech::Marked => Cow::Borrowed(reply),
+        }
+    }
+
     fn on_record(&mut self, record: &Record, out: &mut Vec<Signal>) {
         match &record.entry {
             Entry::Out(line) => self.on_line(line, record.t, out),
@@ -326,6 +355,27 @@ mod tests {
             &mut out,
         );
         out
+    }
+
+    #[test]
+    fn managed_speech_follows_the_last_profile_and_only_the_final_reply() {
+        let mut gateway = GatewayInterpreter::new(1, "test");
+        let mut out = Vec::new();
+        let marked = "<speak>Hello</speak> Screen only.";
+        assert_eq!(gateway.speech_text("Hello"), "Hello");
+        let europe = r#"{"type":"model","model":"europe","managed_speech":true}"#;
+        let local = r#"{"type":"model","model":"local","managed_speech":false}"#;
+        let end = r#"{"type":"answered"}"#;
+        gateway.on_line(europe, 1, &mut out);
+        assert_eq!(gateway.speech_text(marked), "");
+        gateway.on_line(end, 2, &mut out);
+        assert_eq!(gateway.speech_text("Hello"), "<speak>Hello</speak>");
+        assert_eq!(gateway.speech_text(marked), marked);
+        gateway.on_line(europe, 3, &mut out);
+        gateway.on_line(local, 4, &mut out);
+        gateway.on_line(end, 5, &mut out);
+        assert_eq!(gateway.speech_text(marked), "");
+        assert_eq!(gateway.speech_text("Hello"), "");
     }
 
     #[test]

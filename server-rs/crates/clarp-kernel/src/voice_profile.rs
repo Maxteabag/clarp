@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::heard;
-use crate::languages;
+mod hearing;
+pub use hearing::{engine_label, hearing, local_input};
 use crate::said::{self, CARTESIA, ELEVENLABS, GEMINI, Route, Voices, Who};
 use crate::voices;
 
@@ -63,6 +63,29 @@ impl Choice {
     }
 }
 
+/// Effective managed speech for a roster, without endpoint or credentials.
+/// Session overrides identify the actual agent even when personas are shared.
+#[derive(Debug, Clone)]
+pub struct Organization {
+    pub default_allowed: bool,
+    pub allowed: BTreeMap<String, bool>,
+    pub local_input: Option<String>,
+}
+
+impl Organization {
+    fn allows(&self, who: Who<'_>) -> bool {
+        if who.agent_id.is_empty() {
+            self.default_allowed
+        } else {
+            self.allowed.get(who.agent_id).copied().unwrap_or(false)
+        }
+    }
+}
+
+pub const ORGANIZATION: &str = "organization";
+pub const ORGANIZATION_VOICE: &str = "pilot";
+pub const ORGANIZATION_ENGINE: &str = "organization:transcribe";
+
 /// Everything a profile needs that is the same for every agent: made once a snapshot.
 #[derive(Debug, Clone, Default)]
 pub struct HostView {
@@ -73,6 +96,7 @@ pub struct HostView {
     pub deepgram_model: String,
     /// The operator-selected managed voice, separate from personal voice maps.
     pub central_model: Option<String>,
+    pub organization: Option<Organization>,
     /// The providers of speech the Host has a key for (Google: whose credentials it has).
     pub keys: Vec<String>,
     /// Why Google's voices cannot be used at all, in the Python Host's code for it.
@@ -133,6 +157,9 @@ impl Speech {
 /// A provider as the Host's catalogue names it, and whether its first audio comes before
 /// the whole clip is made. One it does not list is called by its id.
 pub fn provider_row(provider: &str) -> (String, bool) {
+    if provider == ORGANIZATION {
+        return ("Organization speech".into(), false);
+    }
     if provider == CENTRAL {
         return ("Pod Voice".into(), false);
     }
@@ -275,7 +302,10 @@ pub fn attempt(view: &HostView, agent: Agent<'_>, route: &Route, provider: &str)
 }
 
 /// Speech is off for this agent: the Host's provider is none, or its entry turns it off.
-fn off(view: &HostView, route: &Route) -> bool {
+fn off(view: &HostView, agent: Agent<'_>, route: &Route) -> bool {
+    if view.organization.as_ref().is_some_and(|org| !org.allows(agent.who)) {
+        return true;
+    }
     view.voices.provider == "none" || route.provider == "none"
 }
 
@@ -295,6 +325,17 @@ fn silent_off() -> Speech {
 /// The attempts the speaker makes, in its order: the provider of the agent's route, then the
 /// one tried after it, each once.
 fn attempts(view: &HostView, agent: Agent<'_>, route: &Route) -> Vec<Speech> {
+    if view.organization.is_some() {
+        return vec![Speech {
+            provider: ORGANIZATION.into(),
+            provider_label: provider_row(ORGANIZATION).0,
+            streaming: false,
+            voice_id: Some(ORGANIZATION_VOICE.into()),
+            voice_label: Some(ORGANIZATION_VOICE.into()),
+            origin: Some(DEFAULT),
+            silent_reason: None,
+        }];
+    }
     let mut made: Vec<Speech> = Vec::new();
     for provider in [route.provider.as_str(), route.fallback.as_str()] {
         if provider != route.provider && (provider == CENTRAL || route.provider == CENTRAL) {
@@ -312,7 +353,7 @@ fn attempts(view: &HostView, agent: Agent<'_>, route: &Route) -> Vec<Speech> {
 /// the one tried after it when the first has no voice for it), or the reason nothing is heard.
 pub fn speech(view: &HostView, agent: Agent<'_>) -> Speech {
     let route = view.voices.route(agent.who);
-    if off(view, &route) {
+    if off(view, agent, &route) {
         return silent_off();
     }
     let mut made = attempts(view, agent, &route);
@@ -332,6 +373,9 @@ pub fn speech(view: &HostView, agent: Agent<'_>) -> Speech {
 /// as the outcome of every reply. On a Host with an engine set up, an agent that still cannot
 /// be heard (its own engine has no key, no voice for it, a failure) is told so with the reply.
 pub fn unspeakable(view: &HostView, agent: Agent<'_>) -> bool {
+    if view.organization.is_some() {
+        return speech_off(view, agent);
+    }
     speech_off(view, agent)
         || view.keys.is_empty()
         || (view.voices.route(agent.who).provider == CENTRAL
@@ -341,7 +385,7 @@ pub fn unspeakable(view: &HostView, agent: Agent<'_>) -> bool {
 /// Whether this agent's speech is off: the Host's provider is none, or its own entry turns it
 /// off.
 pub fn speech_off(view: &HostView, agent: Agent<'_>) -> bool {
-    off(view, &view.voices.route(agent.who))
+    off(view, agent, &view.voices.route(agent.who))
 }
 
 /// Why nothing of an agent's clip can be said, and by which provider it would have been.
@@ -356,7 +400,7 @@ pub struct Unheard {
 /// Host's speech being off is not told (`provider` `none`, reason [`PROVIDER_OFF`]).
 pub fn speaking_order(view: &HostView, agent: Agent<'_>) -> Result<Vec<(String, String)>, Unheard> {
     let route = view.voices.route(agent.who);
-    if off(view, &route) {
+    if off(view, agent, &route) {
         return Err(Unheard {
             reason: PROVIDER_OFF,
             provider: "none".into(),
@@ -378,84 +422,6 @@ pub fn speaking_order(view: &HostView, agent: Agent<'_>) -> Result<Vec<(String, 
     Ok(by)
 }
 
-/// What an engine is called on a screen: the contract's name for a cloud engine, the
-/// catalogue's for a model of the Host's own, else its id.
-pub fn engine_label(id: &str) -> String {
-    if let Some((_, model)) = heard::cloud_model(id) {
-        return model.name.to_string();
-    }
-    let listed = heard::inventory::CATALOG
-        .iter()
-        .find(|model| model.id() == id);
-    listed.map_or_else(|| id.to_string(), |model| model.name().to_string())
-}
-
-fn engine_row(id: &str) -> Value {
-    let (provider, model) = id.split_once(':').unwrap_or((id, ""));
-    json!({ "id": id, "provider": provider, "model": model, "label": engine_label(id) })
-}
-
-fn codes(set: &str) -> Vec<String> {
-    set.split(',')
-        .filter(|code| !code.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-/// The engines a recording for this agent is tried with, in order, and the languages the
-/// first one is handed, as a clip the phone sends without a model of its own is planned.
-pub fn hearing(view: &HostView, who: Who<'_>) -> Value {
-    let own_engines = languages::of_agent(&view.agent_engines, who)
-        .map(languages::engines)
-        .unwrap_or_default();
-    let plan = heard::plan("", &own_engines, &view.cloud_engine, "", false);
-    let own_language = languages::of_agent(&view.agent_languages, who);
-    let set = own_language.unwrap_or(&view.language);
-    let engines: Vec<&str> = plan
-        .chat_order(Some(&view.own_engine))
-        .0
-        .into_iter()
-        .enumerate()
-        .map(|(place, engine)| {
-            if place == 0 && engine.is_empty() {
-                view.own_engine.as_str()
-            } else {
-                engine
-            }
-        })
-        .filter(|engine| !engine.is_empty())
-        .collect();
-    let engine_origin = if own_engines.is_empty() { DEFAULT } else { OWN };
-    let mut language_origin = if own_language.is_some() { OWN } else { DEFAULT };
-    let mut spoken = codes(set);
-    let first = engines.first().copied().unwrap_or("");
-    if !first.is_empty() && !heard::is_cloud(first) {
-        // A local model's language is fixed when it loads: English for a .en model, found
-        // by the model otherwise; the agent's is not used.
-        spoken = if first.ends_with(".en") {
-            vec!["en".into()]
-        } else {
-            Vec::new()
-        };
-        language_origin = DEFAULT;
-    } else if heard::provider_of(first) == "elevenlabs" && spoken.len() > 1 {
-        // Scribe is handed no language for a set: it finds it itself.
-        spoken = Vec::new();
-    }
-    let device_may_override = engine_origin == DEFAULT;
-    // What a hosted engine chosen on the phone is handed for this agent.
-    let device_cloud = device_may_override.then(|| codes(set));
-    json!({
-        "engines": engines.iter().map(|engine| engine_row(engine)).collect::<Vec<_>>(),
-        "engine_origin": engine_origin,
-        "device_may_override": device_may_override,
-        "device_cloud_languages": device_cloud,
-        "languages": spoken,
-        "language_origin": language_origin,
-        "configured_languages": codes(set),
-    })
-}
-
 /// One agent's profile, without who it shares its voice with.
 pub fn profile(view: &HostView, agent: Agent<'_>) -> (Speech, Value) {
     (speech(view, agent), hearing(view, agent.who))
@@ -464,7 +430,11 @@ pub fn profile(view: &HostView, agent: Agent<'_>) -> (Speech, Value) {
 /// What a new agent gets before it exists. Its voice is known only once it is made (its
 /// contact's), so speech names the provider alone.
 pub fn defaults(view: &HostView) -> Value {
-    let provider = view.voices.provider.as_str();
+    let provider = match &view.organization {
+        Some(org) if !org.default_allowed || view.voices.provider == "none" => "none",
+        Some(_) => ORGANIZATION,
+        None => view.voices.provider.as_str(),
+    };
     let (provider_label, streaming) = provider_row(provider);
     let nobody = Who {
         agent_id: "",

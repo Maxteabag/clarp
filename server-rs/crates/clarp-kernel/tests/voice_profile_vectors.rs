@@ -122,6 +122,7 @@ fn host(view: &Value, labels: &BTreeMap<String, BTreeMap<String, String>>) -> Ho
         voices,
         deepgram_model: text("deepgram_model"),
         central_model: None,
+        organization: None,
         keys: keys
             .filter(|(_, has)| **has == true)
             .map(|(key, _)| key.clone())
@@ -532,5 +533,53 @@ fn managed_speech_never_uses_a_personal_voice_or_crosses_a_fallback() {
         [(DEEPGRAM.into(), "flux-private".into())]
     );
     view.keys.remove(0);
+    assert!(speaking_order(&view, agent).is_err());
+}
+
+#[test]
+fn organization_profile_respects_an_individual_agents_privacy_and_mute() {
+    use voice_profile::{Organization, unspeakable};
+
+    let agent = Agent {
+        who: Who {
+            agent_id: "one",
+            ..Who::default()
+        },
+        stored: Some("personal"),
+    };
+    let private = Agent {
+        who: Who {
+            agent_id: "two",
+            ..agent.who
+        },
+        ..agent
+    };
+    let mut view = HostView {
+        voices: Voices {
+            provider: "cartesia".into(),
+            fallback: "deepgram".into(),
+            ..Voices::default()
+        },
+        own_engine: "faster-whisper:small".into(),
+        organization: Some(Organization {
+            default_allowed: false,
+            allowed: BTreeMap::from([("one".into(), true), ("two".into(), false)]),
+            local_input: None,
+        }),
+        ..HostView::default()
+    };
+    assert!(!unspeakable(&view, agent));
+    assert_eq!(speech(&view, agent).voice_id.as_deref(), Some("pilot"));
+    assert_eq!(
+        speaking_order(&view, agent).unwrap(),
+        [("organization".into(), "pilot".into())]
+    );
+    let engine = |who| hearing(&view, who)["engines"][0]["id"].clone();
+    assert_eq!(engine(agent.who), "organization:transcribe");
+    assert_eq!(engine(private.who), "faster-whisper:small");
+    assert!(unspeakable(&view, private));
+    assert!(speaking_order(&view, private).is_err());
+    view.voices.provider = "none".into();
+    assert!(unspeakable(&view, agent));
     assert!(speaking_order(&view, agent).is_err());
 }

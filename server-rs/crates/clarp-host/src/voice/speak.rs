@@ -21,6 +21,7 @@ use tokio::sync::watch;
 use toml::Table;
 
 use super::herald::{add_opening_tag, herald_settings, open_session};
+use super::organization::{self, Route};
 use super::profile::{Chosen, chosen, eleven_model, google_code, key_of, speaker, speech_view_with};
 use super::serve::{file_etag, remember_clip_owner};
 use super::{
@@ -352,6 +353,9 @@ impl Mouth {
     }
 
     pub(crate) async fn uses_managed(self: &Arc<Self>, record: &AgentRecord) -> bool {
+        if !matches!(self.speech_route(Some(record)), Route::Personal) {
+            return true;
+        }
         if self.central.model().is_none() {
             return false;
         }
@@ -359,7 +363,7 @@ impl Mouth {
         view.voices.route(speaker(record).who).provider == super::central::ENGINE
     }
 
-    async fn speech_snapshot(
+    pub(super) async fn speech_snapshot(
         self: &Arc<Self>,
         directory: &Arc<Directory>,
     ) -> (Arc<Table>, Arc<voice_profile::HostView>) {
@@ -449,7 +453,15 @@ impl Mouth {
                     .await;
             }
         };
-        let (by, unavailable) = match chosen(&view, &owners, speaker(record)) {
+        let (selection, managed) = match self.speech_route(Some(record)) {
+            Route::Personal => (chosen(&view, &owners, speaker(record)), None),
+            Route::Managed(endpoint) if !voice_profile::speech_off(&view, speaker(record)) => {
+                let voice = (organization::PROVIDER.into(), organization::VOICE.into());
+                (Chosen::By(vec![voice]), Some(endpoint))
+            }
+            _ => (Chosen::Silent, None),
+        };
+        let (by, unavailable) = match selection {
             Chosen::Silent => return self.unsaid(member, &line, None, SPEECH_OFF, None).await,
             Chosen::Nobody {
                 why,
@@ -471,16 +483,20 @@ impl Mouth {
             }
             Chosen::By(by) => (by, None),
         };
-        let engines: Vec<(Box<dyn Speaker>, String, String)> = by
-            .iter()
-            .filter_map(|(provider, voice)| {
-                Some((
-                    self.engine_for_agent(&owners, provider, &directory, record, &line.id)?,
-                    voice.clone(),
-                    provider.clone(),
-                ))
-            })
-            .collect();
+        let organization_voice = managed.is_some();
+        let engines: Vec<(Box<dyn Speaker>, String, String)> = if let Some(endpoint) = managed {
+            vec![(Box::new(endpoint), by[0].1.clone(), by[0].0.clone())]
+        } else {
+            by.iter()
+                .filter_map(|(provider, voice)| {
+                    Some((
+                        self.engine_for_agent(&owners, provider, &directory, record, &line.id)?,
+                        voice.clone(),
+                        provider.clone(),
+                    ))
+                })
+                .collect()
+        };
         let text = said::announced(&line.text, line.first, &record.persona, looked_at);
         let mouth_clip = Arc::clone(self);
         let session_name = record.session.clone();
@@ -678,6 +694,8 @@ impl Mouth {
                 // own code decides for itself.
                 let told = if host_failed {
                     Some((voice_profile::HOST_FAILED, String::new()))
+                } else if organization_voice {
+                    Some((voice_profile::PROVIDER_FAILED, organization::PROVIDER.into()))
                 } else {
                     let code = google_code(&why);
                     let failed =

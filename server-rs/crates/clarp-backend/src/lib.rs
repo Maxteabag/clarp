@@ -241,6 +241,12 @@ pub enum Signal {
 
 /// What the lines of one turn mean. One interpreter reads one turn's spool, from its first record.
 pub trait Interpreter: Send {
+    /// Speech markup for an opted-in reply, independent of the stored transcript.
+    /// By default only explicit speech blocks are voiced.
+    fn speech_text<'a>(&self, reply: &'a str) -> std::borrow::Cow<'a, str> {
+        std::borrow::Cow::Borrowed(reply)
+    }
+
     /// Takes the next record. What it means is added to `out`, in order.
     fn on_record(&mut self, record: &Record, out: &mut Vec<Signal>);
 }

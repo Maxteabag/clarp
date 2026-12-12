@@ -139,7 +139,8 @@ pub(super) fn apply_reply_signal(
     follow(batch, followed, turn, t)?;
     if speak {
         let trace = reply.trace_id.as_deref();
-        for line in lines_of(&reply.id, reply.turn, &reply.text, trace, t) {
+        let speech = live.interpreter.speech_text(&reply.text);
+        for line in lines_of(&reply.id, reply.turn, &speech, trace, t) {
             batch.item(record_item(kind::LINE, line.id.clone(), &line, t)?);
             aloud.push(line);
         }

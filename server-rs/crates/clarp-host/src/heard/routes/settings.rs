@@ -100,6 +100,7 @@ pub(in crate::heard) async fn capabilities_value(app: &App) -> Result<Value, Api
     };
     caps["live_streaming_enabled"] = json!(live_enabled);
     caps["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
+    upload::project(app, &directory, &mut caps);
     Ok(caps)
 }
 
@@ -185,6 +186,7 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
         Value::Null
     };
     status["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
+    upload::project(app, &directory, &mut status);
     status
 }
 

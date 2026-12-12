@@ -317,6 +317,7 @@ async fn serve(config: Config) -> Result<(), String> {
         runtime: tokio::runtime::Handle::current(),
     })?;
     let mouth = to_speak
+        .with_org(org.clone())
         .run_for_host(
             clarp_host::voice::Works {
                 config: config.clone(),

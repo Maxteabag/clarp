@@ -670,9 +670,23 @@ pub(crate) fn run_spool_turn(
     notify(Told::SpoolChanged);
 
     let outcome = run_gateway_turn(&req, cancel, |event| {
+        // Store the actual profile's restriction alongside the model event.
+        // The selected profile on the agent can differ after DLP rerouting.
+        let line = if effective.host_mode == crate::config::HostMode::Managed
+            && event["type"] == "model"
+        {
+            let mut annotated = event.clone();
+            let profile = event["model"].as_str().unwrap_or_default();
+            annotated["managed_speech"] = json!(
+                crate::voice::organization::permits_profile(effective, profile)
+            );
+            annotated.to_string()
+        } else {
+            event.to_string()
+        };
         let _ = writer.append(&Record {
             t: now(),
-            entry: Entry::Out(event.to_string()),
+            entry: Entry::Out(line),
         });
         notify(Told::SpoolChanged);
     });

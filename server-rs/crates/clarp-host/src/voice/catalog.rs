@@ -172,6 +172,15 @@ impl Mouth {
     /// taken as one that names none. The journal is told once, until the file reads again.
     pub(crate) async fn can_speak(self: &Arc<Self>, record: &AgentRecord) -> bool {
         use std::sync::atomic::Ordering;
+        use super::organization::Route;
+        match self.speech_route(Some(record)) {
+            Route::LocalOnly | Route::Unavailable => return false,
+            Route::Managed(_) => {
+                let (_, view) = self.speech_snapshot(&self.fleet.directory()).await;
+                return !voice_profile::speech_off(&view, speaker(record));
+            }
+            Route::Personal => {}
+        }
         let directory = self.fleet.directory();
         if let Some((_, view)) = self.cached_speech_snapshot(&directory) {
             self.unreadable_told.store(false, Ordering::Release);
