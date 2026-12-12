@@ -18,7 +18,7 @@ pub(super) struct Submission {
     pub cost_nok: Box<RawValue>,
 }
 
-pub(super) struct Event<'a> {
+pub(crate) struct Event<'a> {
     pub event_id: &'a str,
     pub user_id: &'a str,
     pub group_slug: Option<&'a str>,
@@ -63,6 +63,7 @@ pub(super) enum Source {
     Gateway,
     Host,
     Live,
+    Http,
 }
 
 pub(super) fn permitted(conn: &Connection, user_id: &str) -> Result<(), ApiError> {
@@ -169,6 +170,7 @@ impl Event<'_> {
             Source::Gateway => "gateway",
             Source::Host => "host",
             Source::Live => "live",
+            Source::Http => "http_gateway",
         };
         record_audit(
             conn,
@@ -185,12 +187,18 @@ impl Event<'_> {
         Ok(())
     }
 
-    /// The caller holds BEGIN IMMEDIATE from authentication through audit.
-    pub fn record(&self, conn: &Connection, source: Source, now: i64) -> Result<Outcome, ApiError> {
+    /// The caller holds BEGIN IMMEDIATE through the ledger update and audit.
+    pub(super) fn record(
+        &self,
+        conn: &Connection,
+        source: Source,
+        now: i64,
+    ) -> Result<Outcome, ApiError> {
         self.validate()?;
-        // In-flight voice charges are already incurred. A deactivation between
+        // In-flight provider charges are already incurred. A deactivation between
         // preflight and completion must close admission without losing the bill.
-        if source != Source::Live {
+        let incurred = matches!(source, Source::Live | Source::Http);
+        if !incurred {
             permitted(conn, self.user_id)?;
         } else if !conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM users WHERE id=?1)",
@@ -214,7 +222,7 @@ impl Event<'_> {
                     ));
                 }
             }
-            if source != Source::Live && accounts.iter().any(|a| a.rejects(self.usd)) {
+            if !incurred && accounts.iter().any(|a| a.rejects(self.usd)) {
                 self.audit(conn, source, "denied", true, &accounts)?;
                 return Ok(Outcome::Denied);
             }

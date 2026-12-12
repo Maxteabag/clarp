@@ -1,6 +1,6 @@
 # Organization usage and monthly budgets
 
-The organization server accepts metered costs in two currencies. It does no pricing or currency conversion. A writer supplies authoritative amounts for both currencies and uses one unique, opaque event ID per charge across the organization. Keep personal details, secrets, audio and prompts out of IDs.
+The [HTTP gateway](http-gateway.md) and [Live proxy](live-proxy.md) settle their own calls using configured rates. Do not submit their charges again. For a separate charge through the events API, the writer supplies authoritative amounts in both currencies and uses one unique, opaque event ID per charge across the organization. Keep personal details, secrets, audio and prompts out of IDs.
 
 ## Submit a charge
 

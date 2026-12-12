@@ -159,6 +159,7 @@ pub struct ModelProfile {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    // Keep older signed profiles byte-for-byte stable when effort is absent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supports_effort: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

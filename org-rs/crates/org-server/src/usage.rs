@@ -9,6 +9,7 @@ use axum::extract::{FromRequestParts, Query, State};
 use axum::http::{header, request::Parts, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+pub(crate) use ledger::Event;
 use ledger::{Outcome, Source};
 use org_core::{
     authenticate_token, constant_time_eq, extract_bearer_token, now_ms, sha256_hex, ApiError,
@@ -201,44 +202,67 @@ pub(crate) fn check_live_budget(
 ) -> Result<(), org_core::ApiError> {
     transaction(state, TransactionBehavior::Deferred, |conn, now| {
         ledger::permitted(conn, user_id)?;
-        ensure_remote_voice_allowed(conn, user_id)?;
-        let month = budgets::month(conn, now)?;
-        if budgets::accounts(conn, user_id, &month)?
-            .iter()
-            .any(budgets::Account::hard_exhausted)
-        {
-            return Err(exhausted());
-        }
-        Ok(())
+        Remote::Voice.check(conn, user_id)?;
+        check_budget(conn, user_id, now)
     })
 }
 
-fn ensure_remote_voice_allowed(conn: &Connection, user_id: &str) -> Result<(), ApiError> {
-    let denied = || ApiError::forbidden("voice_forbidden", "remote voice is restricted by policy");
-    let org: org_core::OrgPolicy = org_core::get_meta_conn(conn, "org_policy")?
-        .map(|raw| serde_json::from_str(&raw))
-        .transpose()
-        .map_err(|_| denied())?
-        .unwrap_or_default();
-    if org.require_local_stt || org.data_classification == "confidential_local" {
-        return Err(denied());
-    }
-    let mut stmt = conn.prepare(
-        "SELECT g.data_classification,g.policy_json FROM groups g
-         JOIN group_members gm ON gm.group_id=g.id WHERE gm.user_id=?1",
-    )?;
-    let mut rows = stmt.query([user_id])?;
-    while let Some(row) = rows.next()? {
-        let policy: org_core::GroupPolicy =
-            serde_json::from_str(&row.get::<_, String>(1)?).map_err(|_| denied())?;
-        if row.get::<_, String>(0)? == "confidential_local"
-            || policy.data_classification.as_deref() == Some("confidential_local")
-            || policy.require_local_stt == Some(true)
-        {
-            return Err(denied());
-        }
+pub(crate) fn check_budget(conn: &Connection, user_id: &str, now: i64) -> Result<(), ApiError> {
+    let month = budgets::month(conn, now)?;
+    if budgets::accounts(conn, user_id, &month)?
+        .iter()
+        .any(budgets::Account::hard_exhausted)
+    {
+        return Err(exhausted());
     }
     Ok(())
+}
+
+pub(crate) enum Remote {
+    Voice,
+    Chat,
+}
+
+impl Remote {
+    pub(crate) fn check(&self, conn: &Connection, user_id: &str) -> Result<(), ApiError> {
+        let denied = || match self {
+            Self::Voice => {
+                ApiError::forbidden("voice_forbidden", "remote voice is restricted by policy")
+            }
+            Self::Chat => {
+                ApiError::forbidden("chat_forbidden", "remote chat is restricted by policy")
+            }
+        };
+        let restricted = |class: &str| !matches!(class, "public" | "internal");
+        let voice = matches!(self, Self::Voice);
+        let org: org_core::OrgPolicy = org_core::get_meta_conn(conn, "org_policy")?
+            .map(|raw| serde_json::from_str(&raw))
+            .transpose()
+            .map_err(|_| denied())?
+            .unwrap_or_default();
+        if (voice && org.require_local_stt) || restricted(&org.data_classification) {
+            return Err(denied());
+        }
+        let mut stmt = conn.prepare(
+            "SELECT g.data_classification,g.policy_json FROM groups g
+         JOIN group_members gm ON gm.group_id=g.id WHERE gm.user_id=?1",
+        )?;
+        let mut rows = stmt.query([user_id])?;
+        while let Some(row) = rows.next()? {
+            let policy: org_core::GroupPolicy =
+                serde_json::from_str(&row.get::<_, String>(1)?).map_err(|_| denied())?;
+            if restricted(&row.get::<_, String>(0)?)
+                || policy
+                    .data_classification
+                    .as_deref()
+                    .is_some_and(restricted)
+                || (voice && policy.require_local_stt == Some(true))
+            {
+                return Err(denied());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Live usage is already incurred. Always settle it, then signal the caller
@@ -265,10 +289,18 @@ pub(crate) fn record_live_usage(
         usd: cost_usd_micros,
         nok: cost_nok_micros,
     };
+    settle(state, event, Source::Live)
+}
+
+pub(crate) fn record_gateway_usage(state: &AppState, event: Event<'_>) -> Result<(), ApiError> {
+    settle(state, event, Source::Http).map(|_| ())
+}
+
+fn settle(state: &AppState, event: Event<'_>, source: Source) -> Result<bool, ApiError> {
     transaction(
         state,
         TransactionBehavior::Immediate,
-        |conn, now| match event.record(conn, Source::Live, now)? {
+        |conn, now| match event.record(conn, source, now)? {
             Outcome::Accepted(receipt) => Ok(receipt.hard_exhausted),
             Outcome::Denied => Err(exhausted()),
         },
