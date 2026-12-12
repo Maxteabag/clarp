@@ -911,9 +911,14 @@ def search_answer(query):
     return 200, answer
 
 
+_log_lock = threading.Lock()
+
+
 def record(entry):
     entry.setdefault("at", time.time())
-    with open(log_path, "a") as handle:
+    # Concurrent Windows append handles can seek to the same end position.
+    # Publish one complete JSON line before the next request starts a write.
+    with _log_lock, open(log_path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 
 

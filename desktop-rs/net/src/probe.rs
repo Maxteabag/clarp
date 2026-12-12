@@ -149,7 +149,9 @@ mod tests {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = closed.local_addr().unwrap();
         drop(closed);
-        let refused = rt.block_on(probe(&format!("http://{address}"), "t", "", Duration::from_secs(2)));
+        // Winsock retries a refused connection before reporting it. Allow
+        // those retries to finish so this tests refusal, not our deadline.
+        let refused = rt.block_on(probe(&format!("http://{address}"), "t", "", T));
         assert_eq!(refused, Probe::Failed(Attempt::Refused));
         let bogus = rt.block_on(probe("http://no-such-host.invalid:7690", "t", "", Duration::from_secs(4)));
         assert_eq!(bogus, Probe::Failed(Attempt::NameNotFound));

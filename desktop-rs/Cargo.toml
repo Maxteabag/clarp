@@ -17,3 +17,8 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.simd-adler32]
 opt-level = 3
+
+# The presenter tests exercise the actual per-keystroke and frame budgets.
+# Optimize these paths on all platforms, keeping test assertions enabled.
+[profile.test.package.clarp-presenter]
+opt-level = 2

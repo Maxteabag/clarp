@@ -168,7 +168,8 @@ fn the_desktop_draws_no_text_the_rubric_refuses() {
         // A Rust file's tests draw nothing.
         let source = source.split("#[cfg(test)]").next().unwrap_or_default();
         let lines: Vec<&str> = source.lines().collect();
-        let name = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+        // WAITING uses repository-relative paths on every platform.
+        let name = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
         for literal in literals(source) {
             if !prose(&literal.text) || lines.get(literal.line - 1).is_some_and(|l| logs_only(l)) {
                 continue;
