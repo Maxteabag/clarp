@@ -152,15 +152,14 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
     // temporarily replace the destination slot for a custom dependency.
     let mut updates = Map::new();
     let mut overrides = Vec::new();
-    if let Some(document) = object.get(CUSTOM_KEY) {
-        match Settings::validate_studio(document) {
-            Ok(verified) => {
-                updates.insert(CUSTOM_KEY.into(), Value::Object(verified.spec));
-            }
-            Err(error) => problems.push(tr!("{}; skipped", error)),
+    let studio = match object.get(CUSTOM_KEY).map(Settings::validate_studio).transpose() {
+        Ok(studio) => studio,
+        Err(error) => {
+            problems.push(tr!("{}; skipped", error));
+            None
         }
-    }
-    let has_studio = updates.contains_key(CUSTOM_KEY);
+    };
+    let has_studio = studio.is_some();
     let known = keys();
     for (key, value) in object {
         if key == "clarpSettingsVersion" || key == "$schema" || key == CUSTOM_KEY {
@@ -242,13 +241,13 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
             None => problems.push(tr!("{} is not a setting; skipped", key)),
         }
     }
-    let applied = updates.len() + overrides.len();
+    let applied = updates.len() + overrides.len() + usize::from(has_studio);
     if applied == 0 {
         return (0, problems);
     }
     // Merge only imported fields into the latest file under the writer
     // lock. No intermediate state can select the wrong Studio document.
-    let result = settings.update(has_studio, |_, current| {
+    let result = settings.update(studio, |_, current| {
         current.extend(updates);
         for (key, theme, field, value) in overrides {
             let themes = object_at(current, key);

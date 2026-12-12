@@ -20,6 +20,12 @@ impl Settings {
         verified.spec.insert("id".into(), Value::from(CUSTOM_ID));
         Ok(verified)
     }
+
+    /// A successful transaction can publish the exact value it validated
+    /// without another fallible compilation after the file was replaced.
+    pub(crate) fn publish_studio(verified: Verified) {
+        SLOT.with_borrow_mut(|slot| *slot = Some(verified));
+    }
 }
 
 pub fn restore(value: Option<&Value>) -> Result<(), String> {

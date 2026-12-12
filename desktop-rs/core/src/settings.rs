@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use crate::{prefs, reading_theme};
+use beauty_compiler::Verified;
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
 
@@ -80,7 +81,7 @@ impl Settings {
         changed.extend(fresh.keys().chain(self.values.keys())
             .filter(|k| fresh.get(*k) != self.values.get(*k)).cloned());
         if !changed.is_empty() {
-            self.adopt(fresh, false);
+            self.adopt(fresh, None);
         }
         Ok(changed.into_iter().collect())
     }
@@ -89,9 +90,11 @@ impl Settings {
         !self.pending_theme.is_empty()
     }
 
-    fn adopt(&mut self, fresh: Map<String, Value>, restore_studio: bool) {
+    fn adopt(&mut self, fresh: Map<String, Value>, studio: Option<Verified>) {
         let key = reading_theme::CUSTOM_KEY;
-        if restore_studio || self.values.get(key) != fresh.get(key) {
+        if let Some(verified) = studio {
+            Self::publish_studio(verified);
+        } else if self.values.get(key) != fresh.get(key) {
             // Invalid hand edits keep the last verified theme. The watcher
             // reports the error with the other preference problems.
             let _ = reading_theme::restore(fresh.get(key));
@@ -152,9 +155,9 @@ impl Settings {
         baseline: &mut StudioSnapshot,
         clear_overrides: bool,
     ) -> Result<(), String> {
-        use reading_theme::{CUSTOM_ID, CUSTOM_KEY};
+        use crate::reading_theme::CUSTOM_ID;
         let verified = Self::validate_studio(document)?;
-        self.update(true, |_, current| {
+        self.update(Some(verified), |_, current| {
             let latest = StudioSnapshot::from_values(current);
             if latest != *baseline {
                 *baseline = latest;
@@ -172,7 +175,6 @@ impl Settings {
                     }
                 }
             }
-            current.insert(CUSTOM_KEY.into(), Value::Object(verified.spec));
             current.insert(prefs::THEME_KEY.into(), Value::from(CUSTOM_ID));
             Ok(())
         })
@@ -190,7 +192,7 @@ impl Settings {
     /// Studio and imports require all-or-nothing publication and use update.
     fn save(&mut self, key: &str, value: Option<Value>) {
         if self.path.is_some() {
-            let result = self.update(key == reading_theme::CUSTOM_KEY, |previous, current| {
+            let result = self.update(None, |previous, current| {
                 if OVERRIDE_KEYS.contains(&key)
                     && current.get(key) != previous.get(key)
                 {
@@ -214,16 +216,23 @@ impl Settings {
 
     /// Edit the latest snapshot under the same lock as ordinary writers.
     /// Neither the local snapshot nor the UI slot changes before rename.
-    pub(crate) fn update<T>(
+    pub(crate) fn update(
         &mut self,
-        restore_studio: bool,
-        edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<T, String>,
-    ) -> Result<T, String> {
+        studio: Option<Verified>,
+        edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let stage = |next: &mut Map<String, Value>| -> Result<(), String> {
+            edit(&self.values, next)?;
+            if let Some(verified) = &studio {
+                next.insert(reading_theme::CUSTOM_KEY.into(), Value::Object(verified.spec.clone()));
+            }
+            Ok(())
+        };
         let Some(path) = self.path() else {
             let mut next = self.values.clone();
-            let result = edit(&self.values, &mut next)?;
-            self.adopt(next, restore_studio);
-            return Ok(result);
+            stage(&mut next)?;
+            self.adopt(next, studio);
+            return Ok(());
         };
         let failure = |e: std::io::Error| format!("cannot save {}: {e}", path.display());
         let _lock = lock_settings(path).map_err(failure)?;
@@ -232,11 +241,11 @@ impl Settings {
             reading_theme::CUSTOM_KEY, prefs::THEME_KEY, prefs::COLOR_OVERRIDES_KEY,
             prefs::FONT_OVERRIDES_KEY, prefs::INTERACTION_MODE_KEY, prefs::VIM_KEY,
         ].into_iter().filter(|key| self.get(key) != next.get(*key)).collect::<Vec<_>>();
-        let result = edit(&self.values, &mut next)?;
+        stage(&mut next)?;
         write_settings(path, &next).map_err(failure)?;
         self.pending_theme.extend(foreign.into_iter().map(str::to_owned));
-        self.adopt(next, restore_studio);
-        Ok(result)
+        self.adopt(next, studio);
+        Ok(())
     }
 }
 

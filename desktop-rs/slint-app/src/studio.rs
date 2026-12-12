@@ -58,6 +58,9 @@ fn preview(window: &AppWindow, source: &str) {
 }
 
 fn apply(app: &Rc<App>, window: &AppWindow) {
+    if window.get_overlay() != OVERLAY {
+        return;
+    }
     let studio = window.global::<Studio>();
     let source = studio.get_source();
     let Ok(verified) = beauty_compiler::parse(&source) else {
