@@ -29,7 +29,7 @@ impl App {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
         if let Some(pane) = panes.iter_mut().find(|p| p.id == pane) {
             pane.book.measured(batch, id, height, width);
-            crate::scroll_book::measure_soon();
+            crate::scroll_book::measure_soon_after(pane.book.next_pause());
         }
     }
 

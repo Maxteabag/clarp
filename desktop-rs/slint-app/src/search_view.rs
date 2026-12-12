@@ -315,8 +315,18 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
 struct Jump {
     session: String,
     id: String,
+    /// Target timestamp in Unix epoch ms (when known from search/find), so
+    /// backward paging stops once older pages pass it instead of walking the
+    /// whole chat history.
+    epoch_ms: Option<i64>,
     started: Instant,
     pages: u32,
+    /// Already switched the open chat to `coordination=show` for this visit
+    /// because the target fell inside hidden coordination/automation turns.
+    tried_coordination: bool,
+    /// Consecutive ticks where the message is held in the conversation model
+    /// while not loading, yet not drawn as a visible row (e.g. folded view).
+    held_ticks: u32,
 }
 
 /// How a jump to a message is going, for the find bar.
@@ -331,8 +341,48 @@ pub enum JumpState {
 }
 
 /// Pages of the chat a jump reads at most to reach a message, and their size.
-pub const JUMP_PAGES: u32 = 20;
-pub const JUMP_PAGE: usize = 500;
+pub const JUMP_PAGES: u32 = 12;
+pub const JUMP_PAGE: usize = 250;
+/// Safety margin before `target_epoch_ms` before declaring that backward paging
+/// has passed the target timestamp.
+const PASSED_MARGIN_MS: i64 = 60_000;
+/// Maximum idle ticks (80ms each) to wait when a message is already held in the
+/// conversation model but still not rendered as a row of its own.
+const MAX_HELD_TICKS: u32 = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OlderDecision {
+    LoadOlder,
+    ShowCoordination,
+    GiveUp,
+}
+
+/// Decides how a jump continues once a message is not in the loaded rows.
+fn decide_older(
+    target_epoch_ms: Option<i64>,
+    oldest_epoch_ms: Option<i64>,
+    more: bool,
+    pages: u32,
+    coordination_hidden: bool,
+    tried_coordination: bool,
+) -> OlderDecision {
+    let passed_target = target_epoch_ms
+        .zip(oldest_epoch_ms)
+        .is_some_and(|(target, oldest)| oldest < target.saturating_sub(PASSED_MARGIN_MS));
+    if passed_target || !more {
+        if coordination_hidden && !tried_coordination {
+            return OlderDecision::ShowCoordination;
+        }
+        return OlderDecision::GiveUp;
+    }
+    if pages < JUMP_PAGES {
+        OlderDecision::LoadOlder
+    } else if target_epoch_ms.is_none() && coordination_hidden && !tried_coordination {
+        OlderDecision::ShowCoordination
+    } else {
+        OlderDecision::GiveUp
+    }
+}
 
 thread_local! {
     static JUMP: RefCell<Option<Jump>> = const { RefCell::new(None) };
@@ -389,7 +439,18 @@ pub fn split(target: &str) -> Option<(&str, &str)> {
 /// Brings message `id` of the open chat `session` into view and marks it,
 /// reading older pages until it is loaded.
 pub fn reveal(app: &Rc<App>, session: &str, id: &str) {
-    JUMP.with(|j| *j.borrow_mut() = Some(Jump { session: session.to_owned(), id: id.to_owned(), started: Instant::now(), pages: 0 }));
+    let epoch_ms = app.engine.borrow().search_hit_epoch_ms(session, id);
+    JUMP.with(|j| {
+        *j.borrow_mut() = Some(Jump {
+            session: session.to_owned(),
+            id: id.to_owned(),
+            epoch_ms,
+            started: Instant::now(),
+            pages: 0,
+            tried_coordination: false,
+            held_ticks: 0,
+        });
+    });
     set_jump_state(app, JumpState::Idle);
     if !step(app) {
         JUMP.with(|j| j.borrow_mut().take());
@@ -418,13 +479,26 @@ fn step(app: &Rc<App>) -> bool {
     if app.active_session() != jump.session {
         return true;
     }
-    let (loading, held, more) = {
+    let (loading, held, more, oldest_epoch_ms, coordination_hidden) = {
         let engine = app.engine.borrow();
         let conversation = engine.conversation(&jump.session);
+        let oldest = conversation.and_then(|c| {
+            c.rows()
+                .iter()
+                .filter(|m| m.revision > 0)
+                .find_map(|m| clarp_core::time_format::epoch_ms(&m.timestamp))
+        });
+        let hidden = engine.chat_hidden_coordination(&jump.session)
+            && !engine.coordination_visit(&jump.session)
+            && conversation.is_some_and(|c| {
+                clarp_core::coordination::hides(clarp_core::coordination::read_visibility(c.coordination()))
+            });
         (
-            engine.log_pending(&jump.session) || conversation.is_none_or(|c| c.loading()),
+            engine.log_waiting(&jump.session) || conversation.is_none_or(|c| c.loading()),
             conversation.is_some_and(|c| c.index_of(&jump.id).is_some()),
-            conversation.is_some_and(|c| c.has_more()),
+            conversation.is_some_and(|c| c.has_more() && !c.is_empty()),
+            oldest,
+            hidden,
         )
     };
     if loading {
@@ -435,24 +509,52 @@ fn step(app: &Rc<App>) -> bool {
         return false;
     }
     if held {
-        // In the chat but not drawn as a row of its own yet.
-        return true;
+        // In the chat but not drawn as a row of its own yet (wait briefly for
+        // the next render, then give up instead of spinning for 60s if folded).
+        let ticks = jump.held_ticks + 1;
+        if ticks <= MAX_HELD_TICKS {
+            JUMP.with(|j| {
+                if let Some(jump) = j.borrow_mut().as_mut() {
+                    jump.held_ticks = ticks;
+                }
+            });
+            return true;
+        }
+        eprintln!("clarp-slint: message search: {} in {} is hidden in the current view", jump.id, jump.session);
+        set_jump_state(app, JumpState::Failed);
+        return false;
     }
-    // Older than what is loaded: the page before, until it is there.
-    if more && jump.pages < JUMP_PAGES {
-        app.engine.borrow_mut().load_older_page(&jump.session, JUMP_PAGE);
-        JUMP.with(|j| {
-            if let Some(jump) = j.borrow_mut().as_mut() {
-                jump.pages += 1;
-            }
-        });
-        set_jump_state(app, JumpState::Loading { pages: jump.pages + 1 });
-        pump_now(app);
-        return true;
+    match decide_older(jump.epoch_ms, oldest_epoch_ms, more, jump.pages, coordination_hidden, jump.tried_coordination) {
+        OlderDecision::LoadOlder => {
+            app.engine.borrow_mut().load_older_page(&jump.session, JUMP_PAGE);
+            JUMP.with(|j| {
+                if let Some(jump) = j.borrow_mut().as_mut() {
+                    jump.pages += 1;
+                }
+            });
+            set_jump_state(app, JumpState::Loading { pages: jump.pages + 1 });
+            pump_now(app);
+            true
+        }
+        OlderDecision::ShowCoordination => {
+            app.engine.borrow_mut().show_coordination(&jump.session);
+            JUMP.with(|j| {
+                if let Some(jump) = j.borrow_mut().as_mut() {
+                    jump.tried_coordination = true;
+                    jump.pages = 0;
+                    jump.held_ticks = 0;
+                }
+            });
+            set_jump_state(app, JumpState::Loading { pages: 1 });
+            pump_now(app);
+            true
+        }
+        OlderDecision::GiveUp => {
+            eprintln!("clarp-slint: message search: {} is no longer in {}", jump.id, jump.session);
+            set_jump_state(app, JumpState::Failed);
+            false
+        }
     }
-    eprintln!("clarp-slint: message search: {} is no longer in {}", jump.id, jump.session);
-    set_jump_state(app, JumpState::Failed);
-    false
 }
 
 #[cfg(test)]
@@ -487,5 +589,28 @@ mod tests {
         let (none, labels) = tabbed(0, Vec::new(), Vec::new());
         assert!(none.is_empty());
         assert_eq!(labels, Counts { all: 0, chats: 0, messages: 0, more: false });
+    }
+
+    #[test]
+    fn jump_stops_once_older_pages_pass_target_and_retries_with_coordination_when_hidden() {
+        let target = 1_797_055_735_000_i64;
+        // Still newer than target: keep paging backwards.
+        assert_eq!(decide_older(Some(target), Some(target + 30_000), true, 1, true, false), OlderDecision::LoadOlder);
+        // Within safety margin of target: still keep paging backwards.
+        assert_eq!(decide_older(Some(target), Some(target - 30_000), true, 2, true, false), OlderDecision::LoadOlder);
+        // Passed target while coordination is hidden: switch to coordination=show instead of walking all history.
+        assert_eq!(decide_older(Some(target), Some(target - 120_000), true, 2, true, false), OlderDecision::ShowCoordination);
+        // Already tried coordination=show and passed target again: stop immediately.
+        assert_eq!(decide_older(Some(target), Some(target - 120_000), true, 2, true, true), OlderDecision::GiveUp);
+        // Passed target with coordination already visible: stop immediately.
+        assert_eq!(decide_older(Some(target), Some(target - 120_000), true, 2, false, false), OlderDecision::GiveUp);
+        // No target timestamp known and reached beginning while coordination hidden: try coordination once.
+        assert_eq!(decide_older(None, Some(target), false, 3, true, false), OlderDecision::ShowCoordination);
+        assert_eq!(decide_older(None, Some(target), false, 3, true, true), OlderDecision::GiveUp);
+        // Page cap stops paging when target is known or coordination already visible.
+        assert_eq!(decide_older(Some(target), Some(target + 100_000), true, JUMP_PAGES, false, false), OlderDecision::GiveUp);
+        // Unknown target hitting page cap while coordination is hidden tries coordination once.
+        assert_eq!(decide_older(None, Some(target), true, JUMP_PAGES, true, false), OlderDecision::ShowCoordination);
+        assert_eq!(decide_older(None, Some(target), true, JUMP_PAGES, true, true), OlderDecision::GiveUp);
     }
 }

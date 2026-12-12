@@ -280,6 +280,14 @@ impl Engine {
         on_peer!(self.peer_ref(session), |engine, local| engine.log_pending(local));
         self.log_in_flight.contains(session)
     }
+    /// Whether a `/log` request for this chat is in flight, queued behind an
+    /// active read, or deferred by viewport streaming until the chat is shown.
+    pub fn log_waiting(&self, session: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine.log_waiting(local));
+        self.log_in_flight.contains(session)
+            || self.pending_log_mode.contains_key(session)
+            || self.live.viewport.deferred.contains_key(session)
+    }
     pub fn muted(&self) -> bool {
         self.muted
     }

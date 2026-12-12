@@ -262,6 +262,8 @@ pub fn highlight_markdown(markdown: &str, terms: &[String], open: &str, close: &
 pub struct Positions {
     /// Row ids (`GET /log` ids), oldest first.
     pub ids: Vec<String>,
+    /// Row timestamps in Unix epoch ms, parallel to `ids` (`0` when absent).
+    pub epochs: Vec<i64>,
     /// How many rows of the chat match (more than `ids` when cut).
     pub total: usize,
     /// Only the newest are listed.
@@ -272,15 +274,23 @@ impl Positions {
     /// The positions of a `/search` answer; None when it has none.
     pub fn from_json(object: &crate::json::Object) -> Option<Self> {
         let list = object.get("positions")?.as_array()?;
-        let ids: Vec<String> = list
-            .iter()
-            .filter_map(|p| p.get("message_id").and_then(serde_json::Value::as_str))
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let mut ids = Vec::with_capacity(list.len());
+        let mut epochs = Vec::with_capacity(list.len());
+        for p in list {
+            let Some(id) = p.get("message_id").and_then(serde_json::Value::as_str).filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let epoch = p
+                .get("timestamp")
+                .and_then(serde_json::Value::as_str)
+                .and_then(crate::time_format::epoch_ms)
+                .unwrap_or(0);
+            ids.push(id.to_owned());
+            epochs.push(epoch);
+        }
         let total = object.get("total").and_then(serde_json::Value::as_u64).map_or(ids.len(), |t| t as usize).max(ids.len());
         let truncated = crate::json::boolean(object, "positions_truncated");
-        Some(Self { ids, total, truncated })
+        Some(Self { ids, epochs, total, truncated })
     }
 }
 
@@ -344,7 +354,8 @@ mod tests {
             "positions_truncated": true
         });
         let positions = Positions::from_json(answer.as_object().unwrap()).unwrap();
-        assert_eq!(positions, Positions { ids: vec!["m1".into(), "m2".into()], total: 7, truncated: true });
+        let expected_ts = crate::time_format::epoch_ms("2026-11-25T10:02:03.000Z").unwrap();
+        assert_eq!(positions, Positions { ids: vec!["m1".into(), "m2".into()], epochs: vec![expected_ts, 0], total: 7, truncated: true });
         assert_eq!(Positions::from_json(serde_json::json!({"hits": []}).as_object().unwrap()), None);
     }
 }

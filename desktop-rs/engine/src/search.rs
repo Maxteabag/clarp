@@ -65,6 +65,8 @@ struct ChatFind {
     /// Matching row ids, oldest first once answered (newest first while
     /// pages come in).
     ids: Vec<String>,
+    /// Matching row timestamps in Unix epoch ms, parallel to `ids` (`0` when unknown).
+    epochs: Vec<i64>,
     total: usize,
     truncated: bool,
     pending: bool,
@@ -301,6 +303,7 @@ impl Engine {
         find.query = query.to_owned();
         find.session = session.to_owned();
         find.ids.clear();
+        find.epochs.clear();
         find.total = 0;
         find.truncated = false;
         find.pages = 0;
@@ -341,6 +344,7 @@ impl Engine {
         let find = &mut self.search.find;
         if find.positions && let Some(positions) = clarp_core::chat_find::Positions::from_json(object) {
             find.ids = positions.ids;
+            find.epochs = positions.epochs;
             find.total = positions.total;
             find.truncated = positions.truncated;
         } else {
@@ -349,6 +353,7 @@ impl Engine {
             for hit in page.hits {
                 if !find.ids.contains(&hit.message_id) {
                     find.ids.push(hit.message_id);
+                    find.epochs.push(hit.epoch_ms);
                 }
             }
             find.pages += 1;
@@ -359,6 +364,7 @@ impl Engine {
             // Stopped at the last page read with more left.
             find.truncated = page_more(object);
             find.ids.reverse();
+            find.epochs.reverse();
             // The Host's count of the chat's matches, where it sends one.
             find.total = object.get("total").and_then(Value::as_u64).map_or(0, |t| t as usize).max(find.ids.len());
         }
@@ -378,6 +384,7 @@ impl Engine {
         find.pending = false;
         find.answered = true;
         find.ids.clear();
+        find.epochs.clear();
         find.error = if status == 0 {
             // i18n: find bar, after "Not searched:": the chat's Host did not answer; {} is the network's reason
             clarp_core::tr!("search.unreachable_host" => "could not be reached ({})", message)
@@ -609,5 +616,28 @@ impl Engine {
         }
         results.hits.sort_by(|a, b| b.epoch_ms.cmp(&a.epoch_ms).then(b.revision.cmp(&a.revision)).then(a.session.cmp(&b.session)));
         results
+    }
+
+    /// The Unix epoch ms of a message found by the Host's search or the
+    /// find bar, when known, so a jump can stop once older pages have passed it.
+    pub fn search_hit_epoch_ms(&self, session: &str, message_id: &str) -> Option<i64> {
+        let (engine, local) = match self.peer_ref(session) {
+            Some(Some((engine, local))) => (engine, local),
+            Some(None) => return None,
+            None => (self, session),
+        };
+        if let Some(hit) = engine.search.host.hits.iter().find(|h| h.session == local && h.message_id == message_id)
+            && hit.epoch_ms > 0
+        {
+            return Some(hit.epoch_ms);
+        }
+        if engine.search.find.session == local
+            && let Some(pos) = engine.search.find.ids.iter().position(|id| id == message_id)
+            && let Some(&epoch) = engine.search.find.epochs.get(pos)
+            && epoch > 0
+        {
+            return Some(epoch);
+        }
+        None
     }
 }
