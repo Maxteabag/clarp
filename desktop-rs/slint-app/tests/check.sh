@@ -13,8 +13,28 @@ case $1 in codeblocks-en|codeblocks-nb|codeblocks-zh-Hans|codeblocks-hi|codebloc
     set -- codeblocks "${2:-slint-app/docs/checks/$1}"
 esac
 name=$1; out=$(realpath -m "${2:-slint-app/docs/checks}"); mkdir -p "$out"
-# Every artifact type and its interactions run in one long check.
-case $name in artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;; artifact-keys|scrollbar) limit=600 ;; *) limit=120 ;; esac
+case $name in
+    themes)
+        # run_stages gives each theme 15 seconds for both captures. Allow
+        # another minute for launch and the three setup stages, keeping
+        # the usual two-minute limit as a floor for individual theme shots.
+        limit=$(/usr/bin/python3 - <<'PY'
+import json, os
+from pathlib import Path
+selection = os.environ.get("CLARP_CHECK_THEMES")
+if selection:
+    count = len(selection.split(","))
+else:
+    catalogs = ("core/src/reading_themes.json", "core/src/personalities.json")
+    count = sum(len(json.loads(Path(path).read_bytes())) for path in catalogs)
+print(max(120, 60 + 15 * count))
+PY
+        ) || exit 1
+        ;;
+    artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    artifact-keys|scrollbar) limit=600 ;;
+    *) limit=120 ;;
+esac
 # desktop reports presence, which needs an unlocked login session: its own,
 # not the machine's (a CI runner has none).
 [ "$name" = desktop ] && export CLARP_TEST_LOGIN=unlocked

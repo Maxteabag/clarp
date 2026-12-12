@@ -9,11 +9,10 @@
 //! kept to one line: a quote that wraps is measured a line short and runs
 //! into the next row, in every theme.
 
-use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 
 use super::{Stage, check, control, run_stages, shot};
 use crate::headless;
@@ -77,44 +76,48 @@ pub fn themes_check(out: String) {
             true
         })),
     ];
-    // One stage per theme (each must finish within the runner's limit).
+    // Both shots share the stage's 15 s deadline. check.sh budgets one
+    // such stage per selected theme, including both bundled catalogs.
     for id in ids {
         let out = out.clone();
-        let step = Cell::new(0u8);
-        let mark: Cell<Option<Instant>> = Cell::new(None);
-        stages.push(("theme", Box::new(move |app, window, _| {
-            let since = *mark.get().get_or_insert_with(Instant::now);
-            mark.set(Some(since));
-            // Fonts load off the UI thread and a wheel animates: let each
-            // frame settle before shooting it.
-            if since.elapsed() < Duration::from_millis(1200) {
+        let mut applied = None;
+        let mut scrolled = false;
+        let mut frame = 0;
+        stages.push(("theme", Box::new(move |app, window, elapsed| {
+            let Some(since) = applied else {
+                app.engine.borrow_mut().set_reading_theme(&id);
+                crate::pump();
+                check(app.engine.borrow().reading_theme() == id, &format!("selected theme {id}"));
+                app.to_latest();
+                window.set_error(format!("Lost the Host at 10:42 — retrying ({id})").into());
+                applied = Some(elapsed);
+                frame = headless::frames_drawn();
+                return false;
+            };
+            // Allow the asynchronous font lookup once per theme. Each
+            // capture also needs fresh frames and a settled transcript.
+            if elapsed - since < Duration::from_millis(1200)
+                || headless::frames_drawn() < frame + 2
+                || window.global::<crate::Motion>().get_held()
+            {
                 return false;
             }
-            mark.set(None);
-            step.set(step.get() + 1);
-            match step.get() {
-                1 => {
-                    app.engine.borrow_mut().set_reading_theme(&id);
-                    crate::pump();
-                    false
+            let chat = app.active_report();
+            if scrolled {
+                if chat.offset.abs() > 1.0 {
+                    return false;
                 }
-                2 => {
-                    window.set_error(format!("Lost the Host at 10:42 — retrying ({id})").into());
-                    false
-                }
-                3 => {
-                    shot(&out, &format!("theme-{id}-end"));
-                    // Up over the transcript, to the reply's start.
-                    headless::wheel(830.0, 400.0, 20000.0);
-                    false
-                }
-                _ => {
-                    shot(&out, &format!("theme-{id}-top"));
-                    // Back down, so the next theme's first shot is the end.
-                    headless::wheel(830.0, 400.0, -20000.0);
-                    true
-                }
+                shot(&out, &format!("theme-{id}-top"));
+                return true;
             }
+            if !chat.at_end {
+                return false;
+            }
+            shot(&out, &format!("theme-{id}-end"));
+            frame = headless::frames_drawn();
+            headless::wheel(830.0, 400.0, 20000.0);
+            scrolled = true;
+            false
         })));
     }
     run_stages(stages);
