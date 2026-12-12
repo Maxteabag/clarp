@@ -64,8 +64,16 @@ Spend resets at midnight UTC on the first of each calendar month. Changing a cap
 
 A soft cap warns at or above the limit. A hard cap permits a charge that lands exactly on the limit, rejects charges that would cross it and blocks further admissions once exhausted. Zero is an immediate limit. The `exceeded` flag includes equality for both modes. An event reports whether any applicable limit has been reached and whether a hard limit has been reached.
 
+## Provider reservations and settlement
+
+Before an HTTP provider call or Live dial, the server takes an immediate SQLite transaction. It checks current spend and pending calls for the user and every current group, and registers the call before releasing the writer. The provider reports the price after dispatch, so a call holds the full remaining balance of each hard budget. Another call sharing any of those budgets cannot start. This includes different members of a hard-capped group. Soft caps and unrelated users allow parallel work. New direct usage events cannot consume a held hard balance. Identical retries of settled events remain idempotent.
+
+HTTP contention returns 429. Live contention after upgrade closes the socket before provider dial. A hold is not spend. It lasts through the final bill or call failure, including detached streaming work. To recover after a process crash, a hold expires after the request timeout or configured session duration plus one minute. New reservations remove expired rows. All processes sharing the database must run this version.
+
+Admission prevents simultaneous claims on the same hard balance. It cannot guarantee an invoice ceiling for a single call or usage increment without an upstream bound. Already-incurred charges remain payable even when a cap is lowered or memberships change. Reconcile missing reports and interrupted calls against provider billing.
+
 ## Voice settlement and persistence
 
-The live router calls `check_live_budget` before admission with the authenticated user ID. Inactive or ineligible users, local-only speech policies and exhausted hard caps block remote voice. Preflight reserves no funds. Each already-incurred increment needs its own stable ID and verified integer microcurrency amounts. `record_live_usage` settles even a crossing increment and returns true when the caller must stop for a hard limit. Concurrent in-flight work can exceed a limit.
+The live router calls `check_live_budget` before admission with the authenticated user ID. Inactive or ineligible users, local-only speech policies and exhausted hard caps block remote voice. The Live relay reserves after receiving setup and before dialing. Each already-incurred increment needs its own stable ID and verified integer microcurrency amounts. `record_live_usage` settles even a crossing increment and returns true when the caller must stop for a hard limit.
 
-On startup, SQLite adds `usage_ledger`, `usage_budgets` and `usage_monthly_spend` to new and existing databases. Each write uses an immediate transaction. The ledger, membership-based totals and audit entry commit together. The audit chain records budget updates as `usage.budget.upsert` and accepted charges and hard denials as `usage.event`.
+On startup, SQLite adds `usage_ledger`, `usage_budgets`, `usage_inflight` and `usage_monthly_spend` to new and existing databases. Each write uses an immediate transaction. The ledger, membership-based totals and audit entry commit together. The audit chain records budget updates as `usage.budget.upsert` and accepted charges and hard denials as `usage.event`.

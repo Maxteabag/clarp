@@ -89,6 +89,7 @@ impl Member {
                 adapter,
                 effort,
                 credential,
+                reservation: std::sync::OnceLock::new(),
                 event: format!("http-{}", Uuid::new_v4()),
             }))
         })
@@ -140,6 +141,7 @@ pub(super) struct Call {
     pub credential: Credential,
     effort: bool,
     event: String,
+    reservation: std::sync::OnceLock<usage::Reservation>,
 }
 
 impl Call {
@@ -159,9 +161,19 @@ impl Call {
 
     pub async fn check(self: &Arc<Self>, admission: bool) -> Result<(), ApiError> {
         let call = self.clone();
-        spawn_blocking(move || call.member.check(&call.adapter, call.effort, admission))
-            .await
-            .map_err(|_| unavailable())?
+        spawn_blocking(move || {
+            if admission {
+                let hold = usage::Reservation::acquire(
+                    &call.member.state.db,
+                    &call.member.user,
+                    super::REQUEST_TIMEOUT,
+                )?;
+                call.reservation.set(hold).map_err(|_| unavailable())?;
+            }
+            call.member.check(&call.adapter, call.effort, admission)
+        })
+        .await
+        .map_err(|_| unavailable())?
     }
 
     // The upstream work is now incurred even if the credential has since

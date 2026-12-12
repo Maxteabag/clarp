@@ -39,3 +39,13 @@ CREATE TABLE IF NOT EXISTS usage_feedback (
     minutes_saved INTEGER NOT NULL CHECK(minutes_saved BETWEEN 0 AND 1440),
     submitted_ms INTEGER NOT NULL
 ) STRICT;
+
+-- A provider call has no trustworthy price until its usage report arrives.
+-- Track the payer so membership and cap changes use the same targets as settlement.
+CREATE TABLE IF NOT EXISTS usage_inflight (
+    reservation_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_ms INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS usage_inflight_user ON usage_inflight(user_id, expires_ms);
+CREATE INDEX IF NOT EXISTS usage_inflight_expiry ON usage_inflight(expires_ms);

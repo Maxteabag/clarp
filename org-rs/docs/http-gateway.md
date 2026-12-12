@@ -238,9 +238,9 @@ audit records the attributed user, service and costs. Neither contains
 prompts, transcripts or audio. Do **not**
 submit a second usage event for a gateway call.
 
-Admission reserves no funds. In-flight calls can cross a hard limit. Their
-charges still commit, even after user deactivation. New admissions then
-fail with 429. After provider dispatch the server continues reading a final
+Before dispatch, each call [reserves the remaining hard balance](usage.md#provider-reservations-and-settlement)
+for the user and all current groups. Competing calls receive 429. A single
+bill can exceed the remaining balance. Charges still commit after deactivation. After provider dispatch the server continues reading a final
 bill if the caller disconnects. Slow consumers can lose stream delivery
 while metering continues. A new POST is a new billable call. Reconcile
 uncertain results before retrying.

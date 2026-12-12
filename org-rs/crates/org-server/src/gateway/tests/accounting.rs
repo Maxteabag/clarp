@@ -119,23 +119,41 @@ async fn json_completion_uses_selected_profile_function_calls_and_final_cache_to
 }
 
 #[tokio::test]
-async fn simultaneous_admissions_settle_across_the_hard_group_cap_and_close_all_routes() {
+async fn concurrent_burst_cannot_share_the_last_hard_group_balance() {
     let mut lab = Lab::new().await;
     lab.put(
         "/v1/usage/budgets",
         json!({
-            "group_slug":"team","monthly_usd":0.0001,"enforcement":"hard"
+            "group_slug":"team","monthly_usd":0.00015,"enforcement":"hard"
         }),
     )
     .await;
     let (first, stt) = lab.start(lab.stt()).await;
-    let (second, tts) = lab.start(lab.tts()).await;
+    // Hold the authoritative bill back until every competing request finishes.
+    let mut burst = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        for request in [lab.stt(), lab.tts(), lab.chat("europe", false)] {
+            burst.spawn(request.send());
+        }
+    }
+    timeout(WAIT, async {
+        while !burst.is_empty() {
+            tokio::select! {
+                _ = lab.observed.recv() => panic!("second provider dispatch"),
+                result = burst.join_next() => {
+                    let response = result.unwrap().unwrap().unwrap();
+                    assert_eq!(response.status(), 429);
+                    assert_eq!(response.json::<Value>().await.unwrap()["error"], "budget_exceeded");
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(lab.count(), 0);
     first.send(transcription());
-    second.send(audio("7"));
     finish(stt, 200).await;
-    finish(tts, 200).await;
-    assert_eq!(lab.count(), 2);
+    assert_eq!(lab.count(), 1);
     let response = lab
         .state
         .http_client
@@ -147,7 +165,7 @@ async fn simultaneous_admissions_settle_across_the_hard_group_cap_and_close_all_
         .json::<Value>()
         .await
         .unwrap();
-    assert_eq!(response["budgets"][0]["spent_usd"], 0.000255);
+    assert_eq!(response["budgets"][0]["spent_usd"], 0.00015);
     assert_eq!(response["budgets"][0]["exceeded"], true);
     for request in [lab.stt(), lab.tts(), lab.chat("local", true)] {
         lab.denied(request, 429).await;
@@ -157,7 +175,7 @@ async fn simultaneous_admissions_settle_across_the_hard_group_cap_and_close_all_
         .await;
     seen.send(audio("1"));
     finish(result, 200).await;
-    assert_eq!(lab.count(), 3);
+    assert_eq!(lab.count(), 2);
 }
 
 #[tokio::test]
@@ -215,4 +233,28 @@ async fn closing_the_client_before_response_headers_does_not_cancel_settlement()
     seen.send(transcription());
     lab.wait_for_charge().await;
     assert_eq!(lab.rows(&lab.alice).await[0]["input_units"], 1500);
+}
+
+#[tokio::test]
+async fn failed_provider_and_partial_charge_release_the_user_balance() {
+    let mut lab = Lab::new().await;
+    lab.put(
+        "/v1/usage/budgets",
+        json!({
+            "user_id":lab.a,"monthly_usd":0.000066,"enforcement":"hard"
+        }),
+    )
+    .await;
+    let (seen, failed) = lab.start(lab.stt()).await;
+    lab.denied(lab.tts(), 429).await;
+    seen.send(StatusCode::SERVICE_UNAVAILABLE);
+    finish(failed, 502).await;
+    assert_eq!(lab.count(), 0);
+    for _ in 0..2 {
+        let (seen, job) = lab.start(lab.chat("europe", false)).await;
+        seen.send(Json(answer()));
+        finish(job, 200).await;
+    }
+    lab.denied(lab.stt(), 429).await;
+    assert_eq!(lab.count(), 2);
 }

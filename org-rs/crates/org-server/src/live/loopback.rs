@@ -460,19 +460,38 @@ async fn enrolled_runner_is_not_a_billable_user() {
 }
 
 #[tokio::test]
-async fn exhausted_parallel_session_stops_idle_connection() {
+async fn hard_budget_rejects_a_second_live_session_before_dial() {
     let lab = Lab::new(60).await;
     lab.cap(20).await;
-    let (mut idle, mut idle_peer) = lab.connected().await;
     let (mut active, mut active_peer) = lab.connected().await;
+    // Exercise a different transport against the same database while the
+    // Live session still owns the last balance.
+    let config = json!({"mock_loopback":true,"stt":{
+        "base_url":format!("http://{}", lab.mock.local_addr().unwrap()),
+        "token_file":lab.file,"usd":6000,"nok":60000
+    }});
+    let request = Request::post("/v1/audio/transcriptions")
+        .header("authorization", format!("Bearer {}", lab.token))
+        .header("content-type", "audio/wav")
+        .body(Body::from("synthetic audio"))
+        .unwrap();
+    let app = crate::gateway::test_routes(&config.to_string()).with_state(lab.state.clone());
+    let response = timeout(WAIT, app.oneshot(request)).await.unwrap().unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let mut other = lab.client().await;
+    other.send(Message::text(r#"{"setup":{}}"#)).await.unwrap();
+    closed(&mut other).await;
+    lab.no_dial().await;
     active_peer
         .send(Message::text(snapshot().to_string()))
         .await
         .unwrap();
     closed(&mut active).await;
     closed(&mut active_peer).await;
-    closed(&mut idle).await;
-    closed(&mut idle_peer).await;
+    assert_eq!(
+        lab.rejected(lab.request()).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
 
 #[tokio::test]

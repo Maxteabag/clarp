@@ -222,7 +222,10 @@ impl Event<'_> {
                     ));
                 }
             }
-            if !incurred && accounts.iter().any(|a| a.rejects(self.usd)) {
+            if !incurred
+                && (accounts.iter().any(|a| a.rejects(self.usd))
+                    || super::reservation::held(conn, self.user_id, now)?)
+            {
                 self.audit(conn, source, "denied", true, &accounts)?;
                 return Ok(Outcome::Denied);
             }

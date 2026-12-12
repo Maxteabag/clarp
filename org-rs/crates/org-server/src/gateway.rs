@@ -19,6 +19,8 @@ use org_core::{extract_bearer_token, ApiError, AppState};
 use request::Incoming;
 use std::sync::Arc;
 
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Service {
     Stt,
@@ -151,6 +153,13 @@ async fn dispatch(
     })
     .await
     .map_err(|_| unavailable())?
+}
+
+#[cfg(test)]
+pub(crate) fn test_routes(raw: &str) -> Router<AppState> {
+    let config = Config::parse(raw).unwrap();
+    assert!(config.mock_loopback);
+    routes(Some(config))
 }
 
 #[cfg(test)]

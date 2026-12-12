@@ -101,8 +101,10 @@ number as its idempotency key.
 
 The ledger checks before upgrade and dial, before setup and application sends,
 and periodically during idle sessions. It records reported usage before
-forwarding, including the event that reaches or crosses a hard cap. No funds
-are reserved. Concurrent sessions and delayed provider reporting can overshoot.
+forwarding, including the event that reaches or crosses a hard cap. Before
+dial, the relay [reserves the hard balance](usage.md#provider-reservations-and-settlement)
+for the session. A competing session closes before dial. A single provider
+increment can still exceed the remaining balance.
 Disconnects before metadata arrives, missing reports and failed ledger writes
 cannot be reconciled from this socket. Reconcile against provider billing.
 The loopback tests exercise a simulated Vertex peer. They do not establish

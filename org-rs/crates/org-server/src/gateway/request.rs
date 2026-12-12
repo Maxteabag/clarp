@@ -7,7 +7,6 @@ use org_core::{ApiError, PinnedOutboundTarget};
 use reqwest::RequestBuilder;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
 
 const AUDIO_LIMIT: usize = 32 * 1024 * 1024;
 const JSON_LIMIT: usize = 8 * 1024 * 1024;
@@ -189,7 +188,7 @@ impl Incoming {
         let request = target
             .client
             .post(target.url)
-            .timeout(Duration::from_secs(120))
+            .timeout(super::REQUEST_TIMEOUT)
             .header(header::AUTHORIZATION, call.credential.0.clone());
         match self {
             Self::Clip(media, bytes) => request

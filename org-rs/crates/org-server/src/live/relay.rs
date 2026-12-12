@@ -61,6 +61,7 @@ async fn open(
     let limits = WebSocketConfig::default()
         .max_frame_size(Some(LIMIT))
         .max_message_size(Some(LIMIT));
+    account.reserve(config.duration()).await?;
     account.check().await?;
     // Do not keep dialing after a disconnected client. Before setupComplete,
     // only WebSocket control traffic is meaningful on this leg.
