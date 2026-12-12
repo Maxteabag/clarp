@@ -87,6 +87,16 @@ impl Mouth {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let entry = guard.as_ref()?;
+        if entry.view.central_model.is_some()
+            && entry
+                .view
+                .keys
+                .iter()
+                .any(|key| key == super::central::ENGINE)
+                != self.central.available()
+        {
+            return None;
+        }
         if entry.stamp == stamp
             && entry.env_mask == env_mask
             && entry.directory.as_ptr() == dir_ptr
@@ -127,12 +137,12 @@ impl Mouth {
         let voices = owner::voices(owners);
         let named = google_named_in(&voices);
         let refusal = named.then(|| self.owner.google_refusal(owners)).flatten();
-        speech_view_with(
+        self.central.apply(speech_view_with(
             owners,
             voices,
             &|provider| self.has_key(provider, owners),
             refusal,
-        )
+        ))
     }
 
     pub async fn google_refusal(&self) -> Option<&'static str> {
@@ -195,12 +205,12 @@ impl Mouth {
             let refusal = named_google
                 .then(|| mouth.owner.google_refusal(&owners))
                 .flatten();
-            let view = Arc::new(speech_view_with(
+            let view = Arc::new(mouth.central.apply(speech_view_with(
                 &owners,
                 voices,
                 &|provider| mouth.has_key(provider, &owners),
                 refusal,
-            ));
+            )));
             let result = !voice_profile::unspeakable(&view, speaker(&record));
             if !named_google && let Some(stamp) = stamp {
                 mouth.store_speech_snapshot(stamp, &directory, env_mask, owners, view);
@@ -213,7 +223,9 @@ impl Mouth {
 
     /// Whether an engine that speaks has its key.
     pub(crate) fn has_key(&self, provider: &str, owners: &Table) -> bool {
-        if provider == "google" {
+        if provider == super::central::ENGINE {
+            self.central.available()
+        } else if provider == "google" {
             owner::google_voice_error(owners).is_none()
         } else {
             OwnerFile::key_from(Some(owners), key_of(provider, owners)).is_some()

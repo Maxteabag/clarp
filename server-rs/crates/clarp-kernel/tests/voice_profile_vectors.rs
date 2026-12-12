@@ -121,6 +121,7 @@ fn host(view: &Value, labels: &BTreeMap<String, BTreeMap<String, String>>) -> Ho
     HostView {
         voices,
         deepgram_model: text("deepgram_model"),
+        central_model: None,
         keys: keys
             .filter(|(_, has)| **has == true)
             .map(|(key, _)| key.clone())

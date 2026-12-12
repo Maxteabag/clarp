@@ -20,14 +20,23 @@ pub(crate) fn routes() -> Router<App> {
 pub(crate) fn allowed(principal: &Principal, presented: Presented, headers: &HeaderMap) -> bool {
     presented == Presented::Header
         && !principal.is_agent_request(headers)
-        && matches!(principal, Principal::Administrator | Principal::Device { scope: Scope::Full, .. })
+        && matches!(
+            principal,
+            Principal::Administrator
+                | Principal::Device {
+                    scope: Scope::Full,
+                    ..
+                }
+        )
 }
 
 impl Error {
     pub(crate) fn response(self) -> ApiError {
         let status = match self {
             Self::Claim | Self::Voice | Self::Origin => StatusCode::BAD_REQUEST,
-            Self::Conflict | Self::Pending | Self::Revoked | Self::Duplicate => StatusCode::CONFLICT,
+            Self::Conflict | Self::Pending | Self::Revoked | Self::Duplicate => {
+                StatusCode::CONFLICT
+            }
             Self::Storage => StatusCode::SERVICE_UNAVAILABLE,
             Self::Busy => StatusCode::TOO_MANY_REQUESTS,
             Self::Quota => StatusCode::PAYMENT_REQUIRED,
@@ -48,17 +57,23 @@ async fn perform(
     work: impl FnOnce(&Central) -> super::Result<Value> + Send + 'static,
 ) -> Reply {
     if !allowed(&principal, presented, &headers) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "full device bearer required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "full device bearer required",
+        ));
     }
     tokio::task::spawn_blocking(move || {
         let central = &app.mouth.central;
         let before = central.available();
         let result = work(central);
         if before != central.available() {
-            app.hub.publish(crate::profile::changed_for_all(), app.clock.now_ms());
+            app.hub
+                .publish(crate::profile::changed_for_all(), app.clock.now_ms());
         }
         result.map(Json).map_err(Error::response)
-    }).await.map_err(|_| Error::Storage.response())?
+    })
+    .await
+    .map_err(|_| Error::Storage.response())?
 }
 
 #[derive(Deserialize)]
@@ -80,7 +95,8 @@ async fn claim(
         }
         let input: Claim = serde_json::from_slice(&body).map_err(|_| Error::Claim)?;
         central.claim(&input.claim_code, &input.central_url)
-    }).await
+    })
+    .await
 }
 
 async fn status(
@@ -92,7 +108,8 @@ async fn status(
     let mouth = app.mouth.clone();
     perform(app, principal, presented, headers, move |central| {
         central.status(crate::owner::voices(&mouth.owners()).provider == ENGINE)
-    }).await
+    })
+    .await
 }
 
 async fn disconnect(
@@ -102,4 +119,25 @@ async fn disconnect(
     headers: HeaderMap,
 ) -> Reply {
     perform(app, principal, presented, headers, Central::disconnect).await
+}
+
+pub(crate) fn preview_error(code: &str) -> Option<ApiError> {
+    if code == "audio_central_forbidden" {
+        return Some(ApiError::new(StatusCode::FORBIDDEN, code));
+    }
+    [
+        Error::Voice,
+        Error::Storage,
+        Error::Revoked,
+        Error::Pending,
+        Error::Conflict,
+        Error::Busy,
+        Error::Duplicate,
+        Error::Quota,
+        Error::Entitlement,
+        Error::Upstream,
+    ]
+    .into_iter()
+    .find(|e| e.code() == code)
+    .map(Error::response)
 }

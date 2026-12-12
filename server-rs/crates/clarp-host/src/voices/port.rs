@@ -17,8 +17,9 @@ use super::{
     controller_narration, engines_told, legacy_preview, preview, settings_voices, timeline,
     voice_events_store,
 };
-use crate::edge::{ApiError, App, Principal};
+use crate::edge::{ApiError, App, Presented, Principal};
 use crate::voice::BUILT;
+use crate::voice::central::{self, ENGINE};
 
 /// Narrow port backing `/voice-catalog`, `/tts/providers`, `/voices`, `/agent-voice`,
 /// `/voice-preview`, `/cartesia-voices`, `/controller-narration`, `/cartesia-voice-preview`,
@@ -64,6 +65,15 @@ pub trait VoiceCatalogPort: Clone + Send + Sync + 'static {
         voice: String,
         text: String,
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
+    fn preview_as(
+        &self,
+        session: String,
+        voice: String,
+        text: String,
+        _allow_managed: bool,
+    ) -> BoxFuture<'_, Result<Value, ApiError>> {
+        self.legacy_preview(session, voice, text)
+    }
     fn append_voice_events(
         &self,
         rows: Vec<Value>,
@@ -166,7 +176,23 @@ impl VoiceCatalogPort for App {
         voice: String,
         text: String,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(legacy_preview(self.clone(), session, voice, text))
+        self.preview_as(session, voice, text, false)
+    }
+
+    fn preview_as(
+        &self,
+        session: String,
+        voice: String,
+        text: String,
+        allow_managed: bool,
+    ) -> BoxFuture<'_, Result<Value, ApiError>> {
+        Box::pin(legacy_preview(
+            self.clone(),
+            session,
+            voice,
+            text,
+            allow_managed,
+        ))
     }
 
     fn append_voice_events(
@@ -198,11 +224,45 @@ async fn h_engines<P: VoiceCatalogPort>(State(port): State<P>) -> Json<Value> {
     Json(port.engines_status().await)
 }
 
+fn can_manage(
+    principal: Option<Extension<Principal>>,
+    presented: Option<Extension<Presented>>,
+    headers: &HeaderMap,
+) -> bool {
+    matches!((principal, presented), (Some(Extension(p)), Some(Extension(source)))
+        if central::allowed(&p, source, headers))
+}
+
 async fn h_choose<P: VoiceCatalogPort>(
     State(port): State<P>,
+    principal: Option<Extension<Principal>>,
+    presented: Option<Extension<Presented>>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let data: Value = serde_json::from_slice(&body).map_err(|_| bad("bad json"))?;
+    let is_managed = |key: &str| {
+        data[key]
+            .as_str()
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case(ENGINE))
+    };
+    if is_managed("fallback") {
+        return Err(bad("managed speech cannot be a fallback"));
+    }
+    if is_managed("provider") {
+        if !can_manage(principal, presented, &headers) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "full device bearer required",
+            ));
+        }
+        let selected = clarp_voice::profile::validate_provider_selection(&data, None, &[ENGINE])
+            .map_err(|_| bad("managed speech requires no fallback"))?;
+        return port
+            .save_provider_selection(selected.into_directory_changes())
+            .await
+            .map(Json);
+    }
     let google_refusal = port.google_refusal().await;
     let validated =
         clarp_voice::profile::validate_provider_selection(&data, google_refusal, &BUILT).map_err(
@@ -250,9 +310,18 @@ async fn h_agent_voice<P: VoiceCatalogPort>(
 
 async fn h_preview<P: VoiceCatalogPort>(
     State(port): State<P>,
+    principal: Option<Extension<Principal>>,
+    presented: Option<Extension<Presented>>,
     Query(asked): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
+    if asked
+        .get("provider")
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case(ENGINE))
+        && !can_manage(principal, presented, &headers)
+    {
+        return ApiError::new(StatusCode::FORBIDDEN, "full device bearer required").into_response();
+    }
     port.preview(asked, headers).await
 }
 
@@ -290,6 +359,9 @@ async fn h_cartesia_preview<P: VoiceCatalogPort>(
 
 async fn h_legacy_preview<P: VoiceCatalogPort>(
     State(port): State<P>,
+    principal: Option<Extension<Principal>>,
+    presented: Option<Extension<Presented>>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let data = crate::personas::object(&body)?;
@@ -306,7 +378,14 @@ async fn h_legacy_preview<P: VoiceCatalogPort>(
     };
     let clipped =
         clarp_kernel::python::first(text, clarp_voice::preview::LEGACY_PREVIEW_MAX_CHARS).into();
-    port.legacy_preview(session, voice, clipped).await.map(Json)
+    port.preview_as(
+        session,
+        voice,
+        clipped,
+        can_manage(principal, presented, &headers),
+    )
+    .await
+    .map(Json)
 }
 
 async fn h_voice_events<P: VoiceCatalogPort>(

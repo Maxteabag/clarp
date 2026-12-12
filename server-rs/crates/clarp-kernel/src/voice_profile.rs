@@ -24,6 +24,7 @@ use crate::languages;
 use crate::said::{self, CARTESIA, ELEVENLABS, GEMINI, Route, Voices, Who};
 use crate::voices;
 
+pub const CENTRAL: &str = "audio-central";
 pub const GOOGLE: &str = "google";
 pub const DEEPGRAM: &str = "deepgram";
 /// The agent's own voice, or its own engines or language.
@@ -70,6 +71,8 @@ pub struct HostView {
     pub voices: Voices,
     /// Deepgram's voice for every agent without its own (`[deepgram] model`). Empty: none.
     pub deepgram_model: String,
+    /// The operator-selected managed voice, separate from personal voice maps.
+    pub central_model: Option<String>,
     /// The providers of speech the Host has a key for (Google: whose credentials it has).
     pub keys: Vec<String>,
     /// Why Google's voices cannot be used at all, in the Python Host's code for it.
@@ -130,6 +133,9 @@ impl Speech {
 /// A provider as the Host's catalogue names it, and whether its first audio comes before
 /// the whole clip is made. One it does not list is called by its id.
 pub fn provider_row(provider: &str) -> (String, bool) {
+    if provider == CENTRAL {
+        return ("Clarp Voice".into(), false);
+    }
     match voices::provider_row(provider) {
         Some((name, streaming)) => (name, streaming),
         None => (provider.to_string(), false),
@@ -144,6 +150,7 @@ pub fn provider_voice(view: &HostView, agent: Agent<'_>, route: &Route, provider
     let saved = said::voice_for(stored, route, provider);
     let voices = &view.voices;
     match provider {
+        CENTRAL => Choice::default(view.central_model.clone()),
         CARTESIA => {
             Choice::own(saved.or_else(|| voices.cartesia_voice_for(persona).map(str::to_string)))
         }
@@ -240,6 +247,7 @@ pub fn attempt(view: &HostView, agent: Agent<'_>, route: &Route, provider: &str)
             .is_some_and(|gone| gone.contains(id))
     });
     let silent = match provider {
+        CENTRAL => (!keyed || !voiced).then_some(NOT_CONFIGURED),
         CARTESIA | GEMINI if !voiced => Some(NO_VOICE),
         CARTESIA if deleted => Some("voice_unavailable"),
         CARTESIA | GEMINI | DEEPGRAM => (!keyed).then_some(NOT_CONFIGURED),
@@ -289,6 +297,9 @@ fn silent_off() -> Speech {
 fn attempts(view: &HostView, agent: Agent<'_>, route: &Route) -> Vec<Speech> {
     let mut made: Vec<Speech> = Vec::new();
     for provider in [route.provider.as_str(), route.fallback.as_str()] {
+        if provider != route.provider && (provider == CENTRAL || route.provider == CENTRAL) {
+            continue;
+        }
         if matches!(provider, "" | "none") || made.iter().any(|known| known.provider == provider) {
             continue;
         }
@@ -321,7 +332,10 @@ pub fn speech(view: &HostView, agent: Agent<'_>) -> Speech {
 /// as the outcome of every reply. On a Host with an engine set up, an agent that still cannot
 /// be heard (its own engine has no key, no voice for it, a failure) is told so with the reply.
 pub fn unspeakable(view: &HostView, agent: Agent<'_>) -> bool {
-    speech_off(view, agent) || view.keys.is_empty()
+    speech_off(view, agent)
+        || view.keys.is_empty()
+        || (view.voices.route(agent.who).provider == CENTRAL
+            && !view.keys.iter().any(|key| key == CENTRAL))
 }
 
 /// Whether this agent's speech is off: the Host's provider is none, or its own entry turns it

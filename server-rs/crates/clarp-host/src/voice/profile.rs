@@ -124,12 +124,16 @@ pub(super) fn chosen(view: &voice_profile::HostView, file: &Table, agent: voice_
         Err(unheard) => {
             let persona = python::text(agent.who.persona);
             let provider = unheard.provider;
-            let why = clarp_voice::profile::format_unheard_reason(
-                &provider,
-                unheard.reason,
-                &persona,
-                &BUILT,
-            );
+            let why = if provider == super::central::ENGINE {
+                "managed speech is not connected".to_owned()
+            } else {
+                clarp_voice::profile::format_unheard_reason(
+                    &provider,
+                    unheard.reason,
+                    &persona,
+                    &BUILT,
+                )
+            };
             Chosen::Nobody {
                 why,
                 reason: unheard.reason,

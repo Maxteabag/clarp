@@ -203,7 +203,7 @@ impl Mouth {
             .iter()
             .filter_map(|(provider, voice)| {
                 Some((
-                    self.engine_for_agent(&owners, provider, &directory, record)?,
+                    self.engine_for_agent(&owners, provider, &directory, record, prefix)?,
                     voice.clone(),
                 ))
             })

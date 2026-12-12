@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
 use settings::Settings;
 use store::Link;
 
-pub(crate) use routes::{allowed, routes};
-pub(crate) const ENGINE: &str = "audio-central";
+pub(crate) use clarp_kernel::voice_profile::CENTRAL as ENGINE;
+pub(crate) use routes::{allowed, preview_error, routes};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -70,11 +70,15 @@ pub(crate) struct Central {
 impl Central {
     pub(super) fn open(dir: PathBuf, computer: String) -> Arc<Self> {
         let this = Self {
-            settings: Settings::load(), computer, dir,
+            settings: Settings::load(),
+            computer,
+            dir,
             fence: RwLock::new(()),
             available: AtomicBool::new(false),
         };
-        let active = this.link().is_ok_and(|l| l.is_some_and(|l| !l.disconnecting));
+        let active = this
+            .link()
+            .is_ok_and(|l| l.is_some_and(|l| !l.disconnecting));
         this.available.store(active, Ordering::Release);
         Arc::new(this)
     }
@@ -91,10 +95,51 @@ impl Central {
         self.available.load(Ordering::Acquire)
     }
 
+    pub(super) fn apply(
+        &self,
+        mut view: clarp_kernel::voice_profile::HostView,
+    ) -> clarp_kernel::voice_profile::HostView {
+        if view.voices.provider == ENGINE
+            || view.voices.agents.iter().any(|(_, entry)| {
+                entry
+                    .iter()
+                    .any(|(key, value)| key == "provider" && value == ENGINE)
+            })
+        {
+            view.central_model = self.model().map(str::to_owned);
+            if self.available() {
+                view.keys.push(ENGINE.into());
+            }
+        }
+        view
+    }
+
+    pub(crate) fn project(&self, mut result: Value) -> Value {
+        let Some(model) = self.model() else {
+            return result;
+        };
+        let selected = result["provider"] == ENGINE;
+        let available = self.available();
+        if selected && result.get("voice_available").is_some() {
+            result["voice_available"] = json!(available);
+        }
+        if let Some(rows) = result["providers"].as_array_mut() {
+            rows.push(json!({
+                "id": ENGINE, "name":"Clarp Voice", "description":model, "kind":"cloud",
+                "custom":false, "supports_preview":true, "allows_custom_voice":false,
+                "available":available, "installed":true, "selected":selected, "fallback":false,
+                "voices":[{"id":model, "name":model}], "error":null
+            }));
+        }
+        result
+    }
+
     fn link(&self) -> Result<Option<Link>> {
         let settings = self.settings()?;
         let link = store::read(&self.dir)?;
-        if let Some(link) = &link && !link.valid(&settings.origin, &self.computer) {
+        if let Some(link) = &link
+            && !link.valid(&settings.origin, &self.computer)
+        {
             return Err(Error::Conflict);
         }
         Ok(link)
@@ -103,7 +148,8 @@ impl Central {
     fn persist(&self, link: Option<&Link>) -> Result<()> {
         self.available.store(false, Ordering::Release);
         store::save(&self.dir, link)?;
-        self.available.store(link.is_some_and(|l| !l.disconnecting), Ordering::Release);
+        self.available
+            .store(link.is_some_and(|l| !l.disconnecting), Ordering::Release);
         Ok(())
     }
 
@@ -117,10 +163,12 @@ impl Central {
         }
         let _exclusive = self.fence.write().map_err(|_| Error::Storage)?;
         let hash = format!("{:x}", Sha256::digest(code));
-        let connected = |link: &Link| json!({
-            "connected": true, "computer_id": self.computer, "account_id": link.account,
-            "restart_scheduled": false
-        });
+        let connected = |link: &Link| {
+            json!({
+                "connected": true, "computer_id": self.computer, "account_id": link.account,
+                "restart_scheduled": false
+            })
+        };
         if let Some(old) = self.link()? {
             if old.disconnecting || code.split('.').nth(1) != Some(old.account.as_str()) {
                 return Err(Error::Conflict);
@@ -177,21 +225,35 @@ impl Central {
     }
 
     pub(super) fn speaker(self: &Arc<Self>, purpose: String) -> Box<dyn Speaker> {
-        Box::new(Managed { central: self.clone(), purpose })
+        Box::new(Managed {
+            central: self.clone(),
+            purpose,
+        })
     }
 
     fn synthesize(&self, purpose: &str, line: Line<'_>) -> Result<Vec<u8>> {
         let settings = self.settings()?;
-        if line.voice != settings.model || line.text.is_empty() || line.text.chars().count() > 40000 {
+        if line.voice != settings.model || line.text.is_empty() || line.text.chars().count() > 40000
+        {
             return Err(Error::Voice);
         }
         let guard = self.fence.read().map_err(|_| Error::Storage)?;
-        let link = self.link()?.filter(|link| !link.disconnecting).ok_or(Error::Revoked)?;
+        let link = self
+            .link()?
+            .filter(|link| !link.disconnecting)
+            .ok_or(Error::Revoked)?;
         // Turn line IDs are durable. Previews have no line ID, so scope
         // their content key to the requesting session and configured voice.
         let mut digest = Sha256::new();
-        for field in [link.computer.as_str(), &link.account, purpose, &settings.provider,
-            &settings.model, &settings.language, line.text] {
+        for field in [
+            link.computer.as_str(),
+            &link.account,
+            purpose,
+            &settings.provider,
+            &settings.model,
+            &settings.language,
+            line.text,
+        ] {
             digest.update((field.len() as u64).to_be_bytes());
             digest.update(field.as_bytes());
         }
@@ -200,7 +262,10 @@ impl Central {
         drop(guard);
         if matches!(result, Err(Error::Revoked)) {
             let _exclusive = self.fence.write().map_err(|_| Error::Storage)?;
-            if self.link()?.is_some_and(|current| current.credential == link.credential) {
+            if self
+                .link()?
+                .is_some_and(|current| current.credential == link.credential)
+            {
                 self.persist(None)?;
             }
         }
@@ -215,9 +280,13 @@ struct Managed {
 
 impl Speaker for Managed {
     fn speak(&self, line: Line<'_>, sink: &mut dyn FnMut(&[u8])) -> std::result::Result<u64, Mute> {
-        let bytes = self.central.synthesize(&self.purpose, line).map_err(|error| Mute::Failed {
-            why: error.code().to_owned(), begun: false,
-        })?;
+        let bytes = self
+            .central
+            .synthesize(&self.purpose, line)
+            .map_err(|error| Mute::Failed {
+                why: error.code().to_owned(),
+                begun: false,
+            })?;
         sink(&bytes);
         Ok(bytes.len() as u64)
     }

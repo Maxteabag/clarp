@@ -23,10 +23,14 @@ impl Mouth {
         session: &str,
         voice: &str,
         text: &str,
+        allow_managed: bool,
     ) -> Result<String, String> {
         let directory = self.fleet.directory();
         let owners = self.owners_shared(&directory);
         let provider = owner::voices(&owners).provider;
+        if provider == super::central::ENGINE && !allow_managed {
+            return Err("audio_central_forbidden".into());
+        }
         if provider == "none" {
             return Err("server audio is disabled: no voice provider".into());
         }
@@ -38,7 +42,7 @@ impl Mouth {
             return Err(CLOUD_SPEECH_OFF.into());
         }
         let preview = self
-            .preview(&provider, voice, text, Audition::Text(session))
+            .preview_with(&owners, &provider, voice, text, Audition::Text(session))
             .await?;
         let Preview::Temporary(bytes) = preview else {
             return Err("text preview unexpectedly cached".into());
@@ -60,18 +64,6 @@ impl Mouth {
     }
     /// Only the requested voice can populate its cache. When another voice
     /// answers we return the bytes to the requesting client for this play.
-    pub(crate) async fn preview(
-        &self,
-        provider: &str,
-        voice: &str,
-        text: &str,
-        audition: Audition<'_>,
-    ) -> Result<Preview, String> {
-        let owners = self.owners_shared(&self.fleet.directory());
-        self.preview_with(&owners, provider, voice, text, audition)
-            .await
-    }
-
     pub(crate) async fn preview_with(
         &self,
         owners: &Table,
@@ -171,8 +163,13 @@ impl Mouth {
         } else {
             (None, None)
         };
-        let primary = self
-            .engine(
+        let primary = if provider == super::central::ENGINE {
+            if self.central.model() != Some(voice) || !self.central.available() {
+                return Err("audio_central_unavailable".into());
+            }
+            self.central.speaker(format!("preview:{session}"))
+        } else {
+            self.engine(
                 owners,
                 provider,
                 if name.is_none() {
@@ -182,7 +179,8 @@ impl Mouth {
                 },
                 cartesia.clone(),
             )
-            .ok_or_else(|| format!("no engine named {provider} is built"))?;
+            .ok_or_else(|| format!("no engine named {provider} is built"))?
+        };
         let route = said::Route {
             provider: provider.into(),
             voice: (name.is_some() || provider == "google").then(|| voice.to_string()),
@@ -191,7 +189,9 @@ impl Mouth {
         let resolve =
             |engine: &str| resolved_voice(owners, &voices, who, Some(voice), &route, engine);
         let fallback = route.fallback.as_str();
-        let fallback = if fallback != provider
+        let fallback = if provider != super::central::ENGINE
+            && fallback != super::central::ENGINE
+            && fallback != provider
             && fallback != "none"
             && !fallback.is_empty()
             && self.has_key(fallback, owners)
@@ -211,7 +211,11 @@ impl Mouth {
         } else {
             None
         };
-        let voice = resolve(provider).unwrap_or_default();
+        let voice = if provider == super::central::ENGINE {
+            voice.to_owned()
+        } else {
+            resolve(provider).unwrap_or_default()
+        };
         let direct = name.is_some();
         let text = text.to_string();
         let _slot = self.at_once.acquire().await;

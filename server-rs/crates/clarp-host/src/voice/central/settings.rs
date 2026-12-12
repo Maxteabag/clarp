@@ -18,7 +18,8 @@ fn origin(raw: &str, test: bool) -> Result<String> {
         (true, "http", Some(Host::Ipv4(ip))) => ip.is_loopback(),
         (true, "http", Some(Host::Ipv6(ip))) => ip.is_loopback(),
         (false, "https", Some(Host::Domain(name))) => {
-            name.contains('.') && !name.trim_end_matches('.').ends_with(".localhost")
+            name.contains('.')
+                && !name.trim_end_matches('.').ends_with(".localhost")
                 && name.trim_end_matches('.') != "localhost"
         }
         _ => false,
@@ -59,7 +60,12 @@ impl Settings {
         if !valid || !identifier(&model) || !language_tag(&language) {
             return Err(Error::Voice);
         }
-        Ok(Self { origin, provider, model, language })
+        Ok(Self {
+            origin,
+            provider,
+            model,
+            language,
+        })
     }
 
     pub fn matches(&self, given: &str) -> bool {
@@ -68,20 +74,26 @@ impl Settings {
 }
 
 fn identifier(value: &str) -> bool {
-    value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    value.len() <= 128
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 // Accept the provider language, optional script and optional region subset of BCP 47.
 fn language_tag(value: &str) -> bool {
     let alpha = |s: &str| s.bytes().all(|b| b.is_ascii_alphabetic());
     let mut parts = value.split('-').peekable();
-    let Some(lang) = parts.next() else { return false };
+    let Some(lang) = parts.next() else {
+        return false;
+    };
     if !(2..=3).contains(&lang.len()) || !alpha(lang) {
         return false;
     }
     parts.next_if(|s| s.len() == 4 && alpha(s));
-    parts.next_if(|s| (s.len() == 2 && alpha(s)) ||
-        (s.len() == 3 && s.bytes().all(|b| b.is_ascii_digit())));
+    parts.next_if(|s| {
+        (s.len() == 2 && alpha(s)) || (s.len() == 3 && s.bytes().all(|b| b.is_ascii_digit()))
+    });
     parts.next().is_none()
 }
 
@@ -91,9 +103,17 @@ mod tests {
 
     #[test]
     fn only_an_exact_operator_origin_or_explicit_test_listener() {
-        for bad in ["http://127.0.0.1:8000", "https://127.1", "https://[::1]",
-            "https://localhost", "https://a.localhost", "https://user@voice.example",
-            "https://voice.example/..", "https://voice.example?x", "https://voice.example/#x"] {
+        for bad in [
+            "http://127.0.0.1:8000",
+            "https://127.1",
+            "https://[::1]",
+            "https://localhost",
+            "https://a.localhost",
+            "https://user@voice.example",
+            "https://voice.example/..",
+            "https://voice.example?x",
+            "https://voice.example/#x",
+        ] {
             assert!(origin(bad, false).is_err());
         }
         assert!(origin("http://voice.example", true).is_err());
@@ -112,13 +132,18 @@ mod tests {
             ("deepgram", "flux-haley-en", "en_US", false),
             ("deepgram", "other", "en-US", false),
         ] {
-            let settings = Settings::read(|key| Some(match key {
-                "URL" => "https://voice.example",
-                "PROVIDER" => provider,
-                "MODEL" => model,
-                "LANGUAGE" => lang,
-                _ => return None,
-            }.to_owned()));
+            let settings = Settings::read(|key| {
+                Some(
+                    match key {
+                        "URL" => "https://voice.example",
+                        "PROVIDER" => provider,
+                        "MODEL" => model,
+                        "LANGUAGE" => lang,
+                        _ => return None,
+                    }
+                    .to_owned(),
+                )
+            });
             assert_eq!(settings.is_ok(), valid);
         }
     }

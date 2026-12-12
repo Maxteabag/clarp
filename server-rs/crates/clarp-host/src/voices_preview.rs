@@ -8,6 +8,10 @@ async fn preview_voice_name(
     provider: &str,
     voice: &str,
 ) -> Option<String> {
+    if provider == crate::voice::central::ENGINE {
+        return (app.mouth.central.available() && app.mouth.central.model() == Some(voice))
+            .then(|| voice.to_string());
+    }
     if !BUILT.contains(&provider) || !app.mouth.has_key(provider, owners) {
         return None;
     }
@@ -278,6 +282,7 @@ pub(super) async fn legacy_preview(
     session: String,
     voice: String,
     text: String,
+    allow_managed: bool,
 ) -> Result<Value, ApiError> {
     let default;
     let session = if session.is_empty() {
@@ -290,9 +295,12 @@ pub(super) async fn legacy_preview(
     };
     let name = app
         .mouth
-        .legacy_preview(session, &voice, &text)
+        .legacy_preview(session, &voice, &text, allow_managed)
         .await
         .map_err(|e| {
+            if let Some(error) = crate::voice::central::preview_error(&e) {
+                return error;
+            }
             ApiError::new(
                 if clarp_voice::preview::legacy_preview_error_is_conflict(&e) {
                     StatusCode::CONFLICT
