@@ -256,6 +256,13 @@ pub(crate) fn restore_backup(
     };
 
     let manifest = validate_backup_for_restore(backup_dir)?;
+    if manifest.files.iter().any(|entry| entry.relpath == "connector.key" || entry.relpath == "connectors.sqlite") {
+        return Err("connector keys are restored separately from database exports".into());
+    }
+    if manifest.databases.iter().any(|entry| entry.relpath == "connectors.sqlite") {
+        pod_oauth::Broker::verify_restore(data_dir, &backup_dir.join("connectors.sqlite"))
+            .map_err(|_| "connector backup requires its matching private connector.key".to_string())?;
+    }
 
     let _lock = match _lock {
         Some(lock) => lock,

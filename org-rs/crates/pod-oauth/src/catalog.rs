@@ -57,7 +57,11 @@ impl Config {
         {
             return Err(Error::Invalid);
         }
-        self.url = url.into();
+        self.url = if url.path() == "/" && !self.url.ends_with('/') {
+            url.origin().ascii_serialization()
+        } else {
+            url.into()
+        };
         Ok(())
     }
 }

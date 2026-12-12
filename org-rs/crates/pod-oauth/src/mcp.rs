@@ -138,7 +138,7 @@ impl<'a> Session<'a> {
         let result = msg["result"].clone();
         // A server reflecting an Authorization header must never turn it into tool output.
         let rendered = serde_json::to_string(&result)?;
-        if rendered.contains(&self.grant.access) {
+        if self.grant.contains_secret(&rendered) {
             return Err(Error::Upstream);
         }
         if body["method"] == "tools/call"

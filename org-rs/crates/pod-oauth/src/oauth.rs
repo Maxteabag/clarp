@@ -20,6 +20,10 @@ pub struct Pending {
 #[derive(Serialize, Deserialize)]
 pub struct Grant {
     pub access: String,
+    // Rotation does not necessarily invalidate the former access token.
+    // Keep any still usable credentials within the same encrypted record.
+    #[serde(default)]
+    prior_access: Vec<(String, Option<i64>)>,
     refresh: Option<String>,
     pub expires: Option<i64>,
     pub scopes: Vec<String>,
@@ -62,7 +66,7 @@ fn well_known(url: &Url, kind: &str) -> String {
         url.path().trim_end_matches('/')
     )
 }
-async fn discover(net: Network, config: &Config) -> Result<(Value, Vec<String>)> {
+async fn discover(net: Network, config: &Config, policy: &Policy) -> Result<(Value, Vec<String>)> {
     let resource = net.url(&config.url)?;
     let probe = net
         .client(&config.url)
@@ -87,6 +91,7 @@ async fn discover(net: Network, config: &Config) -> Result<(Value, Vec<String>)>
         resource.origin().ascii_serialization()
     );
     let prm = if let Some(url) = param("resource_metadata") {
+        policy.allow_url(&url)?;
         net.document(&url).await?
     } else {
         match net.document(&known).await {
@@ -95,7 +100,8 @@ async fn discover(net: Network, config: &Config) -> Result<(Value, Vec<String>)>
             Err(e) => return Err(e),
         }
     };
-    if field(&prm, "resource")? != config.url {
+    let advertised = field(&prm, "resource")?;
+    if advertised != config.url && !(resource.path() == "/" && net.url(advertised)? == resource) {
         return Err(Error::Upstream);
     }
     let scopes = if let Some(challenge) = param("scope") {
@@ -114,6 +120,7 @@ async fn discover(net: Network, config: &Config) -> Result<(Value, Vec<String>)>
     let issuer = prm["authorization_servers"][0]
         .as_str()
         .ok_or(Error::Upstream)?;
+    policy.allow_url(issuer)?;
     let url = net.url(issuer)?;
     if url.query().is_some() {
         return Err(Error::Upstream);
@@ -157,13 +164,14 @@ impl Pending {
     pub async fn begin(
         net: Network,
         config: &Config,
+        policy: &Policy,
         redirect: &str,
         state: &str,
     ) -> Result<(Self, String)> {
         if !valid_redirect(redirect) {
             return Err(Error::Invalid);
         }
-        let (doc, scopes) = discover(net, config).await?;
+        let (doc, scopes) = discover(net, config, policy).await?;
         let mut auth = net.url(field(&doc, "authorization_endpoint")?)?;
         if auth.query_pairs().any(|(name, _)| {
             matches!(
@@ -180,17 +188,21 @@ impl Pending {
         }) {
             return Err(Error::Upstream);
         }
+        policy.allow_url(auth.as_str())?;
         net.client(auth.as_str()).await?;
         let token = field(&doc, "token_endpoint")?.to_string();
+        policy.allow_url(&token)?;
         net.client(&token).await?;
         let revoke = doc["revocation_endpoint"].as_str().map(str::to_owned);
         if let Some(url) = &revoke {
+            policy.allow_url(url)?;
             net.client(url).await?;
         }
         let client = if let Some(id) = &config.client_id {
             id.clone()
         } else {
             let endpoint = field(&doc, "registration_endpoint")?;
+            policy.allow_url(endpoint)?;
             let registration = json!({"client_name":"Pod","redirect_uris":[redirect],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"});
             let registered = json_response(
                 net.client(endpoint)
@@ -240,8 +252,10 @@ impl Pending {
             auth.into(),
         ))
     }
-    pub async fn exchange(self, net: Network, body: &Value) -> Result<Grant> {
-        if self.expires < now()
+    pub async fn exchange(self, net: Network, policy: &Policy, body: &Value) -> Result<Grant> {
+        policy.allow_url(&self.resource)?;
+        policy.allow_url(&self.token)?;
+        if self.expires <= now()
             || (self.require_iss || body.get("iss").is_some())
                 && body["iss"].as_str() != Some(&self.issuer)
         {
@@ -270,6 +284,7 @@ impl Pending {
         .await?;
         let mut grant = Grant {
             access: String::new(),
+            prior_access: Vec::new(),
             refresh: None,
             scopes: self.scopes,
             expires: None,
@@ -294,6 +309,15 @@ impl Grant {
         {
             return Err(Error::Upstream);
         }
+        self.prior_access
+            .retain(|(token, expiry)| token != bearer && expiry.is_none_or(|t| t > now()));
+        if !self.access.is_empty()
+            && self.access != bearer
+            && self.expires.is_none_or(|t| t > now())
+        {
+            self.prior_access
+                .push((std::mem::take(&mut self.access), self.expires));
+        }
         self.access = bearer.into();
         if let Some(refresh) = v["refresh_token"].as_str().filter(|s| !s.is_empty()) {
             self.refresh = Some(refresh.into());
@@ -310,12 +334,15 @@ impl Grant {
         if let Some(scope) = v["scope"].as_str() {
             self.scopes = scope.split_ascii_whitespace().map(str::to_owned).collect();
         }
-        if self.scopes.iter().any(|s| {
-            s.contains(&self.access) || self.refresh.as_ref().is_some_and(|t| s.contains(t))
-        }) {
+        if self.scopes.iter().any(|s| self.contains_secret(s)) {
             return Err(Error::Upstream);
         }
         Ok(())
+    }
+    pub fn contains_secret(&self, text: &str) -> bool {
+        text.contains(&self.access)
+            || self.refresh.as_ref().is_some_and(|t| text.contains(t))
+            || self.prior_access.iter().any(|(t, _)| text.contains(t))
     }
     pub fn usable(&self) -> bool {
         self.refresh.is_some() || self.expires.is_none_or(|t| t > now())
@@ -324,7 +351,8 @@ impl Grant {
         let margin = if self.refresh.is_some() { 15 } else { 0 };
         self.expires.is_some_and(|t| t <= now() + margin)
     }
-    pub async fn refresh(&mut self, net: Network) -> Result<()> {
+    pub async fn refresh(&mut self, net: Network, policy: &Policy) -> Result<()> {
+        policy.allow_url(&self.token)?;
         let refresh = self.refresh.as_deref().ok_or(Error::Reconnect)?;
         let form = [
             ("grant_type", "refresh_token"),
@@ -377,6 +405,13 @@ impl Grant {
         if access {
             self.access.clear();
         }
-        Ok(refresh && access)
+        let mut remaining = Vec::new();
+        for (old, expires) in self.prior_access.drain(..) {
+            if expires.is_none_or(|t| t > now()) && !send("access_token", &old).await {
+                remaining.push((old, expires));
+            }
+        }
+        self.prior_access = remaining;
+        Ok(refresh && access && self.prior_access.is_empty())
     }
 }

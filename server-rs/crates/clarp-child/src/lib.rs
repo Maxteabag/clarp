@@ -12,6 +12,8 @@ pub const MANAGED_AGY_ENV: &str = "CLARP_AGY_MANAGED_TURN";
 /// a turn's environment is read by every command an agent runs, and what an agent prints is in
 /// its conversation.
 pub const OWN_SECRETS: &[&str] = &[
+    "POD_HOST_TOKEN",
+    "POD_TOOL_TOKEN",
     "CLARP_HOST_TOKEN",
     "CLARP_HOST_TOKEN_ALIASES",
     "CLARP_PUSH_CREDENTIAL",

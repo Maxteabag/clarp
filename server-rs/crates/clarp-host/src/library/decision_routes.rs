@@ -137,7 +137,11 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
     let persona = or(text(&artifact["agent_name"]), "Clarp".to_string());
     // How it is answered, where it may be answered from a notification; empty where what it
     // asks is withheld.
-    let response_type = if bound.is_some() {
+    // A banner cannot show the full arguments. Open the card before
+    // offering an action and never put private arguments in a push.
+    let connector = artifact["payload"]["oauth_connector"].is_string();
+    let options = if connector { Vec::new() } else { options };
+    let response_type = if bound.is_some() || connector {
         String::new()
     } else {
         text(&decision["response_type"])

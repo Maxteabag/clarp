@@ -171,6 +171,18 @@ class Connectors(unittest.TestCase):
             self.assertEqual(headers.get("X-Clarp-Turn"), "turn-one")
             self.assertNotIn("X-Clarp-Owner-Mode", headers)
 
+    def test_org_agent_uses_its_host_with_signed_turn_and_requires_org(self):
+        self.env["CLARP_HOST_ADDR"] = self.address.replace("127.0.0.1", "0.0.0.0")
+        self.command("--org", "list")
+        method, path, _, headers = self.api.calls[0]
+        self.assertEqual((method, path), ("GET", "/connectors"))
+        self.assertEqual(headers["X-Pod-Require-Org"], "1")
+        self.assertEqual(headers["X-Clarp-Turn"], "turn-one")
+        self.assertEqual(headers["Authorization"], "Bearer tool-credential")
+        self.assertEqual(self.command("inspect", "approvals"), DETAIL)
+        self.command("approve", "notes", "red", fails=True)
+        self.assertEqual(len(self.api.calls), 2)
+
     def test_admin_and_org_remain_separate(self):
         admin = {**self.clean, "CLARP_SERVER_URL": "http://" + self.address + "/",
                  "CLARP_HOST_TOKEN": "owner-credential"}
@@ -179,7 +191,7 @@ class Connectors(unittest.TestCase):
         self.assertEqual(headers["X-Clarp-Owner-Mode"], "1")
         self.assertEqual(headers["Authorization"], "Bearer owner-credential")
         self.assertNotIn("X-Clarp-Turn", headers)
-        self.command("list", "--org", fails=True)
+        self.command("list", "--org", env=admin, fails=True)
         self.assertEqual(len(self.api.calls), 1)
         self.env.update(POD_ORG_URL="http://" + self.address + "/", POD_ORG_TOKEN="org-credential")
         self.command("--org", "list")

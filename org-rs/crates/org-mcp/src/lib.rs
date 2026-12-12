@@ -1308,16 +1308,17 @@ async fn gateway_proxy(
 
 async fn list_approvals(
     State(state): State<AppState>,
-    principal: Principal,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "guest_forbidden",
-            "external guests cannot list approvals",
-        ));
-    }
-
+    let bearer = org_core::auth::bearer_from_headers(&headers)?;
     let items = state.db.with_conn(|conn| {
+        let principal = org_core::authenticate_token(conn,&bearer)?;
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "guest_forbidden",
+                "external guests cannot list approvals",
+            ));
+        }
         let mut stmt = conn.prepare(
             "SELECT a.id, a.server_id, a.tool_name, a.arguments_json, a.requested_by_user_id,
                     a.agent_id, a.status, a.resolved_by_user_id, a.resolved_at, a.created_at,
@@ -1326,9 +1327,9 @@ async fn list_approvals(
              JOIN mcp_servers s ON s.id = a.server_id
              UNION ALL SELECT id,server_id,tool_name,arguments_json,requested_by_user_id,
                     agent_id,status,resolved_by_user_id,resolved_at,created_at,'org'
-             FROM connector_approvals ORDER BY 10 DESC",
+             FROM connector_approvals WHERE expires_at > ?1 ORDER BY 10 DESC",
         )?;
-        let mut rows = stmt.query([])?;
+        let mut rows = stmt.query([now_ms()])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
@@ -1397,9 +1398,7 @@ async fn resolve_approval(
     let resolution = state.db.write(|conn| {
         let connector = id.starts_with("oauth_");
         if connector {
-            let mut parts = axum::http::Request::new(()).into_parts().0;
-            parts.headers = headers;
-            let bearer = org_core::extract_bearer_token(&parts)?;
+            let bearer = org_core::auth::bearer_from_headers(&headers)?;
             let fresh = org_core::authenticate_token(conn, &bearer)?;
             if !fresh.is_org_admin() || fresh.host_id.is_some() || fresh.device_id.is_none()
                 || fresh.user_id != principal.user_id {

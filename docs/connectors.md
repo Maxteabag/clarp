@@ -3,7 +3,14 @@
 The personal Host exposes `/connectors` with feature `oauth_connectors` from
 contract 246. Organization accounts use `/v1/connectors` on the organization
 server. A personal Host represents one owner shared by that owner's devices.
-Use the organization service when multiple people need separate grants.
+An enrolled Host uses the organization's service and the identity in its
+verified policy bundle. It never falls back to the local owner while waiting
+for a bundle. A shared group or default Host cannot stand in for one member.
+Use each member's own Org sign-in for those assignments. A signed agent can
+pass `--org` to require an organization and never receives its Host's bearer.
+The Org rechecks membership, domain and tool denials, registered MCP tool
+restrictions and mandatory approvals at execution. Changes invalidate older
+approvals, even when the connector's own policy is unchanged.
 
 ## Configure and connect
 
@@ -116,6 +123,13 @@ protected separately from database exports. AES-256-GCM binds records to the
 account, connector and record type. The personal database is
 `connectors.sqlite`. Organization records share `org.db` so disabling a
 member can delete pending logins, grants and approvals in the same transaction.
+The Host backup captures the encrypted database and its pending revocations.
+Keep the matching `connector.key` in a separate protected backup. Before an
+offline restore it must already be in the destination data directory with
+private permissions. A missing or mismatched key stops the restore before
+moving any live database. It also prevents reopening an existing grant store.
+An older backup without a connector store moves any current connector database
+to the pre-restore directory, keeping those credentials out of the restored fleet.
 
 Disconnect and offboarding queue encrypted revocation work atomically with
 local denial. Upstream revocation uses the advertised endpoint and may
@@ -129,5 +143,7 @@ exercise a disposable HTTP resource and authorization server in
 uses a private data directory, synthetic credentials, a direct launcher,
 and explicit test-only loopback access. Backend probes replace the model
 programs and exercise the signed launch environment without paid inference.
-The Org harness starts the production router on a temporary database. Neither
-test contacts a live deployment.
+The Org harness starts the production router on a temporary database. The additional
+`managed_connector_loopback` test in Org requires the corresponding debug Host
+and shim from the same checkout. It uses two enrolled Hosts and two signed
+agent launches. None of the tests contacts a live deployment.

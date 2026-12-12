@@ -9,11 +9,13 @@ struct Invocation<'a> {
     revision: String,
     session: String,
     config: Config,
+    policy: Policy,
 }
 
 impl Invocation<'_> {
-    fn check(&self, db: &Connection, p: &Identity) -> Result<()> {
+    fn check(&self, db: &Connection, p: &Identity, actor: &impl Access) -> Result<()> {
         if p.user != self.user
+            || self.policy != actor.policy(db, self.id, &self.config.url)?
             || load(db, self.id)?.1 != self.revision
             || !db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM connector_grants WHERE who=? AND id=? AND login=?)",
@@ -31,6 +33,7 @@ impl Invocation<'_> {
             &self.origin,
             self.id,
             &self.revision,
+            &self.policy,
             &self.login,
             &self.session,
             name,
@@ -95,13 +98,13 @@ impl Broker {
         let lock = self.lock(&call.user, call.id)?;
         let _guard = lock.lock().await;
         let (mut grant, _, old) = self.authorized(actor, |db, p| {
-            call.check(db, p)?;
+            call.check(db, p, actor)?;
             self.grant(db, &p.user, call.id)
         })?;
         if !grant.needs_refresh() && failed != Some(&grant.access) {
             return Ok(grant);
         }
-        if let Err(e) = grant.refresh(self.net).await {
+        if let Err(e) = grant.refresh(self.net, &call.policy).await {
             if matches!(e, Error::Reconnect) {
                 self.retire_login(call, &old)?;
             }
@@ -125,7 +128,7 @@ impl Broker {
             self.flush_for(&call.user).await;
             return Err(e);
         }
-        self.authorized(actor, |db, p| call.check(db, p))?;
+        self.authorized(actor, |db, p| call.check(db, p, actor))?;
         Ok(grant)
     }
     fn retire_login(&self, call: &Invocation<'_>, old: &[u8]) -> Result<()> {
@@ -151,11 +154,12 @@ impl Broker {
             let (config, revision) = load(db, id)?;
             let (_, login, _) = self.grant(db, &p.user, id)?;
             let supplied = body["session"].as_str().unwrap_or_default();
-            let session = if p.org {
-                supplied.to_owned()
-            } else {
-                p.agent.clone().unwrap_or_else(|| supplied.to_owned())
-            };
+            let session = p.agent.clone().unwrap_or_else(|| supplied.to_owned());
+            let policy = actor.policy(db, id, &config.url)?;
+            policy.allow_url(&config.url)?;
+            if action == "call" && !policy.permits(body["name"].as_str().ok_or(Error::Invalid)?) {
+                return Err(Error::Forbidden);
+            }
             Ok((
                 Invocation {
                     id,
@@ -164,6 +168,7 @@ impl Broker {
                     login,
                     revision,
                     config,
+                    policy,
                     session,
                 },
                 p.org,
@@ -172,13 +177,13 @@ impl Broker {
         let grant = self.token(actor, &call, None).await?;
         // Only discovery is retried after a 401. Never repeat tools/call.
         let rotated;
-        let (mut rpc, tools) = match Session::discover(self.net, &grant).await {
+        let (mut rpc, mut tools) = match Session::discover(self.net, &grant).await {
             Err(Error::Reconnect) => {
                 rotated = self.token(actor, &call, Some(&grant.access)).await?;
                 match Session::discover(self.net, &rotated).await {
                     Err(Error::Reconnect) => {
                         self.authorized(actor, |db, p| {
-                            call.check(db, p)?;
+                            call.check(db, p, actor)?;
                             let (g, _, _) = self.grant(db, &p.user, id)?;
                             if g.access == rotated.access {
                                 db.execute(
@@ -196,9 +201,14 @@ impl Broker {
             }
             other => other?,
         };
+        tools.retain(|tool| {
+            tool["name"]
+                .as_str()
+                .is_some_and(|name| call.policy.permits(name))
+        });
         let names = tools.iter().map(|t| &t["name"]).collect::<Vec<_>>();
         self.authorized(actor, |db, p| {
-            call.check(db, p)?;
+            call.check(db, p, actor)?;
             db.execute(
                 "UPDATE connector_grants SET tools=? WHERE who=? AND id=?",
                 (serde_json::to_string(&names)?, &p.user, id),
@@ -222,7 +232,8 @@ impl Broker {
         let read = call.config.read_only_tools.iter().any(|r| r == name)
             && tool["annotations"]["readOnlyHint"] != false
             && tool["annotations"]["destructiveHint"] != true;
-        let guarded = call.config.require_approval_for_writes && !read;
+        let guarded = call.policy.requires_approval(name)
+            || (call.config.require_approval_for_writes && !read);
         let binding = call.binding(name, args)?;
         let approval = body["approval_id"].as_str();
         if body.get("approval_id").is_some() && (!guarded || approval.is_none()) {
@@ -243,7 +254,7 @@ impl Broker {
                 "{}".into()
             };
             self.authorized(actor, |db, p| {
-                call.check(db, p)?;
+                call.check(db, p, actor)?;
                 db.execute(
                     "INSERT INTO connector_approvals(
                         id,server_id,tool_name,arguments_json,requested_by_user_id,
@@ -269,7 +280,7 @@ impl Broker {
             return Err(Error::Forbidden);
         }
         self.authorized(actor, |db, p| {
-            call.check(db, p)?;
+            call.check(db, p, actor)?;
             if guarded {
                 let status = if org { "approved" } else { "pending" };
                 if db.execute(
@@ -294,7 +305,7 @@ impl Broker {
         })?;
         let result = rpc.call(name, args).await;
         self.authorized(actor, |db, p| {
-            call.check(db, p)?;
+            call.check(db, p, actor)?;
             audit(
                 db,
                 &p.user,

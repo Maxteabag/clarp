@@ -44,7 +44,7 @@ def request(url, data=None, token=None, expected=(200,), method=None):
 
 
 @contextlib.contextmanager
-def host(binary, home, env):
+def host(binary, home, env, probe="oauth_backend_probe.py"):
     log = []
     env.setdefault("CLARP_HOST_TOKEN", random())
     env.update(POD_CONNECTOR_TEST_LOOPBACK="1",
@@ -52,7 +52,7 @@ def host(binary, home, env):
     shutil.copy(CLI, home / "pod-connectors")
     for backend in BACKENDS:
         program = home / backend
-        shutil.copy(ROOT / "tests/oauth_backend_probe.py", program)
+        shutil.copy(ROOT / "tests" / probe, program)
         program.chmod(0o700)
         env[f"CLARP_{backend.upper()}_PROGRAM"] = str(program)
     args = [binary, "--listen", "127.0.0.1:0", "--data", home / "data", "--run",
@@ -166,9 +166,11 @@ def exercise(home, env, base, org, log, restart=None):
                         else "missing" for b in BACKENDS}
             print("Signed backend launch probes (stand-in model executables)", receipts)
             assert set(receipts.values()) == {"ok"}
+        earlier_access=provider.issued[-2]
         provider.reject_list = True
         assert api("/tools", {})["tools"]
         assert provider.rotations == 2
+        assert earlier_access in provider.access
         until = time.monotonic() + 5
         while provider.sessions and time.monotonic() < until:
             time.sleep(0.05)
@@ -223,9 +225,26 @@ def exercise(home, env, base, org, log, restart=None):
         assert b"connector_grants" in raw
         assert all(t.encode() not in raw and t.encode() not in b"".join(log) for t in provider.issued)
         active = provider.issued[-2:]
+        if org:
+            def policy(data):
+                request(base + "/v1/policies/org", data, admin, method="PUT")
+
+            policy({"denied_domains":["127.0.0.1"]})
+            api("/tools", {}, (403,))
+            policy({"denied_tools":["wr*"]})
+            assert [t["name"] for t in api("/tools", {})["tools"]] == ["read"]
+            api("/call", write, (403,))
+            policy({"rules":[{"id":"read","text":"Review reads","enforcement":"approval_required"}]})
+            held = api("/call", read)["approval_id"]
+            cli("approve","demo",held)
+            policy({})
+            api("/call",dict(read,approval_id=held),(403,))
+            assert api("/call",read)["content"][0]["text"] == "ok"
         cli("disconnect", "demo", token=user)
         cli("disconnect", "demo", token=user)
         assert all(t in provider.revoked for t in active)
+        assert earlier_access in provider.revoked
+        request(provider.resource, {}, earlier_access, (401,))
         api("/tools", {}, (403,))
         request(provider.resource, {}, active[0], (401,))
         listener_env = dict(env)

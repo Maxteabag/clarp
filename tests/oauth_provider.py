@@ -116,7 +116,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     assert req["grant_type"] == "refresh_token"
                     p.refresh.remove(req["refresh_token"])
-                    p.access.pop(p.previous.pop(req["refresh_token"]), None)
+                    previous = p.previous.pop(req["refresh_token"])
+                    if p.rotations == 0:
+                        p.access.pop(previous, None)
                     p.rotations += 1
                     p.rotation_started.set()
                     assert p.block_rotation.wait(15)

@@ -128,6 +128,10 @@ def public_fields(value):
 class Api:
     def __init__(self, org):
         self.org = org
+        self.via_host = bool(org and not env("POD_ORG_TOKEN") and
+                             env("POD_TOOL_TOKEN", "CLARP_TOOL_TOKEN") and turn_token())
+        if self.via_host:
+            org = False
         if org:
             address, token = env("POD_ORG_URL"), env("POD_ORG_TOKEN")
             require(address and token, "Set POD_ORG_URL and POD_ORG_TOKEN for --org.", "configuration")
@@ -146,6 +150,9 @@ class Api:
         require(nonempty(token) and re.fullmatch(r"[!-~]+", token),
                 "Missing or invalid bearer token.", "configuration")
         self.url = http_url(address)
+        if not org and self.url.hostname in ("0.0.0.0","::") and self.url.port:
+            loopback = "127.0.0.1" if self.url.hostname == "0.0.0.0" else "[::1]"
+            self.url = self.url._replace(netloc=f"{loopback}:{self.url.port}")
         require(self.url.scheme == "https" or self.url.hostname in ("127.0.0.1", "::1", "localhost"),
                 "Use HTTPS for remote Pod addresses.", "configuration")
         if not org and not self.owner:
@@ -162,7 +169,9 @@ class Api:
         headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
         if self.owner:
             headers["X-Clarp-Owner-Mode"] = "1"
-        if not self.org and (turn := turn_token()):
+        if self.via_host:
+            headers["X-Pod-Require-Org"] = "1"
+        if (not self.org or self.via_host) and (turn := turn_token()):
             headers["X-Clarp-Turn"] = turn
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -180,7 +189,7 @@ class Api:
             require(isinstance(result, dict), "Expected a JSON object from the connector API.", "bad_response")
             # MCP data belongs to the connector, including arbitrary schema
             # property names. Only connect explicitly returns a private URL.
-            if method == "GET" and path.endswith("/approvals"):
+            if method == "GET" and path.count("/") == 2 and path.endswith("/approvals"):
                 # The authorized operator must see the exact arguments,
                 # including ordinary fields named "code" or "state".
                 return {"approvals": result.get("approvals", [])}

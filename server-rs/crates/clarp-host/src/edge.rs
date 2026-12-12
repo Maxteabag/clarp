@@ -116,6 +116,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
     let chip = app.chip.pushes();
     let fcm = app.android.configured();
     let skills = crate::managed_skills::keeps(&app.config);
+    let oauth=crate::oauth_connectors::offered(app);
     let search = app.config.modules.search_enabled();
     FEATURES.iter().filter(move |(feature, _)| {
         (*feature != CHIP || chip)
@@ -124,6 +125,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
             && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)
+            && (*feature != "oauth_connectors" || oauth)
             && (!matches!(*feature, "message_search" | "search_positions") || search)
             && app.features.advertises(feature)
     })

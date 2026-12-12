@@ -85,10 +85,13 @@ pub(crate) struct IssueRequest {
 async fn pairing_issue(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
     Json(request): Json<IssueRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if principal == Principal::Tools {
-        eprintln!("clarp-host: agent token requested POST /pairing/issue");
+    // A turn must not be able to acquire a new full device identity
+    // and use it to resolve its own decisions or relax connector policy.
+    if principal.is_agent_request(&headers) && Scope::parse(&request.scope)==Some(Scope::Full) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner required for full pairing"));
     }
     issue_pairing(&app, request).await.map(Json)
 }

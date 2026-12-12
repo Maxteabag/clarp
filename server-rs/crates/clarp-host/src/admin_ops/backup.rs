@@ -107,6 +107,9 @@ pub(crate) fn collect_databases(data_dir: &Path) -> Vec<PathBuf> {
         "gallery.db",
         "teams.db",
         "client-events.sqlite",
+        // OAuth data and pending revocations are encrypted. The key
+        // remains separate and is never part of a database export.
+        "connectors.sqlite",
         "playback-receipts.sqlite",
         "accepted.db",
     ] {

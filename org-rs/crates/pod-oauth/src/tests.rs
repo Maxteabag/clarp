@@ -156,3 +156,24 @@ async fn metadata_transport_rejects_nonpublic_endpoints_without_dialing() {
         assert!(matches!(net.client(url).await, Err(Error::Invalid)));
     }
 }
+
+#[test]
+fn a_missing_or_replaced_key_cannot_silently_reset_the_outbox() -> Result<()> {
+    let dir = std::env::temp_dir().join(random()?);
+    std::fs::create_dir(&dir)?;
+    let key = dir.join("connector.key");
+    let db = dir.join("connectors.sqlite");
+    drop(Broker::personal(&dir, false)?);
+    let original = std::fs::read(&key)?;
+    Broker::verify_restore(&dir, &db)?;
+    std::fs::remove_file(&key)?;
+    assert!(Broker::personal(&dir, false).is_err());
+    assert!(!key.exists());
+    let _other = store::Key::open(Some(&dir))?;
+    assert!(Broker::verify_restore(&dir, &db).is_err());
+    assert!(Broker::personal(&dir, false).is_err());
+    std::fs::write(&key, original)?;
+    drop(Broker::personal(&dir, false)?);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

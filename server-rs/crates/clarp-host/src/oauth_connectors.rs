@@ -16,9 +16,38 @@ struct Owner<'a> {
     app: &'a App,
     session: Option<String>,
     origin: String,
+    device: Option<String>,
+}
+impl Owner<'_> {
+    fn current(&self) -> Result<()> {
+        if let Some(id) = &self.device
+            && !self
+                .app
+                .fleet
+                .directory()
+                .devices
+                .values()
+                .any(|d| d.device_id == *id && d.scope == crate::pairing::Scope::Full)
+        {
+            return Err(Error::Forbidden);
+        }
+        if let Some(name) = &self.session
+            && self
+                .app
+                .anyone(name)
+                .is_none_or(|m| m.record.agent_id != self.origin)
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(())
+    }
 }
 impl Access for Owner<'_> {
     fn identify(&self, _: &rusqlite::Connection) -> Result<Identity> {
+        self.current()?;
+        if enrolled(self.app) {
+            return Err(Error::Forbidden);
+        }
         Ok(Identity {
             origin: self.origin.clone(),
             user: "owner".into(),
@@ -55,16 +84,21 @@ impl Access for Owner<'_> {
             "priority_reason":"The connector will not run this tool without your approval.",
             "blocks_progress":true
         });
-        let card = crate::library::request(self.app, question.as_object().ok_or(Error::Invalid)?)
-            .await
-            .map_err(|_| Error::Invalid)?;
+        let member = self.app.anyone(session).ok_or(Error::Forbidden)?;
+        let card = crate::library::asked_of(
+            self.app,
+            &member,
+            question.as_object().ok_or(Error::Invalid)?,
+        )
+        .await
+        .map_err(|_| Error::Invalid)?;
         card["decision"]["decision_id"]
             .as_str()
             .map(str::to_string)
             .ok_or(Error::Store)
     }
     fn pending(&self, session: &str, id: &str) -> Option<(Value, i64)> {
-        let view = self.app.member(session)?.agent.view();
+        let view = self.app.anyone(session)?.agent.view();
         let card = view.books.artifacts.of_decision(id)?;
         let decision = card.decision.as_ref()?;
         if decision.status != "pending" || card.deleted_at.is_some() {
@@ -76,7 +110,7 @@ impl Access for Owner<'_> {
         ))
     }
     fn accepted(&self, session: &str, id: &str) -> bool {
-        let Some(member) = self.app.member(session) else {
+        let Some(member) = self.app.anyone(session) else {
             return false;
         };
         let view = member.agent.view();
@@ -99,11 +133,28 @@ pub(crate) fn broker(app: &App) -> &Result<Broker> {
     app.oauth_connectors.get_or_init(|| {
         let loopback = app.config.listen.ip().is_loopback()
             && std::env::var("POD_CONNECTOR_TEST_LOOPBACK").as_deref() == Ok("1");
-        let broker = Broker::personal(&app.config.data_dir, loopback)?;
+        let broker = Broker::personal(&app.config.data_dir, loopback).inspect_err(|_| {
+            eprintln!("connector database or its private key unavailable");
+        })?;
         let worker = broker.clone();
         tokio::spawn(async move { worker.retry_revocations().await });
         Ok(broker)
     })
+}
+
+fn enrolled(app: &App) -> bool {
+    app.config.org_url.is_some()
+        || crate::config::EffectiveGateway::for_app(app).host_mode
+            == crate::config::HostMode::Managed
+        || std::env::var("POD_HOST_MODE").as_deref() == Ok("managed")
+}
+
+pub(crate) fn offered(app: &App) -> bool {
+    !app.config.auth_token.is_empty()
+        && (!enrolled(app)
+            || (app.config.org_url.is_some()
+                && app.org.bundle().is_some()
+                && crate::org::host_token().is_some()))
 }
 
 async fn dispatch(
@@ -135,27 +186,53 @@ async fn dispatch(
     } else {
         (None, "owner".into())
     };
-    let broker = broker(&app);
-    let Ok(broker) = broker else {
-        return Error::Store.into_response();
+    let device = match principal {
+        Principal::Device { device_id, .. } => Some(device_id),
+        _ => None,
     };
+    let caller = Owner {
+        app: &app,
+        session,
+        origin,
+        device,
+    };
+    if let Err(e) = caller.current() {
+        return e.into_response();
+    }
     let path = uri
         .path()
         .strip_prefix("/connectors")
         .unwrap_or("")
         .trim_start_matches('/');
-    broker
-        .respond(
-            &Owner {
-                app: &app,
-                session,
-                origin,
-            },
-            method.as_str(),
-            path,
-            &body,
-        )
-        .await
+    if enrolled(&app) {
+        let (Some(bundle), Some(base), Some(token)) = (
+            app.org.bundle(),
+            app.config.org_url.as_deref().and_then(crate::org::org_base),
+            crate::org::host_token(),
+        ) else {
+            return Error::Forbidden.into_response();
+        };
+        let agent = caller.device.as_deref().unwrap_or(&caller.origin);
+        let member = pod_oauth::MemberHost {
+            base: &base,
+            token: &token,
+            member: &bundle.user_id,
+            agent,
+            session: caller.session.as_deref().unwrap_or(agent),
+        };
+        let response = member.forward(method.as_str(), path, &body).await;
+        if !app.org.still_verified(Some(&bundle.signature)) || caller.current().is_err() {
+            return Error::Forbidden.into_response();
+        }
+        return response.unwrap_or_else(IntoResponse::into_response);
+    }
+    if headers.contains_key("x-pod-require-org") {
+        return Error::Forbidden.into_response();
+    }
+    let Ok(broker) = broker(&app) else {
+        return Error::Store.into_response();
+    };
+    broker.respond(&caller, method.as_str(), path, &body).await
 }
 pub fn routes() -> Router<App> {
     Router::new()

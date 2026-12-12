@@ -17,8 +17,12 @@ Commands target the current Host. A turn supplies `CLARP_HOST_ADDR`,
 `CLARP_TOOL_TOKEN` and its signed turn identity. Outside a turn, the operator supplies
 `CLARP_HOST_TOKEN` and `CLARP_HOST_ADDR`. The tool token on its own does
 not identify an agent. Never change identity to bypass a refusal. Add `--org`
-to target the organization instead, with `POD_ORG_URL` and `POD_ORG_TOKEN`
-in the environment. Keep tokens out of arguments, files you publish and logs.
+to require the organization. An enrolled personal Host forwards calls with its
+verified member and agent identity. A shared Host cannot select a member by
+name. For direct use outside Pod, set `POD_ORG_URL` and a signed-in device's
+`POD_ORG_TOKEN` in the CLI environment. Keep tokens out of arguments, files
+you publish and logs. Organization policy can deny a tool or require approval
+even if the connector classifies it as a read.
 
 ## Find the right account
 

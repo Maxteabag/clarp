@@ -332,7 +332,7 @@ pub(crate) fn org_base(raw: &str) -> Option<String> {
         .then(|| url.as_str().trim_end_matches('/').to_owned())
 }
 
-fn host_token() -> Option<String> {
+pub(crate) fn host_token() -> Option<String> {
     std::env::var("POD_ORG_TOKEN")
         .or_else(|_| std::env::var("CLARP_ORG_TOKEN"))
         .ok()

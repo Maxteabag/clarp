@@ -11,6 +11,9 @@ use std::{
 };
 
 const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS connector_key_check(
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1),probe BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS connector_catalog(
  id TEXT PRIMARY KEY, config TEXT NOT NULL, revision TEXT NOT NULL
 );
@@ -43,8 +46,22 @@ END;
 
 pub struct Key(aead::LessSafeKey);
 impl Key {
+    fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let key = aead::UnboundKey::new(&aead::AES_256_GCM, bytes).map_err(|_| Error::Store)?;
+        Ok(Self(aead::LessSafeKey::new(key)))
+    }
+
+    fn existing(dir: &Path) -> Result<Self> {
+        let path = dir.join("connector.key");
+        let meta = fs::symlink_metadata(&path)?;
+        if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 || meta.len() != 32 {
+            return Err(Error::Store);
+        }
+        Self::from_bytes(&fs::read(path)?)
+    }
+
     pub fn open(dir: Option<&Path>) -> Result<Self> {
-        let mut bytes = [0_u8; 32];
+        let mut bytes = [0u8; 32];
         SystemRandom::new()
             .fill(&mut bytes)
             .map_err(|_| Error::Store)?;
@@ -54,26 +71,53 @@ impl Key {
                 .write(true)
                 .create_new(true)
                 .mode(0o600)
-                .open(&path)
+                .open(path)
             {
                 Ok(mut file) => {
                     file.write_all(&bytes)?;
                     file.sync_all()?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let meta = fs::symlink_metadata(&path)?;
-                    if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 || meta.len() != 32
-                    {
-                        return Err(Error::Store);
-                    }
-                    bytes = fs::read(path)?.try_into().map_err(|_| Error::Store)?;
+                    return Self::existing(dir)
                 }
                 Err(_) => return Err(Error::Store),
             }
         }
-        let key = aead::UnboundKey::new(&aead::AES_256_GCM, &bytes).map_err(|_| Error::Store)?;
-        Ok(Self(aead::LessSafeKey::new(key)))
+        Self::from_bytes(&bytes)
     }
+
+    fn verified(dir: &Path, db: &Connection) -> Result<Self> {
+        let key = Self::existing(dir)?;
+        let probe: Vec<u8> = db.query_row(
+            "SELECT probe FROM connector_key_check WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )?;
+        let check: String = key.open_record("store", "", "probe", &probe)?;
+        if check != "pod-oauth-v1" {
+            return Err(Error::Store);
+        }
+        Ok(key)
+    }
+
+    fn initialize(dir: Option<&Path>, db: &Connection) -> Result<Self> {
+        db.execute_batch(SCHEMA)?;
+        if db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM connector_key_check)
+            OR EXISTS(SELECT 1 FROM connector_grants)
+            OR EXISTS(SELECT 1 FROM connector_pending)
+            OR EXISTS(SELECT 1 FROM connector_revocations)",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Self::verified(dir.ok_or(Error::Store)?, db);
+        }
+        let key = Self::open(dir)?;
+        let probe = key.seal("store", "", "probe", &"pod-oauth-v1")?;
+        db.execute("INSERT INTO connector_key_check VALUES(1,?)", [probe])?;
+        Ok(key)
+    }
+
     pub fn seal(&self, who: &str, id: &str, kind: &str, value: &impl Serialize) -> Result<Vec<u8>> {
         let mut nonce = [0; 12];
         SystemRandom::new()
@@ -129,8 +173,10 @@ pub fn offboard(db: &Connection, who: &str) -> rusqlite::Result<usize> {
 
 impl Broker {
     pub fn new(db: Arc<Mutex<Connection>>, dir: Option<&Path>, loopback: bool) -> Result<Self> {
-        let key = Arc::new(Key::open(dir)?);
-        db.lock().map_err(|_| Error::Store)?.execute_batch(SCHEMA)?;
+        let key = {
+            let locked = db.lock().map_err(|_| Error::Store)?;
+            Arc::new(Key::initialize(dir, &locked)?)
+        };
         Ok(Self {
             db,
             key,
@@ -138,6 +184,12 @@ impl Broker {
             locks: Default::default(),
             drain: Default::default(),
         })
+    }
+    /// Verify a backup against the destination's separately protected key
+    /// before moving any current database out of the way.
+    pub fn verify_restore(dir: &Path, source: &Path) -> Result<()> {
+        let db = Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Key::verified(dir, &db).map(|_| ())
     }
     pub fn personal(dir: &Path, loopback: bool) -> Result<Self> {
         let db = Connection::open(dir.join("connectors.sqlite"))?;
@@ -182,6 +234,10 @@ impl Broker {
         loop {
             let _ = self.write(|db| {
                 db.execute("DELETE FROM connector_pending WHERE expires <= ?", [now()])?;
+                db.execute(
+                    "DELETE FROM connector_approvals WHERE expires_at <= ?",
+                    [now() * 1000],
+                )?;
                 Ok(())
             });
             if self.flush(None).await.is_err() {
@@ -220,6 +276,7 @@ impl Broker {
         let mut left = 0;
         for (seq, who, id, blob) in jobs {
             let Ok(mut grant) = self.key.open_record::<Grant>(&who, &id, "grant", &blob) else {
+                eprintln!("connector revocation record could not be decrypted");
                 left += 1;
                 continue;
             };

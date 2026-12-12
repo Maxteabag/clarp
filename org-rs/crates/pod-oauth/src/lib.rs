@@ -1,9 +1,13 @@
 //! OAuth connector broker. Transport adapters provide authenticated identities
 //! and the local approval UI. Neither adapter handles provider credentials.
 mod catalog;
+mod forward;
+pub use forward::MemberHost;
 mod mcp;
 mod net;
 mod oauth;
+mod policy;
+pub use policy::Policy;
 mod store;
 mod tools;
 
@@ -88,6 +92,9 @@ pub struct Identity {
 }
 pub trait Access: Sync {
     fn identify(&self, db: &Connection) -> Result<Identity>;
+    fn policy(&self, _db: &Connection, _id: &str, _url: &str) -> Result<Policy> {
+        Ok(Policy::default())
+    }
     fn request(
         &self,
         _session: &str,
@@ -209,18 +216,21 @@ impl Broker {
         // network I/O cannot be undone by a late discovery response.
         let state = random()?;
         let reservation = format!("starting:{}", random()?);
-        let (user, config) = self.authorized(actor, |db, p| {
+        let (user, config, policy) = self.authorized(actor, |db, p| {
             let (config, _) = load(db, id)?;
             db.execute(
                 "INSERT OR REPLACE INTO connector_pending VALUES(?,?,?,x'',?)",
                 (&p.user, id, &reservation, now() + 600),
             )?;
-            Ok((p.user.clone(), config))
+            let policy = actor.policy(db, id, &config.url)?;
+            policy.allow_url(&config.url)?;
+            Ok((p.user.clone(), config, policy))
         })?;
-        let (pending, url) = Pending::begin(self.net, &config, redirect, &state).await?;
+        let (pending, url) = Pending::begin(self.net, &config, &policy, redirect, &state).await?;
         let secret = self.key.seal(&user, id, "pending", &pending)?;
         self.authorized(actor, |db, p| {
             if user != p.user
+                || policy != actor.policy(db, id, &config.url)?
                 || db.execute(
                     "UPDATE connector_pending SET state=?, secret=?
                  WHERE who=? AND id=? AND state=?",
@@ -236,7 +246,7 @@ impl Broker {
     async fn finish(&self, actor: &impl Access, id: &str, data: &Value) -> Result<Value> {
         let state = digest(data["state"].as_str().ok_or(Error::Invalid)?.as_bytes());
         let claim = format!("claimed:{}", random()?);
-        let (user, pending) = self.authorized(actor, |db, p| {
+        let (user, pending, policy) = self.authorized(actor, |db, p| {
             let blob: Vec<u8> = db
                 .query_row(
                     "UPDATE connector_pending SET state=?
@@ -250,9 +260,10 @@ impl Broker {
                 p.user.clone(),
                 self.key
                     .open_record::<Pending>(&p.user, id, "pending", &blob)?,
+                actor.policy(db, id, &load(db, id)?.0.url)?,
             ))
         })?;
-        let exchange = pending.exchange(self.net, data).await;
+        let exchange = pending.exchange(self.net, &policy, data).await;
         if exchange.is_err() {
             self.write(|db| {
                 db.execute(
@@ -266,6 +277,7 @@ impl Broker {
         let blob = self.key.seal(&user, id, "grant", &grant)?;
         let result = self.authorized(actor, |db, p| {
             if user != p.user
+                || policy != actor.policy(db, id, &grant.resource)?
                 || db.execute(
                     "DELETE FROM connector_pending WHERE who=? AND id=? AND state=?",
                     (&user, id, claim),
