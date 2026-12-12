@@ -1,4 +1,5 @@
 //! Consent and validation shared by the Org CLI and HTTP endpoints.
+mod desk;
 mod draft;
 mod gate;
 mod proposals;
@@ -15,6 +16,7 @@ pub use gate::{check_text, redact_text};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .merge(desk::router())
         .merge(proposals::router())
         .merge(subscriptions::router())
         .layer(axum::middleware::map_response(

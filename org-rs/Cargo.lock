@@ -705,6 +705,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "org-desk"
+version = "0.1.0"
+
+[[package]]
 name = "org-mcp"
 version = "0.1.0"
 dependencies = [
@@ -748,6 +752,7 @@ dependencies = [
  "http",
  "org-agents",
  "org-core",
+ "org-desk",
  "org-mcp",
  "org-rooms",
  "regex",

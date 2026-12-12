@@ -3,6 +3,7 @@ pub mod auth;
 pub mod control;
 pub mod crypto;
 pub mod db;
+pub mod desk_cards;
 pub mod error;
 pub mod hub;
 pub mod models;

@@ -1,17 +1,21 @@
 use super::*;
+use org_core::{auth::Session, desk_cards};
 
 pub(super) async fn list_approvals(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "guest_forbidden",
-            "external guests cannot list approvals",
-        ));
-    }
+    let items = state.db.with_conn(|db| {
+        let tx = db.unchecked_transaction()?;
+        let conn = &tx;
+        let principal = session.principal(conn)?;
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "guest_forbidden",
+                "external guests cannot list approvals",
+            ));
+        }
 
-    let items = state.db.with_conn(|conn| {
         let mut stmt = conn.prepare(
             "SELECT a.id, a.server_id, a.tool_name, a.arguments_json, a.requested_by_user_id,
                     a.agent_id, a.status, a.resolved_by_user_id, a.resolved_at, a.created_at,
@@ -21,7 +25,7 @@ pub(super) async fn list_approvals(
              ORDER BY a.created_at DESC",
         )?;
         let mut rows = stmt.query([])?;
-        let mut out = Vec::new();
+        let mut out = desk_cards::inbox(conn, &principal)?;
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
             let req_uid: String = r.get(4)?;
@@ -29,7 +33,7 @@ pub(super) async fn list_approvals(
                 continue;
             }
             let args_json: String = r.get(3)?;
-            out.push(ApprovalCardView {
+            out.push(serde_json::to_value(ApprovalCardView {
                 approval_id: r.get(0)?,
                 server_id: r.get(1)?,
                 tool_name: r.get(2)?,
@@ -40,8 +44,9 @@ pub(super) async fn list_approvals(
                 resolved_by_user_id: r.get(7)?,
                 resolved_at: r.get(8)?,
                 created_at: r.get(9)?,
-            });
+            })?);
         }
+        out.sort_by_key(|v| std::cmp::Reverse(v["created_at"].as_i64().unwrap_or_default()));
         Ok(out)
     })?;
 
@@ -50,10 +55,23 @@ pub(super) async fn list_approvals(
 
 pub(super) async fn resolve_approval(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(id): Path<String>,
     Json(req): Json<ResolveApprovalRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if id.starts_with(desk_cards::PREFIX) {
+        if req.approved.is_some() || req.status.is_some() {
+            return Err(ApiError::bad_request(
+                "invalid_decision",
+                "use one explicit decision",
+            ));
+        }
+        return state.db.write(|conn| {
+            let p = session.human(conn)?;
+            desk_cards::resolve(conn, &p, &id, req.decision.as_deref().unwrap_or_default())
+                .map(Json)
+        });
+    }
     let raw_decision = req
         .decision
         .or(req.status)
@@ -80,7 +98,8 @@ pub(super) async fn resolve_approval(
     };
 
     let now = now_ms();
-    let (server_id, tool_name) = state.db.with_conn(|conn| {
+    let (server_id, tool_name, resolved_by) = state.db.with_conn(|conn| {
+        let principal = session.principal(conn)?;
         type ResolveRow = (String, String, String, String, i64, i64);
         let row: Option<ResolveRow> = conn
             .query_row(
@@ -154,7 +173,7 @@ pub(super) async fn resolve_approval(
                 "decision": normalized,
             }),
         )?;
-        Ok((server_id, tool_name))
+        Ok((server_id, tool_name, principal.user_id))
     })?;
 
     Ok(Json(json!({
@@ -162,7 +181,7 @@ pub(super) async fn resolve_approval(
         "server_id": server_id,
         "tool_name": tool_name,
         "status": normalized,
-        "resolved_by_user_id": principal.user_id,
+        "resolved_by_user_id": resolved_by,
         "resolved_at": now,
     })))
 }

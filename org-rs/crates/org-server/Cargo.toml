@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 org-core.workspace = true
+org-desk.workspace = true
 org-mcp.workspace = true
 org-rooms.workspace = true
 org-agents.workspace = true
