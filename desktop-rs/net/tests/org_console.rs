@@ -258,3 +258,34 @@ async fn offboard_posts_empty_object_to_one_encoded_user_and_checks_status() {
     assert_eq!(client.offboard_member("u").await, Err(Failure::Unavailable));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
+    let route = "POST /v1/me/host";
+    let (client, server) = fixture(vec![
+        (route, json!({}), 503, json!({"error":"host_preparing"})),
+        (
+            route,
+            json!({}),
+            200,
+            json!({"host_name":"Workspace",
+            "host_url":"https://desktop.example.test", "session_token":"new-owner"}),
+        ),
+    ])
+    .await;
+    let host = client.provision_my_host().await.unwrap();
+    assert_eq!(host.host_name, "Workspace");
+    assert_eq!(host.session_token, "new-owner");
+    server.await.unwrap();
+
+    for (status, code) in [(503, "outage"), (403, "host_preparing")] {
+        let (client, server) =
+            fixture(vec![(route, json!({}), status, json!({"error":code}))]).await;
+        let error = client.provision_my_host().await.unwrap_err();
+        assert!(
+            error.contains(code) || error.contains(&status.to_string()),
+            "{error}"
+        );
+        server.await.unwrap();
+    }
+}

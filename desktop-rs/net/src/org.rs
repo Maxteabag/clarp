@@ -69,6 +69,11 @@ impl OrgHttpClient {
         let method = Method::from_bytes(req.method.as_bytes())
             .map_err(|e| format!("Invalid request method: {e}"))?;
         let mut builder = self.http.request(method, &req.url);
+        // Creation has a 40s server deadline. Keep all other operations on
+        // their existing, shorter interactive timeout.
+        if req.method == "POST" && req.url.ends_with("/v1/me/host") {
+            builder = builder.timeout(Duration::from_secs(45));
+        }
         for (k, v) in &req.headers {
             builder = builder.header(k.as_str(), v.as_str());
         }
@@ -98,6 +103,14 @@ impl OrgHttpClient {
 
     pub(crate) async fn send_object(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, Object), String> {
         let (status, etag, body) = self.send_raw(req).await?;
+        Self::decode_object(status, etag, body)
+    }
+
+    pub(crate) fn decode_object(
+        status: u16,
+        etag: Option<String>,
+        body: String,
+    ) -> Result<(u16, Option<String>, Object), String> {
         if !(200..300).contains(&status) {
             return Err(org_client::format_api_error(status, &body));
         }

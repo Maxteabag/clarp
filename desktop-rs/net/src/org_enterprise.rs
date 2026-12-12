@@ -12,6 +12,7 @@ use clarp_core::org_client::{
 };
 
 use super::org::OrgHttpClient;
+use std::time::{Duration, Instant};
 
 impl OrgHttpClient {
     pub async fn discover_org(&self) -> Result<OrgDiscovery, String> {
@@ -20,8 +21,25 @@ impl OrgHttpClient {
     }
 
     pub async fn provision_my_host(&self) -> Result<ProvisionedManagedHost, String> {
-        let (_, _, obj) = self.send_object(self.api.provision_my_host()).await?;
-        Ok(org_client::parse_provisioned_managed_host(&obj))
+        // Only this explicit server receipt allows a replay. Keep the same
+        // member and origin, and let cancellation drop the in-flight retry.
+        let request = self.api.provision_my_host();
+        let limit = Instant::now() + Duration::from_secs(120);
+        let mut delay = Duration::from_secs(1);
+        loop {
+            let (status, etag, body) = self.send_raw(request.clone()).await?;
+            if status == 503
+                && Instant::now() + delay < limit
+                && serde_json::from_str::<serde_json::Value>(&body)
+                    .is_ok_and(|value| value["error"] == "host_preparing")
+            {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_secs(8));
+                continue;
+            }
+            let (_, _, obj) = Self::decode_object(status, etag, body)?;
+            return Ok(org_client::parse_provisioned_managed_host(&obj));
+        }
     }
 
     pub async fn list_skills_scoped(&self, scope: Option<&str>) -> Result<Vec<OrgSkill>, String> {
