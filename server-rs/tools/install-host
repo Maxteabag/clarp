@@ -1178,7 +1178,7 @@ tools=0
 # Primary suffixes installed in $share/tools/ as `pod-<suffix>` with silent `clarp-<suffix>` aliases.
 # Never install a bare `pod` binary (collides with CocoaPods on macOS).
 primary_suffixes=(
-    admin goal sub-agent agent-artifacts agent-bg agent-tasks
+    admin connectors goal sub-agent agent-artifacts agent-bg agent-tasks
     media-publish story memory status-fork adopt tui
     message-watch podcast-history github-workflow-artifact
 )
@@ -1197,7 +1197,7 @@ for suffix in $( {
     printf '%s\n' "${rust_suffixes[@]}" "${stub_suffixes[@]}"
     ls "$python_share"/bin 2>/dev/null | sed -n 's/^clarp-//p' || true
 } | sort -u); do
-    case "$suffix" in sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
+    case "$suffix" in connectors|sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
     cat > "$share/tools/.pod-$suffix.new" <<EOF
 #!/bin/sh
 # Written by install-host: one of an agent's own tools on the Pod Host.
@@ -1210,7 +1210,13 @@ EOF
     rust_tools+=("pod-$suffix" "clarp-$suffix")
     tools=$((tools + 1))
 done
-# One tool is a program of its own: pod-sub-agent (alias clarp-sub-agent), with which an agent
+# Every backend gets the same executable, including its MCP stdio transport.
+install -m 755 "$here/tools/pod-connectors" "$share/tools/.pod-connectors.new"
+mv -f "$share/tools/.pod-connectors.new" "$share/tools/pod-connectors"
+_link_clarp_alias connectors
+rust_tools+=(pod-connectors clarp-connectors)
+tools=$((tools + 1))
+# pod-sub-agent (alias clarp-sub-agent) is the program with which an agent
 # starts helpers and workers that outlive its turn. It asks no Host anything itself: it calls
 # pod-admin and pod-agent-bg, which are this Host's above, and systemd. It is the repository's
 # own program (skills/pod-sub-agents), copied here, so that a Python Host's copy is never run.

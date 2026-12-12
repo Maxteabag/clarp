@@ -1,0 +1,648 @@
+#!/usr/bin/env python3
+"""Use Pod connectors from a shell or as an MCP stdio server."""
+
+import argparse
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qsl, quote, urlsplit
+
+DEEP_LINK = "pod://connector-callback"
+POLICY = "require_approval_for_writes"
+CONFIG_FIELDS = {"id", "name", "url", "client_id", "scopes", "read_only_tools", POLICY}
+PRIVATE_FIELDS = {"access_token", "id_token", "refresh_token", "token", "client_secret",
+                  "code", "code_verifier", "state", "authorization_url", "authorization"}
+
+
+class Failure(Exception):
+    """Only fixed, public messages belong here. A remote error can contain a code or URL."""
+
+    def __init__(self, code, message, status=None):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def require(condition, message, code="invalid_input"):
+    if not condition:
+        raise Failure(code, message)
+
+
+def nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def env(*names):
+    return next((os.environ[key] for key in names if os.environ.get(key)), "")
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def bad_number(_):
+    raise ValueError("invalid JSON number")
+
+
+def read_json(text):
+    return json.loads(text, object_pairs_hook=unique_object, parse_constant=bad_number)
+
+
+def read_toml(text):
+    try:
+        import tomllib
+    except ImportError:
+        raise Failure("missing_tomllib", "Reading TOML requires Python 3.11 or newer.") from None
+    return tomllib.loads(text)
+
+
+def installed_host(with_token):
+    # The installed wrapper names config.toml. Outside a turn, use the adjacent
+    # tools.toml for credentials. Never take the owner's auth_token from disk.
+    named = env("CLAUDE_PWA_CONFIG")
+    directory = env("POD_CONFIG_DIR", "CLARP_CONFIG_DIR")
+    default = Path(env("XDG_CONFIG_HOME") or Path.home() / ".config") / "clarp-host"
+    config = Path(named) if named else Path(directory or default) / "config.toml"
+    tools = config.with_name("tools.toml")
+    source = config if with_token and config.is_file() else tools
+    try:
+        server = read_toml(source.read_text(encoding="utf-8"))["server"]
+        if server["kind"] != "clarp-host" or type(server["port"]) is not int:
+            raise ValueError
+        host = server.get("bind_addr", "127.0.0.1")
+        if host in ("0.0.0.0", "::"):
+            host = "127.0.0.1"
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"http://{host}:{server['port']}", server.get("tool_token")
+    except (KeyError, OSError, TypeError, ValueError):
+        raise Failure("configuration", "Set CLARP_HOST_ADDR and a Host token, or use an installed Host.") from None
+
+
+def turn_token():
+    # A kept process can serve many turns. Resolve this at each request.
+    token = env("CLARP_PROVIDER_TURN")
+    if not token and (path := env("CLARP_PROVIDER_TURN_FILE")):
+        try:
+            with open(path, "rb") as stream:
+                token = stream.read(4097).decode("ascii").strip()
+        except (OSError, UnicodeError):
+            raise Failure("turn_identity", "Cannot read the current turn identity.") from None
+        require(token and len(token) < 4096, "Invalid turn identity.", "turn_identity")
+    if token:
+        require(re.fullmatch(r"[!-~]+", token), "Invalid turn identity.", "turn_identity")
+    return token
+
+
+def http_url(value):
+    require(nonempty(value) and not re.search(r"[\s\\#\x00-\x1f\x7f]", value), "Invalid HTTP URL.")
+    try:
+        url = urlsplit(value)
+        require(url.scheme in ("https", "http") and url.hostname and url.username is None
+                and url.port != 0, "Invalid HTTP URL.")
+    except ValueError:
+        raise Failure("invalid_url", "Invalid HTTP URL.") from None
+    return url
+
+
+def public_fields(value):
+    # Display only public metadata even if a mutation or audit echoes its input.
+    if isinstance(value, dict):
+        return {k: public_fields(v) for k, v in value.items() if k.lower() not in PRIVATE_FIELDS}
+    if isinstance(value, list):
+        return [public_fields(v) for v in value]
+    return value
+
+
+class Api:
+    def __init__(self, org):
+        self.org = org
+        if org:
+            address, token = env("POD_ORG_URL"), env("POD_ORG_TOKEN")
+            require(address and token, "Set POD_ORG_URL and POD_ORG_TOKEN for --org.", "configuration")
+            self.owner = False
+        else:
+            address = env("POD_HOST_ADDR", "CLARP_HOST_ADDR", "POD_SERVER_URL", "CLARP_SERVER_URL")
+            tool = env("POD_TOOL_TOKEN", "CLARP_TOOL_TOKEN")
+            owner = env("POD_HOST_TOKEN", "CLARP_HOST_TOKEN")
+            self.owner = bool(owner and not tool)
+            token = tool or owner or env("CLARP_AUTH_TOKEN")
+            if not address:
+                address, installed_token = installed_host(bool(token))
+                token = token or installed_token
+            elif "://" not in address:
+                address = "http://" + address
+        require(nonempty(token) and re.fullmatch(r"[!-~]+", token),
+                "Missing or invalid bearer token.", "configuration")
+        self.url = http_url(address)
+        require(not self.url.query, "The server address must not contain a query.", "configuration")
+        prefix = self.url.path.rstrip("/")
+        if org and not prefix.endswith("/v1"):
+            prefix += "/v1"
+        self.base = prefix + "/connectors"
+        self.token = token
+
+    def request(self, method="GET", path="", body=None):
+        headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
+        if self.owner:
+            headers["X-Clarp-Owner-Mode"] = "1"
+        if not self.org and (turn := turn_token()):
+            headers["X-Clarp-Turn"] = turn
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(body, allow_nan=False).encode()
+        # Direct connection: no ambient proxy, redirects or automatic retries of writes.
+        client = http.client.HTTPSConnection if self.url.scheme == "https" else http.client.HTTPConnection
+        conn = client(self.url.hostname, self.url.port, timeout=90)
+        try:
+            conn.request(method, self.base + path, body, headers)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise Failure("http_error", f"Connector API returned HTTP {response.status}.", response.status)
+            result = read_json(response.read())
+            require(isinstance(result, dict), "Expected a JSON object from the connector API.", "bad_response")
+            # MCP data belongs to the connector, including arbitrary schema
+            # property names. Only connect explicitly returns a private URL.
+            if method == "POST" and path.endswith("/connect"):
+                return result
+            if method == "POST" and path.endswith(("/tools", "/call")):
+                return {k: v for k, v in result.items() if k.lower() not in PRIVATE_FIELDS}
+            return public_fields(result)
+        except (OSError, http.client.HTTPException, ValueError, RecursionError):
+            raise Failure("transport", "No valid connector response. Check status before retrying.") from None
+        finally:
+            conn.close()
+
+
+def connector_id(value):
+    require(nonempty(value) and value not in (".", "..") and not re.search(r"[\s/\\%?#\x00-\x1f\x7f]", value),
+            "Use a nonempty connector ID without spaces or path separators.")
+    return value
+
+
+def config(row):
+    require(isinstance(row, dict) and not (row.keys() - CONFIG_FIELDS),
+            "Use only public connector configuration fields.")
+    connector_id(row.get("id"))
+    require(nonempty(row.get("name")), "A connector needs a name.")
+    http_url(row.get("url"))
+    if "client_id" in row:
+        require(nonempty(row["client_id"]), "client_id must be a nonempty string.")
+    if POLICY in row:
+        require(type(row[POLICY]) is bool, "require_approval_for_writes must be a boolean.")
+    for key in ("scopes", "read_only_tools"):
+        if key in row:
+            require(isinstance(row[key], list) and all(map(nonempty, row[key])),
+                    f"{key} must be a list of nonempty strings.")
+    return row
+
+
+def load_file(path):
+    try:
+        text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        if not path.lower().endswith(".toml"):
+            try:
+                return read_json(text)
+            except ValueError:
+                if path.lower().endswith(".json"):
+                    raise
+        return read_toml(text)
+    except (OSError, ValueError, RecursionError):
+        raise Failure("invalid_file", "Cannot read a valid JSON or TOML configuration.") from None
+
+
+def catalog(path):
+    data = load_file(path)
+    if isinstance(data, dict):
+        require(data.keys() == {"connectors"}, "The catalog must contain a connectors array only.")
+        data = data["connectors"]
+    require(isinstance(data, list), "Expected a connectors array.")
+    rows = [config(row) for row in data]
+    require(len({row["id"] for row in rows}) == len(rows), "Duplicate connector ID.")
+    return rows
+
+
+def registration(args):
+    row = load_file(args.file) if args.file else {}
+    require(isinstance(row, dict), "Expected one connector object.")
+    if row.keys() == {"connector"}:
+        row = row["connector"]
+    require(isinstance(row, dict) and row.get("id", args.id) == args.id, "Connector IDs must match.")
+    row["id"] = args.id
+    for field in CONFIG_FIELDS - {"id"}:
+        if (value := getattr(args, field)) is not None:
+            row[field] = value
+    row.setdefault("name", args.id)
+    return config(row)
+
+
+def start_connect(api, path, redirect):
+    if redirect != DEEP_LINK:
+        http_url(redirect)
+    result = api.request("POST", path + "/connect", {"redirect_uri": redirect})
+    state, link = result.get("state"), result.get("authorization_url")
+    require(nonempty(state), "Missing authorization state.", "bad_response")
+    params = parse_qsl(http_url(link).query, keep_blank_values=True)
+    for key, expected in (("state", state), ("redirect_uri", redirect)):
+        values = [v for k, v in params if k == key]
+        require(not values or values == [expected], "Inconsistent authorization request.", "bad_response")
+    return {"authorization_url": link, "state": state}
+
+
+def pending_file(api, path, state):
+    # A split flow has two processes. Keep only hashes, scoped to the
+    # authenticated server, connector and outgoing request. Parallel flows coexist.
+    key = json.dumps([api.url.scheme, api.url.hostname, api.url.port, api.base, path, state]).encode()
+    root = Path(env("XDG_CACHE_HOME") or Path.home() / ".cache") / "pod-connectors"
+    return root / hmac.digest(api.token.encode(), key, "sha256").hex()
+
+
+def redirect_digest(uri):
+    return hashlib.sha256(uri.encode()).hexdigest()
+
+
+def remember(api, path, auth, redirect):
+    pending = pending_file(api, path, auth["state"])
+    pending.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The length lets a full callback preserve any query in the exact redirect URI.
+    record = f"{len(redirect)} {redirect_digest(redirect)}"
+    try:
+        fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as receipt:
+            receipt.write(record)
+    except FileExistsError:
+        require(pending.read_text(encoding="ascii") == record, "Authorization state was reused.", "bad_response")
+
+
+def callback_fields(data):
+    require(isinstance(data, dict) and nonempty(data.get("state")), "Missing callback state.")
+    require("error" not in data, "Authorization declined or cancelled.", "authorization_failed")
+    require(nonempty(data.get("code")), "Missing authorization code.")
+    if "iss" in data:
+        require(nonempty(data["iss"]), "Invalid callback issuer.")
+    return {key: data[key] for key in ("state", "code", "iss") if key in data}
+
+
+def callback_url(url):
+    require(nonempty(url) and "#" not in url and not re.search(r"\s|%(?![0-9A-Fa-f]{2})", url),
+            "Invalid callback URL.")
+    uri, _, query = url.partition("?")
+    try:
+        params = unique_object(parse_qsl(query, keep_blank_values=True, errors="strict"))
+    except ValueError:
+        raise Failure("invalid_input", "Invalid callback parameters.") from None
+    return uri, params
+
+
+def finish_connect(api, path, data):
+    if isinstance(data, str):
+        data = {"url": data}
+    require(isinstance(data, dict), "Expected a callback object on stdin.")
+    uri = data.get("redirect_uri")
+    url = data.get("url")
+    if "url" in data:
+        require(data.keys() == {"url"}, "Supply either a callback URL or callback fields.")
+        _, data = callback_url(url)
+    elif "redirect_uri" in data:
+        require(nonempty(uri), "Invalid callback redirect URI.")
+    body = callback_fields(data)
+    pending = pending_file(api, path, body["state"])
+    try:
+        length, expected = pending.read_text(encoding="ascii").split()
+        if url is not None:
+            uri = url[:int(length)]
+            separator = "&" if "?" in uri else "?"
+            require(url.startswith(uri + separator), "Callback redirect URI does not match.", "redirect_mismatch")
+        if uri is not None:
+            require(nonempty(uri) and hmac.compare_digest(expected, redirect_digest(uri)),
+                    "Callback redirect URI does not match.", "redirect_mismatch")
+        # Claim once before the exchange, even if the response is lost.
+        pending.unlink()
+    except OSError:
+        raise Failure("state_mismatch", "No matching pending authorization for this connector.") from None
+    return api.request("POST", path + "/callback", body)
+
+
+class CallbackServer(HTTPServer):
+    def handle_error(self, request, client_address):
+        # Never let the default server print a request traceback. A closed
+        # browser preconnection is harmless, other failures end this attempt.
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            self.error = Failure("listener", "Could not handle the callback.")
+
+
+class CallbackHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        # The request line contains the authorization code.
+        pass
+
+    def setup(self):
+        self.request.settimeout(min(3, self.server.timeout))
+        super().setup()
+
+    def reply(self, status, text):
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(text.encode())
+        except OSError:
+            # A browser disconnect cannot undo the exchange or warrant another.
+            pass
+
+    def do_GET(self):
+        server = self.server
+        # Use the original target. The HTTP parser normalizes leading slashes.
+        target = self.requestline.split()[1]
+        if self.headers.get_all("Host") != [server.authority] or not target.startswith("/callback?"):
+            return self.reply(404, "Unknown callback.")
+        try:
+            uri, query = callback_url("http://" + server.authority + target)
+            require(uri == server.redirect and hmac.compare_digest(
+                query.get("state", "").encode(), server.state.encode()), "Invalid callback.")
+            body = callback_fields(query)
+        except Failure as error:
+            if error.code == "authorization_failed":
+                server.error = error
+            return self.reply(400, "Authorization was not completed.")
+        try:
+            server.result = server.exchange(body)
+        except Failure as error:
+            server.error = error
+            return self.reply(502, "Authorization failed. Return to the terminal.")
+        self.reply(200, "Authorization complete. You can close this window.")
+
+
+def listen(api, path, args):
+    require(args.timeout > 0, "Use a positive callback timeout.")
+    with CallbackServer(("127.0.0.1", 0), CallbackHandler) as server:
+        server.authority = f"127.0.0.1:{server.server_port}"
+        server.redirect = f"http://{server.authority}/callback"
+        auth = start_connect(api, path, server.redirect)
+        server.state = auth["state"]
+        server.exchange = lambda body: api.request("POST", path + "/callback", body)
+        server.result = server.error = None
+        output({**auth, "redirect_uri": server.redirect}, args.json, authorization=True)
+        deadline = time.monotonic() + args.timeout
+        while server.result is None and server.error is None:
+            server.timeout = deadline - time.monotonic()
+            require(server.timeout > 0, "Timed out waiting for authorization.", "timeout")
+            server.handle_request()
+        if server.error:
+            raise server.error
+        return server.result
+
+
+def call_tool(api, path, session, name, arguments, approval=None):
+    require(nonempty(name) and isinstance(arguments, dict), "Expected a tool name and JSON object arguments.")
+    body = {"name": name, "arguments": arguments, "session": session}
+    if approval is not None:
+        require(nonempty(approval), "Expected a nonempty approval ID.")
+        body["approval_id"] = approval
+    result = api.request("POST", path + "/call", body)
+    if result.get("status") == "approval_required":
+        require(nonempty(result.get("approval_id")), "Missing approval ID.", "bad_response")
+        return {"status": "approval_required", "approval_id": result["approval_id"]}
+    return result
+
+
+def mcp_request(api, path, session, method, params):
+    if method == "initialize":
+        versions = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+        version = params.get("protocolVersion")
+        return {"protocolVersion": version if version in versions else versions[0],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "pod-connectors", "version": "1.0"}}
+    if method == "ping":
+        return {}
+    if method == "tools/list":
+        return api.request("POST", path + "/tools", {})
+    if method == "tools/call":
+        meta = params.get("_meta", {})
+        require(isinstance(meta, dict), "Invalid tool metadata.")
+        approval = meta.get("pod/approval_id", params.get("approval_id"))
+        result = call_tool(api, path, session, params.get("name"), params.get("arguments", {}), approval)
+        if result.get("status") == "approval_required":
+            # This is a pending decision, not a successful tool execution. Do
+            # not inject a reserved argument into a connector's own schema.
+            text = ("Approval required. Wait for the user's approval, then retry this exact call "
+                    "with _meta[\"pod/approval_id\"] set to " + json.dumps(result["approval_id"]) + ".")
+            return {"isError": True, "content": [{"type": "text", "text": text}],
+                    "structuredContent": result}
+        return result
+    raise Failure("method_not_found", "Method not found.")
+
+
+def mcp(api, path, session):
+    # One UTF-8 JSON-RPC message per line. Notifications never invoke tools.
+    for line in sys.stdin.buffer:
+        reply = {"jsonrpc": "2.0", "id": None}
+        try:
+            item = read_json(line.decode("utf-8"))
+            require(isinstance(item, dict) and item.get("jsonrpc") == "2.0"
+                    and nonempty(item.get("method")), "Invalid request.", "invalid_request")
+            if "id" not in item:
+                continue
+            require(type(item["id"]) in (str, int), "Invalid request ID.", "invalid_request")
+            reply["id"] = item["id"]
+            params = item.get("params", {})
+            require(isinstance(params, dict), "Invalid params.")
+            reply["result"] = mcp_request(api, path, session, item["method"], params)
+        except (ValueError, RecursionError):
+            reply["error"] = {"code": -32700, "message": "Parse error."}
+        except Failure as error:
+            code = {"invalid_request": -32600, "method_not_found": -32601,
+                    "invalid_input": -32602}.get(error.code, -32000)
+            reply["error"] = {"code": code, "message": str(error)}
+        print(json.dumps(reply, allow_nan=False), flush=True)
+
+
+def commands():
+    common = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
+    common.add_argument("--org", action="store_true", help="use POD_ORG_URL and POD_ORG_TOKEN")
+    common.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    parser = Parser(prog="pod-connectors", parents=[common], description=__doc__)
+    subs = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, description, *, aliases=(), needs_id=True):
+        sub = subs.add_parser(name, parents=[common], aliases=aliases, help=description, description=description)
+        sub.set_defaults(command=name)
+        if needs_id:
+            sub.add_argument("id", metavar="ID", type=connector_id)
+        return sub
+
+    command("list", "List connectors and management access.", needs_id=False)
+    status = command("status", "Show connection status and details.", needs_id=False)
+    status.add_argument("id", nargs="?", metavar="ID", type=connector_id)
+    command("inspect", "Inspect settings, granted scopes, expiry and tool names.", aliases=["show"])
+    command("scopes", "Show requested and granted scopes.")
+    command("expiry", "Show expiry in Unix seconds, if known.")
+    command("audit", "Read connector audit events.")
+    command("tools", "Discover the connector's MCP tool definitions.")
+    command("disconnect", "Disconnect the account and keep the registration.")
+    command("remove", "Remove the connector registration.")
+    for name in ("register", "update"):
+        sub = command(name, "Put a complete connector configuration from options or a JSON/TOML file.")
+        sub.add_argument("--file", "-f", help="one connector object, or - for stdin")
+        sub.add_argument("--name", help="display name (defaults to ID)")
+        sub.add_argument("--url", help="MCP endpoint URL")
+        sub.add_argument("--client-id")
+        sub.add_argument("--scope", dest="scopes", action="append", help="repeat for multiple scopes")
+        sub.add_argument("--read-only-tool", dest="read_only_tools", action="append",
+                         help="repeat for multiple read-only tools")
+        sub.add_argument("--require-approval-for-writes", type=switch, metavar="on|off")
+    apply = command("apply", "Apply a JSON or TOML catalog in one request.", needs_id=False)
+    apply.add_argument("file", metavar="FILE", help="catalog path, or - for stdin")
+    apply.add_argument("--prune", action="store_true", help="remove registrations absent from this catalog")
+    policy = command("policy", "Set whether writes require approval (managers only).")
+    choices = policy.add_mutually_exclusive_group(required=True)
+    choices.add_argument("require", nargs="?", metavar="on|off", type=switch)
+    choices.add_argument("--require-approval-for-writes", type=switch, metavar="on|off")
+    connect = command("connect", "Return a private authorization URL, optionally waiting for a local callback.")
+    mode = connect.add_mutually_exclusive_group()
+    mode.add_argument("--redirect-uri", default=DEEP_LINK, help=f"default: {DEEP_LINK}")
+    mode.add_argument("--listen", action="store_true", help="listen on an ephemeral loopback port")
+    connect.add_argument("--timeout", type=int, default=300, help="seconds to wait with --listen (default: 300)")
+    command("callback", "Read JSON callback fields or a JSON callback URL from stdin.")
+    call = command("call", "Call a tool. Retry with --approval-id only after native approval.")
+    call.add_argument("name", metavar="TOOL")
+    inputs = call.add_mutually_exclusive_group()
+    inputs.add_argument("input", metavar="JSON", nargs="?", help="object or - for stdin")
+    inputs.add_argument("--arguments", "--args", metavar="JSON", help="object or - for stdin")
+    call.add_argument("--approval-id", help="approval for this same tool, arguments and session")
+    bridge = command("mcp", "Serve this connector over MCP stdio.", aliases=["mcp-stdio"])
+    for tool in (call, bridge):
+        tool.add_argument("--session", default=env("POD_SESSION", "CLARP_SESSION", "CLAUDE_PWA_SESSION"),
+                          help="originating Pod session (defaults to the current agent)")
+    return parser.parse_args(namespace=argparse.Namespace(org=False, json=False))
+
+
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        super().__init__(allow_abbrev=False, **kwargs)
+
+    def error(self, message):
+        # argparse normally echoes offending arguments, which can be private.
+        raise Failure("usage", f"Invalid arguments. See {self.prog} --help.")
+
+
+def switch(text):
+    require(text in ("on", "off", "true", "false"), "Specify on or off.")
+    return text in ("on", "true")
+
+
+def run(api, args):
+    cmd = args.command
+    if cmd == "list" or (cmd == "status" and args.id is None):
+        return api.request()
+    if cmd == "apply":
+        return api.request("POST", "/apply", {"connectors": catalog(args.file), "prune": args.prune})
+    path = "/" + quote(args.id, safe="")
+    if cmd in ("inspect", "status", "scopes", "expiry"):
+        row = api.request("GET", path)
+        if cmd == "scopes":
+            return {key: row.get(key) for key in ("id", "scopes", "granted_scopes")}
+        if cmd == "expiry":
+            return {"id": args.id, "expires_at": row.get("expires_at")}
+        return row
+    if cmd in ("register", "update"):
+        return api.request("PUT", path, registration(args))
+    if cmd == "remove":
+        try:
+            return api.request("DELETE", path)
+        except Failure as error:
+            if error.status != 404:
+                raise
+            # A missing endpoint on an older Host is not proof of removal.
+            catalog_now = api.request()
+            rows = catalog_now.get("connectors")
+            if (catalog_now.get("can_manage") is True and isinstance(rows, list)
+                    and all(isinstance(r, dict) and r.get("id") not in (None, args.id) for r in rows)):
+                return {"id": args.id, "removed": False, "changed": False}
+            raise
+    if cmd == "policy":
+        enabled = args.require if args.require is not None else args.require_approval_for_writes
+        return api.request("POST", path + "/policy", {POLICY: enabled})
+    if cmd == "audit":
+        return api.request("GET", path + "/audit")
+    if cmd in ("disconnect", "tools"):
+        return api.request("POST", path + "/" + cmd, {})
+    if cmd == "connect":
+        if args.listen:
+            return listen(api, path, args)
+        auth = start_connect(api, path, args.redirect_uri)
+        remember(api, path, auth, args.redirect_uri)
+        return auth
+    if cmd == "callback":
+        return finish_connect(api, path, read_json(sys.stdin.read()))
+    if cmd == "call":
+        text = args.input if args.input is not None else args.arguments
+        if text is None:
+            text = "{}"
+        if text == "-":
+            text = sys.stdin.read()
+        return call_tool(api, path, args.session, args.name, read_json(text), args.approval_id)
+    if cmd == "mcp":
+        return mcp(api, path, args.session)
+
+
+def output(data, machine, authorization=False):
+    if machine:
+        print(json.dumps(data, allow_nan=False), flush=True)
+    elif authorization:
+        print(data["authorization_url"], flush=True)
+    elif data.get("status") == "approval_required" and "approval_id" in data:
+        print("Waiting for approval. After approval retry the identical call with --approval-id",
+              json.dumps(data["approval_id"]))
+    else:
+        if type(data.get("expires_at")) is int:
+            try:
+                expiry = datetime.fromtimestamp(data["expires_at"], timezone.utc)
+                data = {**data, "expires_utc": expiry.isoformat()}
+            except (OSError, ValueError, OverflowError):
+                pass
+        print(json.dumps(data, indent=2, allow_nan=False))
+
+
+def main():
+    os.environ.pop("CLARP_WRAPPER_HANDOVER", None)
+    args = None
+    try:
+        args = commands()
+        value = run(Api(args.org), args)
+        if value is not None:
+            output(value, args.json, authorization=args.command == "connect" and not args.listen)
+        return 0
+    except Failure as error:
+        failure = error
+    except (ValueError, RecursionError, OverflowError):
+        failure = Failure("invalid_input", "Invalid input. Check the JSON and command options.")
+    except OSError:
+        failure = Failure("io_error", "Cannot read or write local connector data.")
+    except KeyboardInterrupt:
+        return 130
+    if "--json" in sys.argv[1:] and not (args and args.command == "mcp"):
+        reply = {"error": failure.code, "message": str(failure)}
+        if failure.status is not None:
+            reply["status"] = failure.status
+        output(reply, True)
+    else:
+        print(f"pod-connectors: {failure}", file=sys.stderr)
+    return 2 if failure.code in ("invalid_input", "invalid_file", "usage") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
