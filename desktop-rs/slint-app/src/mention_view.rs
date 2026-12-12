@@ -515,6 +515,7 @@ pub fn capture_or_paste(app: &Rc<App>, pane_id: &str) {
 }
 
 fn capture_screen_to(path: &Path) -> bool {
+    #[cfg(unix)]
     let path_str = path.to_string_lossy().into_owned();
     #[cfg(target_os = "macos")]
     {
@@ -540,11 +541,8 @@ fn capture_screen_to(path: &Path) -> bool {
         }
         false
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = path_str;
-        false
-    }
+    #[cfg(windows)]
+    crate::platform::windows_capture::capture(path, None)
 }
 
 /// Inserts `/` at the end of the draft and triggers the Skills autocomplete popover.

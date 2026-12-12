@@ -148,9 +148,7 @@ pub(crate) fn edit_file(app: &App) -> bool {
 /// Where an export goes: `~/Downloads/pod-settings.json` (or the home
 /// folder without a Downloads folder).
 pub(crate) fn export_path() -> std::path::PathBuf {
-    let home = clarp_core::dirs::home().unwrap_or_else(std::env::temp_dir);
-    let downloads = home.join("Downloads");
-    if downloads.is_dir() { downloads } else { home }.join("pod-settings.json")
+    clarp_core::dirs::downloads().join("pod-settings.json")
 }
 
 pub(crate) fn export(app: &Rc<App>, window: &AppWindow) -> bool {

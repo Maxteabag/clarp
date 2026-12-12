@@ -28,7 +28,7 @@ thread_local! {
 }
 
 fn launch(manager: bool) -> Launch {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = clarp_core::dirs::home().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let helper = clarp_core::preview::helper_path(&home);
     #[cfg(any(debug_assertions, feature = "e2e"))]
     let fixture = std::env::var_os("CLARP_TEST_PREVIEW_FIXTURE").is_some();
@@ -39,7 +39,7 @@ fn launch(manager: bool) -> Launch {
     // versions can show at all.
     let preview = manager || instance_name == "com.maxteabag.Clarp.WorktreePreview";
     let executable_hash = if preview {
-        clarp_core::preview::file_sha256(std::path::Path::new("/proc/self/exe")).unwrap_or_default()
+        std::env::current_exe().ok().and_then(|path| clarp_core::preview::file_sha256(&path)).unwrap_or_default()
     } else {
         String::new()
     };

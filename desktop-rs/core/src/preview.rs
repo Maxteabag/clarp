@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 pub const REFRESH_MS: u64 = 15_000;
-pub const PREVIEW_PYTHON: &str = "/usr/bin/python3";
+pub const PREVIEW_PYTHON: &str = if cfg!(windows) { "python" } else { "/usr/bin/python3" };
 
 #[derive(Debug, Default)]
 pub struct PreviewVersions {

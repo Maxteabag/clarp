@@ -487,7 +487,11 @@ pub fn parse_file_url(target: &str) -> Option<(PathBuf, Option<(usize, usize)>)>
     } else {
         None
     };
-    Some((PathBuf::from(decoded), range))
+    #[cfg(windows)]
+    let path = crate::profile::file_path(target.split_once('#').map_or(target, |(url, _)| url))?;
+    #[cfg(unix)]
+    let path = PathBuf::from(decoded);
+    Some((path, range))
 }
 
 // ---- Living Canvas diff, steering, and HTML export --------------------------

@@ -167,16 +167,17 @@ jobs:
         with:
           workspaces: desktop-rs
           shared-key: desktop-windows-msvc
+          cache-on-failure: true
       # Tests and lint are manual. Main's automatic workflow only releases.
       - name: Lint all Windows targets
         if: github.event_name == 'workflow_dispatch'
-        run: cargo clippy --locked --workspace --all-targets --target $env:TARGET -- -D warnings
+        run: cargo clippy --keep-going --locked --workspace --all-targets --target $env:TARGET -- -D warnings
       - name: Check without embedded WebView2
         if: github.event_name == 'workflow_dispatch'
         run: cargo check --locked -p clarp-slint --no-default-features --target $env:TARGET
       - name: Workspace tests on Windows
         if: github.event_name == 'workflow_dispatch'
-        run: cargo test --locked --workspace --target $env:TARGET
+        run: cargo test --no-fail-fast --locked --workspace --target $env:TARGET
       - name: Build release with WebView2
         run: cargo build --locked --release --target $env:TARGET -p clarp-slint
       - name: Package portable Windows desktop

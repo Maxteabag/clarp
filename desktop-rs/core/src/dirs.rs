@@ -42,7 +42,18 @@ pub fn private_options() -> std::fs::OpenOptions {
     options
 }
 
-/// The user's home folder (`HOME`).
+/// Prefer the Windows known folder when Downloads has been relocated.
+pub fn downloads() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(folder) = dirs::download_dir().filter(|p| p.is_dir()) {
+        return folder;
+    }
+    let home = home().unwrap_or_else(std::env::temp_dir);
+    let folder = home.join("Downloads");
+    if folder.is_dir() { folder } else { home }
+}
+
+/// The user's profile folder on Windows and HOME on Unix.
 pub fn home() -> Option<PathBuf> {
     #[cfg(windows)]
     { dirs::home_dir() }

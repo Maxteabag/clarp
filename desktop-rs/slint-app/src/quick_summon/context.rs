@@ -95,10 +95,8 @@ end tell"#;
     parse_macos_active_window(&text)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn capture_active_window_platform() -> Option<ActiveWindow> {
-    None
-}
+#[cfg(windows)]
+use crate::platform::windows_capture::active as capture_active_window_platform;
 
 /// Returns keyboard focus to the previously active external window after a background send.
 pub(super) fn restore_previous_window(window: &ActiveWindow) {
@@ -126,10 +124,8 @@ pub(super) fn restore_previous_window(window: &ActiveWindow) {
             });
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = window;
-    }
+    #[cfg(windows)]
+    crate::platform::windows_capture::restore(window);
 }
 
 pub(super) struct CapturedScreenshot {
@@ -228,7 +224,5 @@ fn capture_screenshot_command(path: &std::path::Path, active_window: Option<&Act
         .is_ok_and(|s| s.success())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn capture_screenshot_command(_path: &std::path::Path, _active_window: Option<&ActiveWindow>) -> bool {
-    false
-}
+#[cfg(windows)]
+use crate::platform::windows_capture::capture as capture_screenshot_command;

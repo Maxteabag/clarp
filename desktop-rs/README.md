@@ -83,6 +83,22 @@ net/tests/run-keyring-tests.sh           # keyring against a throwaway gnome-key
 `check.sh` prints `ok`/`FAIL` lines; read those, not the exit code alone.
 Screenshots land in `slint-app/docs/checks/` by default.
 
+## Windows (x86_64-pc-windows-msvc)
+
+Dispatch **Desktop build** on the branch with **windows_only** selected.
+The Windows job runs workspace Clippy and tests, checks the configuration
+without WebView2 and builds the release with embedded previews enabled.
+It installs the extracted package twice and exercises a second launch.
+Download the `pod-desktop-x86_64-windows` artifact and extract its inner ZIP.
+[Windows installation and sign-in](windows/README.txt) covers portable
+use, Start menu installation and the per-user protocol handler.
+
+Windows uses DPAPI for the default credential backend and a local named
+pipe to pass launches to the running app. The window controls replace the
+Linux tray. The audio journal uses a file lock. Windows toasts support
+replacement and dismissal by chat. MPRIS, D-Bus notification buttons and
+Unix signal stack traces are unavailable on Windows.
+
 ## macOS (Apple Silicon)
 
 `desktop.yml` publishes `Clarp.app`, ad-hoc signed and zipped, to the

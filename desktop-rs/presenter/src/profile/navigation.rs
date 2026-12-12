@@ -211,6 +211,13 @@ pub fn section(stops: &[Stop], digit: usize) -> Option<String> {
 
 /// The local path of a `file://` URL (percent-decoded).
 pub fn file_path(url: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Ok(parsed) = url::Url::parse(url)
+        && parsed.scheme() == "file"
+    {
+        if parsed.host_str().is_some() { return None; }
+        if let Ok(path) = parsed.to_file_path() { return Some(path); }
+    }
     let encoded = url.strip_prefix("file://")?.as_bytes();
     let mut bytes = Vec::with_capacity(encoded.len());
     let mut index = 0;

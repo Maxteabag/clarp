@@ -148,6 +148,18 @@ pub fn safe_cache_filename(raw: &str, fallback: &str) -> String {
         })
         .collect();
     let trimmed = cleaned.trim().trim_start_matches(['.', '-']);
+    #[cfg(windows)]
+    let trimmed = trimmed.trim_end_matches(['.', ' ']);
+    #[cfg(windows)]
+    {
+        let stem = trimmed.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+        if matches!(stem.as_str(), "CON" | "NUL" | "AUX" | "PRN") ||
+            stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+                .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
+        {
+            return format!("_{trimmed}");
+        }
+    }
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         fallback.to_owned()
     } else {
@@ -194,7 +206,7 @@ pub fn is_safe_openable_artifact(file_name: &str, bytes: &[u8]) -> bool {
     }
     let prefix = &bytes[..bytes.len().min(4096)];
     let contains = |needle: &[u8]| prefix.windows(needle.len()).any(|w| w == needle);
-    if prefix.starts_with(b"#!")
+    !(prefix.starts_with(b"#!")
         || prefix.starts_with(b"\x7fELF")
         || prefix.starts_with(b"MZ")
         || prefix.starts_with(b"\xfe\xed\xfa\xce")
@@ -202,11 +214,7 @@ pub fn is_safe_openable_artifact(file_name: &str, bytes: &[u8]) -> bool {
         || prefix.starts_with(b"\xce\xfa\xed\xfe")
         || prefix.starts_with(b"\xcf\xfa\xed\xfe")
         || prefix.starts_with(b"\xca\xfe\xba\xbe")
-        || contains(b"[Desktop Entry]")
-    {
-        return false;
-    }
-    true
+        || contains(b"[Desktop Entry]"))
 }
 
 /// Reject network shares, devices and NTFS alternate streams. Canonicalized

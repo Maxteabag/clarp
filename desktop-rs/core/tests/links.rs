@@ -57,6 +57,9 @@ fn only_readable_non_executable_reports_open() {
 #[test]
 fn only_local_drive_reports_open() {
     use clarp_core::links::is_safe_opener_target;
+    for name in ["CON.txt", "com1.png", "LPT².md", "NUL"] {
+        assert_eq!(clarp_core::links::safe_cache_filename(name, "file"), format!("_{name}"));
+    }
     let path = std::env::temp_dir().join(format!("pod report {}.txt", std::process::id()));
     std::fs::write(&path, "text").unwrap();
     let url = url::Url::from_file_path(&path).unwrap();

@@ -20,6 +20,7 @@ fn host_of(server_url: &str) -> String {
 /// shell metacharacter expansion.
 fn safe_placeholder_value(value: &str) -> bool {
     !value.is_empty()
+        && !(cfg!(windows) && value.contains(['%', '^']))
         && !value
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '\'' | '"' | '`' | '$' | '\\' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | '{' | '}' | '*' | '?' | '#' | '!'))
@@ -58,7 +59,7 @@ fn run_shell(template: &str, server_url: &str, stdin_input: Option<&str>) -> Res
 
     let mut command = if cfg!(windows) {
         let mut c = Command::new("cmd");
-        c.args(["/C", &expanded]);
+        c.args(["/D", "/V:OFF", "/C", &expanded]);
         c
     } else {
         let mut c = Command::new("/bin/sh");

@@ -1,6 +1,5 @@
 //! Living Canvas editing, revision history, unified diff, steering, and export actions.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use slint::ComponentHandle;
@@ -315,17 +314,6 @@ pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str,
     }
 }
 
-fn export_dir() -> PathBuf {
-    if let Some(home) = clarp_core::dirs::home().map(std::path::PathBuf::into_os_string) {
-        let dl = PathBuf::from(&home).join("Downloads");
-        if dl.is_dir() {
-            return dl;
-        }
-        return PathBuf::from(home);
-    }
-    std::env::temp_dir()
-}
-
 pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let title = bridge.get_title().to_string();
@@ -361,7 +349,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             } else {
                 format!("{stem}.md")
             };
-            let path = export_dir().join(&filename);
+            let path = clarp_core::dirs::downloads().join(&filename);
             match std::fs::write(&path, raw.as_bytes()) {
                 // i18n: Canvas actions, confirmation after exporting the original content, the value is the filename
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
@@ -379,7 +367,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
                 format!("{stem}.html")
             };
             let html_doc = clarp_presenter::artifact_panel::format_html_export_doc(&title, &raw);
-            let path = export_dir().join(&filename);
+            let path = clarp_core::dirs::downloads().join(&filename);
             match std::fs::write(&path, html_doc.as_bytes()) {
                 // i18n: Canvas actions, confirmation after exporting HTML, the value is the filename
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
