@@ -302,6 +302,8 @@ impl App {
                         };
                     let should_open = overlay.is_empty()
                         && empty
+                        // Organization onboarding works before any personal Host is paired.
+                        && window.get_surface() != "organization"
                         && !host_down_page
                         && matches!(conn, "offline" | "unauthorized")
                         && changes.contains(&Change::Connection);

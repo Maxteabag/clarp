@@ -12,6 +12,7 @@ use crate::headless;
 
 // ---- launch dialogs
 mod launch_checks;
+mod protocol_checks;
 mod host_down_checks;
 // ---- profile and overview
 mod profile_checks;
@@ -586,6 +587,7 @@ pub fn start_check(name: &str, out: String) {
         #[cfg(target_os = "linux")]
         "notify-daemon" => notify_checks::notify_daemon_check(out),
         "instance" => instance_check(out),
+        "protocol-links" => protocol_checks::run(),
         "diagnostics" => diagnostics_check(out),
         "preview" => preview_check(out),
         "connection" => connection_check(out),

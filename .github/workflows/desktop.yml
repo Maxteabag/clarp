@@ -172,9 +172,25 @@ jobs:
       - name: Lint all Windows targets
         if: github.event_name == 'workflow_dispatch'
         run: cargo clippy --keep-going --locked --workspace --all-targets --target $env:TARGET -- -D warnings
-      - name: Check headless driver without embedded WebView2
+      - name: Build headless driver without embedded WebView2
         if: github.event_name == 'workflow_dispatch'
-        run: cargo check --locked -p clarp-slint --no-default-features --features e2e --target $env:TARGET
+        run: cargo build --locked -p clarp-slint --no-default-features --features e2e --target $env:TARGET
+      - name: Verify deep links reach the running Organization view
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLARP_TEST_INSTANCE: "1"
+          CLARP_SETTINGS: "off"
+          CLARP_KEYRING: "off"
+          CLARP_AUDIO_OUTPUT: "null"
+          CLARP_BASE_URL: "http://127.0.0.1:1"
+        run: |
+          $driver = "target/$env:TARGET/debug/clarp-slint.exe"
+          $probe = Start-Process -FilePath $driver -ArgumentList '--check protocol-links' -PassThru
+          if (-not $probe.WaitForExit(90000)) {
+            $probe.Kill($true)
+            throw 'Protocol check timed out'
+          }
+          if ($probe.ExitCode -ne 0) { throw "Protocol check failed with $($probe.ExitCode)" }
       - name: Workspace tests on Windows
         if: github.event_name == 'workflow_dispatch'
         run: cargo test --no-fail-fast --locked --workspace --target $env:TARGET

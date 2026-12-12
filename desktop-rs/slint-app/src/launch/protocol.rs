@@ -1,7 +1,5 @@
 //! Protocol handlers take exactly one URL. Invites open the existing review
 //! form. SSO may only use the organization already configured by this user.
-use slint::ComponentHandle;
-
 pub enum Link<'a> {
     Join(&'a str),
     SignIn,
@@ -50,13 +48,11 @@ pub fn parse(args: &[String]) -> Option<Link<'_>> {
 
 impl Link<'_> {
     pub fn open(self, app: &std::rc::Rc<crate::App>, window: &crate::AppWindow) {
-        crate::org_view::open(app, window);
-        let bridge = window.global::<crate::OrgBridge>();
-        bridge.invoke_select_tab("connect".into());
-        match self {
-            Self::Join(raw) => bridge.set_join_input(raw.into()),
-            Self::SignIn => crate::org_view::sign_in(window),
+        if app.auto_connection_page.get() && app.overlay.borrow().as_str() == "connection" {
+            crate::commands::close_overlay(app, window);
+            app.auto_connection_page.set(false);
         }
+        crate::org_view::open_link(app, window, self);
     }
 }
 

@@ -18,6 +18,7 @@ case $name in artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget)
 # desktop reports presence, which needs an unlocked login session: its own,
 # not the machine's (a CI runner has none).
 [ "$name" = desktop ] && export CLARP_TEST_LOGIN=unlocked
+[[ "$name" == instance || "$name" == protocol-links ]] && export CLARP_TEST_INSTANCE=1
 # notify-daemon sends popups over D-Bus to its own slow daemon on the
 # private bus, not into the notification log.
 [[ "$name" == notify-daemon || "$name" == notify-restart ]] && export CLARP_TEST_NOTIFY_DAEMON=1
