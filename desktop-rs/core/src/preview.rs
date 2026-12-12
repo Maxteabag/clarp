@@ -37,8 +37,22 @@ pub struct Launch {
     pub screenshot: bool,
     pub screenshot_scenario: String,
     pub helper_exists: bool,
-    /// SHA-256 of the running executable, hex.
+    /// SHA-256 of the running executable, hex, when `needs_executable_hash`.
     pub executable_hash: String,
+}
+
+impl Launch {
+    fn runs_helper(&self) -> bool {
+        !self.screenshot
+            && self.helper_exists
+            && (self.manager || self.instance_name == "com.maxteabag.Clarp.WorktreePreview")
+    }
+
+    /// Only the running worktree can relaunch itself. The manager shows
+    /// installed versions, and screenshots supply their own running version.
+    pub fn needs_executable_hash(&self) -> bool {
+        !self.manager && self.runs_helper()
+    }
 }
 
 /// What the finished helper run asks the app to do next.
@@ -53,8 +67,11 @@ pub enum Finished {
 /// SHA-256 of a file, hex: identifies the running build.
 pub fn file_sha256(path: &std::path::Path) -> Option<String> {
     use sha2::{Digest, Sha256};
-    let bytes = std::fs::read(path).ok()?;
-    Some(Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect())
+    let file = std::fs::File::open(path).ok()?;
+    let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
+    let mut digest = Sha256::new();
+    std::io::copy(&mut reader, &mut digest).ok()?;
+    Some(format!("{:x}", digest.finalize()))
 }
 
 pub fn helper_path(home: &str) -> String {
@@ -78,16 +95,11 @@ impl PreviewVersions {
     pub fn new(launch: &Launch) -> Self {
         let fixture = launch.screenshot && launch.screenshot_scenario == "preview-versions";
         let helper = helper_path(&launch.home);
-        let enabled = fixture
-            || ((launch.instance_name == "com.maxteabag.Clarp.WorktreePreview" || launch.manager)
-                && launch.helper_exists
-                && !launch.screenshot);
+        let enabled = fixture || launch.runs_helper();
         let mut state = Self { restart_allowed: true, enabled, fixture, manager: launch.manager, helper, ..Self::default() };
-        if !enabled {
-            return state;
-        }
-        state.running_hash = if launch.manager { String::new() } else { launch.executable_hash.clone() };
-        if fixture {
+        if launch.needs_executable_hash() {
+            state.running_hash.clone_from(&launch.executable_hash);
+        } else if fixture {
             state.running_hash = "old".into();
             state.catalog = json!({"current": "new", "latest": "new", "pinned": "", "versions": [
                 {"hash": "new", "label": "v1.1.3 · abcd1234"},

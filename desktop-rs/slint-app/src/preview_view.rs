@@ -35,23 +35,19 @@ fn launch(manager: bool) -> Launch {
     #[cfg(not(any(debug_assertions, feature = "e2e")))]
     let fixture = false;
     let instance_name = std::env::var("CLARP_INSTANCE_NAME").unwrap_or_default();
-    // Hashing reads the whole executable (tens of MB): only where the
-    // versions can show at all.
-    let preview = manager || instance_name == "com.maxteabag.Clarp.WorktreePreview";
-    let executable_hash = if preview {
-        clarp_core::preview::file_sha256(std::path::Path::new("/proc/self/exe")).unwrap_or_default()
-    } else {
-        String::new()
-    };
-    Launch {
+    let mut launch = Launch {
         helper_exists: std::path::Path::new(&helper).exists(),
         home,
         instance_name,
         manager,
         screenshot: fixture,
         screenshot_scenario: if fixture { "preview-versions".into() } else { String::new() },
-        executable_hash,
+        executable_hash: String::new(),
+    };
+    if launch.needs_executable_hash() {
+        launch.executable_hash = clarp_core::preview::file_sha256(std::path::Path::new("/proc/self/exe")).unwrap_or_default();
     }
+    launch
 }
 
 /// Starts following the preview catalog (nothing outside a preview install).

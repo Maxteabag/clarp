@@ -84,3 +84,49 @@ fn helper_replies_drive_catalog_selection_and_relaunch() {
     // A failed refresh keeps the last catalog.
     assert_eq!(versions.catalog()["current"], "new");
 }
+
+#[test]
+fn only_an_active_worktree_needs_the_running_executable() {
+    let preview = Launch {
+        instance_name: "com.maxteabag.Clarp.WorktreePreview".into(),
+        helper_exists: true,
+        executable_hash: "running".into(),
+        ..Launch::default()
+    };
+    assert!(preview.needs_executable_hash());
+    assert_eq!(PreviewVersions::new(&preview).running_hash(), "running");
+    let manager = Launch { manager: true, ..preview.clone() };
+    assert!(!manager.needs_executable_hash());
+    assert!(PreviewVersions::new(&manager).polls());
+    assert_eq!(PreviewVersions::new(&manager).running_hash(), "");
+    for inactive in [
+        Launch { helper_exists: false, ..preview.clone() },
+        Launch { instance_name: String::new(), ..preview.clone() },
+        Launch { screenshot: true, ..preview.clone() },
+        Launch { manager: true, helper_exists: false, ..preview.clone() },
+    ] {
+        assert!(!inactive.needs_executable_hash());
+        assert!(!PreviewVersions::new(&inactive).enabled());
+        assert_eq!(PreviewVersions::new(&inactive).running_hash(), "");
+    }
+    for manager in [false, true] {
+        let shot = Launch { manager, screenshot: true, screenshot_scenario: "preview-versions".into(), ..preview.clone() };
+        assert!(!shot.needs_executable_hash());
+        let state = PreviewVersions::new(&shot);
+        assert!(state.enabled() && !state.polls());
+        assert_eq!(state.running_hash(), "old");
+    }
+}
+
+#[test]
+fn preview_digest_covers_the_whole_file_and_refuses_read_errors() {
+    use clarp_core::preview::file_sha256;
+    let file = std::env::temp_dir().join(format!("pod-preview-{}", uuid::Uuid::new_v4()));
+    assert_eq!(file_sha256(&file), None);
+    std::fs::write(&file, []).unwrap();
+    assert_eq!(file_sha256(&file).unwrap(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    std::fs::write(&file, vec![b'a'; 1_000_000]).unwrap();
+    assert_eq!(file_sha256(&file).unwrap(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(file_sha256(file.parent().unwrap()), None);
+}
