@@ -295,7 +295,7 @@ impl AcpInterpreter {
                 let title = shorten(text_of(&line["title"]), 300);
                 let text = match line["answer"].as_str() {
                     Some(answer) => {
-                        format!("Antigravity asked \"{title}\"; Clarp answered \"{answer}\".")
+                        format!("Antigravity asked \"{title}\". Pod answered \"{answer}\".")
                     }
                     None => format!(
                         "Antigravity asked \"{title}\" and offered no answer; it was declined."

@@ -167,6 +167,7 @@ fn a_question_answered_by_policy_and_a_turn_limit_are_told_and_a_request_after_a
     let signals = read(&lines, "", Some(0), None);
     let codes: Vec<&str> = notices(&signals).iter().map(|(code, _)| *code).collect();
     assert_eq!(codes, ["agy-model", "agy-question", "agy-turn-limit"]);
+    assert!(notices(&signals)[1].1.contains("Pod answered"));
     assert!(
         notices(&signals)[1].1.contains("Which colour?") && notices(&signals)[1].1.contains("Red")
     );

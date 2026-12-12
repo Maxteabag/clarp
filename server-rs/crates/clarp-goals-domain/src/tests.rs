@@ -181,7 +181,7 @@ fn route_request_and_checkpoint_validation() {
     assert_eq!(
         validate_native_goal_action("s1", "ship", true, "claude", "Claude", true),
         Err(NativeGoalError::NotImplemented(
-            "Claude has no goal control Clarp can drive yet.".into()
+            "Pod cannot control goals for Claude yet.".into()
         ))
     );
     assert!(validate_native_goal_action("s1", "ship", true, "codex", "Codex", false).is_err());

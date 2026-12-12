@@ -230,7 +230,7 @@ pub fn validate_native_goal_action(
     }
     if backend != "codex" {
         return Err(NativeGoalError::NotImplemented(format!(
-            "{backend_label} has no goal control Clarp can drive yet."
+            "Pod cannot control goals for {backend_label} yet."
         )));
     }
     if !has_backend_session {
