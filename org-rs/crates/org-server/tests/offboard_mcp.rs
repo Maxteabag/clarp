@@ -155,6 +155,26 @@ impl Lab {
         value
     }
 
+    async fn approvals(&self, token: &str) -> Value {
+        let (status, reply) = send(&self.app, "GET", "/v1/approvals", token, Body::empty()).await;
+        assert_eq!(status, 200);
+        reply["approvals"].clone()
+    }
+
+    async fn delayed(&self, mut request: Value, change: impl Future<Output = ()>) -> (u16, Value) {
+        request["id"] = json!("delayed");
+        let body = Body::from(request.to_string());
+        let pending = send(&self.app, "POST", GATEWAY, &self.member, body);
+        tokio::pin!(pending);
+        tokio::select! {
+            result = timeout(WAIT, self.upstream.started.notified()) => result.unwrap(),
+            _ = &mut pending => panic!("expected a delayed upstream result"),
+        }
+        change.await;
+        self.upstream.release.notify_one();
+        pending.await
+    }
+
     async fn retire(&self, id: &str) {
         self.post(
             &format!("/v1/users/{id}/offboard"),
@@ -286,7 +306,7 @@ async fn a_pending_card_for_an_inactive_user_cannot_be_approved() {
         Body::from(r#"{"approved":true}"#),
     )
     .await;
-    assert!((400..500).contains(&status));
+    assert_eq!(status, 410);
     assert_eq!(
         s.count("SELECT count(*) FROM mcp_approvals WHERE status='approved'"),
         0
@@ -428,20 +448,8 @@ async fn completed_call_keeps_its_audit_but_returns_no_result_after_retirement()
     let id = s.pending(&s.member).await;
     s.approve(&id).await;
     let mut request = call("edit");
-    request["id"] = json!("delayed");
     request["params"]["_meta"] = json!({"approval_id": id});
-    let body = Body::from(request.to_string());
-    let pending = send(&s.app, "POST", GATEWAY, &s.member, body);
-    tokio::pin!(pending);
-    tokio::select! {
-        result = timeout(WAIT, s.upstream.started.notified()) => {
-            result.unwrap();
-            s.retire(&s.member_id).await;
-        },
-        _ = &mut pending => panic!("expected a delayed upstream result"),
-    }
-    s.upstream.release.notify_one();
-    let (status, response) = pending.await;
+    let (status, response) = s.delayed(request, s.retire(&s.member_id)).await;
     assert_eq!(
         s.count("SELECT count(*) FROM mcp_approvals WHERE status='consumed'"),
         1
@@ -459,22 +467,10 @@ async fn completed_call_keeps_its_audit_but_returns_no_result_after_retirement()
 #[tokio::test]
 async fn enrolled_runner_can_still_request_and_use_approval() {
     let s = Lab::memory().await;
-    let enrollment = s
-        .post(
-            "/v1/runners",
-            &s.owner,
-            json!({"name":"test","groups":["team"]}),
-            201,
-        )
-        .await;
-    let runner = s
-        .post(
-            "/v1/runners/enroll",
-            "",
-            json!({"enrollment_token":enrollment["enrollment_token"]}),
-            200,
-        )
-        .await;
+    let runner_setup = json!({"name":"test","groups":["team"]});
+    let enrollment = s.post("/v1/runners", &s.owner, runner_setup, 201).await;
+    let payload = json!({"enrollment_token":enrollment["enrollment_token"]});
+    let runner = s.post("/v1/runners/enroll", "", payload, 200).await;
     let token = runner["host_token"].as_str().unwrap();
     let id = s.pending(token).await;
     s.approve(&id).await;
@@ -502,16 +498,9 @@ async fn a_session_losing_group_access_cannot_create_or_receive() {
 
     for change in [remove_member, "UPDATE mcp_servers SET scope='group:other'"] {
         let s = Lab::memory().await;
-        let body = Body::from(r#"{"method":"tools/list","id":"delayed"}"#);
-        let pending = send(&s.app, "POST", GATEWAY, &s.member, body);
-        tokio::pin!(pending);
-        tokio::select! {
-            result = timeout(WAIT, s.upstream.started.notified()) => result.unwrap(),
-            _ = &mut pending => panic!("expected a delayed upstream result"),
-        }
-        s.sql(change);
-        s.upstream.release.notify_one();
-        let (status, response) = pending.await;
+        let (status, response) = s
+            .delayed(json!({"method":"tools/list"}), async { s.sql(change) })
+            .await;
         assert_eq!(status, 403);
         assert!(!response.to_string().contains("fixture-output"));
         assert_eq!(s.count("SELECT count(*) FROM audit_log WHERE action='mcp.gateway.forward' AND outcome='allowed'"), 1);
@@ -556,29 +545,13 @@ async fn denial_records_and_expiry_survive_the_writer_transaction() {
 #[tokio::test]
 async fn enrolled_user_host_can_request_and_an_org_admin_can_redeem() {
     let s = Lab::memory().await;
-    let start = s
-        .post(
-            "/v1/auth/device/start",
-            "",
-            json!({"host_name":"fixture"}),
-            200,
-        )
+    let name = json!({"host_name":"fixture"});
+    let start = s.post("/v1/auth/device/start", "", name, 200).await;
+    let approval = json!({"user_code":start["user_code"]});
+    s.post("/v1/auth/device/approve", &s.member, approval, 200)
         .await;
-    s.post(
-        "/v1/auth/device/approve",
-        &s.member,
-        json!({"user_code":start["user_code"]}),
-        200,
-    )
-    .await;
-    let enrolled = s
-        .post(
-            "/v1/auth/device/poll",
-            "",
-            json!({"device_code":start["device_code"]}),
-            200,
-        )
-        .await;
+    let poll = json!({"device_code":start["device_code"]});
+    let enrolled = s.post("/v1/auth/device/poll", "", poll, 200).await;
     let token = enrolled["host_token"].as_str().unwrap();
     let id = s.pending(token).await;
     s.approve(&id).await;
@@ -608,17 +581,9 @@ async fn losing_group_admin_during_upload_prevents_resolution() {
     )
     .await;
     assert_eq!(status, 403);
-    let list = |token: String| {
-        let app = s.app.clone();
-        async move {
-            let (status, reply) = send(&app, "GET", "/v1/approvals", &token, Body::empty()).await;
-            assert_eq!(status, 200);
-            reply["approvals"].clone()
-        }
-    };
-    assert_eq!(list(s.admin.clone()).await, json!([]));
-    assert_eq!(list(s.member.clone()).await[0]["status"], "pending");
-    assert_eq!(list(s.owner.clone()).await[0]["approval_id"], id);
+    assert_eq!(s.approvals(&s.admin).await, json!([]));
+    assert_eq!(s.approvals(&s.member).await[0]["status"], "pending");
+    assert_eq!(s.approvals(&s.owner).await[0]["approval_id"], id);
     s.check(0);
 }
 
@@ -657,22 +622,17 @@ async fn revoking_only_the_callers_device_also_withholds_a_buffered_result() {
             )?)
         })
         .unwrap();
-    let body = Body::from(r#"{"method":"tools/list","id":"delayed"}"#);
-    let pending = send(&s.app, "POST", GATEWAY, &s.member, body);
-    tokio::pin!(pending);
-    tokio::select! {
-        result = timeout(WAIT, s.upstream.started.notified()) => result.unwrap(),
-        _ = &mut pending => panic!("expected a delayed upstream result"),
-    }
-    let path = format!("/v1/devices/{device}");
-    assert_eq!(
-        send(&s.app, "DELETE", &path, &s.owner, Body::empty())
-            .await
-            .0,
-        200
-    );
-    s.upstream.release.notify_one();
-    let (status, value) = pending.await;
+    let (status, value) = s
+        .delayed(json!({"method":"tools/list"}), async {
+            let path = format!("/v1/devices/{device}");
+            assert_eq!(
+                send(&s.app, "DELETE", &path, &s.owner, Body::empty())
+                    .await
+                    .0,
+                200
+            );
+        })
+        .await;
     assert_eq!(status, 401);
     assert!(!value.to_string().contains("fixture-output"));
     assert_eq!(s.count("SELECT count(*) FROM users WHERE active=0"), 0);
@@ -714,4 +674,51 @@ async fn competing_retries_with_header_approval_only_dispatch_once() {
         1
     );
     s.check(1);
+}
+
+#[tokio::test]
+async fn a_desk_decision_in_the_same_inbox_cannot_authorize_a_tool() {
+    let s = Lab::memory().await;
+    s.sql(
+        "INSERT INTO front_desks(id,group_id,owner_user_id,accepted)
+           SELECT 'fixture',group_id,user_id,1 FROM group_members WHERE is_group_admin=1",
+    );
+    let tool = s.pending(&s.member).await;
+    let ask = "/v1/front-desk/fixture/ask";
+    let question = json!({"question":"Review this change?","escalate":true});
+    let card = s.post(ask, &s.member, question.clone(), 200).await;
+    let desk = &card["escalation"]["decision_card"];
+    let list = s.approvals(&s.admin).await;
+    assert_eq!(&list[0], desk);
+    assert_eq!(list[1]["approval_id"], tool);
+    let path = desk["actions"][0]["path"].as_str().unwrap();
+    let decision = json!({"approved":true,"decision":"approved"});
+    s.post(path, &s.admin, decision.clone(), 200).await;
+    let mut request = call("edit");
+    request["params"]["approval_id"] = desk["approval_id"].clone();
+    s.post(GATEWAY, &s.member, request, 403).await;
+    let remaining = s.approvals(&s.admin).await;
+    assert_eq!(remaining.as_array().unwrap().len(), 1);
+    assert_eq!(remaining[0]["approval_id"], tool);
+    assert_eq!(remaining[0]["status"], "pending");
+
+    let next = s.post(ask, &s.member, question, 200).await;
+    let path = next["escalation"]["decision_card"]["actions"][0]["path"]
+        .as_str()
+        .unwrap();
+    let (status, _) = upload(
+        &s.app,
+        "POST",
+        path,
+        &s.admin,
+        decision,
+        s.retire(&s.admin_id),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(
+        s.count("SELECT count(*) FROM audit_log WHERE action='front_desk.resolve'"),
+        1
+    );
+    s.check(0);
 }
