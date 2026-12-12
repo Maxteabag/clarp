@@ -193,7 +193,9 @@ jobs:
           if ($probe.ExitCode -ne 0) { throw "Protocol check failed with $($probe.ExitCode)" }
       - name: Workspace tests on Windows
         if: github.event_name == 'workflow_dispatch'
-        run: cargo test --no-fail-fast --locked --workspace --target $env:TARGET
+        # Match tools/stress-ux. The five latency measurements share a CPU
+        # budget and must not preempt one another on the hosted runner.
+        run: cargo test --no-fail-fast --locked --workspace --target $env:TARGET -- --test-threads=1
       - name: Build release with WebView2
         run: cargo build --locked --release --target $env:TARGET -p clarp-slint
       - name: Package portable Windows desktop

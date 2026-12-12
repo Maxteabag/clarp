@@ -22,3 +22,5 @@ opt-level = 3
 # Optimize these paths on all platforms, keeping test assertions enabled.
 [profile.test.package.clarp-presenter]
 opt-level = 2
+[profile.test.package.clarp-input]
+opt-level = 2
