@@ -1,11 +1,13 @@
+mod invites;
+use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
 use org_core::{
-    constant_time_eq, get_meta_conn, issue_device_tokens, load_user_groups, now_ms,
-    random_token_hex, random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError,
-    AppState, Principal, Role, UserProfile, HOST_TOKEN_TTL_MS,
+    constant_time_eq, get_meta_conn, issue_device_tokens, now_ms, random_token_hex,
+    random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
+    UserProfile, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -14,8 +16,7 @@ use serde_json::{json, Value};
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/auth/bootstrap", post(bootstrap))
-        .route("/v1/invites", post(create_invite))
-        .route("/v1/auth/join", post(join_with_invite))
+        .merge(invites::router())
         .route("/v1/auth/refresh", post(refresh_token))
         .route("/v1/devices/{device_id}", delete(revoke_device))
         .route("/v1/auth/device/start", post(device_start))
@@ -45,7 +46,7 @@ async fn bootstrap(
         ));
     }
 
-    let result = state.db.with_conn(|conn| {
+    let result = state.db.write(|conn| {
         let already_bootstrapped = get_meta_conn(conn, "bootstrapped")?.as_deref() == Some("1");
         let owner_count: i64 = conn.query_row(
             "SELECT COUNT(1) FROM users WHERE role = 'org_owner'",
@@ -72,10 +73,8 @@ async fn bootstrap(
                 "denied",
                 &json!({"reason": "bad_bootstrap_token"}),
             )?;
-            return Err(ApiError::unauthorized(
-                "invalid_bootstrap_token",
-                "invalid bootstrap token",
-            ));
+            // Commit the denial audit and any replay revocations.
+            return Ok(None);
         }
 
         let now = now_ms();
@@ -123,379 +122,17 @@ async fn bootstrap(
             admin_groups: Vec::new(),
         };
 
-        Ok(json!({
+        Ok(Some(json!({
             "user": user,
             "device_id": device_id,
             "access_token": access_token,
             "refresh_token": refresh_token,
-        }))
+        })))
     })?;
 
-    Ok(Json(result))
-}
-
-#[derive(Debug, Deserialize)]
-struct CreateInviteRequest {
-    email: String,
-    display_name: String,
-    #[serde(default = "default_member_role")]
-    role: String,
-    #[serde(default)]
-    groups: Vec<String>,
-    #[serde(default)]
-    room_ids: Vec<String>,
-    #[serde(default = "default_invite_ttl")]
-    ttl_seconds: i64,
-}
-
-fn default_member_role() -> String {
-    "member".to_string()
-}
-
-fn default_invite_ttl() -> i64 {
-    3600
-}
-
-async fn create_invite(
-    State(state): State<AppState>,
-    principal: Principal,
-    Json(req): Json<CreateInviteRequest>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can create invites",
-        ));
-    }
-    let parsed_role = Role::from_str_role(&req.role)
-        .ok_or_else(|| ApiError::bad_request("invalid_role", "unsupported role"))?;
-    if parsed_role == Role::OrgOwner {
-        return Err(ApiError::bad_request(
-            "invalid_role",
-            "cannot invite org_owner via invite",
-        ));
-    }
-    let trimmed_email = req.email.trim();
-    if trimmed_email.is_empty() {
-        return Err(ApiError::bad_request(
-            "invalid_email",
-            "email must be non-empty",
-        ));
-    }
-
-    let now = now_ms();
-    let invite_id = format!("inv_{}", uuid::Uuid::new_v4().simple());
-    let code = format!("code_{}", random_token_hex(16));
-    let code_hash = sha256_hex(code.as_bytes());
-    let expires_at = now + req.ttl_seconds * 1000;
-    let groups_json = serde_json::to_string(&req.groups)?;
-    let room_ids_json = serde_json::to_string(&req.room_ids)?;
-
-    state.db.with_conn(|conn| {
-        let existing_target: Option<(String, String, i64)> = conn
-            .query_row(
-                "SELECT id, role, active FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1",
-                params![trimmed_email],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        if let Some((_existing_id, existing_role, existing_active)) = existing_target {
-            if existing_active == 0 {
-                return Err(ApiError::forbidden(
-                    "user_inactive",
-                    "cannot create an invite for a deactivated user account",
-                ));
-            }
-            if existing_role == "org_owner" && !principal.is_org_owner() {
-                return Err(ApiError::forbidden(
-                    "cannot_invite_owner",
-                    "only org_owner can create an invite for an org_owner account",
-                ));
-            }
-        }
-
-        conn.execute(
-            "INSERT INTO invites (id, code_hash, email, display_name, role, groups_json, room_ids_json, expires_at, used, created_by, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10)",
-            params![
-                invite_id,
-                code_hash,
-                trimmed_email,
-                req.display_name.trim(),
-                parsed_role.as_str(),
-                groups_json,
-                room_ids_json,
-                expires_at,
-                principal.user_id,
-                now
-            ],
-        )?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "auth.invite_create",
-            &invite_id,
-            "success",
-            &json!({"role": parsed_role.as_str(), "groups": req.groups}),
-        )?;
-        Ok(())
-    })?;
-
-    let join_url = format!("pod://org-join?org_id={}&code={code}", state.org_id);
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "invite_id": invite_id,
-            "code": code,
-            "join_url": join_url,
-        })),
-    ))
-}
-
-#[derive(Debug, Deserialize)]
-struct JoinRequest {
-    code: String,
-    device_name: String,
-    device_public_key: Option<String>,
-}
-
-struct InviteRow {
-    id: String,
-    email: String,
-    display_name: String,
-    role: String,
-    groups_json: String,
-    room_ids_json: String,
-    expires_at: i64,
-    used: i64,
-    created_by: Option<String>,
-}
-
-async fn join_with_invite(
-    State(state): State<AppState>,
-    Json(req): Json<JoinRequest>,
-) -> Result<Json<Value>, ApiError> {
-    let code_hash = sha256_hex(req.code.trim().as_bytes());
-    let result = state.db.with_conn(|conn| {
-        let row: Option<InviteRow> = conn
-            .query_row(
-                "SELECT id, email, display_name, role, groups_json, room_ids_json, expires_at, used, created_by
-                 FROM invites WHERE code_hash = ?1",
-                params![code_hash],
-                |r| {
-                    Ok(InviteRow {
-                        id: r.get(0)?,
-                        email: r.get(1)?,
-                        display_name: r.get(2)?,
-                        role: r.get(3)?,
-                        groups_json: r.get(4)?,
-                        room_ids_json: r.get(5)?,
-                        expires_at: r.get(6)?,
-                        used: r.get(7)?,
-                        created_by: r.get(8)?,
-                    })
-                },
-            )
-            .optional()?;
-
-        let Some(InviteRow {
-            id: invite_id,
-            email,
-            display_name,
-            role: role_str,
-            groups_json,
-            room_ids_json,
-            expires_at,
-            used,
-            created_by,
-        }) = row
-        else {
-            return Err(ApiError::unauthorized("invalid_invite", "invite not found"));
-        };
-
-        if used != 0 {
-            return Err(ApiError::conflict(
-                "invite_already_used",
-                "invite code has already been redeemed",
-            ));
-        }
-
-        let now = now_ms();
-        if expires_at <= now {
-            return Err(ApiError::gone("invite_expired", "invite code has expired"));
-        }
-
-        let invite_role = Role::from_str_role(&role_str).unwrap_or(Role::Member);
-        type ExistingUserRow = (String, String, String, i64);
-        let existing_user: Option<ExistingUserRow> = conn
-            .query_row(
-                "SELECT id, display_name, role, active FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1",
-                params![email],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-
-        if let Some((_, _, ref existing_role_str, existing_active)) = existing_user {
-            if existing_active == 0 {
-                return Err(ApiError::forbidden(
-                    "user_inactive",
-                    "cannot redeem an invite for a deactivated user account",
-                ));
-            }
-            if existing_role_str == "org_owner" {
-                let creator_is_owner = match created_by.as_deref() {
-                    Some(cid) => conn
-                        .query_row(
-                            "SELECT role FROM users WHERE id = ?1",
-                            params![cid],
-                            |r| r.get::<_, String>(0),
-                        )
-                        .optional()?
-                        .as_deref()
-                        == Some("org_owner"),
-                    None => false,
-                };
-                if !creator_is_owner {
-                    return Err(ApiError::forbidden(
-                        "cannot_hijack_owner",
-                        "cannot redeem an invite targeting an org_owner account",
-                    ));
-                }
-            }
-        } else if invite_role == Role::OrgOwner {
-            return Err(ApiError::forbidden(
-                "invalid_role",
-                "cannot create an org_owner account via invite",
-            ));
-        }
-
-        let consumed = conn.execute(
-            "UPDATE invites SET used = 1 WHERE id = ?1 AND used = 0",
-            params![invite_id],
-        )?;
-        if consumed != 1 {
-            return Err(ApiError::conflict(
-                "invite_already_used",
-                "invite code has already been redeemed",
-            ));
-        }
-
-        let (user_id, final_display_name, final_role) = match existing_user {
-            Some((uid, existing_display_name, existing_role_str, _)) => {
-                // Never overwrite an existing user's role or active status during invite redemption.
-                let preserved_role =
-                    Role::from_str_role(&existing_role_str).unwrap_or(Role::Member);
-                let final_name = if existing_display_name.trim().is_empty() {
-                    display_name
-                } else {
-                    existing_display_name
-                };
-                (uid, final_name, preserved_role)
-            }
-            None => {
-                let uid = format!("usr_{}", uuid::Uuid::new_v4().simple());
-                conn.execute(
-                    "INSERT INTO users (id, email, display_name, role, active, created_at)
-                     VALUES (?1, ?2, ?3, ?4, 1, ?5)",
-                    params![uid, email, display_name, invite_role.as_str(), now],
-                )?;
-                (uid, display_name, invite_role)
-            }
-        };
-
-        let group_slugs: Vec<String> = serde_json::from_str(&groups_json).unwrap_or_default();
-        if final_role != Role::ExternalGuest {
-            let is_group_admin = i64::from(final_role == Role::GroupAdmin);
-            for slug in &group_slugs {
-                let group_id: String = match conn
-                    .query_row(
-                        "SELECT id FROM groups WHERE slug = ?1",
-                        params![slug],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                {
-                    Some(id) => id,
-                    None => {
-                        let id = format!("grp_{}", uuid::Uuid::new_v4().simple());
-                        conn.execute(
-                            "INSERT INTO groups (id, slug, name, data_classification, policy_json, created_at)
-                             VALUES (?1, ?2, ?3, 'internal', '{}', ?4)",
-                            params![id, slug, slug, now],
-                        )?;
-                        id
-                    }
-                };
-                conn.execute(
-                    "INSERT INTO group_members (group_id, user_id, is_group_admin)
-                     VALUES (?1, ?2, ?3)
-                     ON CONFLICT(group_id, user_id) DO UPDATE SET is_group_admin = MAX(is_group_admin, excluded.is_group_admin)",
-                    params![group_id, user_id, is_group_admin],
-                )?;
-            }
-        }
-
-        let room_ids: Vec<String> = serde_json::from_str(&room_ids_json).unwrap_or_default();
-        let is_guest = i64::from(final_role == Role::ExternalGuest);
-        for room_id in &room_ids {
-            let exists: i64 = conn.query_row(
-                "SELECT COUNT(1) FROM rooms WHERE id = ?1",
-                params![room_id],
-                |r| r.get(0),
-            )?;
-            if exists > 0 {
-                conn.execute(
-                    "INSERT OR IGNORE INTO room_members (room_id, user_id, is_guest)
-                     VALUES (?1, ?2, ?3)",
-                    params![room_id, user_id, is_guest],
-                )?;
-            }
-        }
-
-        let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
-        conn.execute(
-            "INSERT INTO devices (id, user_id, name, public_key, revoked, created_at)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5)",
-            params![
-                device_id,
-                user_id,
-                req.device_name.trim(),
-                req.device_public_key,
-                now
-            ],
-        )?;
-
-        let (access_token, refresh_token) = issue_device_tokens(conn, &user_id, &device_id)?;
-        let (groups, admin_groups) = load_user_groups(conn, &user_id)?;
-
-        record_audit(
-            conn,
-            Some(&user_id),
-            "auth.join",
-            &invite_id,
-            "success",
-            &json!({"device_id": device_id, "role": final_role.as_str()}),
-        )?;
-
-        let user = UserProfile {
-            id: user_id,
-            email,
-            display_name: final_display_name,
-            role: final_role,
-            active: true,
-            groups,
-            admin_groups,
-        };
-
-        Ok(json!({
-            "user": user,
-            "device_id": device_id,
-            "access_token": access_token,
-            "refresh_token": refresh_token,
-        }))
-    })?;
-
-    Ok(Json(result))
+    result
+        .map(Json)
+        .ok_or_else(|| ApiError::unauthorized("invalid_bootstrap_token", "invalid bootstrap token"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -516,7 +153,7 @@ async fn refresh_token(
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let token_hash = sha256_hex(req.refresh_token.trim().as_bytes());
-    let result = state.db.with_conn(|conn| {
+    let result = state.db.write(|conn| {
         let row: Option<RefreshRow> = conn
             .query_row(
                 "SELECT user_id, device_id, revoked, used, expires_at
@@ -565,10 +202,8 @@ async fn refresh_token(
                 "denied",
                 &json!({"reason": "refresh_token_reuse"}),
             )?;
-            return Err(ApiError::unauthorized(
-                "refresh_token_reused",
-                "refresh token was already used",
-            ));
+            // Commit the denial audit and any replay revocations.
+            return Ok(None);
         }
         if revoked != 0 || expires_at <= now {
             return Err(ApiError::unauthorized(
@@ -595,8 +230,8 @@ async fn refresh_token(
 
         let dev_revoked: Option<i64> = conn
             .query_row(
-                "SELECT revoked FROM devices WHERE id = ?1",
-                params![dev_id],
+                "SELECT revoked FROM devices WHERE id = ?1 AND user_id = ?2",
+                params![dev_id, uid],
                 |r| r.get(0),
             )
             .optional()?;
@@ -622,21 +257,24 @@ async fn refresh_token(
             &json!({}),
         )?;
 
-        Ok(json!({
+        Ok(Some(json!({
             "access_token": access_token,
             "refresh_token": refresh_token,
-        }))
+        })))
     })?;
 
-    Ok(Json(result))
+    result.map(Json).ok_or_else(|| {
+        ApiError::unauthorized("refresh_token_reused", "refresh token was already used")
+    })
 }
 
 async fn revoke_device(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(device_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        let principal = session.human(conn)?;
         let owner_user_id: Option<String> = conn
             .query_row(
                 "SELECT user_id FROM devices WHERE id = ?1",
@@ -649,6 +287,8 @@ async fn revoke_device(
             return Err(ApiError::not_found("device_not_found", "device not found"));
         };
 
+        let (target_role, _) = crate::members::account(conn, &owner_user_id)?;
+        crate::members::protect_owner(&principal, &target_role)?;
         if owner_user_id != principal.user_id && !principal.is_org_admin() {
             return Err(ApiError::forbidden(
                 "forbidden",
@@ -739,18 +379,20 @@ struct DeviceApproveRequest {
 
 async fn device_approve(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Json(req): Json<DeviceApproveRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "external guests cannot approve pod-host devices",
-        ));
-    }
     let normalized_code = req.user_code.trim().to_uppercase();
 
-    let host_id = state.db.with_conn(|conn| {
+    let host_id = state.db.write(|conn| {
+        let principal = session.human(conn)?;
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "external guests cannot approve pod-host devices",
+            ));
+        }
+
         let row: Option<(String, String, i64)> = conn
             .query_row(
                 "SELECT device_code, status, expires_at FROM device_auth_sessions WHERE user_code = ?1",
@@ -907,23 +549,17 @@ struct CreateRunnerRequest {
 
 async fn create_runner(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Json(req): Json<CreateRunnerRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can create runners",
-        ));
-    }
-
     let now = now_ms();
     let runner_id = format!("run_{}", uuid::Uuid::new_v4().simple());
     let enrollment_token = format!("pod_enr_{}", random_token_hex(24));
     let token_hash = sha256_hex(enrollment_token.as_bytes());
     let groups_json = serde_json::to_string(&req.groups)?;
 
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        let principal = session.admin(conn)?;
         conn.execute(
             "INSERT INTO runners (id, name, groups_json, enrollment_token_hash, enrolled, created_at)
              VALUES (?1, ?2, ?3, ?4, 0, ?5)",
@@ -960,7 +596,7 @@ async fn enroll_runner(
     Json(req): Json<EnrollRunnerRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let token_hash = sha256_hex(req.enrollment_token.trim().as_bytes());
-    let result = state.db.with_conn(|conn| {
+    let result = state.db.write(|conn| {
         let row: Option<(String, i64)> = conn
             .query_row(
                 "SELECT id, enrolled FROM runners WHERE enrollment_token_hash = ?1",

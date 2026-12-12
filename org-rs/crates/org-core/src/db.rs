@@ -1,6 +1,6 @@
 use crate::audit::record_audit;
 use crate::error::ApiError;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -302,7 +302,7 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
-        run_migrations(&conn);
+        run_migrations(&conn)?;
         conn.execute_batch(include_str!("usage.sql"))?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -316,7 +316,7 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
-        run_migrations(&conn);
+        run_migrations(&conn)?;
         conn.execute_batch(include_str!("usage.sql"))?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -332,6 +332,20 @@ impl Db {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         f(&guard)
+    }
+
+    /// Reserve the writer before reading any authorization or lifecycle state.
+    /// Other connections to the same database cannot race the checks and audit.
+    pub fn write<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        self.with_conn(|conn| {
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            let result = f(&tx)?;
+            tx.commit()?;
+            Ok(result)
+        })
     }
 
     pub fn audit(
@@ -387,7 +401,7 @@ pub fn bump_policy_revision_conn(conn: &Connection) -> Result<u64, ApiError> {
     Ok(next)
 }
 
-fn run_migrations(conn: &Connection) {
+fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     let alters = [
         "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE skills ADD COLUMN description TEXT NOT NULL DEFAULT ''",
@@ -404,4 +418,92 @@ fn run_migrations(conn: &Connection) {
     for sql in alters {
         let _ = conn.execute(sql, []);
     }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    // A used legacy code is accepted history. A pending legacy code has no
+    // durable binding to an existing account, so only allow new-user joins.
+    let migrated: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('invites') WHERE name = 'revoked')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !migrated {
+        tx.execute_batch(
+            "ALTER TABLE invites ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE invites ADD COLUMN target_user_id TEXT;
+             UPDATE invites SET revoked = 1
+             WHERE used = 0 AND expires_at > unixepoch('subsec') * 1000 AND (
+                 role = 'org_owner' OR
+                 EXISTS (SELECT 1 FROM users WHERE email = invites.email COLLATE NOCASE) OR
+                 NOT EXISTS (SELECT 1 FROM users WHERE id = invites.created_by
+                             AND active = 1 AND role IN ('org_admin','org_owner'))
+             );
+             UPDATE devices SET revoked = 1 WHERE user_id IN (SELECT id FROM users WHERE active = 0);
+             UPDATE tokens SET revoked = 1 WHERE user_id IN (SELECT id FROM users WHERE active = 0);
+             DELETE FROM device_auth_sessions
+             WHERE approved_by_user_id IN (SELECT id FROM users WHERE active = 0);",
+        )?;
+    }
+    tx.execute_batch(MEMBERSHIP_INVARIANTS)?;
+    tx.commit()?;
+    Ok(())
 }
+
+// Apply the same invariants to console, SCIM and identity-provider writes.
+// The API checks first for friendly errors. These guards cover other writers.
+const MEMBERSHIP_INVARIANTS: &str = r#"
+CREATE INDEX IF NOT EXISTS member_groups_by_user ON group_members(user_id);
+CREATE INDEX IF NOT EXISTS pending_invite_email ON invites(email COLLATE NOCASE)
+    WHERE used = 0 AND revoked = 0;
+CREATE TRIGGER IF NOT EXISTS keep_active_owner_update
+BEFORE UPDATE OF role, active ON users
+WHEN OLD.role = 'org_owner' AND OLD.active = 1
+ AND (NEW.role != 'org_owner' OR NEW.active != 1)
+ AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'org_owner' AND active = 1 AND id != OLD.id)
+BEGIN
+    SELECT RAISE(ABORT, 'last_active_owner');
+END;
+CREATE TRIGGER IF NOT EXISTS keep_active_owner_delete
+BEFORE DELETE ON users
+WHEN OLD.role = 'org_owner' AND OLD.active = 1
+ AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'org_owner' AND active = 1 AND id != OLD.id)
+BEGIN
+    SELECT RAISE(ABORT, 'last_active_owner');
+END;
+CREATE TRIGGER IF NOT EXISTS disable_sessions
+AFTER UPDATE OF active ON users WHEN NEW.active = 0
+BEGIN
+    UPDATE devices SET revoked = 1 WHERE user_id = NEW.id;
+    UPDATE tokens SET revoked = 1 WHERE user_id = NEW.id;
+    DELETE FROM device_auth_sessions WHERE approved_by_user_id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS cancel_duplicate_invites
+AFTER INSERT ON users
+BEGIN
+    UPDATE invites SET revoked = 1
+    WHERE used = 0 AND revoked = 0 AND expires_at > unixepoch('subsec') * 1000
+      AND email = NEW.email COLLATE NOCASE;
+END;
+CREATE TRIGGER IF NOT EXISTS cancel_stale_invites
+AFTER UPDATE OF email, role, active ON users
+WHEN OLD.email != NEW.email OR OLD.role != NEW.role OR OLD.active != NEW.active
+BEGIN
+    UPDATE invites SET revoked = 1
+    WHERE used = 0 AND revoked = 0 AND expires_at > unixepoch('subsec') * 1000
+      AND (created_by = OLD.id OR target_user_id = OLD.id
+           OR email = OLD.email COLLATE NOCASE OR email = NEW.email COLLATE NOCASE);
+END;
+CREATE TRIGGER IF NOT EXISTS cancel_removed_group_invites
+AFTER DELETE ON group_members
+BEGIN
+    UPDATE invites SET revoked = 1
+    WHERE used = 0 AND revoked = 0 AND expires_at > unixepoch('subsec') * 1000
+      AND target_user_id = OLD.user_id;
+END;
+CREATE TRIGGER IF NOT EXISTS cancel_deleted_user_invites
+AFTER DELETE ON users
+BEGIN
+    UPDATE invites SET revoked = 1
+    WHERE used = 0 AND revoked = 0 AND expires_at > unixepoch('subsec') * 1000
+      AND (created_by = OLD.id OR target_user_id = OLD.id);
+END;
+"#;

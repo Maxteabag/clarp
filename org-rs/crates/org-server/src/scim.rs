@@ -1,3 +1,4 @@
+use crate::members::{account, require_other_owner, Session};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
@@ -5,7 +6,7 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use org_core::{
     bump_policy_revision_conn, constant_time_eq, extract_bearer_token, get_meta_conn, now_ms,
-    random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Principal, Role,
+    random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -23,7 +24,20 @@ pub fn router() -> Router<AppState> {
         .route("/scim/v2/Groups/{id}", patch(patch_scim_group))
 }
 
-struct ScimAuth;
+struct ScimAuth(String);
+
+impl ScimAuth {
+    fn check(&self, conn: &Connection) -> Result<(), ApiError> {
+        let expected = get_meta_conn(conn, "scim_token_hash")?;
+        if !expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), self.0.as_bytes())) {
+            return Err(ApiError::unauthorized(
+                "invalid_scim_token",
+                "invalid SCIM bearer token",
+            ));
+        }
+        Ok(())
+    }
+}
 
 impl FromRequestParts<AppState> for ScimAuth {
     type Rejection = ApiError;
@@ -34,33 +48,26 @@ impl FromRequestParts<AppState> for ScimAuth {
     ) -> Result<Self, Self::Rejection> {
         let token = extract_bearer_token(parts)?;
         let token_hash = sha256_hex(token.as_bytes());
-        let valid = state.db.with_conn(|conn| {
-            let expected = get_meta_conn(conn, "scim_token_hash")?;
-            Ok(expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), token_hash.as_bytes())))
-        })?;
-        if !valid {
-            return Err(ApiError::unauthorized(
-                "invalid_scim_token",
-                "invalid SCIM bearer token",
-            ));
-        }
-        Ok(ScimAuth)
+        let auth = ScimAuth(token_hash);
+        state.db.with_conn(|conn| auth.check(conn))?;
+        Ok(auth)
     }
 }
 
 async fn create_scim_token(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    if !principal.is_org_owner() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner can generate SCIM tokens",
-        ));
-    }
     let scim_token = format!("pod_scim_{}", random_token_hex(24));
     let hash = sha256_hex(scim_token.as_bytes());
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        let principal = session.admin(conn)?;
+        if !principal.is_org_owner() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "only org_owner can generate SCIM tokens",
+            ));
+        }
         set_meta_conn(conn, "scim_token_hash", &hash)?;
         record_audit(
             conn,
@@ -135,7 +142,7 @@ fn scim_user_json(
 
 async fn create_scim_user(
     State(state): State<AppState>,
-    _auth: ScimAuth,
+    auth: ScimAuth,
     Json(req): Json<CreateScimUserRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let email = req
@@ -179,10 +186,17 @@ async fn create_scim_user(
     let now = now_ms();
     let user_id = format!("usr_{}", uuid::Uuid::new_v4().simple());
 
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        auth.check(conn)?;
+        if email.is_empty() {
+            return Err(ApiError::bad_request(
+                "invalid_email",
+                "email must be non-empty",
+            ));
+        }
         let dup: i64 = conn.query_row(
-            "SELECT COUNT(1) FROM users WHERE email = ?1",
-            params![email],
+            "SELECT COUNT(1) FROM users WHERE email = ?1 COLLATE NOCASE OR external_id = ?2",
+            params![email, req.external_id],
             |r| r.get(0),
         )?;
         if dup > 0 {
@@ -227,9 +241,10 @@ async fn create_scim_user(
 
 async fn list_scim_users(
     State(state): State<AppState>,
-    _auth: ScimAuth,
+    auth: ScimAuth,
 ) -> Result<Json<Value>, ApiError> {
     let resources = state.db.with_conn(|conn| {
+        auth.check(conn)?;
         let mut stmt = conn.prepare(
             "SELECT id, email, display_name, active, external_id FROM users ORDER BY created_at ASC",
         )?;
@@ -261,7 +276,7 @@ async fn list_scim_users(
 
 async fn patch_scim_user(
     State(state): State<AppState>,
-    _auth: ScimAuth,
+    auth: ScimAuth,
     Path(user_id): Path<String>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
@@ -304,7 +319,18 @@ async fn patch_scim_user(
         }
     }
 
-    let updated = state.db.with_conn(|conn| {
+    let updated = state.db.write(|conn| {
+        auth.check(conn)?;
+        let (role, was_active) = account(conn, &user_id)?;
+        if role == Role::OrgOwner {
+            if was_active && active_update == Some(false) {
+                require_other_owner(conn, &user_id)?;
+            }
+            return Err(ApiError::forbidden(
+                "owner_required",
+                "SCIM cannot manage owners",
+            ));
+        }
         let row: Option<(String, String, i64, Option<String>)> = conn
             .query_row(
                 "SELECT email, display_name, active, external_id FROM users WHERE id = ?1",
@@ -331,16 +357,8 @@ async fn patch_scim_user(
                 "UPDATE users SET active = ?1 WHERE id = ?2",
                 params![i64::from(new_active), user_id],
             )?;
-            if !new_active {
-                // Immediately revoke all active device tokens & host tokens for this user.
-                conn.execute(
-                    "UPDATE devices SET revoked = 1 WHERE user_id = ?1",
-                    params![user_id],
-                )?;
-                conn.execute(
-                    "UPDATE tokens SET revoked = 1 WHERE user_id = ?1",
-                    params![user_id],
-                )?;
+            if active != was_active {
+                bump_policy_revision_conn(conn)?;
             }
         }
 
@@ -430,7 +448,7 @@ fn load_scim_group_json(conn: &Connection, group_id: &str) -> Result<Value, ApiE
 
 async fn create_scim_group(
     State(state): State<AppState>,
-    _auth: ScimAuth,
+    auth: ScimAuth,
     Json(req): Json<CreateScimGroupRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let slug = req
@@ -440,7 +458,8 @@ async fn create_scim_group(
     let now = now_ms();
     let group_id = format!("grp_{}", uuid::Uuid::new_v4().simple());
 
-    let res = state.db.with_conn(|conn| {
+    let res = state.db.write(|conn| {
+        auth.check(conn)?;
         let existing: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE slug = ?1",
@@ -458,18 +477,12 @@ async fn create_scim_group(
             params![group_id, slug, req.display_name.trim(), now],
         )?;
         for m in &req.members {
-            let exists: i64 = conn.query_row(
-                "SELECT COUNT(1) FROM users WHERE id = ?1",
-                params![m.value],
-                |r| r.get(0),
+            check_scim_member(conn, &m.value, true)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO group_members (group_id, user_id, is_group_admin)
+                 VALUES (?1, ?2, 0)",
+                params![group_id, m.value],
             )?;
-            if exists > 0 {
-                conn.execute(
-                    "INSERT OR IGNORE INTO group_members (group_id, user_id, is_group_admin)
-                     VALUES (?1, ?2, 0)",
-                    params![group_id, m.value],
-                )?;
-            }
         }
         bump_policy_revision_conn(conn)?;
         record_audit(
@@ -522,13 +535,31 @@ fn parse_remove_member_path(path: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
+fn check_scim_member(conn: &Connection, id: &str, adding: bool) -> Result<(), ApiError> {
+    let (role, active) = account(conn, id)?;
+    if role == Role::OrgOwner {
+        return Err(ApiError::forbidden(
+            "owner_required",
+            "SCIM cannot manage owners",
+        ));
+    }
+    if adding && (!active || role == Role::ExternalGuest) {
+        return Err(ApiError::bad_request(
+            "invalid_member_role",
+            "invalid group member",
+        ));
+    }
+    Ok(())
+}
+
 async fn patch_scim_group(
     State(state): State<AppState>,
-    _auth: ScimAuth,
+    auth: ScimAuth,
     Path(id_or_slug): Path<String>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let res = state.db.with_conn(|conn| {
+    let res = state.db.write(|conn| {
+        auth.check(conn)?;
         let group_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM groups WHERE id = ?1 OR slug = ?1 LIMIT 1",
@@ -564,6 +595,7 @@ async fn patch_scim_group(
                             Vec::new()
                         };
                         for uid in ids {
+                            check_scim_member(conn, &uid, true)?;
                             conn.execute(
                                 "INSERT OR IGNORE INTO group_members (group_id, user_id, is_group_admin)
                                  VALUES (?1, ?2, 0)",
@@ -573,6 +605,7 @@ async fn patch_scim_group(
                     }
                     "remove" => {
                         if let Some(uid) = parse_remove_member_path(path) {
+                            check_scim_member(conn, &uid, false)?;
                             conn.execute(
                                 "DELETE FROM group_members WHERE group_id = ?1 AND user_id = ?2",
                                 params![group_id, uid],
@@ -580,6 +613,7 @@ async fn patch_scim_group(
                         } else {
                             let ids = extract_member_ids(val);
                             for uid in ids {
+                                check_scim_member(conn, &uid, false)?;
                                 conn.execute(
                                     "DELETE FROM group_members WHERE group_id = ?1 AND user_id = ?2",
                                     params![group_id, uid],
@@ -597,11 +631,19 @@ async fn patch_scim_group(
                             None
                         };
                         if let Some(ids) = ids {
+                            let has_owner: bool = conn.query_row(
+                                "SELECT EXISTS(SELECT 1 FROM group_members gm JOIN users u ON u.id = gm.user_id
+                                 WHERE group_id = ?1 AND u.role = 'org_owner')", [&group_id], |r| r.get(0),
+                            )?;
+                            if has_owner {
+                                return Err(ApiError::forbidden("owner_required", "SCIM cannot replace owner memberships"));
+                            }
                             conn.execute(
                                 "DELETE FROM group_members WHERE group_id = ?1",
                                 params![group_id],
                             )?;
                             for uid in ids {
+                                check_scim_member(conn, &uid, true)?;
                                 conn.execute(
                                     "INSERT OR IGNORE INTO group_members (group_id, user_id, is_group_admin)
                                      VALUES (?1, ?2, 0)",
@@ -617,6 +659,7 @@ async fn patch_scim_group(
 
         if let Some(add_ids) = body.get("add_members") {
             for uid in extract_member_ids(Some(add_ids)) {
+                check_scim_member(conn, &uid, true)?;
                 conn.execute(
                     "INSERT OR IGNORE INTO group_members (group_id, user_id, is_group_admin)
                      VALUES (?1, ?2, 0)",
@@ -626,6 +669,7 @@ async fn patch_scim_group(
         }
         if let Some(rem_ids) = body.get("remove_members") {
             for uid in extract_member_ids(Some(rem_ids)) {
+                check_scim_member(conn, &uid, false)?;
                 conn.execute(
                     "DELETE FROM group_members WHERE group_id = ?1 AND user_id = ?2",
                     params![group_id, uid],

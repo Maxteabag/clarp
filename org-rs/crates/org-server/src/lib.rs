@@ -2,6 +2,7 @@ pub mod artifacts;
 pub mod audit;
 pub mod auth;
 pub mod managed_hosts;
+mod members;
 pub mod oidc;
 pub mod policy;
 pub mod routing;

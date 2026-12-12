@@ -1,14 +1,14 @@
+mod jwt;
+use crate::members::Session;
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use jwt::{verify_jwt_with_jwks, JwksDocument};
 use org_core::{
     bump_policy_revision_conn, constant_time_eq, get_meta_conn, issue_device_tokens,
     load_user_groups, now_ms, random_token_hex, record_audit, resolve_and_pin_outbound_url,
     set_meta_conn, validate_outbound_url, ApiError, AppState, Principal, Role, UserProfile,
-};
-use ring::signature::{
-    RsaPublicKeyComponents, UnparsedPublicKey, ECDSA_P256_SHA256_FIXED, RSA_PKCS1_2048_8192_SHA256,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -56,17 +56,23 @@ fn load_oidc_config(state: &AppState) -> Result<Option<OidcConfig>, ApiError> {
     })
 }
 
-async fn put_oidc_config(
-    State(state): State<AppState>,
-    principal: Principal,
-    Json(cfg): Json<OidcConfig>,
-) -> Result<Json<Value>, ApiError> {
+fn check_owner(session: &Session, conn: &rusqlite::Connection) -> Result<Principal, ApiError> {
+    let principal = session.admin(conn)?;
     if !principal.is_org_owner() {
         return Err(ApiError::forbidden(
             "forbidden",
             "only org_owner can configure OIDC",
         ));
     }
+    Ok(principal)
+}
+
+async fn put_oidc_config(
+    State(state): State<AppState>,
+    session: Session,
+    Json(cfg): Json<OidcConfig>,
+) -> Result<Json<Value>, ApiError> {
+    state.db.with_conn(|conn| check_owner(&session, conn))?;
     for (group_name, role_str) in &cfg.group_role_map {
         let Some(mapped) = Role::from_str_role(role_str) else {
             return Err(ApiError::bad_request(
@@ -94,7 +100,8 @@ async fn put_oidc_config(
         validate_outbound_url(&cfg.issuer_url, state.allow_loopback_outbound)?;
     }
     let raw = serde_json::to_string(&cfg)?;
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        let principal = check_owner(&session, conn)?;
         set_meta_conn(conn, "oidc_config", &raw)?;
         record_audit(
             conn,
@@ -225,171 +232,16 @@ struct TokenEndpointResponse {
     id_token: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct JwksDocument {
-    keys: Vec<JwkKey>,
-}
-
-#[derive(Debug, Deserialize)]
-struct JwkKey {
-    kty: String,
-    kid: Option<String>,
-    crv: Option<String>,
-    n: Option<String>,
-    e: Option<String>,
-    x: Option<String>,
-    y: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct JwtHeader {
-    alg: String,
-    kid: Option<String>,
-}
-
-fn verify_jwt_with_jwks(
-    id_token: &str,
-    jwks: &JwksDocument,
-    expected_iss: &str,
-    expected_aud: &str,
-) -> Result<Value, ApiError> {
-    let parts: Vec<&str> = id_token.split('.').collect();
-    if parts.len() != 3 {
-        return Err(ApiError::unauthorized(
-            "invalid_id_token",
-            "malformed JWT structure",
-        ));
-    }
-    let header_bytes = URL_SAFE_NO_PAD
-        .decode(parts[0])
-        .map_err(|_| ApiError::unauthorized("invalid_id_token", "invalid JWT header base64"))?;
-    let payload_bytes = URL_SAFE_NO_PAD
-        .decode(parts[1])
-        .map_err(|_| ApiError::unauthorized("invalid_id_token", "invalid JWT payload base64"))?;
-    let sig_bytes = URL_SAFE_NO_PAD
-        .decode(parts[2])
-        .map_err(|_| ApiError::unauthorized("invalid_id_token", "invalid JWT signature base64"))?;
-
-    let header: JwtHeader = serde_json::from_slice(&header_bytes)
-        .map_err(|_| ApiError::unauthorized("invalid_id_token", "invalid JWT header JSON"))?;
-    let signing_input = format!("{}.{}", parts[0], parts[1]);
-
-    let matching_keys: Vec<&JwkKey> = jwks
-        .keys
+fn mapped_role(groups: &[String], mapping: &HashMap<String, String>) -> Role {
+    // Member is the fallback only when there is no valid mapping. Starting
+    // the precedence comparison at Member would silently upgrade guests.
+    groups
         .iter()
-        .filter(|k| match (&header.kid, &k.kid) {
-            (Some(hk), Some(kk)) => hk == kk,
-            (Some(_), None) => false,
-            (None, _) => true,
-        })
-        .collect();
-
-    if matching_keys.is_empty() {
-        return Err(ApiError::unauthorized(
-            "jwks_key_not_found",
-            "no matching signing key found in JWKS",
-        ));
-    }
-
-    let mut verified = false;
-    match header.alg.as_str() {
-        "RS256" => {
-            for key in matching_keys {
-                if key.kty != "RSA" {
-                    continue;
-                }
-                let (Some(n_b64), Some(e_b64)) = (&key.n, &key.e) else {
-                    continue;
-                };
-                let (Ok(n), Ok(e)) = (URL_SAFE_NO_PAD.decode(n_b64), URL_SAFE_NO_PAD.decode(e_b64))
-                else {
-                    continue;
-                };
-                let comps = RsaPublicKeyComponents { n, e };
-                if comps
-                    .verify(
-                        &RSA_PKCS1_2048_8192_SHA256,
-                        signing_input.as_bytes(),
-                        &sig_bytes,
-                    )
-                    .is_ok()
-                {
-                    verified = true;
-                    break;
-                }
-            }
-        }
-        "ES256" => {
-            for key in matching_keys {
-                if key.kty != "EC" || key.crv.as_deref() != Some("P-256") {
-                    continue;
-                }
-                let (Some(x_b64), Some(y_b64)) = (&key.x, &key.y) else {
-                    continue;
-                };
-                let (Ok(x), Ok(y)) = (URL_SAFE_NO_PAD.decode(x_b64), URL_SAFE_NO_PAD.decode(y_b64))
-                else {
-                    continue;
-                };
-                if x.len() > 32 || y.len() > 32 {
-                    continue;
-                }
-                let mut uncompressed = [0u8; 65];
-                uncompressed[0] = 0x04;
-                uncompressed[1 + (32 - x.len())..33].copy_from_slice(&x);
-                uncompressed[33 + (32 - y.len())..65].copy_from_slice(&y);
-                let pk = UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &uncompressed);
-                if pk.verify(signing_input.as_bytes(), &sig_bytes).is_ok() {
-                    verified = true;
-                    break;
-                }
-            }
-        }
-        _ => {
-            return Err(ApiError::unauthorized(
-                "unsupported_jwt_alg",
-                "only RS256 and ES256 ID tokens are accepted",
-            ));
-        }
-    }
-
-    if !verified {
-        return Err(ApiError::unauthorized(
-            "invalid_jwt_signature",
-            "ID token signature verification failed",
-        ));
-    }
-
-    let claims: Value = serde_json::from_slice(&payload_bytes)
-        .map_err(|_| ApiError::unauthorized("invalid_id_token", "invalid JWT claims JSON"))?;
-
-    let iss = claims.get("iss").and_then(Value::as_str).unwrap_or("");
-    if iss != expected_iss {
-        return Err(ApiError::unauthorized(
-            "invalid_issuer",
-            "ID token issuer mismatch",
-        ));
-    }
-
-    let aud_ok = match claims.get("aud") {
-        Some(Value::String(s)) => s == expected_aud,
-        Some(Value::Array(arr)) => arr.iter().any(|v| v.as_str() == Some(expected_aud)),
-        _ => false,
-    };
-    if !aud_ok {
-        return Err(ApiError::unauthorized(
-            "invalid_audience",
-            "ID token audience mismatch",
-        ));
-    }
-
-    let exp = claims.get("exp").and_then(Value::as_i64).unwrap_or(0);
-    let now_secs = now_ms() / 1000;
-    if exp <= now_secs {
-        return Err(ApiError::unauthorized("token_expired", "ID token expired"));
-    }
-
-    Ok(claims)
+        .filter_map(|name| mapping.get(name))
+        .filter_map(|value| Role::from_str_role(value))
+        .filter(|role| *role != Role::OrgOwner)
+        .max_by_key(role_precedence)
+        .unwrap_or(Role::Member)
 }
 
 fn role_precedence(role: &Role) -> u8 {
@@ -440,7 +292,7 @@ async fn oidc_callback(
         .filter(|c| c.enabled)
         .ok_or_else(|| ApiError::bad_request("oidc_not_enabled", "OIDC is not enabled"))?;
 
-    let (redirect_uri, code_challenge, device_name) = state.db.with_conn(|conn| {
+    let (redirect_uri, code_challenge, device_name) = state.db.write(|conn| {
         let row: Option<OidcStateRow> = conn
             .query_row(
                 "SELECT redirect_uri, code_challenge, device_name, expires_at, used
@@ -607,23 +459,21 @@ async fn oidc_callback(
         })
         .unwrap_or_default();
 
-    let mut assigned_role = Role::Member;
-    for g in &raw_groups {
-        if let Some(mapped) = cfg.group_role_map.get(g) {
-            if let Some(r) = Role::from_str_role(mapped) {
-                // Never allow OIDC claims or group_role_map to auto-grant org_owner.
-                if r == Role::OrgOwner {
-                    continue;
-                }
-                if role_precedence(&r) > role_precedence(&assigned_role) {
-                    assigned_role = r;
-                }
-            }
-        }
-    }
+    let assigned_role = mapped_role(&raw_groups, &cfg.group_role_map);
 
-    let result = state.db.with_conn(|conn| {
+    let result = state.db.write(|conn| {
         let now = now_ms();
+        // Do not issue a device after a concurrent account or identity change.
+        let collision: bool = conn.query_row(
+            "SELECT (SELECT count(*) FROM users WHERE external_id = ?1) > 1
+             OR (SELECT count(*) FROM users WHERE email = ?2 COLLATE NOCASE) > 1
+             OR (?3 AND EXISTS(SELECT 1 FROM users a JOIN users b ON a.id != b.id
+                 WHERE a.external_id = ?1 AND b.email = ?2 COLLATE NOCASE))",
+            params![sub, email, email_verified], |r| r.get(0),
+        )?;
+        if collision {
+            return Err(ApiError::conflict("ambiguous_account", "ambiguous login identity"));
+        }
         type UserRow = (String, String, String, i64, Option<String>);
         let by_sub: Option<UserRow> = conn
             .query_row(
@@ -650,10 +500,10 @@ async fn oidc_callback(
                     "denied",
                     &json!({"reason": "user_inactive"}),
                 )?;
-                return Err(ApiError::unauthorized(
+                return Ok(Err(ApiError::unauthorized(
                     "user_inactive",
                     "user account is deactivated",
-                ));
+                )));
             }
             let final_role = match existing_role_str.as_str() {
                 "org_owner" => Role::OrgOwner,
@@ -691,10 +541,10 @@ async fn oidc_callback(
                         "denied",
                         &json!({"reason": "user_inactive"}),
                     )?;
-                    return Err(ApiError::unauthorized(
+                    return Ok(Err(ApiError::unauthorized(
                         "user_inactive",
                         "user account is deactivated",
-                    ));
+                    )));
                 }
                 if !email_verified {
                     record_audit(
@@ -705,10 +555,10 @@ async fn oidc_callback(
                         "denied",
                         &json!({"reason": "email_not_verified"}),
                     )?;
-                    return Err(ApiError::unauthorized(
+                    return Ok(Err(ApiError::unauthorized(
                         "email_not_verified",
                         "verified email claim is required to link an existing account",
-                    ));
+                    )));
                 }
                 if existing_external_id
                     .as_deref()
@@ -722,10 +572,10 @@ async fn oidc_callback(
                         "denied",
                         &json!({"reason": "external_id_mismatch"}),
                     )?;
-                    return Err(ApiError::unauthorized(
+                    return Ok(Err(ApiError::unauthorized(
                         "external_id_mismatch",
                         "account is already linked to a different OIDC subject",
-                    ));
+                    )));
                 }
                 let final_role = match existing_role_str.as_str() {
                     "org_owner" => Role::OrgOwner,
@@ -749,7 +599,9 @@ async fn oidc_callback(
         };
 
         // Synchronize group memberships from IdP group_claim (never for external_guest).
-        if final_role != Role::ExternalGuest {
+        if final_role == Role::ExternalGuest {
+            crate::members::update_memberships(conn, &user_id, &final_role)?;
+        } else {
             conn.execute(
                 "DELETE FROM group_members WHERE user_id = ?1",
                 params![user_id],
@@ -819,13 +671,36 @@ async fn oidc_callback(
             admin_groups,
         };
 
-        Ok(json!({
+        Ok(Ok(json!({
             "user": user,
             "device_id": device_id,
             "access_token": access_token,
             "refresh_token": refresh_token,
-        }))
-    })?;
+        })))
+    })??;
 
     Ok(Json(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guest_mapping_is_not_overridden_by_the_default_member_role() {
+        let mapping = HashMap::from([
+            ("team".into(), "group_admin".into()),
+            ("guests".into(), "external_guest".into()),
+            ("invalid".into(), "org_owner".into()),
+        ]);
+        assert_eq!(
+            mapped_role(&["guests".into(), "invalid".into()], &mapping),
+            Role::ExternalGuest
+        );
+        assert_eq!(
+            mapped_role(&["team".into(), "guests".into()], &mapping),
+            Role::GroupAdmin
+        );
+        assert_eq!(mapped_role(&["invalid".into()], &mapping), Role::Member);
+    }
 }

@@ -1,3 +1,4 @@
+use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
@@ -9,6 +10,7 @@ use org_core::{
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -56,18 +58,12 @@ fn clean_opt(opt: Option<String>) -> Option<String> {
 
 async fn list_managed_hosts(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can list managed hosts",
-        ));
-    }
-
     let hosts = state.db.with_conn(|conn| {
+        session.admin(conn)?;
         let mut stmt = conn.prepare(
-            "SELECT id, org_id, user_id, group_slug, host_name, host_url, host_token_enc,
+            "SELECT id, org_id, user_id, group_slug, host_name, host_url, host_token_enc != '',
                     host_mode, created_at_ms, updated_at_ms
              FROM managed_hosts
              WHERE org_id = ?1
@@ -76,7 +72,6 @@ async fn list_managed_hosts(
         let mut rows = stmt.query(params![state.org_id])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
-            let token_enc: String = r.get(6)?;
             out.push(ManagedHostPublic {
                 id: r.get(0)?,
                 org_id: r.get(1)?,
@@ -85,7 +80,7 @@ async fn list_managed_hosts(
                 host_name: r.get(4)?,
                 host_url: r.get(5)?,
                 host_mode: r.get(7)?,
-                has_token: !token_enc.is_empty(),
+                has_token: r.get(6)?,
                 created_at_ms: r.get(8)?,
                 updated_at_ms: r.get(9)?,
             });
@@ -96,18 +91,33 @@ async fn list_managed_hosts(
     Ok(Json(json!({ "managed_hosts": hosts })))
 }
 
-async fn create_managed_host(
-    State(state): State<AppState>,
-    principal: Principal,
-    Json(req): Json<CreateManagedHostRequest>,
-) -> Result<(StatusCode, Json<ManagedHostPublic>), ApiError> {
-    if !principal.is_org_admin() {
+fn check_owner_assignment(
+    conn: &rusqlite::Connection,
+    actor: &Principal,
+    host_id: &str,
+    new_user: Option<&str>,
+) -> Result<(), ApiError> {
+    let owner: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE role = 'org_owner'
+         AND (id = ?1 OR id = (SELECT user_id FROM managed_hosts WHERE id = ?2)))",
+        params![new_user, host_id],
+        |row| row.get(0),
+    )?;
+    if owner && !actor.is_org_owner() {
         return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can manage managed hosts",
+            "owner_required",
+            "only owners can manage an owner's assignment",
         ));
     }
+    Ok(())
+}
 
+async fn create_managed_host(
+    State(state): State<AppState>,
+    session: Session,
+    Json(req): Json<CreateManagedHostRequest>,
+) -> Result<(StatusCode, Json<ManagedHostPublic>), ApiError> {
+    state.db.with_conn(|conn| session.admin(conn))?;
     let host_name = req.host_name.trim().to_string();
     if host_name.is_empty() {
         return Err(ApiError::bad_request(
@@ -154,7 +164,9 @@ async fn create_managed_host(
     let has_token = !raw_token.is_empty();
     let now = now_ms();
 
-    let created_at_ms = state.db.with_conn(|conn| {
+    let created_at_ms = state.db.write(|conn| {
+        let principal = session.admin(conn)?;
+        check_owner_assignment(conn, &principal, &id, user_id.as_deref())?;
         let existing_created: Option<i64> = conn
             .query_row(
                 "SELECT created_at_ms FROM managed_hosts WHERE id = ?1",
@@ -232,17 +244,12 @@ async fn create_managed_host(
 
 async fn delete_managed_host(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    if !principal.is_org_admin() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "only org_owner or org_admin can delete managed hosts",
-        ));
-    }
-
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        let principal = session.admin(conn)?;
+        check_owner_assignment(conn, &principal, &id, None)?;
         let deleted = conn.execute(
             "DELETE FROM managed_hosts WHERE id = ?1 AND org_id = ?2",
             params![id, state.org_id],
@@ -267,117 +274,89 @@ async fn delete_managed_host(
     Ok(Json(json!({ "ok": true, "id": id })))
 }
 
-struct ResolvedManagedHost {
-    id: String,
-    host_name: String,
-    host_url: String,
-    host_token_enc: String,
-    host_mode: String,
-    match_type: &'static str,
+pub(crate) struct HostLabel {
+    pub id: String,
+    pub name: String,
+}
+
+// The directory and provisioning share one selection rule. Only provisioning
+// reads connection details, and only for the selected Host.
+#[derive(Default)]
+pub(crate) struct Assignments {
+    users: HashMap<String, HostLabel>,
+    groups: HashMap<String, HostLabel>,
+    default: Option<HostLabel>,
+}
+
+impl Assignments {
+    pub(crate) fn load(conn: &rusqlite::Connection, org: &str) -> Result<Self, ApiError> {
+        let mut result = Self::default();
+        let mut stmt = conn.prepare(
+            "SELECT user_id, group_slug, id, host_name FROM managed_hosts WHERE org_id = ?1
+             ORDER BY updated_at_ms DESC, created_at_ms DESC, rowid ASC",
+        )?;
+        let mut rows = stmt.query([org])?;
+        while let Some(row) = rows.next()? {
+            let user: Option<String> = row.get(0)?;
+            let group: Option<String> = row.get(1)?;
+            let host = HostLabel {
+                id: row.get(2)?,
+                name: row.get(3)?,
+            };
+            if let Some(id) = user {
+                result.users.entry(id).or_insert(host);
+            } else if let Some(slug) = group.filter(|s| !s.is_empty()) {
+                result.groups.entry(slug).or_insert(host);
+            } else {
+                result.default.get_or_insert(host);
+            }
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn resolve(
+        &self,
+        user: &str,
+        groups: &[String],
+    ) -> Option<(&HostLabel, &'static str)> {
+        self.users
+            .get(user)
+            .map(|h| (h, "user"))
+            .or_else(|| {
+                groups
+                    .iter()
+                    .find_map(|slug| self.groups.get(slug))
+                    .map(|h| (h, "group"))
+            })
+            .or_else(|| self.default.as_ref().map(|h| (h, "org_default")))
+    }
 }
 
 async fn provision_my_host(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "external guests cannot provision a managed host",
-        ));
-    }
-
-    let (resolved, session_token) = state.db.with_conn(|conn| {
-        type RowTuple = (String, String, String, String, String);
-
-        // 1. Exact user_id match first.
-        let by_user: Option<RowTuple> = conn
-            .query_row(
-                "SELECT id, host_name, host_url, host_token_enc, host_mode
-                 FROM managed_hosts
-                 WHERE org_id = ?1 AND user_id = ?2
-                 ORDER BY updated_at_ms DESC, created_at_ms DESC
-                 LIMIT 1",
-                params![state.org_id, principal.user_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()?;
-
-        let mut found = by_user.map(|(id, host_name, host_url, host_token_enc, host_mode)| {
-            ResolvedManagedHost {
-                id,
-                host_name,
-                host_url,
-                host_token_enc,
-                host_mode,
-                match_type: "user",
-            }
-        });
-
-        // 2. Matching group_slug (in deterministic sorted group order).
-        if found.is_none() {
-            for slug in &principal.groups {
-                let by_group: Option<RowTuple> = conn
-                    .query_row(
-                        "SELECT id, host_name, host_url, host_token_enc, host_mode
-                         FROM managed_hosts
-                         WHERE org_id = ?1 AND user_id IS NULL AND group_slug = ?2
-                         ORDER BY updated_at_ms DESC, created_at_ms DESC
-                         LIMIT 1",
-                        params![state.org_id, slug],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                    )
-                    .optional()?;
-                if let Some((id, host_name, host_url, host_token_enc, host_mode)) = by_group {
-                    found = Some(ResolvedManagedHost {
-                        id,
-                        host_name,
-                        host_url,
-                        host_token_enc,
-                        host_mode,
-                        match_type: "group",
-                    });
-                    break;
-                }
-            }
+    state.db.write(|conn| {
+        let principal = session.principal(conn)?;
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "external guests cannot provision a managed host",
+            ));
         }
-
-        // 3. Org default managed host (both user_id and group_slug unset).
-        if found.is_none() {
-            let by_org: Option<RowTuple> = conn
-                .query_row(
-                    "SELECT id, host_name, host_url, host_token_enc, host_mode
-                     FROM managed_hosts
-                     WHERE org_id = ?1
-                       AND user_id IS NULL
-                       AND (group_slug IS NULL OR group_slug = '')
-                     ORDER BY updated_at_ms DESC, created_at_ms DESC
-                     LIMIT 1",
-                    params![state.org_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                )
-                .optional()?;
-            if let Some((id, host_name, host_url, host_token_enc, host_mode)) = by_org {
-                found = Some(ResolvedManagedHost {
-                    id,
-                    host_name,
-                    host_url,
-                    host_token_enc,
-                    host_mode,
-                    match_type: "org_default",
-                });
-            }
-        }
-
-        let Some(host) = found else {
+        let assignments = Assignments::load(conn, &state.org_id)?;
+        let Some((host, match_type)) = assignments.resolve(&principal.user_id, &principal.groups) else {
             return Err(ApiError::not_found(
                 "managed_host_not_assigned",
                 "no managed host is assigned for this user, their groups, or organization default",
             ));
         };
-
-        let session_token = if !host.host_token_enc.is_empty() {
-            state.signing_key.open_secret(&host.host_token_enc)?
+        let (url, token, mode): (String, String, String) = conn.query_row(
+            "SELECT host_url, host_token_enc, host_mode FROM managed_hosts WHERE id = ?1 AND org_id = ?2",
+            params![host.id, state.org_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        )?;
+        let session_token = if !token.is_empty() {
+            state.signing_key.open_secret(&token)?
         } else {
             let now = now_ms();
             let minted = format!("pod_ht_{}", random_token_hex(24));
@@ -398,23 +377,21 @@ async fn provision_my_host(
             "success",
             &json!({
                 "host_id": host.id,
-                "match_type": host.match_type,
-                "host_mode": host.host_mode,
+                "match_type": match_type,
+                "host_mode": mode,
             }),
         )?;
 
-        Ok((host, session_token))
-    })?;
-
-    Ok(Json(json!({
-        "host_id": resolved.id,
-        "host_url": resolved.host_url,
-        "host_mode": resolved.host_mode,
-        "host_name": resolved.host_name,
-        "org_id": state.org_id,
-        "org_name": state.org_name,
-        "session_token": session_token,
-        "bundle_url": "/v1/bundle",
-        "org_public_key": state.signing_key.public_key_b64(),
-    })))
+        Ok(Json(json!({
+            "host_id": host.id,
+            "host_url": url,
+            "host_mode": mode,
+            "host_name": host.name,
+            "org_id": state.org_id,
+            "org_name": state.org_name,
+            "session_token": session_token,
+            "bundle_url": "/v1/bundle",
+            "org_public_key": state.signing_key.public_key_b64(),
+        })))
+    })
 }
