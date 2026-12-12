@@ -100,10 +100,10 @@ fn registered_dashboards_teams_and_stories_serve_what_they_served() {
     assert_eq!(exit, 1, "{stdout}{stderr}");
     assert!(stderr.contains("a current team leader must ask"), "{stderr}");
 
-    // Stories: `clarp-story` is the Stories feature's tool.
+    // Even the legacy alias shows the current tool in help text.
     let (exit, stdout, stderr) = tool(&host, &place.root, None, &["clarp-story", "--help"]);
     assert_eq!(exit, 0, "{stdout}{stderr}");
-    assert!(stdout.contains("usage: clarp-story"), "{stdout}");
+    assert!(stdout.contains("usage: pod-story"), "{stdout}");
 
     // Oracle and Janitors still serve their routes.
     let (status, _) = host.ask("GET", "/oracle/status", None);

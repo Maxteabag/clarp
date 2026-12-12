@@ -327,15 +327,15 @@ fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() 
         "media-publish",
     ] {
         let legacy = format!("clarp-{suffix}");
-        let alias = format!("pod-{suffix}");
+        let primary = format!("pod-{suffix}");
         assert!(
-            share.join("tools").join(&legacy).is_file(),
-            "missing legacy tool {legacy}"
+            share.join("tools").join(&primary).is_file(),
+            "missing tool {primary}"
         );
         assert_eq!(
-            std::fs::read_link(share.join("tools").join(&alias)).unwrap(),
-            std::path::PathBuf::from(&legacy),
-            "expected {alias} -> {legacy}"
+            std::fs::read_link(share.join("tools").join(&legacy)).unwrap(),
+            std::path::PathBuf::from(&primary),
+            "expected {legacy} -> {primary}"
         );
     }
 
@@ -371,7 +371,7 @@ fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() 
         );
     }
 
-    // Do not clobber an unrelated non-Clarp binary at ~/.local/bin/pod-admin.
+    // Do not clobber an unrelated binary at ~/.local/bin/pod-admin.
     std::fs::write(&pod_admin, "#!/bin/sh\necho custom-user-pod-admin\n").unwrap();
     run_install();
     assert_eq!(
