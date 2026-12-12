@@ -15,6 +15,11 @@ use super::io::{decode, encode, options_of, plain};
 pub fn problems(settings: &Settings) -> Vec<String> {
     let theme = theme_of(settings);
     let mut out = Vec::new();
+    if let Some(document) = settings.get(reading_theme::CUSTOM_KEY)
+        && let Err(error) = Settings::validate_studio(document)
+    {
+        out.push(error);
+    }
     for spec in specs() {
         match spec.scope {
             Scope::Global => {

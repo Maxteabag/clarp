@@ -2,9 +2,11 @@
 //! standing in for the C++ client's QSettings keys (same key names).
 //! `CLARP_SETTINGS=off` keeps settings in memory only (tests, probes).
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::{prefs, reading_theme};
 use fancy_regex::Regex;
 use serde_json::{Map, Value};
 
@@ -13,6 +15,8 @@ pub struct Settings {
     path: Option<PathBuf>,
     values: Map<String, Value>,
     revision: u64,
+    // A save can adopt another window's theme before the file watcher runs.
+    pending_theme: BTreeSet<String>,
 }
 
 impl Settings {
@@ -22,12 +26,8 @@ impl Settings {
 
     pub fn at(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let values = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default();
-        Self { path: Some(path), values, revision: 1 }
+        let values = Self::read(&path).unwrap_or_default();
+        Self { path: Some(path), values, revision: 1, ..Self::default() }
     }
 
     /// The user's settings, honouring `CLARP_SETTINGS` (a path, or `off`).
@@ -51,24 +51,43 @@ impl Settings {
     /// the keys whose values changed, or why the file cannot be read. A
     /// file that is not a JSON object keeps the current values.
     pub fn reload(&mut self) -> Result<Vec<String>, String> {
-        let Some(path) = self.path.clone() else { return Ok(Vec::new()) };
-        let text = match std::fs::read_to_string(&path) {
+        let Some(path) = self.path() else { return Ok(Vec::new()) };
+        let fresh = Self::read(path)?;
+        let mut changed = std::mem::take(&mut self.pending_theme);
+        changed.extend(fresh.keys().chain(self.values.keys())
+            .filter(|k| fresh.get(*k) != self.values.get(*k)).cloned());
+        if !changed.is_empty() {
+            self.adopt(fresh);
+        }
+        Ok(changed.into_iter().collect())
+    }
+
+    pub fn has_pending_theme(&self) -> bool {
+        !self.pending_theme.is_empty()
+    }
+
+    fn adopt(&mut self, fresh: Map<String, Value>) {
+        let key = reading_theme::CUSTOM_KEY;
+        if self.values.get(key) != fresh.get(key) {
+            // Invalid hand edits keep the last verified theme. The watcher
+            // reports the error with the other preference problems.
+            let _ = reading_theme::restore(fresh.get(key));
+        }
+        self.values = fresh;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn read(path: &Path) -> Result<Map<String, Value>, String> {
+        let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::from("{}"),
             Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
         };
-        let fresh = match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(fresh)) => fresh,
-            Ok(_) => return Err(format!("{} is not a JSON object; keeping the settings as they were", path.display())),
-            Err(error) => return Err(format!("{} is not valid JSON ({error}); keeping the settings as they were", path.display())),
-        };
-        let mut changed: Vec<String> = fresh.iter().filter(|(k, v)| self.values.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
-        changed.extend(self.values.keys().filter(|k| !fresh.contains_key(*k)).cloned());
-        self.values = fresh;
-        if !changed.is_empty() {
-            self.revision = self.revision.wrapping_add(1);
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(fresh)) => Ok(fresh),
+            Ok(_) => Err(format!("{} is not a JSON object; keeping the settings as they were", path.display())),
+            Err(error) => Err(format!("{} is not valid JSON ({error}); keeping the settings as they were", path.display())),
         }
-        Ok(changed)
     }
 
     /// Monotonic counter bumped whenever any key changes via `set`, `remove`,
@@ -98,70 +117,131 @@ impl Settings {
         self.get(key).and_then(Value::as_i64).unwrap_or(fallback)
     }
 
-    /// Set and save. A failed save is reported, never silently dropped.
     pub fn set(&mut self, key: &str, value: impl Into<Value>) {
-        let value = value.into();
-        self.values.insert(key.to_owned(), value.clone());
-        self.revision = self.revision.wrapping_add(1);
-        self.save(key, Some(value));
+        self.save(key, Some(value.into()));
     }
 
     pub fn remove(&mut self, key: &str) {
-        self.values.remove(key);
-        self.revision = self.revision.wrapping_add(1);
         self.save(key, None);
     }
 
-    fn read(path: &std::path::Path) -> Map<String, Value> {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default()
-    }
-
-    /// Writes one change. Other windows share the file, so this rereads it
-    /// under a lock and applies only this key: saving the whole in-memory
-    /// copy would erase what another window saved meanwhile. What the
-    /// others saved is picked up on the way.
+    /// Ordinary preferences still work for this session on write failure.
+    /// Studio and imports require all-or-nothing publication and use update.
     fn save(&mut self, key: &str, value: Option<Value>) {
-        let Some(path) = self.path.clone() else { return };
-        let result = (|| -> std::io::Result<()> {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+        if self.path.is_some() {
+            let result = self.update(|previous, current| {
+                if matches!(key, prefs::COLOR_OVERRIDES_KEY | prefs::FONT_OVERRIDES_KEY)
+                    && current.get(key) != previous.get(key)
+                {
+                    merge_overrides(current, key, previous.get(key), value.as_ref());
+                } else {
+                    replace(current, key, value.clone());
+                }
+                Ok(())
+            });
+            match result {
+                Ok(()) => return,
+                Err(error) => eprintln!("settings: {error}"),
             }
-            let mut lock_path = path.clone().into_os_string();
-            lock_path.push(".lock");
-            let lock = open_private_file(&std::path::PathBuf::from(&lock_path), false)?;
-            lock.lock()?;
-            let mut current = Self::read(&path);
-            match &value {
-                Some(value) => current.insert(key.to_owned(), value.clone()),
-                None => current.remove(key),
-            };
-            let mut temporary = path.clone().into_os_string();
-            temporary.push(format!(".tmp.{}", std::process::id()));
-            let temp_path = std::path::PathBuf::from(&temporary);
-            // Pretty, so the file reads well in an editor.
-            let text = serde_json::to_string_pretty(&Value::Object(current.clone())).map_err(std::io::Error::other)?;
-            {
-                use std::io::Write;
-                let mut file = open_private_file(&temp_path, true)?;
-                file.write_all((text + "\n").as_bytes())?;
-            }
-            std::fs::rename(&temp_path, &path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-            }
-            self.values = current;
-            Ok(())
-        })();
-        if let Err(error) = result {
-            eprintln!("settings: could not save {}: {error}", path.display());
+        }
+        replace(&mut self.values, key, value);
+        self.revision = self.revision.wrapping_add(1);
+        if key == reading_theme::CUSTOM_KEY {
+            let _ = reading_theme::restore(self.get(key));
         }
     }
+
+    /// Edit the latest snapshot under the same lock as ordinary writers.
+    /// Neither the local snapshot nor the UI slot changes before rename.
+    pub(crate) fn update<T>(
+        &mut self,
+        edit: impl FnOnce(&Map<String, Value>, &mut Map<String, Value>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let Some(path) = self.path() else {
+            let mut next = self.values.clone();
+            let result = edit(&self.values, &mut next)?;
+            self.adopt(next);
+            return Ok(result);
+        };
+        let failure = |e: std::io::Error| format!("cannot save {}: {e}", path.display());
+        let _lock = lock_settings(path).map_err(failure)?;
+        let mut next = Self::read(path)?;
+        let foreign = [
+            reading_theme::CUSTOM_KEY, prefs::THEME_KEY, prefs::COLOR_OVERRIDES_KEY,
+            prefs::FONT_OVERRIDES_KEY, prefs::INTERACTION_MODE_KEY, prefs::VIM_KEY,
+        ].into_iter().filter(|key| self.get(key) != next.get(*key)).collect::<Vec<_>>();
+        let result = edit(&self.values, &mut next)?;
+        write_settings(path, &next).map_err(failure)?;
+        self.pending_theme.extend(foreign.into_iter().map(str::to_owned));
+        self.adopt(next);
+        Ok(result)
+    }
+}
+
+fn replace(values: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+    if let Some(value) = value {
+        values.insert(key.to_owned(), value);
+    } else {
+        values.remove(key);
+    }
+}
+
+/// The picker edits a snapshot of the whole map. Replay only its changed
+/// fields so a stale window cannot resurrect cleared custom overrides or
+/// erase another theme's edits, even when resetting the last local field.
+fn merge_overrides(current: &mut Map<String, Value>, key: &str, before: Option<&Value>, after: Option<&Value>) {
+    let empty = Map::new();
+    let before = before.and_then(Value::as_object).unwrap_or(&empty);
+    let after = after.and_then(Value::as_object).unwrap_or(&empty);
+    let mut merged = current.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+    for theme in before.keys().chain(after.keys().filter(|id| !before.contains_key(*id))) {
+        if before.get(theme) == after.get(theme) {
+            continue;
+        }
+        let old = before.get(theme).and_then(Value::as_object).unwrap_or(&empty);
+        let new = after.get(theme).and_then(Value::as_object).unwrap_or(&empty);
+        let mut fields = merged.get(theme).and_then(Value::as_object).cloned().unwrap_or_default();
+        for field in old.keys().filter(|f| !new.contains_key(*f)) {
+            fields.remove(field);
+        }
+        for (field, value) in new {
+            if old.get(field) != Some(value) {
+                fields.insert(field.clone(), value.clone());
+            }
+        }
+        replace(&mut merged, theme, (!fields.is_empty()).then_some(Value::Object(fields)));
+    }
+    replace(current, key, (!merged.is_empty()).then_some(Value::Object(merged)));
+}
+
+fn lock_settings(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let lock = open_private_file(Path::new(&name), false)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn write_settings(path: &Path, values: &Map<String, Value>) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".tmp.{}", std::process::id()));
+    let temp = Path::new(&name);
+    let mut file = std::io::BufWriter::new(open_private_file(temp, true)?);
+    let result = (|| {
+        serde_json::to_writer_pretty(&mut file, values).map_err(std::io::Error::other)?;
+        file.write_all(b"\n")?;
+        file.flush()?;
+        drop(file);
+        std::fs::rename(temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result
 }
 
 fn open_private_file(path: &std::path::Path, truncate: bool) -> std::io::Result<std::fs::File> {

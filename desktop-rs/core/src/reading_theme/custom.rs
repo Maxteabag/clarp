@@ -1,6 +1,7 @@
 //! One replaceable Studio slot per desktop UI thread. Only validated values
 //! enter the slot. Editing a draft never changes the catalog.
 use super::{Object, Value, builtin_grammar, default_theme_id, theme, themes};
+use crate::settings::Settings;
 use beauty_compiler::{Verified, grammar::Grammar};
 use std::{borrow::Cow, cell::RefCell};
 
@@ -11,19 +12,19 @@ thread_local! {
     static SLOT: RefCell<Option<Verified>> = const { RefCell::new(None) };
 }
 
+impl Settings {
+    /// Validate without publishing. Only the reserved id can enter the slot.
+    pub(crate) fn validate_studio(value: &Value) -> Result<Verified, String> {
+        let spec = value.as_object().ok_or("Studio theme must be an object")?;
+        let mut verified = beauty_compiler::validate(spec.clone())?;
+        verified.spec.insert("id".into(), Value::from(CUSTOM_ID));
+        Ok(verified)
+    }
+}
+
 pub fn restore(value: Option<&Value>) -> Result<(), String> {
-    let replacement = value
-        .map(|v| {
-            let spec = v.as_object().ok_or("Studio theme must be an object")?;
-            beauty_compiler::validate(spec.clone())
-        })
-        .transpose()?;
-    SLOT.with_borrow_mut(|slot| {
-        *slot = replacement.map(|mut t| {
-            t.spec.insert("id".into(), Value::from(CUSTOM_ID));
-            t
-        });
-    });
+    let replacement = value.map(Settings::validate_studio).transpose()?;
+    SLOT.with_borrow_mut(|slot| *slot = replacement);
     Ok(())
 }
 
