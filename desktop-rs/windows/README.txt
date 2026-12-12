@@ -1,5 +1,10 @@
 Pod Desktop for Windows x64
 
+Both installation modes need the Microsoft Visual C++ v14 x64 runtime.
+If Windows reports a missing MSVCP140 or VCRUNTIME140 DLL, use your
+organization's software center or Microsoft's supported x64 package
+at https://aka.ms/vc14/vc_redist.x64.exe.
+
 Extract the entire ZIP. For portable use, run pod-desktop.exe.
 For the Start menu, notifications and pod:// links, open PowerShell in
 the extracted folder and run

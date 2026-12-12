@@ -16,6 +16,12 @@ if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
 if (Get-Process -Name pod-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) {
     throw 'Close Pod Desktop before updating it.'
 }
+# Check the actual loader and dependencies before replacing a working build.
+# Do not elevate or install a machine-wide runtime from a per-user installer.
+$probe = Start-Process -FilePath $source -ArgumentList '--version' -PassThru -Wait
+if ($probe.ExitCode -ne 0) {
+    throw "Pod Desktop failed its startup check ($($probe.ExitCode)). Check the Microsoft Visual C++ v14 x64 runtime (https://aka.ms/vc14/vc_redist.x64.exe)."
+}
 [void][IO.Directory]::CreateDirectory($install)
 if ($source -ne $exe) {
     $temp = Join-Path $install ("pod-{0}.tmp" -f [Guid]::NewGuid())
@@ -24,9 +30,12 @@ if ($source -ne $exe) {
         if ((Get-FileHash -LiteralPath $temp).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
             throw 'The installed file did not match the downloaded executable.'
         }
-        if ([IO.File]::Exists($exe)) { [IO.File]::Replace($temp, $exe, "$temp.old")
-            [IO.File]::Delete("$temp.old") }
-        else { [IO.File]::Move($temp, $exe) }
+        if ([IO.File]::Exists($exe)) {
+            [IO.File]::Replace($temp, $exe, "$temp.old")
+            [IO.File]::Delete("$temp.old")
+        } else {
+            [IO.File]::Move($temp, $exe)
+        }
     } finally {
         if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
     }
