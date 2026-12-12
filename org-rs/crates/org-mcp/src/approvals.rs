@@ -1,0 +1,168 @@
+use super::*;
+
+pub(super) async fn list_approvals(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Result<Json<Value>, ApiError> {
+    if principal.is_external_guest() {
+        return Err(ApiError::forbidden(
+            "guest_forbidden",
+            "external guests cannot list approvals",
+        ));
+    }
+
+    let items = state.db.with_conn(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT a.id, a.server_id, a.tool_name, a.arguments_json, a.requested_by_user_id,
+                    a.agent_id, a.status, a.resolved_by_user_id, a.resolved_at, a.created_at,
+                    s.scope
+             FROM mcp_approvals a
+             JOIN mcp_servers s ON s.id = a.server_id
+             ORDER BY a.created_at DESC",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next()? {
+            let scope: String = r.get(10)?;
+            let req_uid: String = r.get(4)?;
+            if !principal.can_manage_scope(&scope) && req_uid != principal.user_id {
+                continue;
+            }
+            let args_json: String = r.get(3)?;
+            out.push(ApprovalCardView {
+                approval_id: r.get(0)?,
+                server_id: r.get(1)?,
+                tool_name: r.get(2)?,
+                arguments: serde_json::from_str(&args_json).unwrap_or(Value::Null),
+                requested_by_user_id: req_uid,
+                agent_id: r.get(5)?,
+                status: r.get(6)?,
+                resolved_by_user_id: r.get(7)?,
+                resolved_at: r.get(8)?,
+                created_at: r.get(9)?,
+            });
+        }
+        Ok(out)
+    })?;
+
+    Ok(Json(json!({ "approvals": items })))
+}
+
+pub(super) async fn resolve_approval(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    Json(req): Json<ResolveApprovalRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let raw_decision = req
+        .decision
+        .or(req.status)
+        .or_else(|| {
+            req.approved
+                .map(|b| if b { "approved" } else { "rejected" }.to_string())
+        })
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                "missing_decision",
+                "decision must be 'approved' or 'rejected'",
+            )
+        })?;
+
+    let normalized = match raw_decision.to_ascii_lowercase().as_str() {
+        "approved" | "approve" => "approved",
+        "rejected" | "reject" | "denied" | "deny" => "rejected",
+        _ => {
+            return Err(ApiError::bad_request(
+                "invalid_decision",
+                "decision must be 'approved' or 'rejected'",
+            ));
+        }
+    };
+
+    let now = now_ms();
+    let (server_id, tool_name) = state.db.with_conn(|conn| {
+        type ResolveRow = (String, String, String, String, i64, i64);
+        let row: Option<ResolveRow> = conn
+            .query_row(
+                "SELECT a.server_id, a.tool_name, a.status, s.scope, a.created_at, a.expires_at
+                 FROM mcp_approvals a
+                 JOIN mcp_servers s ON s.id = a.server_id
+                 WHERE a.id = ?1",
+                params![id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((server_id, tool_name, current_status, scope, created_at, expires_at)) = row
+        else {
+            return Err(ApiError::not_found(
+                "approval_not_found",
+                "approval card not found",
+            ));
+        };
+        if !principal.can_manage_scope(&scope) {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "only org_admin or group_admin for this server scope can resolve approvals",
+            ));
+        }
+        if current_status != "pending" {
+            return Err(ApiError::conflict(
+                "approval_already_resolved",
+                format!("approval is already '{current_status}'"),
+            ));
+        }
+        let effective_expires_at = if expires_at > 0 {
+            expires_at
+        } else {
+            created_at.saturating_add(APPROVAL_TTL_MS)
+        };
+        if now > effective_expires_at {
+            let _ = conn.execute(
+                "UPDATE mcp_approvals SET status = 'expired' WHERE id = ?1 AND status = 'pending'",
+                params![id],
+            );
+            return Err(ApiError::gone(
+                "approval_expired",
+                "approval request has expired",
+            ));
+        }
+        conn.execute(
+            "UPDATE mcp_approvals
+             SET status = ?1, resolved_by_user_id = ?2, resolved_at = ?3
+             WHERE id = ?4",
+            params![normalized, principal.user_id, now, id],
+        )?;
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "mcp.approval.resolve",
+            &format!("approval:{id}"),
+            normalized,
+            &json!({
+                "approval_id": id,
+                "server_id": server_id,
+                "tool_name": tool_name,
+                "decision": normalized,
+            }),
+        )?;
+        Ok((server_id, tool_name))
+    })?;
+
+    Ok(Json(json!({
+        "approval_id": id,
+        "server_id": server_id,
+        "tool_name": tool_name,
+        "status": normalized,
+        "resolved_by_user_id": principal.user_id,
+        "resolved_at": now,
+    })))
+}

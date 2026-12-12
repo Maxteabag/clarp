@@ -25,6 +25,10 @@ pub struct Principal {
 }
 
 impl Principal {
+    pub fn is_human(&self) -> bool {
+        !self.is_runner && self.host_id.is_none() && self.device_id.is_some()
+    }
+
     pub fn is_org_owner(&self) -> bool {
         self.role == Role::OrgOwner
     }
@@ -316,6 +320,50 @@ impl FromRequestParts<AppState> for Principal {
         state
             .db
             .with_conn(|conn| authenticate_token(conn, &raw_token))
+    }
+}
+
+// Authenticate inside the transaction, after receiving the entire request.
+// A principal captured before a slow body arrives can already be demoted,
+// disabled or have had its device revoked when the write begins.
+pub struct Session(String);
+
+impl FromRequestParts<AppState> for Session {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
+        Ok(Self(extract_bearer_token(parts)?))
+    }
+}
+
+impl Session {
+    pub fn fingerprint(&self) -> String {
+        sha256_hex(self.0.as_bytes())
+    }
+
+    pub fn principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        authenticate_token(conn, &self.0)
+    }
+
+    pub fn human(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        let p = self.principal(conn)?;
+        if !p.is_human() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "a signed-in user is required",
+            ));
+        }
+        Ok(p)
+    }
+
+    pub fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        let p = self.human(conn)?;
+        if !p.is_org_admin() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "organization administrator required",
+            ));
+        }
+        Ok(p)
     }
 }
 
