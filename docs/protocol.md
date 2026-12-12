@@ -1,7 +1,7 @@
 # Client protocol
 
-This is the contract between the Pod server and any client: the PWA in
-`web/`, the native iOS app, or something you write yourself. It has two layers.
+The Pod Host uses the same protocol for the web app, iOS, Android,
+Desktop and other clients. The protocol has two layers.
 
 1. **Core conversation protocol.** How a client authenticates, discovers agents,
    loads a chat, stays in sync, sends, stops, and plays voice. Every client
@@ -28,7 +28,7 @@ once in the Host (`server-rs/crates/clarp-protocol`) and mirrored in
 | **revision** | A per-conversation monotonic counter. Every insert or update of a message bumps it. It is the only ordering key a client should rely on. |
 | **clip** | One synthesized voice reply, identified by `clip_id`. |
 | **focus** | The server-wide "current agent" used for hands-free voice routing. Shared by every client of one server. |
-| **sub-agent** | A Clarp helper agent: an agent with `role: "helper"` and a `parent_agent_id`. It has its own chat and can be opened and steered. Counted from the parent's running children. |
+| **sub-agent** | A Pod helper with `role: "helper"` and a `parent_agent_id`. It has its own chat and can be opened and steered. Counted from the parent's running children. |
 | **background process** | A durable background job (`/background-jobs`) that is not merely a helper's mirror: a detached worker, a watcher, a CI wait. Inspect one with `GET /background-jobs/<job_id>`. |
 
 The HTTP service and agent runtime have separate lifetimes. A planned HTTP
@@ -2748,18 +2748,18 @@ retired Python Host each surface came from, kept as a record.
 | Diagnostics | `/crash` (MetricKit), `/diagnostics/health` | `ios_diagnostics.py`, `health.py` |
 | Tool explanations | `POST /tool-explanations`, `GET /tool-explanations/stats` (see below) | `tool_explanations.py`, `tool_explanation_learning.py`, `docs/tool-explanations.md` |
 
-### Saving a voice provider: `POST /tts/providers`
+### Saving a voice provider and checking Host updates
 
-`{"provider", "fallback", "voice"}` saves the choice and answers the provider
-status plus `restart_scheduled`. Every provider but Cartesia needs a Host
-restart; the Host restarts its own service half a second after the answer.
+`POST /tts/providers` saves the validated provider choice. The Rust Host
+publishes a profile change so connected clients can refresh their agents.
+The response includes the current provider status and
+`restart_scheduled: false`. Saving the setting does not restart the service.
 
-Only the installed Host does that (Host contract 99). Any other Host still saves, and answers
-`restart_scheduled: false` with
-`restart_refusal: {"reason": "not_in_unit" | "no_definition" | "foreign_directories" | "disposable_host", "message": "…"}`.
-`restart_refusal` is absent whenever a restart was scheduled or none was
-needed. The same Hosts answer `POST /server-update` with
-`409 {"ok": false, "message": "This Host is not the installed Clarp service: …"}`.
+`GET /server-update` returns the Host identity, `can_update_in_app: false`,
+`update_method: installer` and the installer command. The Host does not
+check for a newer version on this route. A client should treat
+`update_available: null` as unknown. `POST /server-update` returns HTTP
+409 and the installer instructions.
 
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 

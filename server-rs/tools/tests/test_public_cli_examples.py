@@ -35,6 +35,14 @@ class PublicCommands(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 0)
 
+    def test_update_guidance_matches_the_installer_only_host(self):
+        docs = (ROOT / "docs/protocol.md").read_text()
+        section = docs.split("### Saving a voice provider", 1)[1].split("### ", 1)[0]
+        self.assertIn("restart_scheduled: false", section)
+        self.assertIn("can_update_in_app: false", section)
+        self.assertIn("update_method: installer", section)
+        self.assertIn("409", section)
+
 
 if __name__ == "__main__":
     unittest.main()
