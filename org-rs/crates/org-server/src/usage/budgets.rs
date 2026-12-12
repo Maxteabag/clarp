@@ -34,11 +34,9 @@ pub(super) struct Updated {
 }
 
 pub(super) fn month(conn: &Connection, now: i64) -> Result<String, ApiError> {
-    Ok(conn.query_row(
-        "SELECT strftime('%Y-%m', ?1 / 1000, 'unixepoch')",
-        [now],
-        |row| row.get(0),
-    )?)
+    Ok(conn
+        .prepare_cached("SELECT strftime('%Y-%m', ?1 / 1000, 'unixepoch')")?
+        .query_row([now], |row| row.get(0))?)
 }
 
 const VIEW: &str = "
@@ -137,7 +135,7 @@ pub(super) fn accounts(
     user: &str,
     month: &str,
 ) -> Result<Vec<Account>, ApiError> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "WITH targets(kind,id,slug) AS (
             SELECT 'user', ?1, NULL
             UNION ALL

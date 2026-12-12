@@ -247,3 +247,44 @@ async fn absent_or_omitted_adapters_stay_closed_before_body_processing() {
     }
     assert_eq!(lab.count(), 0);
 }
+
+#[tokio::test]
+async fn warm_authorization_reads_current_host_and_group_state_for_each_caller() {
+    let mut lab = Lab::new().await;
+    let host = lab.enroll().await;
+    let (seen, first) = lab
+        .start(lab.post(Service::Tts, &host).json(&speech()))
+        .await;
+    seen.send(audio("5"));
+    finish(first, 200).await;
+
+    lab.state
+        .db
+        .write(|conn| {
+            conn.execute(
+                "UPDATE tokens SET revoked=1 WHERE token_hash=?1",
+                [sha256_hex(host.as_bytes())],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    lab.denied(lab.post(Service::Tts, &host).json(&speech()), 401)
+        .await;
+    lab.put("/v1/groups/team/policy", json!({"require_local_stt":true}))
+        .await;
+    lab.denied(lab.tts(), 403).await;
+    let (seen, other) = lab
+        .start(lab.post(Service::Tts, &lab.bob).json(&speech()))
+        .await;
+    seen.send(audio("8"));
+    finish(other, 200).await;
+
+    lab.put("/v1/groups/team/policy", json!({"require_local_stt":false}))
+        .await;
+    let (seen, restored) = lab.start(lab.tts()).await;
+    seen.send(audio("12"));
+    finish(restored, 200).await;
+    assert_eq!(lab.rows(&lab.alice).await[0]["input_units"], 17);
+    assert_eq!(lab.rows(&lab.bob).await[0]["input_units"], 8);
+    assert_eq!(lab.count(), 3);
+}

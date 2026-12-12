@@ -266,7 +266,7 @@ impl Remote {
         if (voice && org.require_local_stt) || restricted(&org.data_classification) {
             return Err(denied());
         }
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT g.data_classification,g.policy_json FROM groups g
          JOIN group_members gm ON gm.group_id=g.id WHERE gm.user_id=?1",
         )?;

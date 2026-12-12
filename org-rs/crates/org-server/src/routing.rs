@@ -30,11 +30,8 @@ pub fn router() -> Router<AppState> {
 
 pub(crate) fn load_org_routing_conn(conn: &Connection) -> Result<RoutingPolicy, ApiError> {
     let raw: Option<String> = conn
-        .query_row(
-            "SELECT policy_json FROM routing_policies WHERE scope = 'org'",
-            [],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT policy_json FROM routing_policies WHERE scope = 'org'")?
+        .query_row([], |r| r.get(0))
         .optional()?;
     match raw {
         Some(s) => serde_json::from_str(&s)
@@ -49,11 +46,8 @@ pub(crate) fn load_group_routing_conn(
 ) -> Result<GroupRoutingPolicy, ApiError> {
     let scope = format!("group:{slug}");
     let raw: Option<String> = conn
-        .query_row(
-            "SELECT policy_json FROM routing_policies WHERE scope = ?1",
-            params![scope],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT policy_json FROM routing_policies WHERE scope = ?1")?
+        .query_row(params![scope], |r| r.get(0))
         .optional()?;
     match raw {
         Some(s) => serde_json::from_str(&s)
@@ -77,11 +71,8 @@ pub(crate) fn resolve_effective_routing_conn(
     for slug in groups {
         let scope = format!("group:{slug}");
         let raw: Option<String> = conn
-            .query_row(
-                "SELECT policy_json FROM routing_policies WHERE scope = ?1",
-                params![scope],
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT policy_json FROM routing_policies WHERE scope = ?1")?
+            .query_row(params![scope], |r| r.get(0))
             .optional()?;
         if let Some(s) = raw {
             let gp = serde_json::from_str::<GroupRoutingPolicy>(&s)

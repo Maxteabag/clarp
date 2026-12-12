@@ -374,11 +374,8 @@ impl Db {
 
 pub fn get_meta_conn(conn: &Connection, key: &str) -> Result<Option<String>, ApiError> {
     let val = conn
-        .query_row(
-            "SELECT value FROM org_meta WHERE key = ?1",
-            params![key],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT value FROM org_meta WHERE key = ?1")?
+        .query_row(params![key], |row| row.get(0))
         .optional()?;
     Ok(val)
 }

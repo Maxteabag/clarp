@@ -107,7 +107,7 @@ pub fn load_user_groups(
     conn: &Connection,
     user_id: &str,
 ) -> Result<(Vec<String>, Vec<String>), ApiError> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT g.slug, gm.is_group_admin
          FROM group_members gm
          JOIN groups g ON g.id = gm.group_id
@@ -140,8 +140,9 @@ struct TokenRow {
 // Enrolled Hosts can also exist independently of the managed directory.
 // For a managed Host, check the current assignment as well as token revocation.
 fn managed_scope(conn: &Connection, host: &str, user: &str, hash: &str) -> Result<bool, ApiError> {
-    let (managed, eligible): (bool, bool) = conn.query_row(
-        "SELECT m.id IS NOT NULL OR j.host_id IS NOT NULL,
+    let (managed, eligible): (bool, bool) = conn
+        .prepare_cached(
+            "SELECT m.id IS NOT NULL OR j.host_id IS NOT NULL,
                 m.disabled=0 AND (m.user_id IS NULL OR m.user_id=?2)
                 AND (m.group_slug IS NULL OR EXISTS(
                     SELECT 1 FROM group_members gm JOIN groups g ON g.id=gm.group_id
@@ -150,9 +151,10 @@ fn managed_scope(conn: &Connection, host: &str, user: &str, hash: &str) -> Resul
                      AND j.user_id=?2 AND j.org_id=m.org_id AND m.user_id=?2))
          FROM (SELECT ?1 AS id) h LEFT JOIN managed_hosts m ON m.id=h.id
          LEFT JOIN host_jobs j ON j.host_id=h.id",
-        params![host, user, hash],
-        |row| Ok((row.get(0)?, row.get::<_, Option<bool>>(1)?.unwrap_or(false))),
-    )?;
+        )?
+        .query_row(params![host, user, hash], |row| {
+            Ok((row.get(0)?, row.get::<_, Option<bool>>(1)?.unwrap_or(false)))
+        })?;
     if managed && !eligible {
         return Err(ApiError::unauthorized(
             "host_inactive",
@@ -166,21 +168,20 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
     let token_hash = sha256_hex(raw_token.as_bytes());
     let now = now_ms();
     let token_row: Option<TokenRow> = conn
-        .query_row(
+        .prepare_cached(
             "SELECT kind, user_id, device_id, host_id, revoked, expires_at
              FROM tokens WHERE token_hash = ?1",
-            params![token_hash],
-            |row| {
-                Ok(TokenRow {
-                    kind: row.get(0)?,
-                    user_id: row.get(1)?,
-                    device_id: row.get(2)?,
-                    host_id: row.get(3)?,
-                    revoked: row.get(4)?,
-                    expires_at: row.get(5)?,
-                })
-            },
-        )
+        )?
+        .query_row(params![token_hash], |row| {
+            Ok(TokenRow {
+                kind: row.get(0)?,
+                user_id: row.get(1)?,
+                device_id: row.get(2)?,
+                host_id: row.get(3)?,
+                revoked: row.get(4)?,
+                expires_at: row.get(5)?,
+            })
+        })
         .optional()?;
 
     let Some(TokenRow {
@@ -207,11 +208,8 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
             if kind == "access" {
                 if let Some(ref dev_id) = device_id {
                     let dev_revoked: Option<i64> = conn
-                        .query_row(
-                            "SELECT revoked FROM devices WHERE id = ?1",
-                            params![dev_id],
-                            |row| row.get(0),
-                        )
+                        .prepare_cached("SELECT revoked FROM devices WHERE id = ?1")?
+                        .query_row(params![dev_id], |row| row.get(0))
                         .optional()?;
                     if dev_revoked != Some(0) {
                         return Err(ApiError::unauthorized(
@@ -225,11 +223,12 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 ApiError::unauthorized("invalid_token", "token missing user binding")
             })?;
             let user_row: Option<(String, String, String, i64)> = conn
-                .query_row(
+                .prepare_cached(
                     "SELECT email, display_name, role, active FROM users WHERE id = ?1",
-                    params![uid],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                )
+                )?
+                .query_row(params![uid], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })
                 .optional()?;
             let Some((email, display_name, role_str, active)) = user_row else {
                 return Err(ApiError::unauthorized("user_not_found", "user not found"));
