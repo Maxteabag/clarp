@@ -626,7 +626,7 @@ pub fn summary(
         "live_activity": live_activity,
         "compacting": kind == AgentStateKind::Compacting,
         "context_tokens": status.context_tokens,
-        "context_window": clarp_backend::context_window_for_model(
+        "context_window": effective_context_window(
             &record.backend,
             if record.model.is_empty() {
                 status.answered_by.as_deref().unwrap_or("")
@@ -652,4 +652,84 @@ pub fn summary(
         row["helper_chat"] = json!(true);
     }
     row
+}
+
+/// Resolves the live context window for `(backend, model)`, honoring Codex's configured
+/// `model_context_window` in `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`) so models
+/// running with a 1M window (e.g. `gpt-6.3-astra`) report their real window instead of 272K.
+pub(crate) fn effective_context_window(backend: &str, model: &str) -> Option<u64> {
+    if backend == "codex"
+        && let Some(configured) = codex_configured_context_window()
+    {
+        return Some(configured);
+    }
+    clarp_backend::context_window_for_model(backend, model)
+}
+
+fn codex_configured_context_window() -> Option<u64> {
+    use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::SystemTime;
+
+    type Cached = (PathBuf, Option<SystemTime>, Option<u64>);
+    static CACHE: OnceLock<Mutex<Option<Cached>>> = OnceLock::new();
+
+    let path = std::env::var_os("CODEX_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?
+        .join("config.toml");
+    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock()
+        && let Some((ref cached_path, cached_mtime, cached_val)) = *guard
+        && *cached_path == path
+        && cached_mtime == mtime
+    {
+        return cached_val;
+    }
+    let parsed = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| parse_codex_config_window(&raw));
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((path, mtime, parsed));
+    }
+    parsed
+}
+
+fn parse_codex_config_window(raw: &str) -> Option<u64> {
+    let table: toml::Table = raw.parse().ok()?;
+    let profile_win = table
+        .get("profile")
+        .and_then(toml::Value::as_str)
+        .and_then(|name| table.get("profiles")?.as_table()?.get(name)?.as_table())
+        .and_then(|tbl| tbl.get("model_context_window"))
+        .and_then(toml::Value::as_integer);
+    let root_win = table
+        .get("model_context_window")
+        .and_then(toml::Value::as_integer);
+    profile_win
+        .or(root_win)
+        .and_then(|n| u64::try_from(n).ok())
+        .filter(|n| *n > 0)
+}
+
+#[cfg(test)]
+mod context_window_tests {
+    use super::parse_codex_config_window;
+
+    #[test]
+    fn parses_top_level_and_profile_codex_context_window() {
+        assert_eq!(
+            parse_codex_config_window("model = \"gpt-6-luna\"\nmodel_context_window = 1000000\n"),
+            Some(1_000_000)
+        );
+        assert_eq!(
+            parse_codex_config_window(
+                "profile = \"big\"\nmodel_context_window = 272000\n[profiles.big]\nmodel_context_window = 1000000\n"
+            ),
+            Some(1_000_000)
+        );
+        assert_eq!(parse_codex_config_window("model = \"gpt-6.3-astra\"\n"), None);
+    }
 }

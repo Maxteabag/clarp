@@ -141,7 +141,7 @@ pub(crate) fn agent_row_typed(
     } else {
         record.model.clone()
     };
-    let context_window = clarp_backend::context_window_for_model(&record.backend, &model);
+    let context_window = crate::wire::effective_context_window(&record.backend, &model);
     let keep_str = |value: String| (!archived || !value.is_empty()).then_some(value);
     let keep_bool = |value: bool| (!archived || value).then_some(value);
     let keep_usize = |value: usize| (!archived || value != 0).then_some(value);

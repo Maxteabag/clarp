@@ -77,7 +77,7 @@ async fn shown(
     if let Some(tokens) = view.status.context_tokens {
         whole["context_tokens"] = json!(tokens);
     }
-    if let Some(window) = clarp_backend::context_window_for_model(&member.record.backend, model) {
+    if let Some(window) = crate::wire::effective_context_window(&member.record.backend, model) {
         whole["context_window"] = json!(window);
     }
     let quota = crate::quota::rows(&app).await;

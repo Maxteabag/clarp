@@ -47,7 +47,8 @@ pub use notifications::{
 pub(crate) use snapshot::preview_parts;
 pub(crate) use snapshot::{
     WireAgentRow, WireBackgroundJobs, WireInteractionCapabilities, WireWorkingWith, activity_typed,
-    live_activity_typed, preview, preview_and_parts, veil_activity_typed, veil_live_typed,
+    effective_context_window, live_activity_typed, preview, preview_and_parts, veil_activity_typed,
+    veil_live_typed,
 };
 pub use snapshot::summary;
 
