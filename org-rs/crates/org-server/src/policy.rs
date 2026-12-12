@@ -35,20 +35,17 @@ pub fn router() -> Router<AppState> {
         .route("/v1/bundle", get(get_bundle))
 }
 
-async fn get_me(
-    State(state): State<AppState>,
-    principal: Principal,
-) -> Result<Json<Value>, ApiError> {
-    let admin_group_ids: Vec<String> = state.db.with_conn(|conn| {
+async fn get_me(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
+    let (principal, admin_group_ids) = session.read(&state.db, |conn, principal| {
         let mut stmt = conn.prepare(
             "SELECT group_id FROM group_members WHERE user_id = ?1 AND is_group_admin = 1 ORDER BY group_id ASC",
         )?;
         let mut rows = stmt.query(params![principal.user_id])?;
         let mut ids = Vec::new();
         while let Some(row) = rows.next()? {
-            ids.push(row.get(0)?);
+            ids.push(row.get::<_, String>(0)?);
         }
-        Ok(ids)
+        Ok((principal, ids))
     })?;
 
     Ok(Json(json!({

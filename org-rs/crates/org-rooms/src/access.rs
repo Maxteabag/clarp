@@ -1,43 +1,5 @@
-use axum::extract::FromRequestParts;
-use axum::http::request::Parts;
-use org_core::{authenticate_token, extract_bearer_token, ApiError, AppState, Db, Principal};
+use org_core::{ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
-
-// Only carry the credential across body extraction. A room grant or the
-// credential itself can disappear while the caller is uploading JSON.
-pub(super) struct Session(String);
-
-impl FromRequestParts<AppState> for Session {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
-        Ok(Self(extract_bearer_token(parts)?))
-    }
-}
-
-impl Session {
-    pub(super) fn write<T>(
-        &self,
-        db: &Db,
-        write: impl FnOnce(&Connection, Principal) -> Result<T, ApiError>,
-    ) -> Result<T, ApiError> {
-        db.write(|conn| write(conn, authenticate_token(conn, &self.0)?))
-    }
-
-    // Read the token, current groups and room grants from the same snapshot.
-    pub(super) fn read<T>(
-        &self,
-        db: &Db,
-        read: impl FnOnce(&Connection, Principal) -> Result<T, ApiError>,
-    ) -> Result<T, ApiError> {
-        db.with_conn(|conn| {
-            let tx = conn.unchecked_transaction()?;
-            let result = read(&tx, authenticate_token(&tx, &self.0)?)?;
-            tx.commit()?;
-            Ok(result)
-        })
-    }
-}
 
 pub(super) fn can_access(principal: &Principal, member: bool, group: Option<&str>) -> bool {
     if principal.is_external_guest() {

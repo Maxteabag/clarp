@@ -1,7 +1,7 @@
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::error::ApiError;
 use crate::models::Role;
-use crate::AppState;
+use crate::{AppState, Db};
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
@@ -336,6 +336,29 @@ impl FromRequestParts<AppState> for Session {
 }
 
 impl Session {
+    /// Recheck the credential after taking the writer and before any mutation.
+    pub fn write<T>(
+        &self,
+        db: &Db,
+        write: impl FnOnce(&Connection, Principal) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        db.write(|conn| write(conn, self.principal(conn)?))
+    }
+
+    /// Read authority and protected data from the same SQLite snapshot.
+    pub fn read<T>(
+        &self,
+        db: &Db,
+        read: impl FnOnce(&Connection, Principal) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        db.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let result = read(&tx, self.principal(&tx)?)?;
+            tx.commit()?;
+            Ok(result)
+        })
+    }
+
     pub fn fingerprint(&self) -> String {
         sha256_hex(self.0.as_bytes())
     }

@@ -24,17 +24,14 @@ async fn list_users(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.with_conn(|conn| {
-        let tx = conn.unchecked_transaction()?;
-        let p = session.principal(&tx)?;
+    session.read(&state.db, |conn, p| {
         if p.is_external_guest() {
             return Err(ApiError::forbidden(
                 "forbidden",
                 "external guests cannot list the organization directory",
             ));
         }
-        let users = directory(&tx, &state.org_id, None, p.is_human() && p.is_org_admin())?;
-        tx.commit()?;
+        let users = directory(conn, &state.org_id, None, p.is_human() && p.is_org_admin())?;
         Ok(Json(json!({"users": users})))
     })
 }

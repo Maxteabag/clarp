@@ -1,14 +1,15 @@
 mod access;
 mod events;
 
-use access::{authorize_room, can_access, Session};
+use access::{authorize_room, can_access};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use events::stream_events;
 use org_core::{
-    canonical_json_bytes, now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent,
+    auth::Session, canonical_json_bytes, now_ms, record_audit, ApiError, AppState, Principal,
+    RoomSseEvent,
 };
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};

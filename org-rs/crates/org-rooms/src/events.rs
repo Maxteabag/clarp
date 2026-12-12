@@ -1,10 +1,10 @@
-use super::access::{authorize_room, Session};
+use super::access::authorize_room;
 use super::load_messages_after;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::stream::{self, Stream, StreamExt};
-use org_core::{ApiError, AppState, RoomSseEvent};
+use org_core::{auth::Session, ApiError, AppState, RoomSseEvent};
 use serde::Deserialize;
 use serde_json::Value;
 use std::convert::Infallible;
