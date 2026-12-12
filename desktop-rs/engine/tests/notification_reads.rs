@@ -85,6 +85,12 @@ fn bounded_notification_reads() {
     let mut stale = read("agent-focus", 0);
     assert!(deliver(&mut d, &primary, &[stale.clone(), alert("late-a", 1)]).is_empty());
     assert!(d.engine.roster().find("mike").unwrap().focused);
+    // A new snapshot made after the event must agree with the Host's
+    // reported focus, independent of the notification refresh timing.
+    primary.control("/__control/add-agent", json!({"session":"after-focus","announce":false}));
+    d.engine.refresh_agents();
+    d.until("snapshot after focus", |e| e.roster().find("after-focus").is_some());
+    assert!(d.engine.roster().find("mike").unwrap().focused);
     assert!(unread(&d, "mike"));
 
     stale["decision_id"] = "question".into();

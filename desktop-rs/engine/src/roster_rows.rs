@@ -15,7 +15,7 @@
 //! Peers are whole engines of their own, so each Host's rows follow its own
 //! features; the merged list of all Hosts is rebuilt from theirs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use clarp_core::json::Object;
 use clarp_core::roster::RowChange;
@@ -44,8 +44,11 @@ pub(crate) struct RosterRows {
     pub fields: bool,
     /// `agent_row` was in it, and this device may read a row.
     pub row: bool,
-    /// Rows being read; one read per row at a time.
-    in_flight: HashSet<String>,
+    /// One read per row, with the focus revision at dispatch.
+    in_flight: HashMap<String, u64>,
+    focus_revision: u64,
+    /// A focus change observed after this snapshot was requested.
+    snapshot_focus: Option<(u64, String)>,
     /// Rows to read again once their read lands: a change came meanwhile.
     again: HashSet<String>,
 }
@@ -104,6 +107,43 @@ impl Engine {
         self.roster_rows = RosterRows::default();
     }
 
+    pub(crate) fn focus_changed(&mut self, session: &str) {
+        let rows = &mut self.roster_rows;
+        rows.focus_revision = rows.focus_revision.wrapping_add(1);
+        if self.snapshot_in_flight {
+            rows.snapshot_focus = Some((self.snapshot_generation, session.to_owned()));
+        }
+    }
+
+    /// Merge a newer focus event before the roster, its observers and the
+    /// offline cache see a reply. All other fields still come from the Host.
+    pub(crate) fn keep_newer_focus(&mut self, tag: &str, object: &mut Object) {
+        if let Some(session) = tag.strip_prefix(TAG) {
+            if self.roster_rows.in_flight.get(session)
+                .is_some_and(|at| *at != self.roster_rows.focus_revision)
+                && let Some(agent) = self.roster.find(session)
+            {
+                object.insert("focused".into(), Value::Bool(agent.focused));
+            }
+            return;
+        }
+        let Some((generation, _)) = &self.roster_rows.snapshot_focus else { return };
+        if self.snapshot_generation != *generation
+            || tag.strip_prefix("snapshot:").and_then(|n| n.parse::<u64>().ok()) != Some(*generation)
+        {
+            return;
+        }
+        let Some((_, focus)) = self.roster_rows.snapshot_focus.take() else { return };
+        if let Some(rows) = object.get_mut("agents").and_then(Value::as_array_mut) {
+            for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+                let selected = !focus.is_empty() && row.get("session").and_then(Value::as_str) == Some(focus.as_str());
+                if clarp_core::json::boolean(row, "focused") != selected {
+                    row.insert("focused".into(), Value::Bool(selected));
+                }
+            }
+        }
+    }
+
     /// An `agent-roster` event.
     pub(crate) fn roster_event(&mut self, event: &Object) {
         if event.get("kind").and_then(Value::as_str) == Some("preview") {
@@ -136,7 +176,7 @@ impl Engine {
 
     /// Patches one row: in the list of agents, else among those put away.
     fn patch_one(&mut self, session: &str, fields: &Object) {
-        if self.roster_rows.in_flight.contains(session) {
+        if self.roster_rows.in_flight.contains_key(session) {
             // The row on its way may have been made before this change.
             self.roster_rows.again.insert(session.to_owned());
         }
@@ -160,10 +200,11 @@ impl Engine {
             self.request_snapshot();
             return;
         }
-        if !self.roster_rows.in_flight.insert(session.to_owned()) {
+        let Entry::Vacant(read) = self.roster_rows.in_flight.entry(session.to_owned()) else {
             self.roster_rows.again.insert(session.to_owned());
             return;
-        }
+        };
+        read.insert(self.roster_rows.focus_revision);
         let path = format!("/agents/{}", clarp_core::endpoint::percent_encode_segment(session));
         self.api.get(&format!("{TAG}{session}"), &path, &[]);
     }
@@ -172,7 +213,7 @@ impl Engine {
     pub(crate) fn roster_rows_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(session) = tag.strip_prefix(TAG) else { return false };
         let session = session.to_owned();
-        if !self.roster_rows.in_flight.remove(&session) {
+        if self.roster_rows.in_flight.remove(&session).is_none() {
             // From before a reconnect.
             return true;
         }
@@ -200,7 +241,7 @@ impl Engine {
     /// whole list tells.
     pub(crate) fn roster_rows_failure(&mut self, tag: &str, status: u16) -> bool {
         let Some(session) = tag.strip_prefix(TAG) else { return false };
-        if !self.roster_rows.in_flight.remove(session) {
+        if self.roster_rows.in_flight.remove(session).is_none() {
             return true;
         }
         self.roster_rows.again.remove(session);

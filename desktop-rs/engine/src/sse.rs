@@ -158,6 +158,7 @@ impl Engine {
                 }
             }
             "agent-focus" => {
+                self.focus_changed(session);
                 self.mutate_roster(|r| r.apply_focus_event(event));
                 self.chat_read_event(session, event);
             }
@@ -285,5 +286,83 @@ mod sse_feature_filter_tests {
             engine.changes.iter().any(|c| matches!(c, Change::Clips(_))),
             "re-enabled Voice must handle audio SSE events"
         );
+    }
+
+    fn focus_board(focus: &str, name: &str) -> clarp_core::json::Object {
+        json!({"agents":[
+            {"session":"a","agent_id":"a-id","persona":name,"focused":focus=="a"},
+            {"session":"b","agent_id":"b-id","persona":"B","focused":focus=="b"}
+        ]}).as_object().unwrap().clone()
+    }
+
+    fn focus(engine: &mut Engine, session: &str) {
+        engine.handle_event(json!({"type":"agent-focus","session":session}).as_object().unwrap());
+    }
+
+    #[test]
+    fn focus_order_a_late_snapshot_keeps_the_event_but_updates_other_fields() {
+        let mut engine = make_engine("full");
+        engine.roster.apply_snapshot(&focus_board("a", "First"));
+        engine.snapshot_generation = 8;
+        engine.snapshot_in_flight = true;
+        focus(&mut engine, "b");
+        assert!(engine.roster.find("b").unwrap().focused);
+        engine.handle_reply(clarp_net::ApiReply::Json {
+            tag: "snapshot:8".into(),
+            object: focus_board("a", "Renamed"),
+        });
+        assert_eq!(engine.roster.find("a").unwrap().persona, "Renamed");
+        assert!(engine.roster.find("b").unwrap().focused);
+        assert!(!engine.roster.find("a").unwrap().focused);
+
+        // A request begun after the event is authoritative again.
+        engine.snapshot_generation = 9;
+        engine.snapshot_in_flight = true;
+        engine.handle_reply(clarp_net::ApiReply::Json {
+            tag: "snapshot:9".into(),
+            object: focus_board("a", "Renamed"),
+        });
+        assert!(engine.roster.find("a").unwrap().focused);
+        assert!(!engine.roster.find("b").unwrap().focused);
+    }
+
+    #[test]
+    fn focus_order_an_empty_event_and_a_different_hosts_snapshot_remain_independent() {
+        let mut first = make_engine("full");
+        let mut second = make_engine("full");
+        for host in [&mut first, &mut second] {
+            host.roster.apply_snapshot(&focus_board("a", "Same session"));
+            host.snapshot_generation = 3;
+            host.snapshot_in_flight = true;
+        }
+        focus(&mut first, "b");
+        focus(&mut first, "");
+        for host in [&mut first, &mut second] {
+            host.handle_reply(clarp_net::ApiReply::Json {
+                tag: "snapshot:3".into(), object: focus_board("b", "Same session"),
+            });
+        }
+        assert!(!first.roster.agents().iter().any(|row| row.focused));
+        assert!(second.roster.find("b").unwrap().focused);
+    }
+
+    #[test]
+    fn focus_order_older_single_row_replies_cannot_move_focus_back() {
+        let mut engine = make_engine("full");
+        engine.roster.apply_snapshot(&focus_board("a", "First"));
+        engine.roster_rows.row = true;
+        engine.read_row("a");
+        engine.read_row("b");
+        focus(&mut engine, "b");
+        for (session, focused) in [("a", true), ("b", false)] {
+            let object = json!({
+                "session":session, "agent_id":format!("{session}-id"),
+                "persona":"Updated", "focused":focused
+            }).as_object().unwrap().clone();
+            engine.handle_reply(clarp_net::ApiReply::Json { tag: format!("agent-row:{session}"), object });
+            assert_eq!(engine.roster.find(session).unwrap().persona, "Updated");
+            assert!(engine.roster.find("b").unwrap().focused);
+            assert!(!engine.roster.find("a").unwrap().focused);
+        }
     }
 }

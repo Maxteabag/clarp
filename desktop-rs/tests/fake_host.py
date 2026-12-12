@@ -2909,7 +2909,13 @@ class Handler(BaseHTTPRequestHandler):
                 chat_read_receipts.append(body)
             return self.reply(200, {"ok": True})
         if url.path == "/__control/event":
-            # Test control: push one SSE event to every stream.
+            # The real Host commits focus before publishing it. A refresh
+            # started by the next notification must see the same selection.
+            if body.get("type") == "agent-focus":
+                selected = body.get("session", "")
+                with state_lock:
+                    for row in agents:
+                        row["focused"] = bool(selected) and row["session"] == selected
             broadcast(body)
             return self.reply(200, {"ok": True})
         if url.path == "/__control/attention":
