@@ -1,6 +1,8 @@
 //! Managed speech is a distinct engine. Its credential never enters the
 //! owner's BYOK table, provider environment, profiles, or app responses.
 
+mod live;
+pub(crate) use live::LiveLease;
 mod routes;
 mod settings;
 mod store;

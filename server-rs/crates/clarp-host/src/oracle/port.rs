@@ -9,8 +9,8 @@ use futures_util::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use super::{
-    agents, eleven_realtime_enabled, ensure_internal_primary, keep, primary_config,
-    primary_payload, voice_told,
+    agents, eleven_realtime_enabled, ensure_internal_primary, keep, managed, primary_config,
+    primary_payload, voice_plan, voice_told,
 };
 use crate::edge::{ApiError, App};
 use crate::owner::OwnerFile;
@@ -34,14 +34,27 @@ pub trait OracleControlPort: Clone + Send + Sync + 'static {
 impl OracleControlPort for App {
     fn status_payload(&self) -> BoxFuture<'_, Value> {
         Box::pin(async move {
-            let has_openai_key = self.ears.key("openai").is_some();
-            let voice_choice = voice_told(self, &self.fleet.directory());
-            clarp_oracle::build_status_payload(&clarp_oracle::StatusContractInput {
-                has_openai_key,
-                live_model: self.config.live_model,
-                default_voice: oracle::voice::voice(),
-                voice_choice: &voice_choice,
-            })
+            let (voice_choice, access) = voice_plan(self, &self.fleet.directory());
+            let selected = access.selected(&voice_choice);
+            let has_openai_key = matches!(selected, Ok(None)) && self.ears.key("openai").is_some();
+            let mut status =
+                clarp_oracle::build_status_payload(&clarp_oracle::StatusContractInput {
+                    has_openai_key,
+                    live_model: self.config.live_model,
+                    default_voice: oracle::voice::voice(),
+                    voice_choice: &voice_choice,
+                });
+            if let Ok(Some(_)) = selected {
+                let v2 = &mut status["v2"];
+                v2["available"] = Value::Bool(true);
+                v2["direct_contact_available"] = Value::Bool(true);
+                v2["tools"] = Value::Bool(true);
+                v2["direct_contact_tools"] = Value::Bool(true);
+                v2["direct_contact_context"] = Value::Bool(true);
+                v2["text_input"] = Value::Bool(true);
+                v2["source"] = voice_choice["gemini"]["source"].clone();
+            }
+            status
         })
     }
 
@@ -139,6 +152,20 @@ impl OracleControlPort for App {
                     StatusCode::CONFLICT,
                     "Eleven Realtime is disabled on this Host",
                 ));
+            }
+            if chosen == "gemini" {
+                let access = managed::Access::resolve(self, &self.fleet.directory());
+                let billing = match access {
+                    managed::Access::Live(_) => "managed",
+                    managed::Access::Personal => "personal",
+                    _ => {
+                        return Err(ApiError::new(
+                            StatusCode::CONFLICT,
+                            "Gemini Live unavailable",
+                        ));
+                    }
+                };
+                settings.push((managed::BILLING.into(), billing.into()));
             }
             self.fleet.set(settings).await?;
             let told = voice_told(self, &self.fleet.directory());

@@ -116,7 +116,9 @@ impl Session<'_> {
                 let _ = came.send(Came::Quiet);
             }
             Step::Ask(question) => {
-                let key = self.call.key.clone();
+                let Some(key) = self.call.key.clone() else {
+                    return;
+                };
                 tokio::spawn(async move {
                     let answer = router::asked(&app, &key, routing::request(&question)).await;
                     let _ = came.send(Came::Answer(answer));
@@ -165,7 +167,9 @@ impl Session<'_> {
                 }
                 let contact = self.call.asked.contact.as_str();
                 let contact_there = if contact == rules::INTERNAL_PRIMARY_SESSION {
-                    super::super::ensure_internal_primary(self.app).await.is_ok()
+                    super::super::ensure_internal_primary(self.app)
+                        .await
+                        .is_ok()
                 } else {
                     let directory = self.app.fleet.directory();
                     let agents = tools::agents(&directory);
@@ -440,10 +444,32 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     let ending = loop {
         // What the step before this told is said now, in its order; then what it said to
         // keep is kept.
+        if !voice.current(app)
+            || (voice.managed()
+                && app
+                    .fleet
+                    .directory()
+                    .by_session(&call.asked.contact)
+                    .is_some_and(|member| !member.record.speaks_to_cloud()))
+        {
+            line.tell(Told::Text(python::dumps_ascii(&voice_lost())))
+                .await;
+            break Ending::VoiceGone;
+        }
         let mut voice_gone = false;
         for output in std::mem::take(&mut session.said.0) {
+            if voice_gone && voice.managed() {
+                break;
+            }
             match output {
-                Output::Voice(event) => voice_gone |= voice.send(event).await.is_err(),
+                Output::Voice(event) if voice.managed() => {
+                    tokio::select! {
+                        Some(()) = stopped.recv() => voice_gone = true,
+                        _ = line.gone() => voice_gone = true,
+                        sent = voice.send(app, event) => voice_gone |= sent.is_err(),
+                    }
+                }
+                Output::Voice(event) => voice_gone |= voice.send(app, event).await.is_err(),
                 Output::Hook(hook) => voice_gone |= voice.hook(hook).await.is_err(),
                 Output::Phone(event) => {
                     line.tell(Told::Text(python::dumps_ascii(&event))).await;
@@ -505,20 +531,22 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
                     // The voice ended the call in its own way: nothing more is said.
                     Some(Ok(Message::Close(_))) if !voice.adapted() => break Ending::VoiceGone,
                     other @ (Some(Ok(Message::Close(_))) | Some(Err(_)) | None) => {
-                        match other {
-                            Some(Ok(Message::Close(Some(frame)))) => {
-                                eprintln!(
-                                    "oracleV2UpstreamClose code={} reason={:?}",
-                                    frame.code, frame.reason
-                                );
+                        if !voice.managed() {
+                            match other {
+                                Some(Ok(Message::Close(Some(frame)))) => {
+                                    eprintln!(
+                                        "oracleV2UpstreamClose code={} reason={:?}",
+                                        frame.code, frame.reason
+                                    );
+                                }
+                                Some(Err(err)) => eprintln!("oracleV2UpstreamError err={err}"),
+                                _ => {}
                             }
-                            Some(Err(err)) => {
-                                eprintln!("oracleV2UpstreamError err={err}");
+                            if voice.resume("connection_lost").await == Ok(true) { continue; }
+                            if voice.machine().is_some_and(|s| !s.began) {
+                                app.oracle.calls.health(false);
                             }
-                            _ => {}
                         }
-                        if voice.resume("connection_lost").await == Ok(true) { continue; }
-                        if voice.machine().is_some_and(|s| !s.began) {app.oracle.calls.health(false);}
                         line.tell(Told::Text(python::dumps_ascii(&voice_lost()))).await;
                         break Ending::VoiceGone;
                     }
@@ -537,6 +565,10 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
                 match heard {
                     Ok(Some(Heard::Text(text))) => {
                         let now = session.now();
+                        if voice.managed() && let Some(input) = super::super::managed::Input::phone(&text) {
+                            session.said.voice(input);
+                            continue;
+                        }
                         let phoned = session.machine.phone(&text, &mut session.said, now);
                         if matches!(phoned, Phoned::Close { .. }) {
                             app.oracle.calls.closing(&call.owner);
@@ -555,7 +587,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
     if matches!(ending, Ending::Left) {
         // The voice is told that the call is over, and given a moment to say that it took it.
         let bye = async {
-            let _ = voice.send(json!({"type":"session.close"})).await;
+            let _ = voice.send(app, json!({"type":"session.close"})).await;
             if voice.adapted() {
                 return;
             }
@@ -583,7 +615,11 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
             used["reconnects"]
         );
     }
-    let _ = voice.socket.close(None).await;
+    if voice.managed() {
+        let _ = tokio::time::timeout(VOICE_ENDS_WITHIN, voice.socket.close(None)).await;
+    } else {
+        let _ = voice.socket.close(None).await;
+    }
     line.tell(Told::Close(ENDED_WELL, String::new())).await;
     handoffs::closed(app, &call.owner, &call.token).await;
 }

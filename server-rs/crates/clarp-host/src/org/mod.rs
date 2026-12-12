@@ -80,6 +80,17 @@ impl OrgState {
         self.generation.load(Ordering::Acquire)
     }
 
+    /// Check a previously verified policy without cloning its skills on every audio frame.
+    /// A bundle can be replaced at the same revision, so revision alone is insufficient.
+    pub(crate) fn still_verified(&self, signature: Option<&str>) -> bool {
+        self.inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|bundle| bundle.signature.as_str())
+            == signature
+    }
+
     /// Returns the revision of the currently active bundle (`0` when none is installed).
     pub fn revision(&self) -> u64 {
         self.inner

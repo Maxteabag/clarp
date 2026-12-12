@@ -36,6 +36,7 @@ pub(crate) mod delegations;
 mod delegations_port;
 mod elevenlabs;
 pub(crate) mod handoffs;
+mod managed;
 pub(crate) mod memory;
 mod port;
 mod router;
@@ -182,6 +183,11 @@ async fn choose_contact<P: OracleControlPort>(State(port): State<P>, body: Bytes
 /// What is told of the voice a call of the Oracle runs on: the choice a phone made over the
 /// owner's file and which provider keys this Host has. The owner's file is read now.
 fn voice_told(app: &App, directory: &Directory) -> Value {
+    voice_plan(app, directory).0
+}
+
+fn voice_plan(app: &App, directory: &Directory) -> (Value, managed::Access) {
+    let access = managed::Access::resolve(app, directory);
     let owners = OwnerFile::new(app.config.speech_keys.clone());
     let file = owners.read().unwrap_or_default();
     let text = |name: &str| owner::text_at(&file, &["oracle", name]);
@@ -193,10 +199,21 @@ fn voice_told(app: &App, directory: &Directory) -> Value {
     let said = owner::voices(&file);
     let eleven_model = text("elevenlabs_model");
     let eleven_voice = text("elevenlabs_voice");
+    // A managed Host should offer a callable default before a phone has ever
+    // opened the picker. Explicit phone and file choices still win.
+    let managed_default = matches!(access, managed::Access::Live(_))
+        || (matches!(access, managed::Access::Unavailable)
+            && (app.config.gateway.managed_mode || app.mouth.central.live_reserved()));
     let voices = Voices {
         kept: directory.setting(VOICE_KEY),
-        configured: configured.as_deref(),
-        has_gemini_key: owners.key("gemini").is_some(),
+        configured: configured
+            .as_deref()
+            .or(managed_default.then_some("gemini")),
+        has_gemini_key: match &access {
+            managed::Access::Live(_) => true,
+            managed::Access::Personal => owners.key("gemini").is_some(),
+            _ => false,
+        },
         model: model.as_deref().unwrap_or(""),
         voice: voice.as_deref().unwrap_or(""),
         of_oracle: said.gemini_voice_for("Oracle"),
@@ -211,7 +228,12 @@ fn voice_told(app: &App, directory: &Directory) -> Value {
             voice: eleven_voice.as_deref().unwrap_or(oracle::ELEVEN_VOICE),
         }),
     };
-    voices.status()
+    let mut choice = voices.status();
+    if managed_default {
+        choice["default"] = json!("gemini");
+    }
+    access.project(&mut choice);
+    (choice, access)
 }
 
 /// The release owner enables this only on a Host qualified for the new voice.

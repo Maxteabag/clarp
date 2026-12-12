@@ -1,7 +1,10 @@
 //! The Oracle's voice transports. Resumption is driven outside the call select so another
 //! socket becoming readable cannot cancel a replacement handshake.
 use super::super::calls::{Voice, dial};
-use super::elevenlabs;
+use super::{
+    elevenlabs,
+    managed::{self, Input, Lease},
+};
 use crate::edge::App;
 use crate::ids;
 use clarp_kernel::oracle::conversation::Hook;
@@ -13,6 +16,25 @@ use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::Message;
 
 const ADDRESS: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+pub(super) enum Dial {
+    Personal { key: String, choice: Value },
+    Managed(Lease),
+}
+
+impl Dial {
+    pub(super) fn router_key(&self) -> Option<String> {
+        match self {
+            Self::Personal { key, .. } => Some(key.clone()),
+            Self::Managed(_) => None,
+        }
+    }
+}
+
+enum Destination {
+    Personal(String),
+    Managed(Lease, Box<Input>),
+}
+
 pub struct Upstream {
     pub socket: Voice,
     protocol: Protocol,
@@ -25,7 +47,7 @@ enum Protocol {
 }
 struct Second {
     machine: Gemini,
-    address: String,
+    destination: Destination,
     opened: Instant,
 }
 impl Second {
@@ -45,11 +67,25 @@ async fn connect(address: &str) -> Option<Voice> {
 impl Upstream {
     pub async fn open(
         app: &App,
-        key: &str,
+        plan: Dial,
         direct: bool,
         transcription_language: Option<&str>,
     ) -> Option<Self> {
-        let choice = super::voice_told(app, &app.fleet.directory());
+        let (key, choice) = match plan {
+            Dial::Personal { key, choice } => (key, choice),
+            Dial::Managed(lease) => {
+                let socket = lease.connect(app).await?;
+                return Some(Self {
+                    socket,
+                    protocol: Protocol::Gemini(Box::new(Second {
+                        machine: Gemini::new(managed::MODEL.into(), "managed".into(), 0.),
+                        opened: Instant::now(),
+                        destination: Destination::Managed(lease, Box::default()),
+                    })),
+                    events: VecDeque::new(),
+                });
+            }
+        };
         if choice["provider"] == "elevenlabs" {
             let secret = app.ears.key("elevenlabs")?;
             let model = choice["elevenlabs"]["model"].as_str()?;
@@ -96,7 +132,7 @@ impl Upstream {
                     protocol: Protocol::Gemini(Box::new(Second {
                         machine: Gemini::new(model, voice, 0.),
                         opened: Instant::now(),
-                        address,
+                        destination: Destination::Personal(address),
                     })),
                     events: VecDeque::new(),
                 });
@@ -105,11 +141,28 @@ impl Upstream {
             app.oracle.calls.health(false);
         }
         Some(Self {
-            socket: dial(app, key).await?,
+            socket: dial(app, &key).await?,
             protocol: Protocol::GptLive,
             events: VecDeque::new(),
         })
     }
+    fn lease(&self) -> Option<&Lease> {
+        if let Protocol::Gemini(s) = &self.protocol
+            && let Destination::Managed(lease, _) = &s.destination
+        {
+            return Some(lease);
+        }
+        None
+    }
+
+    pub fn managed(&self) -> bool {
+        self.lease().is_some()
+    }
+
+    pub fn current(&self, app: &App) -> bool {
+        self.lease().is_none_or(|lease| lease.current(app))
+    }
+
     pub fn machine(&mut self) -> Option<&mut Gemini> {
         match &mut self.protocol {
             Protocol::Gemini(second) => Some(&mut second.machine),
@@ -138,11 +191,14 @@ impl Upstream {
         let Protocol::Gemini(s) = &mut self.protocol else {
             return Ok(false);
         };
+        let Destination::Personal(address) = &s.destination else {
+            return Ok(false);
+        };
         let Some(setup) = s.machine.resume_setup() else {
             return Ok(false);
         };
         let _ = self.socket.close(None).await;
-        let mut socket = connect(&s.address).await.ok_or(())?;
+        let mut socket = connect(address).await.ok_or(())?;
         let ready = async {
             socket.send(Message::text(setup.to_string())).await.ok()?;
             while let Some(Ok(message)) = socket.next().await {
@@ -167,16 +223,20 @@ impl Upstream {
         self.events.push_back(s.machine.resumed(reason));
         Ok(true)
     }
-    pub async fn receive(&mut self, app: &App, event: Value) -> Result<(), ()> {
+    pub async fn receive(&mut self, app: &App, mut event: Value) -> Result<(), ()> {
         let effects = match &mut self.protocol {
             Protocol::GptLive => {
                 self.events.push_back(event);
                 return Ok(());
             }
             Protocol::Gemini(s) => {
+                let managed = matches!(s.destination, Destination::Managed(..));
+                if let Destination::Managed(_, input) = &mut s.destination {
+                    input.prepare_reply(&mut event)?;
+                }
                 let began = s.machine.began;
                 let effects = s.machine.message(&event, s.now(), || ids::hex(16));
-                if !began && s.machine.began {
+                if !managed && !began && s.machine.began {
                     app.oracle.calls.health(true);
                 }
                 effects
@@ -185,7 +245,7 @@ impl Upstream {
         };
         self.apply(effects).await
     }
-    pub async fn send(&mut self, event: Value) -> Result<(), ()> {
+    pub async fn send(&mut self, app: &App, event: Value) -> Result<(), ()> {
         let effects = match &mut self.protocol {
             Protocol::GptLive => {
                 return self
@@ -194,7 +254,26 @@ impl Upstream {
                     .await
                     .map_err(|_| ());
             }
-            Protocol::Gemini(s) => s.machine.send(&event, s.now()),
+            Protocol::Gemini(s) => {
+                let now = s.now();
+                match &mut s.destination {
+                    Destination::Personal(_) => s.machine.send(&event, now),
+                    Destination::Managed(lease, input) => match event["type"].as_str() {
+                        Some("session.start") => {
+                            let setup = Input::setup(&s.machine.send(&event, now))?;
+                            let ack = lease.setup(app, &mut self.socket, setup).await.ok_or(())?;
+                            s.machine.message(&ack, now, || ids::hex(16))
+                        }
+                        Some("session.close") => s.machine.send(&event, now),
+                        Some(
+                            "session.instructions.append"
+                            | "session.commentary.append"
+                            | "session.thinking.append",
+                        ) => s.machine.send(&event, now),
+                        _ => input.send(&event, now)?,
+                    },
+                }
+            }
             Protocol::ElevenLabs(eleven) => eleven.send(&event),
         };
         self.apply(effects).await
@@ -229,13 +308,16 @@ impl Upstream {
                     let may_drop_audio = audio
                         && matches!(&self.protocol,
                         Protocol::Gemini(s) if s.machine.may_drop_audio());
-                    if self
-                        .socket
-                        .send(Message::text(value.to_string()))
-                        .await
-                        .is_err()
-                        && !may_drop_audio
-                    {
+                    let managed = self.managed();
+                    let send = self.socket.send(Message::text(value.to_string()));
+                    let sent = if managed {
+                        tokio::time::timeout(Duration::from_secs(2), send)
+                            .await
+                            .map_err(|_| ())?
+                    } else {
+                        send.await
+                    };
+                    if sent.is_err() && !may_drop_audio {
                         return Err(());
                     }
                 }

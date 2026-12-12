@@ -17,9 +17,9 @@
 
 mod session;
 
-pub(crate) use session::zone_of_this_machine;
-pub(super) use session::routes;
 use session::carried;
+pub(super) use session::routes;
+pub(crate) use session::zone_of_this_machine;
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -47,7 +47,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::memory::with_memory;
-use super::upstream::Upstream;
+use super::upstream::{Dial, Upstream};
 use super::{agents, delegations, handoffs, keep, router, tools};
 use crate::calls::caller;
 use crate::edge::{App, Principal};
@@ -247,11 +247,20 @@ async fn vocabulary(app: &App, contact: &str) -> Result<Option<Value>, String> {
 impl Asked {
     /// Reads what a call is asked with. `Err`: why it cannot be a call, in the words a
     /// phone is told.
-    async fn read(app: &App, query: &[(String, String)]) -> Result<Self, String> {
+    async fn read(app: &App, query: &[(String, String)], managed: bool) -> Result<Self, String> {
         let identity = clarp_oracle::parse_call_identity_query(query)?;
         let strategy = match identity.strategy_name.as_deref() {
             None => Strategy::Operator,
-            Some(one) => Strategy::named(Some(one)).ok_or("Unsupported Oracle delegation strategy")?,
+            Some(one) => {
+                Strategy::named(Some(one)).ok_or("Unsupported Oracle delegation strategy")?
+            }
+        };
+        // The central profile delegates to the primary contact. It has no
+        // personal operator credential. Announce the effective mode to the phone.
+        let strategy = if managed {
+            Strategy::DirectContact
+        } else {
+            strategy
         };
         let (contact, let_go) = {
             let directory = app.fleet.directory();
@@ -324,20 +333,41 @@ async fn socket(
         let words = "Oracle v2 requires full-device authentication";
         return line::refused(StatusCode::UNAUTHORIZED, words);
     };
-    let Some(key) = app.ears.key("openai") else {
-        let words = "Oracle v2 needs an OpenAI key on this Host";
-        return line::refused(StatusCode::SERVICE_UNAVAILABLE, words);
+    let (choice, access) = super::voice_plan(&app, &app.fleet.directory());
+    let dial = match access.selected(&choice) {
+        Err(()) => return line::refused(StatusCode::FORBIDDEN, "Cloud voice unavailable"),
+        Ok(Some(lease)) => Dial::Managed(lease),
+        Ok(None) => {
+            let Some(key) = app.ears.key("openai") else {
+                let words = "Oracle v2 needs an OpenAI key on this Host";
+                return line::refused(StatusCode::SERVICE_UNAVAILABLE, words);
+            };
+            Dial::Personal { key, choice }
+        }
     };
-    let asked = match Asked::read(&app, &query).await {
+    let asked = match Asked::read(&app, &query, matches!(dial, Dial::Managed(_))).await {
         Ok(asked) => asked,
         Err(why) => return line::refused(StatusCode::BAD_REQUEST, &why),
     };
+    if matches!(dial, Dial::Managed(_))
+        && app
+            .fleet
+            .directory()
+            .by_session(&asked.contact)
+            .is_some_and(|member| !member.record.speaks_to_cloud())
+    {
+        return line::refused(
+            StatusCode::FORBIDDEN,
+            "Cloud speech disabled for this contact",
+        );
+    }
     let Some(claimed) = app.oracle.calls.claim(&app, &owner).await else {
         return line::refused(StatusCode::CONFLICT, "An Oracle session is already active");
     };
     // The name of this connection: the thread of the call is its own under it.
     let token = ids::hex(16);
-    let (thread_id, voice) = match reached(&app, (&owner, &token), &asked, &key).await {
+    let key = dial.router_key();
+    let (thread_id, voice) = match reached(&app, (&owner, &token), &asked, dial).await {
         Ok(reached) => reached,
         Err((status, why)) => return line::refused(status, why),
     };
@@ -360,7 +390,7 @@ async fn reached(
     app: &App,
     (owner, token): (&str, &str),
     asked: &Asked,
-    key: &str,
+    dial: Dial,
 ) -> Result<(String, Upstream), (StatusCode, &'static str)> {
     const UNAVAILABLE: (StatusCode, &str) =
         (StatusCode::BAD_GATEWAY, "Oracle v2 upstream unavailable");
@@ -384,7 +414,7 @@ async fn reached(
     };
     let voice = Upstream::open(
         app,
-        key,
+        dial,
         asked.strategy == Strategy::DirectContact,
         asked.transcription_language.as_deref(),
     )
@@ -408,7 +438,7 @@ struct Call {
     owner: String,
     token: String,
     thread_id: String,
-    key: String,
+    key: Option<String>,
     asked: Asked,
 }
 
@@ -455,4 +485,3 @@ enum Ending {
     /// A later call of the same phone took its place: the voice is let go without a word.
     Replaced,
 }
-
