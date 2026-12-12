@@ -109,6 +109,7 @@ pub struct HostModeInfo {
     pub host_mode: HostMode,
     pub managed_org_name: Option<String>,
     pub routing_profiles: Vec<RoutingProfile>,
+    pub tiers: Vec<crate::catalog::Tier>,
     pub loaded_skills_offered: bool,
 }
 
@@ -130,6 +131,7 @@ impl HostModeInfo {
             host_mode,
             managed_org_name,
             routing_profiles,
+            tiers: crate::catalog::tiers(&json::array(info, "routing_profiles")),
             loaded_skills_offered,
         }
     }

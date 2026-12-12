@@ -191,11 +191,11 @@ export component ComposerModelMenuBody inherits Rectangle {
     drop-shadow-color: #00000038;
     accessible-role: list;
     // i18n: composer, accessibility label of the inline model & effort picker popover
-    accessible-label: @tr("Switch model and effort");
+    accessible-label: MentionBridge.managed-mode ? @tr("Tier") : @tr("Switch model and effort");
     VerticalLayout {
         padding: 6px;
         spacing: 6px;
-        if !MentionBridge.managed-mode && MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
+        if MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
             spacing: 4px;
             // i18n: composer model popover caption: AI harness / provider
             Text { text: @tr("HARNESS"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
@@ -229,7 +229,7 @@ export component ComposerModelMenuBody inherits Rectangle {
         if MentionBridge.model-labels.length > 0: VerticalLayout {
             spacing: 2px;
             // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
-            Text { text: MentionBridge.managed-mode ? @tr("ROUTING PROFILE") : @tr("MODEL"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
+            Text { text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
             for m-label[mi] in MentionBridge.model-labels: Rectangle {
                 height: 28px;
                 border-radius: Look.r-chip;
@@ -238,6 +238,10 @@ export component ComposerModelMenuBody inherits Rectangle {
                 accessible-role: button;
                 accessible-id: "composer-model-choice:" + mi;
                 accessible-label: m-label;
+                accessible-action-default => {
+                    MentionBridge.pick-model(root.pane-id, mi);
+                    root.close-requested();
+                }
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
@@ -269,7 +273,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                 }
             }
         }
-        if !MentionBridge.managed-mode && MentionBridge.effort-labels.length > 0: VerticalLayout {
+        if MentionBridge.effort-labels.length > 0: VerticalLayout {
             spacing: 4px;
             // i18n: composer model popover caption: reasoning effort
             Text { text: @tr("EFFORT"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
@@ -288,6 +292,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                     accessible-role: button;
                     accessible-id: "composer-effort-choice:" + ei;
                     accessible-label: e-label;
+                    accessible-action-default => { MentionBridge.pick-effort(root.pane-id, ei); }
                     Text {
                         text: e-label;
                         color: ei == MentionBridge.effort-index ? Palette.text : Palette.muted;
@@ -308,7 +313,7 @@ export component ComposerModelMenuBody inherits Rectangle {
         }
         if MentionBridge.model-labels.length == 0: Text {
             // i18n: composer model popover empty notice when catalog has not loaded
-            text: @tr("Using server default model");
+            text: MentionBridge.managed-mode ? @tr("No tiers available") : @tr("Using server default model");
             color: Palette.muted;
             font-size: 11.5 * Look.unit;
         }

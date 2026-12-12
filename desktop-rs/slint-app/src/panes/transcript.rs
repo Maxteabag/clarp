@@ -51,6 +51,18 @@ impl App {
         view.effort = agent.map_or("", |a| a.effort.as_str()).into();
         view.status = agent.map_or("", |a| a.status_text.as_str()).into();
         view.default_effort = agent.map(|a| engine.default_effort_for_model(&a.backend, &a.model)).unwrap_or_default().into();
+        let tier = agent.and_then(|a| engine.session_tier_label(a));
+        view.tiered = tier.is_some();
+        if let Some(label) = tier {
+            view.model = label.into();
+            view.backend = Default::default();
+            view.effort = Default::default();
+            view.default_effort = Default::default();
+            view.moving = Default::default();
+            if let Some(line) = agent.and_then(|a| clarp_core::catalog::tier_status(&view.status, &a.backend, &a.model)) {
+                view.status = line.into();
+            }
+        }
         view.busy = agent.is_some_and(|a| a.busy);
         view.working = crate::cells_view::working(engine, session);
         let (status, busy, key) = crate::live_view::status(engine, session);
@@ -145,7 +157,9 @@ impl App {
         let clock = clarp_core::availability::Clock::now(engine.host_clock_offset_ms(session));
         let roster = engine.roster();
         let audience = roster.find(session).map(|a| a.working_audience.as_str()).unwrap_or_default();
-        roster.availability(session).and_then(|a| clarp_core::availability::header_line(a, audience, clock)).unwrap_or_default()
+        let Some(availability) = roster.availability(session) else { return String::new() };
+        let line = clarp_core::availability::header_line(availability, audience, clock).unwrap_or_default();
+        engine.tier_status(session, line)
     }
 
     /// Updates only each pane's Host-down panel state (from the 1 s countdown

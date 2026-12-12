@@ -11,7 +11,7 @@ pub(crate) use super::refresh_sidebar::{compact_width, sync_saved_hosts};
 pub(super) use super::refresh_sidebar::name_letters;
 pub(super) use super::refresh_sidebar::{resolve_compact_width, sync_rows};
 
-use crate::view::{chat_row, initial};
+use crate::view::initial;
 use crate::{
     App, AppWindow, ChatRow, ConnectionBridge,
     agent_dialogs_view, artifact_panel, artifacts_library_view, artifacts_view, avatar_view,
@@ -191,7 +191,7 @@ impl App {
                             .iter()
                             .map(|row| ChatRow {
                                 archived: true,
-                                ..chat_row(row, 0, &selected, 0)
+                                ..crate::view::session_row(&engine, row, 0, &selected, 0)
                             })
                             .collect();
                         (rows, engine.archived_count() as i32)

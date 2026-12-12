@@ -86,6 +86,7 @@ pub struct AgentRow {
     pub backend: String,
     pub working_directory: String,
     pub model: String,
+    pub model_label: String,
     pub effort: String,
     pub avatar_url: String,
     pub avatar_symbol: String,

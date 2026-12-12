@@ -114,7 +114,13 @@ SH
     mkdir -p "$scratch/d/applications"
     printf '[Desktop Entry]\nName=Fake browser\nExec=%s --ozone-platform=wayland %%U\n' "$scratch/bin/google-chrome-stable" > "$scratch/d/applications/fake-browser.desktop"
 fi
-/usr/bin/python3 tests/fake_host.py --port-file "$scratch/port" --log "$scratch/host.log" "${host_args[@]}" &
+fixture=tests/fake_host.py
+if [ "$name" = tiers ]; then
+    fixture=tests/tier_host.py
+    name=composer-buttons
+    export CLARP_TEST_TIERS=1
+fi
+/usr/bin/python3 "$fixture" --port-file "$scratch/port" --log "$scratch/host.log" "${host_args[@]}" &
 host=$!
 for _ in $(seq 300); do
     [ -s "$scratch/port" ] && break

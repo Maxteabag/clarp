@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 
 use crate::json::{self, Object};
 
+mod tiers;
+pub use tiers::*;
+
 pub const LEGACY_ANTIGRAVITY: &str = "agy";
 pub const ANTIGRAVITY_ACP: &str = "agy-acp";
 pub const ANTIGRAVITY_LABEL: &str = "Antigravity";
@@ -29,10 +32,22 @@ fn option(id: &str, label: &str) -> Value {
     json!({"id": id, "label": label})
 }
 
+fn offline_options() -> Vec<Value> {
+    vec![option("claude", "Claude"), option("codex", "Codex")]
+}
+
 /// Installed, visible launch providers by `sort_index` (then id). Antigravity
 /// requires an ACP row the Host offers. Claude and Codex are the offline defaults.
 pub fn backend_options(catalog: &Object) -> Vec<Value> {
-    let providers = providers(catalog);
+    visible_services(catalog, true)
+}
+
+/// Only explicitly offered services for a managed catalog. Never add
+/// personal offline defaults when all advertised services are hidden.
+pub fn visible_services(catalog: &Object, personal_defaults: bool) -> Vec<Value> {
+    let Some(providers) = catalog.get("providers").and_then(Value::as_object) else {
+        return if personal_defaults { offline_options() } else { Vec::new() };
+    };
     let mut sorted: Vec<_> = providers
         .iter()
         .filter_map(|(id, provider)| {
@@ -45,8 +60,8 @@ pub fn backend_options(catalog: &Object) -> Vec<Value> {
             Some((index, id, provider))
         })
         .collect();
-    if sorted.is_empty() {
-        return vec![option("claude", "Claude"), option("codex", "Codex")];
+    if personal_defaults && sorted.is_empty() {
+        return offline_options();
     }
     sorted.sort_by(|(a, id_a, _), (b, id_b, _)| a.cmp(b).then_with(|| id_a.cmp(id_b)));
     sorted
@@ -54,6 +69,10 @@ pub fn backend_options(catalog: &Object) -> Vec<Value> {
         .filter_map(|(_, id, provider)| {
             if id == LEGACY_ANTIGRAVITY || (id == ANTIGRAVITY_ACP && provider.get("available").and_then(Value::as_bool) != Some(true)) {
                 return None;
+            }
+            if id == GATEWAY {
+                // i18n: Model picker, entry for the organization’s managed tiers.
+                return Some(option(id, &crate::tr!("Tier")));
             }
             let label = antigravity_label(id).map_or_else(|| provider.get("label").and_then(Value::as_str).unwrap_or(id), |label| label);
             Some(option(id, label))

@@ -72,6 +72,7 @@ export component OrgView inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         label: OrgBridge.signed-in
+                            // i18n: Organization, signed-in status badge when the member role has not loaded yet.
                             ? (OrgConsole.role-label != "" ? OrgConsole.role-label : @tr("Connected"))
                             : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
                         tone: OrgBridge.signed-in ? "good" : OrgBridge.server-healthy ? "accent" : "muted";

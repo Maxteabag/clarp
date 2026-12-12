@@ -420,6 +420,30 @@ fn move_selection(app: &Rc<App>, window: &AppWindow, delta: i32) {
     show(app, window);
 }
 
+// Reconcile saved choices when a managed catalog arrives, including a
+// previously selected personal service that this Host does not offer.
+fn reconcile_tier(engine: &Engine, backend: &mut String, model: &mut String, effort: &mut String) -> bool {
+    use clarp_core::catalog::{GATEWAY, selected_tier};
+    if !engine.uses_tiers("", backend) {
+        return false;
+    }
+    if backend != GATEWAY {
+        *backend = GATEWAY.to_owned();
+        model.clear();
+        effort.clear();
+    }
+    let tiers = engine.session_tiers("");
+    if let Some(tier) = selected_tier(tiers, model).or_else(|| selected_tier(tiers, "")) {
+        *model = tier.id.clone();
+        if !tier.efforts.contains(effort) {
+            *effort = tier.default_effort.clone();
+        }
+    } else {
+        effort.clear();
+    }
+    true
+}
+
 pub(super) fn show(app: &App, window: &AppWindow) {
     if !overlay_is(app, HUB) {
         return;
@@ -428,6 +452,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     let globals = window.global::<LaunchHub>();
     let timer_running = directory_timer_running();
     let vm = hub(|s| {
+        globals.set_tiered(reconcile_tier(&engine, &mut s.backend, &mut s.model, &mut s.effort));
         let vm = presenter::project_hub(&*engine, s, timer_running);
         s.selected_key = vm.selected_key.clone();
         vm

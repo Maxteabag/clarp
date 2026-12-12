@@ -27,6 +27,9 @@ pub trait Presenter<Input, Output> {
 
 /// Read-only port for projecting the Agent Profile and Backend Transit picker.
 pub trait ProfileDataPort {
+    fn tier_picker(&self, _session: &str) -> Option<crate::mentions::ModelPopoverProjection> {
+        None
+    }
     fn chat_name(&self, session: &str) -> String;
     fn backend_options(&self) -> Vec<Value>;
     fn models_for_backend(&self, backend: &str) -> Vec<Value>;
@@ -135,6 +138,17 @@ pub trait SavedHostsPort {
 
 /// Read-only port for Composer 2.0 mentions, skills, and inline model/effort popover.
 pub trait MentionDataPort {
+    fn uses_tiers(&self, session: &str, backend: &str) -> bool {
+        backend == clarp_core::catalog::GATEWAY || self.is_managed_host(session)
+    }
+    fn tiers(&self, session: &str) -> Vec<clarp_core::catalog::Tier> {
+        self.routing_profiles(session).into_iter().map(|p| clarp_core::catalog::Tier {
+            id: p.id, label: p.label, default: p.default, ..Default::default()
+        }).collect()
+    }
+    fn tier_services(&self) -> Vec<Value> {
+        Vec::new()
+    }
     fn roster_agents(&self) -> &[Agent];
     fn selected_session(&self) -> &str;
     fn last_backend(&self) -> String;
@@ -153,6 +167,15 @@ pub trait MentionDataPort {
 
 /// Read-only port for New Session Hub, Start Agent dialog, and Instant New Chat Canvas.
 pub trait LaunchDataPort {
+    fn launch_tiers(&self) -> &[clarp_core::catalog::Tier] {
+        &[]
+    }
+    fn managed(&self) -> bool {
+        false
+    }
+    fn session_tier_label(&self, _agent: &Agent) -> Option<String> {
+        None
+    }
     fn connected(&self) -> bool;
     fn error(&self) -> &str;
     fn last_backend(&self) -> String;
@@ -200,6 +223,9 @@ pub trait DashboardsDataPort {
 
 /// Read-only port for projecting Quick-Summon targets and default backend resolution.
 pub trait QuickSummonDataPort {
+    fn session_tier_label(&self, _agent: &Agent) -> Option<String> {
+        None
+    }
     fn selected_session(&self) -> &str;
     fn roster_agents(&self) -> &[Agent];
     fn quick_start_backend(&self) -> String;

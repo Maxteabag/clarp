@@ -9,6 +9,7 @@ export struct ChatRow {
     initial: string,
     stamp: string,
     preview: string,
+    tier: string,
     activity: string,
     depth: int,
     queued: int,
@@ -312,6 +313,19 @@ export component Row inherits Rectangle {
                             vertical-alignment: center;
                         }
                     }
+                }
+                if root.chat.tier != "": Text {
+                    text: root.chat.tier;
+                    min-width: 0px;
+                    max-width: root.width * 0.30;
+                    horizontal-stretch: 0;
+                    overflow: elide;
+                    color: Palette.muted;
+                    font-size: 11 * Look.unit;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-id: "row-tier:" + root.chat.session;
+                    accessible-label: root.chat.tier;
                 }
                 // Background jobs and sub-agents, each its own icon; Right
                 // unfolds the sub-agents' chats into the list. Guarded on count

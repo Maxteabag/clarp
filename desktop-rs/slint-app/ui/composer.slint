@@ -95,6 +95,7 @@ export component Composer inherits FocusScope {
     in property <string> agent-name;
     // Inline model/effort pill label for this pane ("" falls back to MentionBridge).
     in property <string> model-pill;
+    in property <bool> tiered;
     // Context and quota meter shown quietly inline inside the Standard mode capsule when empty.
     in property <string> meter;
     in property <bool> meter-warn;
@@ -174,7 +175,7 @@ export component Composer inherits FocusScope {
     model-menu := PopupWindow {
         x: Math.max(4px, root.width - 292px);
         y: -self.height - 6px;
-        width: 280px;
+        width: Math.min(280px, root.width - 8px);
         close-policy: close-on-click-outside;
         ComposerModelMenuBody {
             pane-id: root.pane-id;
@@ -442,7 +443,7 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                             }
-                            if !root.typing && root.effective-model-pill != "" && root.width >= 390px: Rectangle {
+                            if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= 390px): Rectangle {
                                 horizontal-stretch: 0;
                                 height: 26px;
                                 y: (parent.height - self.height) / 2;
@@ -453,7 +454,7 @@ export component Composer inherits FocusScope {
                                 accessible-role: button;
                                 accessible-id: "composer-model:" + root.pane-id;
                                 // i18n: composer, accessibility label of the inline model & effort selector pill
-                                accessible-label: @tr("Model: {}", root.effective-model-pill);
+                                accessible-label: root.tiered ? root.effective-model-pill : @tr("Model: {}", root.effective-model-pill);
                                 accessible-action-default => { MentionBridge.open-model-popover(root.pane-id); model-menu.show(); }
                                 model-pill-row := HorizontalLayout {
                                     padding-left: 7px;

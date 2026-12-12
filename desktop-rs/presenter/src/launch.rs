@@ -3,7 +3,7 @@
 
 // i18n-screen: new session
 
-use clarp_core::catalog::{ANTIGRAVITY_ACP, antigravity_label};
+use clarp_core::catalog::{ANTIGRAVITY_ACP, GATEWAY, antigravity_label, tier_label};
 use clarp_core::json;
 use clarp_core::protocol::display_name;
 use clarp_core::tr;
@@ -198,7 +198,7 @@ pub fn providers(port: &dyn LaunchDataPort) -> Vec<(String, String)> {
 pub fn default_backend_for(port: &dyn LaunchDataPort) -> String {
     let saved = port.last_backend();
     let offered = providers(port);
-    if antigravity_label(&saved).is_some() || offered.iter().any(|(id, _)| *id == saved) {
+    if (!port.managed() && antigravity_label(&saved).is_some()) || offered.iter().any(|(id, _)| *id == saved) {
         saved
     } else {
         offered.first().map(|p| p.0.clone()).unwrap_or_default()
@@ -265,9 +265,9 @@ pub fn hub_rows(port: &dyn LaunchDataPort, query: &str, show_all: bool) -> Vec<H
             key: format!("agent:{}", a.session),
             name: display_name(a).to_owned(),
             session: a.session.clone(),
-            subtitle: antigravity_label(&a.backend)
-                .map_or(a.backend.as_str(), |label| label)
-                .to_owned(),
+            subtitle: port.session_tier_label(a).unwrap_or_else(|| {
+                antigravity_label(&a.backend).map_or(a.backend.as_str(), |label| label).to_owned()
+            }),
             in_chat: true,
         })
         .collect();
@@ -375,10 +375,15 @@ pub fn project_hub(
         .map_or(-1, |i| i as i32);
     let models = choices(&port.models_for_backend(&state.backend));
     let efforts = choices(&port.efforts_for_model(&state.backend, &state.model));
-    let model_summary = format_model_summary(&models, &efforts, &state.model, &state.effort);
+    let tiered = state.backend == GATEWAY;
+    let model_summary = if tiered {
+        tier_label(port.launch_tiers(), &state.model, "")
+    } else {
+        format_model_summary(&models, &efforts, &state.model, &state.effort)
+    };
     let with_default = |list: &[(String, String)]| -> Vec<String> {
         // i18n: New Session dialog, model and effort choice: the backend's own default (noun-like choice)
-        std::iter::once(tr!("model" => "Default"))
+        (!tiered).then(|| tr!("model" => "Default")).into_iter()
             .chain(list.iter().map(|(_, l)| l.clone()))
             .collect()
     };
@@ -386,12 +391,12 @@ pub fn project_hub(
     let model_index = models
         .iter()
         .position(|(id, _)| *id == state.model)
-        .map_or(0, |i| i as i32 + 1);
+        .map_or(if tiered { -1 } else { 0 }, |i| i as i32 + i32::from(!tiered));
     let effort_labels = with_default(&efforts);
     let effort_index = efforts
         .iter()
         .position(|(id, _)| *id == state.effort)
-        .map_or(0, |i| i as i32 + 1);
+        .map_or(if tiered { -1 } else { 0 }, |i| i as i32 + i32::from(!tiered));
 
     let folders = directory_choices(port, &state.directory_query, directory_timer_running);
     let loading = directory_timer_running || port.launch_directories_loading();
@@ -496,7 +501,7 @@ pub fn project_hub(
 pub fn project_start(port: &dyn LaunchDataPort, state: &StartState) -> StartViewModel {
     let backends = providers(port);
     let resolved_backend =
-        if antigravity_label(&state.backend).is_none() && !backends.iter().any(|(id, _)| *id == state.backend) {
+        if (port.managed() || antigravity_label(&state.backend).is_none()) && !backends.iter().any(|(id, _)| *id == state.backend) {
             backends.first().map(|b| b.0.clone()).unwrap_or_default()
         } else {
             state.backend.clone()
@@ -590,6 +595,9 @@ pub fn instant_model_pill(
     model: &str,
     effort: &str,
 ) -> String {
+    if backend == GATEWAY {
+        return tier_label(port.launch_tiers(), model, "");
+    }
     let models = choices(&port.models_for_backend(backend));
     let efforts = choices(&port.efforts_for_model(backend, model));
     format_model_summary(&models, &efforts, model, effort)
@@ -603,7 +611,7 @@ pub fn project_instant(
     directory: &str,
     persona: &str,
 ) -> InstantViewModel {
-    let resolved_backend = if backend.is_empty() {
+    let resolved_backend = if backend.is_empty() || (port.managed() && provider_index(port, backend).is_none()) {
         default_backend_for(port)
     } else {
         backend.to_owned()
@@ -633,6 +641,7 @@ pub fn project_instant(
             }
         });
     let model_label = instant_model_pill(port, &resolved_backend, model, effort);
+    let backend_label = if resolved_backend == GATEWAY { model_label.clone() } else { backend_label };
     let personas = instant_persona_list(port);
     let p_index = if persona.is_empty() {
         0

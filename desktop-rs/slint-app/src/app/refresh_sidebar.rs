@@ -7,7 +7,6 @@ use clarp_presenter::refresh::{
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::view::chat_row;
 use crate::{
     App, AppWindow, ChatLook, ChatRow, ConnectionBridge, Motion, Palette, SavedHostRow,
     avatar_view, model_sync, perf, triage, view,
@@ -275,7 +274,8 @@ impl App {
         let chats = shown
             .into_iter()
             .map(|row| {
-                let mut chat = chat_row(
+                let mut chat = crate::view::session_row(
+                    engine,
                     row,
                     sidebar.depth(&row.session),
                     selected,
@@ -381,6 +381,7 @@ impl App {
             let Some(line) = clarp_core::availability::line(availability, clock) else {
                 continue;
             };
+            let line = engine.tier_status(chat.session.as_str(), line);
             if chat.activity != line.as_str() {
                 chat.activity = line.into();
                 self.chats.set_row_data(index, chat);

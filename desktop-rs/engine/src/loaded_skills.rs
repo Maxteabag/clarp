@@ -164,6 +164,7 @@ impl Engine {
         }
         if changed {
             self.changes.push(Change::ServerInfo);
+            self.changes.push(Change::Roster);
             self.changes.push(Change::LoadedSkills);
         }
         if self.loaded_skills.host_mode_info.loaded_skills_offered {

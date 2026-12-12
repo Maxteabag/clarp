@@ -82,9 +82,12 @@ pub fn wire(window: &AppWindow) {
                 .as_str()
                 .unwrap_or_default()
                 .to_owned();
-            let chosen = STATE
-                .with(|s| s.borrow().model_ids.get(index as usize).cloned())
-                .unwrap_or_default();
+            let Some(chosen) = STATE
+                .with(|s| s.borrow().model_ids.get(index as usize).cloned()) else { return };
+            if app.engine.borrow().uses_tiers(session, &backend) {
+                app.engine.borrow_mut().set_agent_llm(session, &chosen, "");
+                return;
+            }
             let options: Vec<String> = app
                 .engine
                 .borrow()
@@ -106,9 +109,8 @@ pub fn wire(window: &AppWindow) {
                 .as_str()
                 .unwrap_or_default()
                 .to_owned();
-            let effort = STATE
-                .with(|s| s.borrow().effort_ids.get(index as usize).cloned())
-                .unwrap_or_default();
+            let Some(effort) = STATE
+                .with(|s| s.borrow().effort_ids.get(index as usize).cloned()) else { return };
             app.engine.borrow_mut().set_agent_llm(session, &model, &effort);
         });
     });

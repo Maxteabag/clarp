@@ -85,13 +85,12 @@ pub fn wire(window: &AppWindow) {
         with_window(|app, window| {
             hub(|s| {
                 let models = presenter::choices(&app.engine.borrow().models_for_backend(&s.backend));
-                s.model = if index <= 0 {
+                let offset = i32::from(s.backend != clarp_core::catalog::GATEWAY);
+                s.model = if index < offset {
                     String::new()
                 } else {
-                    models
-                        .get(index as usize - 1)
-                        .map(|m| m.0.clone())
-                        .unwrap_or_default()
+                    models.get((index - offset) as usize)
+                        .map(|choice| choice.0.clone()).unwrap_or_default()
                 };
                 s.effort.clear();
             });
@@ -103,13 +102,12 @@ pub fn wire(window: &AppWindow) {
             hub(|s| {
                 let efforts =
                     presenter::choices(&app.engine.borrow().efforts_for_model(&s.backend, &s.model));
-                s.effort = if index <= 0 {
+                let offset = i32::from(s.backend != clarp_core::catalog::GATEWAY);
+                s.effort = if index < offset {
                     String::new()
                 } else {
-                    efforts
-                        .get(index as usize - 1)
-                        .map(|e| e.0.clone())
-                        .unwrap_or_default()
+                    efforts.get((index - offset) as usize)
+                        .map(|choice| choice.0.clone()).unwrap_or_default()
                 };
             });
             show(app, window);

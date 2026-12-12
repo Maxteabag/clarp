@@ -1,0 +1,17 @@
+msgid "Tier"
+msgstr "Niveau"
+
+msgid "No tiers available"
+msgstr "Aucun niveau disponible"
+
+msgid "EFFORT"
+msgstr "EFFORT"
+
+msgid "Agent profile…"
+msgstr "Profil de l’agent…"
+
+msgid "No messages yet"
+msgstr "Aucun message pour le moment"
+
+msgid "HARNESS"
+msgstr "SERVICE"

@@ -34,12 +34,12 @@ export component InstantCanvas inherits Rectangle {
                 border-color: Palette.rule;
                 accessible-role: button;
                 accessible-id: "instant-harness-pill";
-                accessible-label: LaunchHub.instant-backend-label + " · " + LaunchHub.instant-model-label;
+                accessible-label: LaunchHub.instant-tiered ? LaunchHub.instant-model-label : LaunchHub.instant-backend-label + " · " + LaunchHub.instant-model-label;
                 inst-llm-row := HorizontalLayout {
                     padding-left: 11px;
                     padding-right: 10px;
                     spacing: 5px;
-                    Text { text: LaunchHub.instant-backend-label; color: Palette.text; font-size: 12 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                    Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: 12 * Look.unit; font-weight: 600; vertical-alignment: center; }
                     if LaunchHub.instant-model-label != "" && LaunchHub.instant-model-label != LaunchHub.instant-backend-label: Text {
                         text: "· " + LaunchHub.instant-model-label;
                         color: Palette.muted;

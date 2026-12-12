@@ -258,7 +258,10 @@ impl Engine {
     /// Said before the send, so an exhausted provider is not discovered
     /// through a failed reply.
     pub fn quota_notice(&self, session: &str) -> String {
-        self.roster().find(session).map_or_else(String::new, |a| a.quota_notice(chrono::Utc::now()))
+        self.roster().find(session).map_or_else(String::new, |agent| {
+            let label = self.session_tier_label(agent);
+            agent.quota_notice_for(chrono::Utc::now(), label.as_deref(), self.session_tiers(session))
+        })
     }
 
     /// An `/upload` answered (`object`) or failed (`None`).

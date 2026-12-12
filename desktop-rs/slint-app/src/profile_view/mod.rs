@@ -291,7 +291,14 @@ pub fn key(window: &AppWindow, action: &str, digit: Option<usize>) {
         }
         return;
     }
-    let stops = stops(&shown_now(window));
+    let mut stops = stops(&shown_now(window));
+    if bridge.get_info().tiered {
+        stops.retain(|stop| match stop.id.as_str() {
+            "effort" => bridge.get_efforts().row_count() > 0,
+            "model" => bridge.get_models().row_count() > 0,
+            _ => true,
+        });
+    }
     let cursor = bridge.get_cursor().to_string();
     let next = match action {
         "profile-section" => digit.and_then(|d| section(&stops, d)),
@@ -629,6 +636,7 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         symbol: SharedString::new(),
         portrait,
         backend: i.backend.into(),
+        tiered: i.tiered,
         folder: i.folder.into(),
         state: i.state.into(),
         model_index: i.model_index,

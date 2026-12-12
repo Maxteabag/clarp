@@ -1,0 +1,17 @@
+msgid "Tier"
+msgstr "级别"
+
+msgid "No tiers available"
+msgstr "暂无可用级别"
+
+msgid "EFFORT"
+msgstr "推理强度"
+
+msgid "Agent profile…"
+msgstr "智能体资料…"
+
+msgid "No messages yet"
+msgstr "暂无消息"
+
+msgid "HARNESS"
+msgstr "服务"

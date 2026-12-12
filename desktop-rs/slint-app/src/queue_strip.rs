@@ -310,7 +310,9 @@ pub fn meter_text(context_tokens: Option<i64>, context_window: i64, quota: Optio
 /// The composer meter for `session`'s agent.
 pub fn meter(engine: &Engine, session: &str) -> (String, bool) {
     let Some(agent) = engine.roster().find(session) else { return (String::new(), false) };
-    meter_text(agent.context_tokens, agent.context_window, agent.quota_meter(chrono::Utc::now()))
+    let label = engine.session_tier_label(agent);
+    let quota = agent.quota_meter_for(chrono::Utc::now(), label.as_deref());
+    meter_text(agent.context_tokens, agent.context_window, quota)
 }
 
 #[cfg(test)]

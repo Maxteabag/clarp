@@ -22,6 +22,8 @@ use clarp_core::tr;
 /// Snapshots asked for while a created session is awaited, before the
 /// launch says it is still loading.
 mod actions;
+mod tiers;
+use clarp_core::catalog::{GATEWAY, Tier, selected_tier};
 
 const CREATED_SNAPSHOT_ATTEMPTS: u32 = 5;
 const CREATED_SNAPSHOT_RETRY: Duration = Duration::from_millis(200);
@@ -69,6 +71,8 @@ pub(super) fn terminal_bridge() -> Option<String> {
 
 pub(crate) struct Launch {
     catalog: Object,
+    tiers: Option<Vec<Tier>>,
+    raw_services: Vec<Value>,
     catalog_result: Option<bool>,
     acp_offered: bool,
     contacts: Vec<Contact>,
@@ -100,6 +104,8 @@ impl Launch {
     pub(crate) fn new(settings: &Settings) -> Self {
         Self {
             catalog: Object::new(),
+            tiers: None,
+            raw_services: Vec::new(),
             catalog_result: None,
             acp_offered: false,
             contacts: Vec::new(),
@@ -140,16 +146,6 @@ fn path_strings(values: &[Value]) -> Vec<String> {
         .collect()
 }
 
-fn with_llm(mut body: Value, model: &str, effort: &str) -> Value {
-    if !model.trim().is_empty() {
-        body["model"] = json!(model.trim());
-    }
-    if !effort.trim().is_empty() {
-        body["effort"] = json!(effort.trim());
-    }
-    body
-}
-
 impl Engine {
     // ---- catalog and backends --------------------------------------------
 
@@ -163,6 +159,8 @@ impl Engine {
 
     pub(crate) fn reset_model_catalog_result(&mut self) {
         self.launch.catalog_result = None;
+        self.launch.tiers = None;
+        self.launch.raw_services.clear();
     }
 
     pub(crate) fn antigravity_acp_offered(&self) -> bool {
@@ -190,7 +188,11 @@ impl Engine {
 
     /// Installed providers as `{id, label}`.
     pub fn backend_options(&self) -> Vec<Value> {
-        let mut options = clarp_core::catalog::backend_options(&self.launch.catalog);
+        let mut options = if self.is_managed_host() {
+            self.managed_options()
+        } else {
+            clarp_core::catalog::backend_options(&self.launch.catalog)
+        };
         if !self.model_catalog_loaded() || !self.antigravity_acp_offered() {
             options.retain(|option| option["id"] != clarp_core::catalog::ANTIGRAVITY_ACP);
         }
@@ -200,6 +202,11 @@ impl Engine {
     fn check_launch_backend(&mut self, backend: &str) -> bool {
         use clarp_core::catalog::{ANTIGRAVITY_ACP, LEGACY_ANTIGRAVITY};
 
+        if self.is_managed_host() && !self.backend_options().iter().any(|v| v["id"] == backend) {
+            // i18n: New chat, error when the organization has no selectable tier.
+            self.set_error(&tr!("No tiers available"));
+            return false;
+        }
         if backend == LEGACY_ANTIGRAVITY {
             // i18n: error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
             self.set_error(&tr!("Choose a backend in New Session"));
@@ -213,12 +220,21 @@ impl Engine {
         true
     }
     pub fn models_for_backend(&self, backend: &str) -> Vec<Value> {
+        if backend == GATEWAY {
+            return self.session_tiers("").iter().map(Tier::choice).collect();
+        }
         clarp_core::catalog::models_for_backend(&self.launch.catalog, backend)
     }
     pub fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value> {
+        if backend == GATEWAY {
+            return selected_tier(self.session_tiers(""), model).map(Tier::effort_choices).unwrap_or_default();
+        }
         clarp_core::catalog::efforts_for_model(&self.launch.catalog, backend, model)
     }
     pub fn default_effort_for_model(&self, backend: &str, model: &str) -> String {
+        if backend == GATEWAY {
+            return selected_tier(self.session_tiers(""), model).map(|tier| tier.default_effort.clone()).unwrap_or_default();
+        }
         clarp_core::catalog::default_effort_for_model(&self.launch.catalog, backend, model)
     }
     pub fn backend_supports_resume(&self, backend: &str) -> bool {
@@ -235,6 +251,9 @@ impl Engine {
     // ---- launch defaults -----------------------------------------------------
 
     pub fn last_backend(&self) -> String {
+        if self.uses_tiers("", &self.launch.last_backend) {
+            return GATEWAY.to_owned();
+        }
         self.launch.last_backend.clone()
     }
     pub fn last_working_directory(&self) -> String {
@@ -265,6 +284,9 @@ impl Engine {
 
     /// The last launch's backend, else the selected agent's, else Claude.
     pub fn quick_start_backend(&self) -> String {
+        if self.is_managed_host() {
+            return self.last_backend();
+        }
         if !self.launch.last_backend.is_empty() {
             return self.launch.last_backend.clone();
         }
@@ -421,7 +443,7 @@ impl Engine {
         if !self.connected || backend.is_empty() || !self.launch.starting_contact.is_empty() {
             return false;
         }
-        let body = with_llm(json!({"anonymous": true, "backend": backend}), model, effort);
+        let body = self.with_llm(json!({"anonymous": true, "backend": backend}), model, effort);
         self.post_contact_create("anonymous", backend, body);
         true
     }
@@ -438,7 +460,7 @@ impl Engine {
         if !self.connected || backend.is_empty() || !self.launch.starting_contact.is_empty() {
             return false;
         }
-        let body = with_llm(json!({"auto_contact": true, "backend": backend}), model, effort);
+        let body = self.with_llm(json!({"auto_contact": true, "backend": backend}), model, effort);
         self.post_contact_create("pool", backend, body);
         true
     }
@@ -465,7 +487,7 @@ impl Engine {
         if !self.check_launch_backend(&backend) {
             return false;
         }
-        let body = with_llm(json!({"name": contact, "backend": backend}), model, effort);
+        let body = self.with_llm(json!({"name": contact, "backend": backend}), model, effort);
         self.post_contact_create(&contact, &backend, body);
         true
     }
@@ -490,7 +512,7 @@ impl Engine {
         if !self.check_launch_backend(backend) {
             return;
         }
-        let mut body = with_llm(
+        let mut body = self.with_llm(
             json!({"name": name, "session": name.to_lowercase(), "cwd": directory, "backend": backend, "synthesize_audio": !self.muted}),
             model,
             effort,

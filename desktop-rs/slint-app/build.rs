@@ -1,5 +1,5 @@
-#[path = "../i18n/bundle.rs"]
-mod bundle;
+#[path = "../i18n/fragments.rs"]
+mod fragments;
 
 fn main() {
     // Fluent follows a colour scheme set at runtime from the reading theme.
@@ -11,7 +11,7 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_style("fluent".into())
         .with_debug_info(debug)
-        .with_bundled_translations(bundle::assemble())
+        .with_bundled_translations(fragments::catalogs())
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("app.slint compiles");
 }

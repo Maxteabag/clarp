@@ -405,7 +405,7 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
             // i18n: quick-summon target selector subtitle when an agent is busy
             tr!("Working")
         } else {
-            agent.backend.clone()
+            port.session_tier_label(agent).unwrap_or_else(|| agent.backend.clone())
         };
         entries.push(TargetEntry {
             session: agent.session.clone(),

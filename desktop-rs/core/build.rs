@@ -8,11 +8,11 @@ use std::path::Path;
 /// `clarp_core::i18n::LANGUAGES` without English, in its order.
 const LANGUAGES: [&str; 5] = ["nb", "zh-Hans", "hi", "es", "fr"];
 
-#[path = "../i18n/bundle.rs"]
-mod bundle;
+#[path = "../i18n/fragments.rs"]
+mod fragments;
 
 fn main() {
-    let root = bundle::assemble();
+    let root = fragments::catalogs();
     let mut out = String::from("pub static CATALOG: [&[(&str, &str, &[&str])]; 6] = [\n    &[],\n");
     let mut headers = String::from("pub static PLURAL_HEADERS: &[(&str, &str)] = &[\n");
     for language in LANGUAGES {

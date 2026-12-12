@@ -71,9 +71,13 @@ fn managed_host_model_picker_hides_raw_providers_and_shows_only_routing_profiles
     assert_eq!(vm.model_index, 2);
     assert_eq!(vm.pill_label, "Deep Analysis");
 
-    // Fallback to default profile when model is unset.
+    // Only a new chat can infer the current launch default.
     assert_eq!(
         short_model_label_for_session(&port, "alice", "gateway", "", ""),
+        "Tier"
+    );
+    assert_eq!(
+        short_model_label_for_session(&port, "", "gateway", "", ""),
         "Standard"
     );
 }
@@ -226,4 +230,14 @@ fn org_governance_view_models_and_role_gating() {
     let profiles = project_routing_profiles(&default_routing_profiles());
     assert_eq!(profiles.len(), 4);
     assert!(profiles[3].local_only);
+}
+
+#[test]
+fn retired_tier_never_claims_the_default_or_leaks_the_transport() {
+    let port = FakeHostPort { managed: true, profiles: default_routing_profiles() };
+    let vm = project_model_popover_for_session(&port, "alice", false, "gateway", "retired", "high");
+    assert_eq!(vm.pill_label, "Tier");
+    assert_eq!(vm.model_index, -1);
+    assert!(vm.effort_ids.is_empty());
+    assert_eq!(vm.model_labels[2], "Deep Analysis");
 }

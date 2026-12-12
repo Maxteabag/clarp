@@ -84,7 +84,8 @@ pub(crate) fn status_with_stop_key(
             &owned
         }
     };
-    presenter::status_line(engine, session, now_ms(), key)
+    let (line, busy, key) = presenter::status_line(engine, session, now_ms(), key);
+    (engine.tier_status(session, line), busy, key)
 }
 
 pub(crate) fn stop_key(engine: &Engine) -> String {

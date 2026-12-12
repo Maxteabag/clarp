@@ -376,7 +376,7 @@ export component AgentProfile inherits Modal {
                 }
                 Card {
                     // i18n: agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
-                    title: @tr("MODEL & EFFORT");
+                    title: root.info.tiered ? @tr("Tier") : @tr("MODEL & EFFORT");
                     key: "8";
                     show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
@@ -384,13 +384,14 @@ export component AgentProfile inherits Modal {
                         HorizontalLayout {
                             spacing: 12px;
                             // i18n: agent profile, Model & effort section, short row label (noun) beside the drop-down of AI models
-                            Text { text: @tr("Model"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                            Text { text: root.info.tiered ? @tr("Tier") : @tr("Model"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
                             model-box := SelectBox {
                                 horizontal-stretch: 1;
+                                enabled: ProfileBridge.models.length > 0;
                                 model: ProfileBridge.models;
                                 current-index: root.info.model-index;
                                 // i18n: agent profile, accessibility label of the drop-down of AI models (noun)
-                                accessible-label: @tr("Model");
+                                accessible-label: root.info.tiered ? @tr("Tier") : @tr("Model");
                                 selected => { ProfileBridge.set-model(self.current-index); }
                                 changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
                             }
@@ -398,12 +399,14 @@ export component AgentProfile inherits Modal {
                     }
                     Spot {
                         spot: "effort";
+                        visible: !root.info.tiered || ProfileBridge.efforts.length > 0;
                         HorizontalLayout {
                             spacing: 12px;
                             // i18n: agent profile, Model & effort section, short row label (noun) beside the drop-down of reasoning effort levels (low, medium, high)
                             Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
                             effort-box := SelectBox {
                                 horizontal-stretch: 1;
+                                enabled: ProfileBridge.efforts.length > 0;
                                 model: ProfileBridge.efforts;
                                 current-index: root.info.effort-index;
                                 // i18n: agent profile, accessibility label of the drop-down of reasoning effort levels (noun)

@@ -1,0 +1,17 @@
+msgid "Tier"
+msgstr "स्तर"
+
+msgid "No tiers available"
+msgstr "कोई स्तर उपलब्ध नहीं है"
+
+msgid "EFFORT"
+msgstr "प्रयास स्तर"
+
+msgid "Agent profile…"
+msgstr "एजेंट प्रोफ़ाइल…"
+
+msgid "No messages yet"
+msgstr "अभी तक कोई संदेश नहीं"
+
+msgid "HARNESS"
+msgstr "सेवा"

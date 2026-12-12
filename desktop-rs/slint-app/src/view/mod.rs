@@ -114,6 +114,30 @@ pub(crate) fn one_line(text: &str) -> String {
 
 /// `host_offset_ms`: the row's Host clock minus this machine's, for the
 /// wait in its availability line.
+pub(crate) fn session_row(
+    engine: &clarp_engine::Engine,
+    row: &clarp_core::roster::AgentRow,
+    depth: usize,
+    selected: &str,
+    offset: i64,
+) -> ChatRow {
+    let mut chat = chat_row(row, depth, selected, offset);
+    if engine.uses_tiers(&row.session, &row.backend) {
+        let tiers = engine.session_tiers(&row.session);
+        chat.tier = clarp_core::catalog::session_label(tiers, &row.model, &row.model_label).into();
+        if let Some(line) = clarp_core::catalog::tier_status(&chat.activity, &row.backend, &row.model) {
+            chat.activity = line.into();
+        }
+        if let Some(line) = clarp_core::catalog::tier_status(&row.status_text, &row.backend, &row.model)
+            && row.preview().is_empty()
+        {
+            // i18n: Chats, empty preview for a conversation with no messages.
+            chat.preview = if line.is_empty() { clarp_core::tr!("No messages yet") } else { one_line(&line) }.into();
+        }
+    }
+    chat
+}
+
 pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selected: &str, host_offset_ms: i64) -> ChatRow {
     // A chat with no message yet says so in words (or shows its live status);
     // its folder is no subtitle (a Host's internal path read as noise, #910 VQ-22).

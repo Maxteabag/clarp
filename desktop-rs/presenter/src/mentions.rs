@@ -509,16 +509,15 @@ pub fn short_model_label_for_session(
     model: &str,
     effort: &str,
 ) -> String {
-    if port.is_managed_host(session) {
-        let profiles = port.routing_profiles(session);
-        if let Some(matched) = profiles.iter().find(|p| p.id == model) {
-            return matched.label.clone();
-        }
-        if let Some(default_p) = profiles.iter().find(|p| p.default).or_else(|| profiles.first()) {
-            return default_p.label.clone();
-        }
-        // i18n: composer model button fallback label when a managed Host exposes no routing profiles yet (noun)
-        return tr!("model" => "Standard");
+    if port.uses_tiers(session, backend) {
+        let snapshot = port.roster_agents().iter()
+            .find(|a| a.session == session && a.model == model)
+            .map_or("", |a| a.model_label.as_str());
+        return if session.is_empty() {
+            clarp_core::catalog::tier_label(&port.tiers(session), model, "")
+        } else {
+            clarp_core::catalog::session_label(&port.tiers(session), model, snapshot)
+        };
     }
     let models = model_choices(port, backend);
     let efforts = effort_choices(port, backend, model);
@@ -567,45 +566,35 @@ pub fn project_model_popover_for_session(
     model: &str,
     effort: &str,
 ) -> ModelPopoverProjection {
-    if port.is_managed_host(session) {
-        let profiles = port.routing_profiles(session);
-        let model_ids: Vec<String> = profiles.iter().map(|p| p.id.clone()).collect();
-        let model_labels: Vec<String> = profiles
-            .iter()
-            .map(|p| {
-                if p.description.is_empty() {
-                    p.label.clone()
-                } else {
-                    format!("{} · {}", p.label, p.description)
-                }
-            })
-            .collect();
-        let default_idx = profiles
-            .iter()
-            .position(|p| p.default)
-            .unwrap_or(0);
-        let model_index = if profiles.is_empty() {
-            -1
+    if port.uses_tiers(session, backend) {
+        use clarp_core::catalog::{GATEWAY, selected_tier};
+        let tiers = port.tiers(session);
+        let selected = if model.is_empty() && !instant {
+            None
         } else {
-            model_ids
-                .iter()
-                .position(|id| id == model)
-                .unwrap_or(default_idx) as i32
+            selected_tier(&tiers, model)
         };
-        let pill_label = short_model_label_for_session(port, session, "gateway", model, "");
+        let index = selected.and_then(|tier| tiers.iter().position(|t| t.id == tier.id));
+        let efforts = selected.map(|t| t.effort_choices()).unwrap_or_default();
+        let effort_index = efforts.iter().position(|e| e["id"] == effort)
+            .or_else(|| selected.and_then(|t| efforts.iter().position(|e| e["id"] == t.default_effort)))
+            .map_or(-1, |i| i as i32);
+        let services = if instant { extract_id_label_pairs(&port.tier_services()) } else { Vec::new() };
         return ModelPopoverProjection {
             managed_mode: true,
-            can_switch_backend: false,
-            backend_ids: vec!["gateway".to_owned()],
-            backend_labels: Vec::new(),
-            backend_index: 0,
-            model_ids,
-            model_labels,
-            model_index,
-            effort_ids: Vec::new(),
-            effort_labels: Vec::new(),
-            effort_index: -1,
-            pill_label,
+            can_switch_backend: services.len() > 1,
+            backend_index: services.iter().position(|(id, _)| id == GATEWAY).map_or(-1, |i| i as i32),
+            backend_labels: services.iter().map(|(_, label)| label.clone()).collect(),
+            backend_ids: services.into_iter().map(|(id, _)| id).collect(),
+            model_ids: tiers.iter().map(|t| t.id.clone()).collect(),
+            model_labels: tiers.iter().map(|t| clarp_core::catalog::tier_text(&t.label)
+                // i18n: Mentions, fallback name for a tier without a public label.
+                .map(str::to_owned).unwrap_or_else(|| tr!("Tier"))).collect(),
+            model_index: index.map_or(-1, |i| i as i32),
+            effort_ids: efforts.iter().map(|e| e["id"].as_str().unwrap_or_default().to_owned()).collect(),
+            effort_labels: efforts.iter().map(|e| e["label"].as_str().unwrap_or_default().to_owned()).collect(),
+            effort_index,
+            pill_label: short_model_label_for_session(port, session, backend, model, ""),
         };
     }
 

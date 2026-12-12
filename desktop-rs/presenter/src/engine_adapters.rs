@@ -23,6 +23,15 @@ use crate::ports::{
 };
 
 impl ProfileDataPort for Engine {
+    fn tier_picker(&self, session: &str) -> Option<crate::mentions::ModelPopoverProjection> {
+        let agent = self.roster().find(session)?;
+        self.uses_tiers(session, &agent.backend).then(|| {
+            crate::mentions::project_model_popover_for_session(
+                self, session, false, &agent.backend, &agent.model, &agent.effort,
+            )
+        })
+    }
+
     fn chat_name(&self, session: &str) -> String {
         Engine::chat_name(self, session)
     }
@@ -347,6 +356,18 @@ impl SavedHostsPort for Engine {
 }
 
 impl MentionDataPort for Engine {
+    fn tiers(&self, session: &str) -> Vec<clarp_core::catalog::Tier> {
+        self.session_tiers(session).to_vec()
+    }
+
+    fn uses_tiers(&self, session: &str, backend: &str) -> bool {
+        Engine::uses_tiers(self, session, backend)
+    }
+
+    fn tier_services(&self) -> Vec<Value> {
+        self.backend_options()
+    }
+
     fn roster_agents(&self) -> &[Agent] {
         self.roster().agents()
     }
@@ -381,6 +402,16 @@ impl MentionDataPort for Engine {
 }
 
 impl LaunchDataPort for Engine {
+    fn launch_tiers(&self) -> &[clarp_core::catalog::Tier] {
+        self.session_tiers("")
+    }
+
+    fn managed(&self) -> bool {
+        self.is_managed_host()
+    }
+    fn session_tier_label(&self, agent: &Agent) -> Option<String> {
+        Engine::session_tier_label(self, agent)
+    }
     fn connected(&self) -> bool {
         Engine::connected(self)
     }
@@ -527,6 +558,9 @@ impl DashboardsDataPort for Engine {
 }
 
 impl QuickSummonDataPort for Engine {
+    fn session_tier_label(&self, agent: &Agent) -> Option<String> {
+        Engine::session_tier_label(self, agent)
+    }
     fn selected_session(&self) -> &str {
         Engine::selected_session(self)
     }

@@ -6,7 +6,6 @@ use serde_json::{Map, Value, json};
 
 use crate::json::{self, Object};
 use crate::text::cleaned_display_text;
-use crate::tr;
 
 // i18n-screen: composer
 
@@ -18,6 +17,7 @@ pub struct Agent {
     pub backend: String,
     pub working_directory: String,
     pub model: String,
+    pub model_label: String,
     pub effort: String,
     pub avatar_url: String,
     pub avatar_symbol: String,
@@ -133,6 +133,7 @@ impl Default for Agent {
             backend: String::new(),
             working_directory: String::new(),
             model: String::new(),
+            model_label: String::new(),
             effort: String::new(),
             avatar_url: String::new(),
             avatar_symbol: String::new(),
@@ -213,6 +214,7 @@ impl Agent {
             backend: s("backend"),
             working_directory: s("cwd"),
             model: s("model"),
+            model_label: s("model_label"),
             effort: s("effort"),
             avatar_url: s("avatar_url"),
             avatar_symbol: s("avatar_symbol"),
@@ -294,12 +296,18 @@ impl Agent {
     /// keeps its value. The session is the row's key and never changes; a
     /// field this desktop does not read is passed over.
     pub fn patch(&mut self, fields: &Object) {
+        if fields.get("model").is_some_and(|v| v != &self.model)
+            || fields.get("backend").is_some_and(|v| v != &self.backend)
+        {
+            self.model_label.clear();
+        }
         for (key, value) in fields {
             match key.as_str() {
                 "agent_id" => self.agent_id = value.as_str().unwrap_or_default().to_owned(),
                 "persona" => self.persona = value.as_str().unwrap_or_default().to_owned(),
                 "backend" => self.backend = value.as_str().unwrap_or_default().to_owned(),
                 "cwd" => self.working_directory = value.as_str().unwrap_or_default().to_owned(),
+                "model_label" => self.model_label = value.as_str().unwrap_or_default().to_owned(),
                 "model" => self.model = value.as_str().unwrap_or_default().to_owned(),
                 "effort" => self.effort = value.as_str().unwrap_or_default().to_owned(),
                 "avatar_url" => self.avatar_url = value.as_str().unwrap_or_default().to_owned(),
@@ -436,97 +444,9 @@ impl Agent {
     pub fn helper_running(&self) -> bool {
         self.is_helper() && !self.helper_finished()
     }
-
-    /// The warning shown above the composer before a send; empty when the
-    /// provider is usable or the Host is too old to say. Advisory only.
-    pub fn quota_notice(&self, now: DateTime<Utc>) -> String {
-        if self.backend_quota.is_empty() || self.busy {
-            return String::new();
-        }
-        let quota = &self.backend_quota;
-        let provider = json::string(quota, "provider_id");
-        let name = provider_name(&provider);
-        let credits = json::string(quota, "reason") == "credits_depleted";
-        let mut text = if credits {
-            // i18n: warning above the composer: the backend's workspace has no credits left; {} is the backend's name (Codex, Claude)
-            tr!("{} workspace is out of credits", name)
-        } else {
-            // i18n: warning above the composer: the backend's account used its quota; {} is the backend's name (Codex, Claude)
-            tr!("{} is out of quota", name)
-        };
-        if let Some(wait) = reset_wait(quota, now) {
-            text += "  ·  ";
-            text += &if credits {
-                // i18n: warning above the composer, after "out of credits": when the included usage comes back; {} is a duration ("2h 5m")
-                tr!("included usage resets in {}", wait)
-            } else {
-                // i18n: warning above the composer, after "out of quota": when the quota comes back; {} is a duration ("2h 5m")
-                tr!("resets in {}", wait)
-            };
-        }
-        let fallback = json::string(quota, "fallback_model");
-        text += "  ·  ";
-        if fallback.is_empty() {
-            // i18n: warning above the composer: a message sent now will probably not get an answer
-            text += &tr!("a message will likely fail");
-        } else {
-            // i18n: warning above the composer: the message will use another model instead; {} is that model's name
-            text += &tr!("runs on {}", fallback);
-        }
-        text
-    }
 }
 
-impl Agent {
-    /// The composer meter's account part: the tool's limit when it is
-    /// near ("Claude 86% · resets in 2h 5m") or used up ("Claude limit
-    /// reached · resets in 2h 5m"), and whether it is used up. None while
-    /// the account has room or the Host does not say.
-    pub fn quota_meter(&self, now: DateTime<Utc>) -> Option<(String, bool)> {
-        let (quota, exhausted) = if !self.backend_quota.is_empty() {
-            (&self.backend_quota, true)
-        } else if !self.quota_near.is_empty() {
-            (&self.quota_near, false)
-        } else {
-            return None;
-        };
-        let provider = json::string(quota, "provider_id");
-        let name = provider_name(&provider);
-        let used = quota.get("used_percentage").and_then(Value::as_f64);
-        let mut text = if exhausted {
-            if json::string(quota, "reason") == "credits_depleted" {
-                // i18n: composer meter: the backend has no credits left; {} is the backend's name (Codex, Claude)
-                tr!("{} out of credits", name)
-            } else {
-                // i18n: composer meter: the backend's usage limit is used up; {} is the backend's name (Codex, Claude)
-                tr!("{} limit reached", name)
-            }
-        } else {
-            match used {
-                // i18n: composer meter: how much of the usage limit is used; {0} is the backend's name, {1} the percentage number (without %)
-                Some(used) => tr!("{0} {1}% used", name, used.floor().clamp(0.0, 99.0) as i64),
-                // i18n: composer meter: the backend is close to its usage limit; {} is the backend's name
-                None => tr!("{} near its limit", name),
-            }
-        };
-        if let Some(wait) = reset_wait(quota, now) {
-            text += " · ";
-            // i18n: composer meter, after the limit: when the quota comes back; {} is a duration ("2h 5m")
-            text += &tr!("resets in {}", wait);
-        }
-        Some((text, exhausted))
-    }
-}
-
-/// A provider id as the user knows it.
-fn provider_name(provider: &str) -> String {
-    if provider.is_empty() {
-        // i18n: composer warning and meter, in place of a backend's name when the Host names none
-        tr!("This backend")
-    } else {
-        backend_name(provider).to_owned()
-    }
-}
+mod quota;
 
 /// A backend's id ("agy", "opencode") as the user knows it ("Antigravity",
 /// "OpenCode"): what every list, row and profile shows where the Host gave
@@ -541,21 +461,6 @@ pub fn backend_name(id: &str) -> &str {
         "gemini" => "Gemini",
         other => other,
     }
-}
-
-/// How long until the quota row's `resets_at` ("5d 5h", "2h 5m"), or None
-/// when it gave none or it has passed.
-fn reset_wait(quota: &Object, now: DateTime<Utc>) -> Option<String> {
-    let reset = parse_iso_date(&json::string(quota, "resets_at")).filter(|r| *r > now)?;
-    let seconds = (reset - now).num_seconds();
-    use crate::i18n::{self, format};
-    let tag = i18n::current();
-    let n = |v: i64| format::number(tag, v);
-    Some(if seconds >= 86_400 {
-        format::span(tag, format::Span::DaysHours, &n(seconds / 86_400), &n((seconds % 86_400) / 3_600))
-    } else {
-        format::span(tag, format::Span::HoursMinutes, &n(seconds / 3_600), &n((seconds % 3_600) / 60))
-    })
 }
 
 /// Qt::ISODate: an offset or `Z` when present, otherwise local time.

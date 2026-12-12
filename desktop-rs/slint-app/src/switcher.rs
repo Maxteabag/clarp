@@ -361,12 +361,13 @@ pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
         })
         .map(|agent| {
             let rank = if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, &needle) };
+            let service = engine.session_tier_label(agent).unwrap_or_else(|| agent.backend.clone());
             let state = if agent.unread { format!("{} · unread", agent.latest_state) } else { agent.latest_state.clone() };
             let item = Item {
                 kind: Kind::Agent,
                 target: agent.session.clone(),
                 label: display_name(agent).to_owned(),
-                detail: if agent.host.is_empty() { format!("{} · {state}", agent.backend) } else { format!("{} · {} · {state}", agent.host, agent.backend) },
+                detail: if agent.host.is_empty() { format!("{} · {state}", service) } else { format!("{} · {} · {state}", agent.host, service) },
                 key: String::new(),
                 group: "agent",
                 description: String::new(),
@@ -419,6 +420,7 @@ pub fn recent(engine: &Engine, opened: &[String], query: &str) -> Vec<Item> {
 /// Idle contacts matching `query`, each started with the quick-start backend.
 pub fn contacts(engine: &Engine, query: &str) -> Vec<Item> {
     let backend = engine.quick_start_backend();
+    let backend = if engine.uses_tiers("", &backend) { engine.launch_tier_label("") } else { backend };
     engine
         .matching_contacts(query)
         .iter()

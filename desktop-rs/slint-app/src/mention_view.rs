@@ -43,6 +43,7 @@ struct PopoverState {
     session: String,
     instant: bool,
     backend: String,
+    model: String,
     backend_ids: Vec<String>,
     model_ids: Vec<String>,
     effort_ids: Vec<String>,
@@ -270,10 +271,6 @@ pub fn sync_model_pill(app: &App, window: &AppWindow) {
     if bridge.get_model_pill_label() != label.as_str() {
         bridge.set_model_pill_label(label.into());
     }
-    let managed = engine.is_managed_session(session);
-    if bridge.get_managed_mode() != managed {
-        bridge.set_managed_mode(managed);
-    }
 }
 
 /// Populates the inline Model & Effort popover for `pane_id` (or the Instant
@@ -315,6 +312,7 @@ pub fn open_model_popover(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
             session,
             instant,
             backend,
+            model,
             backend_ids: vm.backend_ids,
             model_ids: vm.model_ids,
             effort_ids: vm.effort_ids,
@@ -322,7 +320,28 @@ pub fn open_model_popover(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
     });
 }
 
+fn current_picker(app: &App, pane_id: &str) -> bool {
+    POPOVER.with(|p| {
+        let state = p.borrow();
+        if state.pane_id != pane_id || state.instant != crate::launch_view::is_instant_open() {
+            return false;
+        }
+        let engine = app.engine.borrow();
+        if state.instant {
+            let (backend, model, _) = crate::launch_view::instant_llm(&engine);
+            return backend == state.backend && model == state.model;
+        }
+        state.session == app.session_of(pane_id)
+            && engine.roster().find(&state.session).is_some_and(|agent| {
+                agent.backend == state.backend && agent.model == state.model
+            })
+    })
+}
+
 pub fn pick_backend(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) {
+    if !current_picker(app, pane_id) {
+        return;
+    }
     let (instant, chosen) = POPOVER.with(|p| {
         let s = p.borrow();
         (
@@ -340,6 +359,9 @@ pub fn pick_backend(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32
 }
 
 pub fn pick_model(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) {
+    if !current_picker(app, pane_id) {
+        return;
+    }
     let (instant, session, backend, chosen) = POPOVER.with(|p| {
         let s = p.borrow();
         (
@@ -362,7 +384,7 @@ pub fn pick_model(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) 
     }
     let effort = {
         let engine = app.engine.borrow();
-        if engine.is_managed_session(&session) {
+        if engine.uses_tiers(&session, &backend) {
             String::new()
         } else {
             let current_effort = engine
@@ -379,6 +401,9 @@ pub fn pick_model(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) 
 }
 
 pub fn pick_effort(app: &Rc<App>, window: &AppWindow, pane_id: &str, index: i32) {
+    if !current_picker(app, pane_id) {
+        return;
+    }
     let (instant, session, chosen) = POPOVER.with(|p| {
         let s = p.borrow();
         (

@@ -135,6 +135,7 @@ export global LaunchHub {
     in property <int> provider-index;
     in property <string> model-summary;
     in property <bool> editing-model;
+    in property <bool> tiered;
     in property <[string]> model-labels;
     in-out property <int> model-index;
     in property <[string]> effort-labels;
@@ -185,6 +186,7 @@ export global LaunchHub {
     // Instant New Chat Canvas (Standard mode zero-modal new chat).
     in-out property <bool> instant-open;
     in property <string> instant-backend-label;
+    in property <bool> instant-tiered;
     in property <string> instant-model-label;
     in property <string> instant-directory;
     in property <string> instant-directory-short;
@@ -216,6 +218,7 @@ export global StartAgent {
     in property <[string]> favorites;
     in property <[string]> backend-labels;
     in-out property <int> backend-index;
+    in property <bool> tiered;
     in property <[string]> model-labels;
     in-out property <int> model-index;
     in property <[string]> effort-labels;

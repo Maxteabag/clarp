@@ -264,7 +264,7 @@ export component NewSessionHub inherits Modal {
                 // i18n: New Session dialog, button that opens the Host connection settings (noun); Host is the product noun and stays untranslated
                 TextButton { text: @tr("Host connection…"); clicked => { LaunchHub.open-connection(); } }
             }
-            if LaunchHub.connected: VerticalLayout {
+            if LaunchHub.connected && (!LaunchHub.tiered || LaunchHub.providers.length > 1): VerticalLayout {
                 vertical-stretch: 0;
                 spacing: 8px;
                 HorizontalLayout {
@@ -300,7 +300,7 @@ export component NewSessionHub inherits Modal {
                 HorizontalLayout {
                     spacing: 10px;
                     // i18n: New Session dialog, section caption above the AI model summary (noun), written in capitals where the script has them
-                    Caption { text: @tr("MODEL"); }
+                    Caption { text: LaunchHub.tiered ? @tr("Tier") : @tr("MODEL"); }
                     if Look.keyboard-focus: KeyTag { text: "ctrl+m"; }
                     Text {
                         font-size: 13 * Look.unit;
@@ -311,7 +311,7 @@ export component NewSessionHub inherits Modal {
                         horizontal-stretch: 1;
                     }
                     // i18n: New Session dialog, key hint: ctrl+e changes the reasoning effort; "effort" is the noun (how hard the model thinks), ctrl+e is the key and stays untranslated; lower case is intended
-                    if Look.keyboard-focus: KeyTag { text: @tr("effort ctrl+e"); }
+                    if Look.keyboard-focus && LaunchHub.effort-labels.length > 0: KeyTag { text: @tr("effort ctrl+e"); }
                     LinkButton {
                         text: LaunchHub.editing-model
                             // i18n: New Session dialog, button beside the model summary while its editor is open (verb-like: finish editing the model and effort)
@@ -327,17 +327,17 @@ export component NewSessionHub inherits Modal {
                         horizontal-stretch: 1;
                         spacing: 4px;
                         // i18n: New Session dialog, label above the model selector
-                        Text { text: @tr("Model"); color: Palette.muted; font-size: 11 * Look.unit; }
+                        Text { text: LaunchHub.tiered ? @tr("Tier") : @tr("Model"); color: Palette.muted; font-size: 11 * Look.unit; }
                         SelectBox {
                             horizontal-stretch: 1;
                             model: LaunchHub.model-labels;
                             current-index <=> LaunchHub.model-index;
                             // i18n: New Session dialog, accessibility label of the drop-down that picks the AI model (noun)
-                            accessible-label: @tr("Model");
+                            accessible-label: LaunchHub.tiered ? @tr("Tier") : @tr("Model");
                             selected => { LaunchHub.model-chosen(self.current-index); }
                         }
                     }
-                    VerticalLayout {
+                    if LaunchHub.effort-labels.length > 0: VerticalLayout {
                         width: 200px;
                         horizontal-stretch: 0;
                         spacing: 4px;

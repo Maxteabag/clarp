@@ -84,6 +84,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
     let globals = window.global::<StartAgent>();
     let vm = start_state(|s| {
+        globals.set_tiered(super::reconcile_tier(&engine, &mut s.backend, &mut s.model, &mut s.effort));
         let vm = presenter::project_start(&*engine, s);
         s.backend = vm.resolved_backend.clone();
         vm

@@ -83,6 +83,7 @@ pub(super) fn show_instant(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
     let globals = window.global::<LaunchHub>();
     let (open, submitting, error, vm) = instant(|s| {
+        globals.set_instant_tiered(super::reconcile_tier(&engine, &mut s.backend, &mut s.model, &mut s.effort));
         let vm = presenter::project_instant(
             &*engine,
             &s.backend,

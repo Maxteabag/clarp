@@ -139,6 +139,7 @@ impl Roster {
             backend: agent.backend.clone(),
             working_directory: agent.working_directory.clone(),
             model: agent.model.clone(),
+            model_label: agent.model_label.clone(),
             effort: agent.effort.clone(),
             avatar_url: agent.avatar_url.clone(),
             avatar_symbol: agent.avatar_symbol.clone(),

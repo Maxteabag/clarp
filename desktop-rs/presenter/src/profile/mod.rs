@@ -141,6 +141,7 @@ pub struct ProfileInfoVm {
     pub name: String,
     pub initial: String,
     pub backend: String,
+    pub tiered: bool,
     pub folder: String,
     pub state: String,
     pub model_index: i32,
@@ -255,6 +256,16 @@ pub fn notify_choices(port: &(impl ProfileDataPort + ?Sized), session: &str) -> 
 }
 
 
+fn profile_choices(mut options: Vec<Value>, current: &str) -> (Vec<String>, Vec<String>, i32) {
+    with_current(&mut options, current);
+    let ids: Vec<_> = options.iter().map(|m| text_value(m, "id")).collect();
+    let index = ids.iter().position(|id| id == current).unwrap_or(0);
+    let labels = options.iter()
+        .map(|m| first_non_empty(&[text_value(m, "label"), text_value(m, "id")], ""))
+        .collect();
+    (ids, labels, index as i32)
+}
+
 /// Projects all Agent Profile view-models from `port` and `details`.
 pub fn project_profile(
     port: &(impl ProfileDataPort + ?Sized),
@@ -267,29 +278,6 @@ pub fn project_profile(
     let backend = value("backend");
     // i18n: agent profile, the agent's name when it has none (noun)
     let name = first_non_empty(&[value("name")], &tr!("Agent"));
-
-    let mut models = port.models_for_backend(&backend);
-    with_current(&mut models, &value("model"));
-    let model_ids: Vec<String> = models.iter().map(|m| text_value(m, "id")).collect();
-    let model_index = model_ids
-        .iter()
-        .position(|id| *id == value("model"))
-        .unwrap_or(0);
-    let mut efforts = port.efforts_for_model(&backend, &value("model"));
-    with_current(&mut efforts, &value("effort"));
-    let effort_ids: Vec<String> = efforts.iter().map(|e| text_value(e, "id")).collect();
-    let effort_index = effort_ids
-        .iter()
-        .position(|id| *id == value("effort"))
-        .unwrap_or(0);
-    let model_labels: Vec<String> = models
-        .iter()
-        .map(|m| first_non_empty(&[text_value(m, "label"), text_value(m, "id")], ""))
-        .collect();
-    let effort_labels: Vec<String> = efforts
-        .iter()
-        .map(|e| first_non_empty(&[text_value(e, "label"), text_value(e, "id")], ""))
-        .collect();
 
     let plan = port.profile_task_plan();
     let plan_items: Vec<PlanItemVm> = plan
@@ -435,7 +423,24 @@ pub fn project_profile(
         })
         .collect();
 
-    let transit = project_backend_row(port, session, &name, &backend, &value("model"));
+    let picker = port.tier_picker(session);
+    let tiered = picker.is_some();
+    let transit = if tiered {
+        BackendRowVm::default()
+    } else {
+        project_backend_row(port, session, &name, &backend, &value("model"))
+    };
+    let (model_ids, model_labels, model_index, effort_ids, effort_labels, effort_index) =
+        if let Some(picker) = picker {
+            (picker.model_ids, picker.model_labels, picker.model_index,
+             picker.effort_ids, picker.effort_labels, picker.effort_index)
+        } else {
+            let model = value("model");
+            let (ids, labels, index) = profile_choices(port.models_for_backend(&backend), &model);
+            let (efforts, effort_labels, effort_index) =
+                profile_choices(port.efforts_for_model(&backend, &model), &value("effort"));
+            (ids, labels, index, efforts, effort_labels, effort_index)
+        };
 
     let (tokens, window_size) = (
         details.get("context_tokens").and_then(Value::as_i64),
@@ -447,12 +452,13 @@ pub fn project_profile(
         session: session.to_owned(),
         name: name.clone(),
         initial: initial_of(&name),
-        backend: backend.clone(),
+        backend: if tiered { String::new() } else { backend.clone() },
+        tiered,
         // i18n: agent profile, the agent's folder when the Host does not say it
         folder: first_non_empty(&[value("working_directory")], &tr!("Unavailable")),
         state: first_non_empty(std::slice::from_ref(&state), "offline"),
-        model_index: model_index as i32,
-        effort_index: effort_index as i32,
+        model_index,
+        effort_index,
         heartbeat: flag("heartbeat_enabled"),
         push_alerts: !flag("muted"),
         notify_shown: preset.is_some(),

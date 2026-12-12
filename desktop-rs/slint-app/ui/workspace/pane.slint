@@ -20,11 +20,12 @@ import { ChatMenuPopup } from "chat_menu_popup.slint";
 import { PaneJumpButton, PaneStatusStrip } from "pane_status.slint";
 
 export component Pane inherits Rectangle {
-    property <string> clean-model: root.pane.model == "model not reported" ? "" : root.pane.model;
+    property <string> clean-model: !root.pane.tiered && root.pane.model == "model not reported" ? "" : root.pane.model;
     property <string> model-pill: root.join-info(root.clean-model, root.pane.effort);
     property <string> clean-status: (!Look.keyboard-focus && (root.pane.status == "model not reported" || root.pane.status.starts-with("/var/tmp/") || root.pane.status.starts-with("/tmp/"))) ? "" : root.pane.status;
     // The header's quiet line: what is set, joined by dots, none trailing.
-    property <string> header-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
+    property <string> header-info: root.join-info(root.pane.tiered ? root.pane.model : "", root.status-info);
+    property <string> status-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
         root.pane.availability != "" ? root.pane.availability : root.clean-status);
     // An agent's chat has a header inside its frame: its avatar, its name
     // and under the name the quiet line (`header-info`), where why it
@@ -690,6 +691,7 @@ export component Pane inherits Rectangle {
             paste-image => { return root.paste-image(); }
             active: root.pane.session != "" || root.instant-here;
             agent-name: root.instant-here ? LaunchHub.instant-backend-label : root.pane.name;
+            tiered: root.instant-here ? LaunchHub.instant-tiered : root.pane.tiered;
             model-pill: root.instant-here ? LaunchHub.instant-model-label : root.model-pill;
             meter: root.instant-here ? "" : root.pane.meter;
             meter-warn: root.pane.meter-warn;

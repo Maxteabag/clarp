@@ -320,7 +320,8 @@ def read_po(path: Path) -> list[Translation]:
         last = word
     flush()
     if path.name == f"{DOMAIN}.po":
-        entries.extend(read_po(path.with_name("org-console.po")))
+        for section in sorted(path.parent.glob("*.part.po")):
+            entries.extend(read_po(section))
     return entries
 
 
@@ -336,11 +337,19 @@ def write_po(lang: str, entries: list[Translation]) -> None:
         "",
     ]
     path = po_path(lang)
-    section = path.with_name("org-console.po")
-    section_keys = {e.key for e in read_po(section)}
-    main, console = out, []
+    # Preserve the existing section of each translated entry. New entries go
+    # in the main catalog until a feature explicitly takes ownership.
+    main = out
+    sections: dict[Path, list[str]] = {}
+    owners: dict[str, Path] = {}
+    for section in sorted(path.parent.glob("*.part.po")):
+        sections[section] = []
+        for entry in read_po(section):
+            if entry.key in owners:
+                raise ValueError(f"duplicate catalog entry {entry.key!r} in {section}")
+            owners[entry.key] = section
     for e in sorted(entries, key=lambda e: (e.context, e.text)):
-        out = console if e.key in section_keys else main
+        out = sections[owners[e.key]] if e.key in owners else main
         for c in e.comments:
             out.append(f"#. {c}")
         if e.fuzzy:
@@ -357,5 +366,5 @@ def write_po(lang: str, entries: list[Translation]) -> None:
         out.append("")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(main), encoding="utf-8")
-    if section_keys:
-        section.write_text("\n".join(console), encoding="utf-8")
+    for section, lines in sections.items():
+        section.write_text("\n".join(lines), encoding="utf-8")

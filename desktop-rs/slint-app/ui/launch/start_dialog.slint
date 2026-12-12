@@ -91,7 +91,7 @@ export component StartAgentDialog inherits Modal {
             }
             HorizontalLayout {
                 spacing: 10px;
-                VerticalLayout {
+                if !StartAgent.tiered || StartAgent.backend-labels.length > 1: VerticalLayout {
                     spacing: 4px;
                     horizontal-stretch: 1;
                     // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
@@ -104,7 +104,7 @@ export component StartAgentDialog inherits Modal {
                         selected => { StartAgent.backend-chosen(self.current-index); }
                     }
                 }
-                VerticalLayout {
+                if StartAgent.effort-labels.length > 0: VerticalLayout {
                     spacing: 4px;
                     horizontal-stretch: 1;
                     // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
@@ -119,12 +119,12 @@ export component StartAgentDialog inherits Modal {
                 }
             }
             // i18n: Start agent dialog, label above the drop-down that picks the AI model (noun)
-            Label { text: @tr("Model"); }
+            Label { text: StartAgent.tiered ? @tr("Tier") : @tr("Model"); }
             SelectBox {
                 model: StartAgent.model-labels;
                 current-index <=> StartAgent.model-index;
                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
-                accessible-label: @tr("Model");
+                accessible-label: StartAgent.tiered ? @tr("Tier") : @tr("Model");
                 selected => { StartAgent.model-chosen(self.current-index); }
             }
             if StartAgent.mcp-servers.length > 0: VerticalLayout {

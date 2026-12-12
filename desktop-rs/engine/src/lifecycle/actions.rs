@@ -69,6 +69,16 @@ impl Engine {
 
     pub fn set_agent_llm(&mut self, session: &str, model: &str, effort: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.set_agent_llm(local, model, effort));
+        let tier_effort;
+        let effort = if self.roster.find(session).is_some_and(|agent| self.uses_tiers(session, &agent.backend)) {
+            if !self.session_tiers(session).iter().any(|tier| tier.id == model) {
+                return;
+            }
+            tier_effort = self.tier_effort(session, model, effort);
+            &tier_effort
+        } else {
+            effort
+        };
         self.post_agent_setting(session, "/agent-llm", json!({"session": session, "model": model, "effort": effort}));
     }
 
@@ -167,7 +177,7 @@ impl Engine {
             .local_agent_directory(session)
             .or_else(clarp_core::dirs::home)
             .map_or_else(|| "/".to_owned(), |path| path.to_string_lossy().into_owned());
-        let title = format!("{} · {}", display_name(&agent), agent.backend);
+        let title = format!("{} · {}", display_name(&agent), self.session_tier_label(&agent).unwrap_or(agent.backend.clone()));
         let command = clarp_core::links::agent_terminal_command(&bridge, session, &self.base_url);
         let xdg = clarp_core::links::find_executable("xdg-terminal-exec").is_some();
         let (launcher, launch_arguments) = clarp_core::links::terminal_command(xdg, &title, &directory, &command);
@@ -194,7 +204,11 @@ impl Engine {
             return true;
         }
         if tag == "model-catalog" {
+            self.read_tier_catalog(object);
             self.launch.catalog = object.clone();
+            if self.launch.tiers.is_some() {
+                self.changes.push(Change::Roster);
+            }
             self.launch.catalog_result = Some(true);
             self.changes.push(Change::Launch);
         } else if tag == "contact-create" || tag.starts_with("agent-create:") {

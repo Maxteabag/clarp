@@ -93,7 +93,13 @@ thread_local! {
 /// A draft that wraps the composer onto several lines.
 const LONG_DRAFT: &str = "sent by the button, a draft long enough to wrap the composer onto several lines: token bucket, leaky bucket, sliding window log, sliding window counter, clock skew, race conditions, failure modes, observability and testing, with an example in every section.";
 
+#[path = "tier_checks.rs"]
+mod tier_checks;
+
 pub fn buttons_check(out: String) {
+    if std::env::var_os("CLARP_TEST_TIERS").is_some() {
+        return tier_checks::run(out);
+    }
     let (out1, out2, out3, out4, out5, out6, out7, out8) = (out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out.clone(), out);
     let box_at_end: Rc<Cell<Option<(f32, f32, f32, f32)>>> = Rc::new(Cell::new(None));
     let (end1, end2, end3) = (box_at_end.clone(), box_at_end.clone(), box_at_end);
