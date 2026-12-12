@@ -60,3 +60,25 @@ owner before disabling or demoting the last one (409).
 `POST /v1/groups/design/members` with `{"user_id":"usr_example","is_group_admin":true}`.
 Changing to `member` clears group administration. Changing to `external_guest`
 removes internal groups and non-guest room memberships.
+
+## Offboard a member
+
+Send `POST /v1/users/{id}/offboard` with an empty JSON object. This performs
+the same retirement as `PATCH /v1/users/{id}` with `{"active":false}` and
+SCIM deactivation. An owner can act on another owner only while a different
+active owner remains. Administrators can retire non-owners.
+
+One database transaction disables the account, revokes devices and tokens,
+cancels pending invitations for the member or issued by the member, revokes
+associated grants and memberships, and suspends personal Host assignments.
+The append-only `user_offboarded` event records the actor, target and counts.
+A failed audit write rolls the transaction back. The account retains its
+historical charges. Shared Hosts remain available to their other members.
+
+The response contains the updated `user`, revocation `counts` and
+`pending_stops`. A positive count means that Org access has ended while
+infrastructure retirement still needs confirmation. See the
+[provisioner contract](docs/host-lifecycle.md) for retries. Manage credentials
+stored outside Org, including independent device pairings, shared Host
+credentials and personal CLI subscriptions, separately. Re-enabling the
+account does not restore the old sessions, memberships or suspended Host.

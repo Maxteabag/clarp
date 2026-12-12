@@ -21,6 +21,9 @@ Keep `managed_mode` true and `allow_raw_models` explicitly false in organization
 ## Administration
 
 - [Members, invitations and Host assignments](member-api.md)
+- [Automatic provisioning, retirement and reserved identities](docs/host-lifecycle.md)
+- [Host credentials, wake and active work](docs/managed-activity.md)
+- [Metered chat, transcription and speech](docs/http-gateway.md)
 - [Usage and budgets](docs/usage.md)
 - [Live voice proxy](docs/live-proxy.md)
 - [Organization API and trust model](../contract/org/SPEC.md)

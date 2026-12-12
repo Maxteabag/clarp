@@ -70,6 +70,18 @@ owner_request -X PUT "$ORG_URL/v1/auth/oidc/config" \
 curl -fsS "$ORG_URL/.well-known/pod-org.json" | jq -e .oidc_enabled
 ```
 
+## Centralized usage and speech
+
+The examples below show a private inference service directly. For centralized
+per-member budgets, set the signed `gateway_url` and the managed Host's
+`[gateway].base_url` to the Org origin, without `/v1`. Use the individual
+[Host enrollment](../../docs/host-lifecycle.md) for its credential. Configure
+the [HTTP service adapters](../../docs/http-gateway.md) on Org with separate
+upstream credentials and approved rates. Match the three profile IDs to the
+adapters and enable only provisioned routes. Validate metering and billing
+units with the selected upstream before rollout. A direct inference deployment
+cannot supply Org's integrated speech or automatic budget enforcement on its own.
+
 ## Map Local, Europe and Global
 
 Copy [routing.example.json](routing.example.json) to `routing.json` and edit that private copy. The Host appends `/v1/chat/completions` to `gateway_url`, so give the HTTPS origin without `/v1`. The Host sends the selected profile ID as `model`. Configure the inference service to resolve it. The example uses [Bifrost routing rules](https://docs.getbifrost.ai/providers/routing-rules) under `governance.routing_rules`.
