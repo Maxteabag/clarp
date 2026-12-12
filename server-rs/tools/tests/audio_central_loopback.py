@@ -86,6 +86,9 @@ class Worker(BaseHTTPRequestHandler):
             if key in fixture.billed:
                 return self.reply(409, {"error": "generation_already_used"})
             fixture.billed.add(key)
+            if data["text"] == "lost reply":
+                self.close_connection = True
+                return
             fixture.turn_seen |= "spoken-regression" in data["text"]
             headers = {} if fixture.no_generation else {"X-Clarp-Generation-Id": secrets.token_hex(16)}
             return self.reply(200, fixture.audio, **headers)
@@ -205,6 +208,7 @@ def provision(root, worker):
             host.request(path, body, full, (403,), {"X-Clarp-Peer": "fixture"})
             host.request(path, body, OWNER, (403,), {"X-Clarp-Turn": "fixture"})
             host.request(path, body, "", (401,))
+            host.request(path, body, "", (403,), {"Cookie": "claude_pwa_token=" + OWNER})
         host.request(ENGINES, ENGINE, expected=(409,))
         for suffix in ("/trap", "@example.invalid", "?x", "#fragment"):
             host.request(CLAIM, {**claim_body(worker), "central_url": worker.origin + suffix}, expected=(400,))
@@ -221,6 +225,10 @@ def provision(root, worker):
                                     [OWNER, full]))
         assert answers[0] == answers[1] == {"connected": True, "computer_id": worker.computer,
                                             "account_id": ACCOUNT, "restart_scheduled": False}
+        count = len(worker.requests)
+        other = {**claim_body(worker), "claim_code": CODE.replace(ACCOUNT, "2" * 36)}
+        host.request(CLAIM, other, expected=(409,))
+        assert len(worker.requests) == count
         assert worker.requests.count("/v1/computers/claim") == 1
         assert host.request(ENGINES)["provider"] == byok
         assert not host.request(STATUS)["selected"]
@@ -320,6 +328,14 @@ def lifecycle(root, worker, full, limited):
         worker.no_generation = False
         assert host.request(STATUS)["error"] is None
         print("PASS transient, quota, inactive subscription, rate limit, redirect and generation failures")
+        lost = {"voice_id": FLUX, "text": "lost reply"}
+        before = len(worker.billed)
+        host.request("/preview", lost, expected=(502,))
+        assert len(worker.billed) == before + 1
+    with launch(root, worker) as host:
+        host.request("/preview", lost, expected=(409,))
+        assert worker.keys[-1] == worker.keys[-2] and len(worker.billed) == before + 1
+        print("PASS accepted charge with lost reply, same idempotency key after restart")
     for voice in [("google", "nb-NO-Chirp3-HD-Aoede", "nb-NO"),
                   ("azure", "nb-NO-PernilleNeural", "nb-NO"),
                   ("cartesia", "00000000-0000-4000-8000-000000000001", "nb-NO")]:
