@@ -21,6 +21,7 @@ futures-util.workspace = true
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 base64.workspace = true
 http.workspace = true
+memchr = "2"
 reqwest.workspace = true
 ring.workspace = true
 rusqlite.workspace = true

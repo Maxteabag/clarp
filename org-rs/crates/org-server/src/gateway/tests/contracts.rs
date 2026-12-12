@@ -216,3 +216,22 @@ async fn provider_errors_and_echoed_secrets_do_not_escape_in_data_or_headers() {
     // Three valid usage reports, still owed despite withheld content.
     assert_eq!(lab.count(), 3);
 }
+
+#[tokio::test]
+async fn binary_audio_checks_both_credentials_at_any_offset_before_delivery() {
+    let mut lab = Lab::new().await;
+    for secret in [SECRET.to_owned(), lab.alice.clone()] {
+        for offset in [0, 8191, 65536] {
+            let (seen, job) = lab.start(lab.tts()).await;
+            let mut mp3 = audio("8");
+            let mut bytes = vec![0xff; offset];
+            bytes.extend_from_slice(secret.as_bytes());
+            bytes.push(0);
+            *mp3.body_mut() = Body::from(bytes);
+            seen.send(mp3);
+            let error = finish(job, 502).await.bytes().await.unwrap();
+            assert!(!error.windows(secret.len()).any(|w| w == secret.as_bytes()));
+        }
+    }
+    assert_eq!(lab.count(), 6);
+}

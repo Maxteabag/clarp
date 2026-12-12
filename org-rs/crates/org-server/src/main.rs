@@ -1,3 +1,4 @@
+use axum::serve::ListenerExt;
 use org_core::AppState;
 use org_server::try_build_app;
 use std::path::PathBuf;
@@ -110,6 +111,13 @@ async fn main() -> ExitCode {
         eprintln!("failed to initialize managed Host activity");
         return ExitCode::FAILURE;
     };
+    // A small SSE delta can follow the response headers before their ACK.
+    // Send it immediately, even when the client keeps the connection open.
+    let listener = listener.tap_io(|socket| {
+        if let Err(error) = socket.set_nodelay(true) {
+            eprintln!("could not set TCP_NODELAY: {error}");
+        }
+    });
     let server = axum::serve(listener, app).with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     });

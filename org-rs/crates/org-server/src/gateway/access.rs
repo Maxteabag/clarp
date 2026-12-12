@@ -156,7 +156,7 @@ impl Call {
     pub fn contains_secret_bytes(&self, bytes: &[u8]) -> bool {
         [self.credential.secret(), self.member.token.as_str()]
             .iter()
-            .any(|secret| bytes.windows(secret.len()).any(|w| w == secret.as_bytes()))
+            .any(|secret| memchr::memmem::find(bytes, secret.as_bytes()).is_some())
     }
 
     pub async fn check(self: &Arc<Self>, admission: bool) -> Result<(), ApiError> {

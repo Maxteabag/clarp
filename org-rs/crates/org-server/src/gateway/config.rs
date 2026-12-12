@@ -7,7 +7,9 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::OnceCell;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +27,10 @@ pub(super) struct Config {
 pub(super) struct Adapter {
     base_url: String,
     private_ip: Option<IpAddr>,
+    // Only the immutable operator pin may outlive a request. Credentials and
+    // admission are checked separately for every call.
+    #[serde(skip)]
+    pinned_client: Arc<OnceCell<reqwest::Client>>,
     token_file: PathBuf,
     #[serde(default)]
     pub profile: String,
@@ -138,7 +144,19 @@ impl Adapter {
             .ok()?
             .ok();
         };
-        crate::operator_target::pinned(url.as_str(), pin)
+        let client = self
+            .pinned_client
+            .get_or_try_init(|| async {
+                crate::operator_target::pinned(url.as_str(), pin)
+                    .map(|target| target.client)
+                    .ok_or(())
+            })
+            .await
+            .ok()?;
+        Some(PinnedOutboundTarget {
+            url,
+            client: client.clone(),
+        })
     }
 
     // Rotate by replacing a private regular file. Never include its path or
@@ -198,4 +216,36 @@ pub(crate) fn credentials() -> Option<Vec<String>> {
         .chain(cfg.tts.iter())
         .map(|a| Some(a.credential()?.secret().to_owned()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn transport_belongs_to_one_pinned_adapter() {
+        let raw = r#"{"stt":{"base_url":"https://voice.example.invalid",
+            "private_ip":"10.2.3.4","token_file":"/private/key","usd":100,"nok":1100}}"#;
+        let adapter = || Config::parse(raw).unwrap().stt.unwrap();
+        let first = adapter();
+        let copy = first.clone();
+        let other = adapter();
+        assert!(!first.pinned_client.initialized());
+        let (a, b) = tokio::join!(
+            first.target(Service::Stt, false),
+            copy.target(Service::Stt, false)
+        );
+        assert_eq!(a.unwrap().url.path(), Service::Stt.path());
+        assert_eq!(b.unwrap().url.path(), Service::Stt.path());
+        assert!(std::ptr::eq(
+            first.pinned_client.get().unwrap(),
+            copy.pinned_client.get().unwrap()
+        ));
+        assert!(!other.pinned_client.initialized());
+        let mock = r#"{"mock_loopback":true,"stt":{"base_url":"http://127.0.0.1",
+            "token_file":"/private/key","usd":100,"nok":1100}}"#;
+        let local = Config::parse(mock).unwrap().stt.unwrap();
+        assert!(local.target(Service::Stt, true).await.is_some());
+        assert!(!local.pinned_client.initialized());
+    }
 }
