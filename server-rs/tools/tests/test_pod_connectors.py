@@ -497,7 +497,8 @@ class Connectors(unittest.TestCase):
         skills = share / "releases" / version[:12] / "skills"
         manifest = json.loads((skills / "manifest.json").read_text())
         entry, = [row for row in manifest["skills"] if row["id"] == "pod-connectors"]
-        self.assertEqual((entry["pack"], entry["requires"]), ("core", ["pod-connectors"]))
+        self.assertEqual((entry["pack"], entry["requires"]), ("optional", ["pod-connectors"]))
+        self.assertIs(entry["default_enabled"], True)
         self.assertIn("oauth_connectors", (skills / "pod-connectors/SKILL.md").read_text())
         unit = (self.home / "config/systemd/user/clarp-host.service").read_text()
         path = next(line.split("PATH=")[1].rstrip('"') for line in unit.splitlines()

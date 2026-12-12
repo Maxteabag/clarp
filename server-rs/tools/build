@@ -314,6 +314,7 @@ ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/org-rs/crates $src_q/tests"
 "${up[@]}" --delete -e "ssh ${ssh_opts[*]}" "$here/../contract/" "$HOST:$src/contract/"
 # So does the program an agent starts helpers with; a test runs it against the Rust Host.
 ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-sub-agents $src_q/scripts"
+"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../skills/manifest.json" "$HOST:$src/skills/"
 "${up[@]}" --delete --exclude __pycache__ -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-sub-agents/" "$HOST:$src/skills/pod-sub-agents/"
 # And the program an agent publishes a file with; a test publishes with it.
 "${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../scripts/clarp-media-publish.py" "$HOST:$src/scripts/"

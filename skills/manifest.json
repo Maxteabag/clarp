@@ -5,7 +5,7 @@
     {"id": "pod-stories", "pack": "optional", "default_enabled": false, "description": "Publish visual-first Stories (screenshots, GIFs, short videos) to the Pod Story strip"},
     {"id": "pod-dashboards", "pack": "optional", "default_enabled": false, "description": "Create, update, list, and delete custom native SwiftUI or HTML dashboards served by the Pod Host"},
     {"id": "pod-sessions", "pack": "core", "description": "Resolve Pod agents and sessions, and search past messages"},
-    {"id": "pod-connectors", "pack": "core", "description": "Connect accounts and use their tools through the CLI or MCP", "requires": ["pod-connectors"]},
+    {"id": "pod-connectors", "pack": "optional", "default_enabled": true, "description": "Connect accounts and use their tools through the CLI or MCP", "requires": ["pod-connectors"]},
     {"id": "pod-oracle-contact", "pack": "optional", "default_enabled": false, "description": "Put a live Oracle call through to an agent and back"},
     {"id": "pod-calls", "pack": "optional", "default_enabled": false, "description": "Call the user yourself, or add, remove, hold and switch agents in the user's group call"},
     {"id": "pod-adopt", "pack": "optional", "default_enabled": false, "description": "Resume a terminal CLI conversation as a Pod agent"},

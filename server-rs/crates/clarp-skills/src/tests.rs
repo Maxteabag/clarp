@@ -242,14 +242,14 @@ fn migrate_renamed_ids_maps_legacy_clarp_preferences_to_pod() {
 }
 
 #[test]
-fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
+fn repo_manifest_keeps_eight_core_skills_and_gates_connectors_on_the_cli() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/manifest.json");
     let Ok(bytes) = std::fs::read(&path) else {
         return;
     };
     let items = manifest(Some(&bytes)).unwrap();
-    assert_eq!(items.len(), 40);
+    assert_eq!(items.len(), 41);
 
     for removed in [
         "clarp-countdown",
@@ -293,8 +293,18 @@ fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
     ];
     assert_eq!(core_ids, expected_core);
 
-    let clean = enrolled_with(&[], &[], &items, &mut |_| true).unwrap();
+    let without_cli =
+        enrolled_with(&[], &[], &items, &mut |name| name != "pod-connectors").unwrap();
+    assert_eq!(without_cli, expected_core);
+    let mut clean = enrolled_with(&[], &[], &items, &mut |_| true).unwrap();
+    let index = clean.iter().position(|id| id == "pod-connectors").unwrap();
+    clean.remove(index);
     assert_eq!(clean, expected_core);
+    let off = vec!["pod-connectors".to_string()];
+    assert_eq!(
+        enrolled_with(&[], &off, &items, &mut |_| true).unwrap(),
+        expected_core
+    );
 
     let roots = [(Root::Claude, Link::Healthy), (Root::Codex, Link::Healthy)];
     for id in [

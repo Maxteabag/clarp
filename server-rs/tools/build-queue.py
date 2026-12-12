@@ -672,6 +672,7 @@ PUBLISHED = (
     ('tests/oauth_provider.py', []),
     ('tests/oauth_backend_probe.py', []),
     ('contract/', ['--delete']),
+    ('skills/manifest.json', []),
     ('skills/pod-sub-agents/', ['--delete', '--exclude', '__pycache__']),
     ('scripts/clarp-media-publish.py', []),
     ('skills/pod-background-jobs/scripts/run_detached_job.sh', []),

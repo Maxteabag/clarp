@@ -251,6 +251,7 @@ def staged(root, name, machine, marker):
     for fixture in ('loopback', 'provider', 'backend_probe'):
         (src / f'tests/oauth_{fixture}.py').write_text('')
     (src / 'skills/pod-sub-agents').mkdir(parents=True)
+    (src / 'skills/manifest.json').write_text('{}')
     (src / 'skills/pod-sub-agents/run.py').write_text('')
     (src / 'skills/pod-background-jobs/scripts').mkdir(parents=True)
     (src / 'skills/pod-background-jobs/scripts/run_detached_job.sh').write_text('')
