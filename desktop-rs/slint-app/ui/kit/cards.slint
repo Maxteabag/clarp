@@ -33,8 +33,10 @@ export component Card inherits Rectangle {
     VerticalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        padding-top: 14px;
-        padding-bottom: 14px;
+        // Balance the uppercase heading's top bearing against the body
+        // text's descenders while retaining the overall card height.
+        padding-top: root.title == "" ? 14px : 13px;
+        padding-bottom: root.title == "" ? 14px : 15px;
         spacing: 10px;
         if root.title != "": HorizontalLayout {
             spacing: 6px;
