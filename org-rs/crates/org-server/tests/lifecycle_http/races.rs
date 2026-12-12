@@ -293,3 +293,41 @@ async fn initial_activity_retries_only_during_registration() {
     s.call(Method::POST, path, &token, activity(true), 401)
         .await;
 }
+
+#[tokio::test]
+async fn offboard_chain_includes_the_concurrent_standalone_append_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    // Hold the writer on the first connection until the second attempts to write.
+    // The second must not have read a stale predecessor before that attempt.
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    let disk = Disk::new();
+    let hooks = Hooks::new().await;
+    let s = disk.server(&hooks).await;
+    let other = disk.server(&hooks).await;
+    other.state.db.with_conn(|db| {
+        db.busy_handler(Some(|_| {
+            WAITING.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(1));
+            true
+        }))?;
+        Ok(())
+    }).unwrap();
+    let worker = s.state.db.write(|db| {
+        org_core::record_audit(db,Some("actor"),"user_offboarded","member","success",&json!({}))?;
+        let publisher = other.state.db.clone();
+        let thread = std::thread::spawn(move || {
+            publisher.audit(None, "service.finished", "other", "success", json!({}))
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !WAITING.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "second writer did not start");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Ok(thread)
+    }).unwrap();
+    worker.join().unwrap().unwrap();
+    assert_eq!(s.count("SELECT count(*) FROM audit_log WHERE action IN ('service.finished','user_offboarded')"),2);
+    s.audit();
+}

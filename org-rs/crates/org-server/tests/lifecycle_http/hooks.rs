@@ -73,6 +73,12 @@ async fn create(
 async fn stop(State(m): State<Arc<Mock>>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
     auth(headers);
     let mode = *m.mode.lock().unwrap();
+    if mode == "created" {
+        return StatusCode::CREATED.into_response();
+    }
+    if mode == "partial" {
+        return StatusCode::PARTIAL_CONTENT.into_response();
+    }
     if mode == "stopping" {
         return StatusCode::ACCEPTED.into_response();
     }

@@ -215,3 +215,6 @@ mod identity;
 
 #[path = "lifecycle_http/deferred.rs"]
 mod deferred;
+
+#[path = "lifecycle_http/complete.rs"]
+mod complete;
