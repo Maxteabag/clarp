@@ -17,7 +17,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-pub use leases::run;
+/// The service owns both tasks. Shutdown cancels outstanding requests.
+/// Keep retirement work independent of the active-work probe schedule.
+pub async fn run(state: AppState) {
+    tokio::select! {
+        () = leases::run(state.clone()) => (),
+        () = crate::managed_hosts::retire::run(state) => (),
+    }
+}
 
 pub(crate) fn initialize(state: &AppState) -> Result<(), ApiError> {
     // The organization database creates the directory and lifecycle

@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS host_jobs (
 CREATE UNIQUE INDEX IF NOT EXISTS one_personal_job
     ON host_jobs(org_id,user_id) WHERE phase IN ('pending','ready');
 CREATE INDEX IF NOT EXISTS stop_jobs ON host_jobs(org_id,user_id,phase);
+CREATE INDEX IF NOT EXISTS pending_host_stops
+    ON host_jobs(org_id,lease_until,host_id) WHERE phase='stopping';
 CREATE INDEX IF NOT EXISTS host_credentials ON tokens(host_id) WHERE kind='host';
 CREATE INDEX IF NOT EXISTS personal_assignments ON managed_hosts(org_id,user_id,disabled);
 

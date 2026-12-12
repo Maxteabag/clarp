@@ -108,3 +108,31 @@ async fn offboarding_before_first_login_permanently_discards_the_reservation() {
     assert_ne!(original["host_id"], fresh["host_id"]);
     assert!(hooks.calls().is_empty() && hooks.stops().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pending_shutdown_drains_after_restart_without_another_user_request() {
+    let hooks = Hooks::new().await;
+    let s = hooks.serve().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (id, member) = s.account("member", Role::Member);
+    let assignment = s.provision(&member, 200).await;
+    hooks.mode("stop-failed");
+    assert_eq!(s.offboard(&owner, &id, 200).await["pending_stops"], 1);
+    s.sql("UPDATE host_jobs SET lease_until=0 WHERE phase='stopping'");
+    hooks.mode("");
+    let first = tokio::spawn(org_server::activity::run(s.state.clone()));
+    let second = tokio::spawn(org_server::activity::run(s.state.clone()));
+    let stopped = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while s.count("SELECT count(*) FROM host_jobs WHERE phase='stopped'") != 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+    first.abort();
+    second.abort();
+    stopped.expect("a pending stop must not depend on a signed-out member returning");
+    let stops = hooks.stops();
+    assert_eq!(stops.len(), 1);
+    assert_eq!(stops[0]["host_id"], assignment["host_id"]);
+    s.bundle(&member, 401).await;
+}

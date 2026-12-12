@@ -53,23 +53,88 @@ fn jobs(state: &AppState, user: &str) -> Result<Vec<String>, ApiError> {
     })
 }
 
+async fn attempt(state: &AppState, user: &str, id: &str, manual: bool) -> Result<(), ApiError> {
+    // A worker owns at most one call for this ID. Explicit retirement can
+    // also retry immediately, including when a late creation finally returns.
+    let now = now_ms();
+    let claimed = state.db.write(|conn| {
+        Ok(conn.execute(
+            "UPDATE host_jobs SET lease_until=?4 WHERE org_id=?1 AND user_id=?2
+               AND host_id=?3 AND phase='stopping' AND (?5 OR lease_until<=?6)",
+            params![state.org_id, user, id, now + 45_000, manual, now],
+        )? == 1)
+    })?;
+    if claimed && hooks::stop(state, user, id).await.is_ok() {
+        state.db.write(|conn| {
+            conn.execute(
+                "UPDATE host_jobs SET phase='stopped',lease_until=0 WHERE host_id=?1 AND phase='stopping'",
+                [id],
+            )?;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 // A stop that races a create is sent again by its completing request. The
 // hook contract also requires stop to win over a late or timed-out create.
 pub(crate) async fn flush(state: &AppState, user: &str) -> Result<usize, ApiError> {
     let ids = jobs(state, user)?;
-    if state.host_hooks.deprovision.is_none() {
+    if state.host_hooks.deprovision.is_none() || ids.is_empty() {
         return Ok(ids.len());
     }
-    for id in ids {
-        if hooks::stop(state, user, &id).await.is_ok() {
-            state.db.write(|conn| {
-                conn.execute(
-                    "UPDATE host_jobs SET phase='stopped' WHERE host_id=?1 AND phase='stopping'",
-                    [id],
-                )?;
-                Ok(())
-            })?;
+    // The disable transaction is durable before we come here. Bound the
+    // interactive wait, including when a user has more than one retired Host.
+    if let Ok(result) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        for id in ids {
+            attempt(state, user, &id, true).await?;
         }
+        Ok::<_, ApiError>(())
+    })
+    .await
+    {
+        result?;
     }
     Ok(jobs(state, user)?.len())
+}
+
+fn due(state: &AppState, free: usize) -> Result<Vec<(String, String)>, ApiError> {
+    state.db.with_conn(|conn| {
+        let mut q = conn.prepare_cached(
+            "SELECT user_id,host_id FROM host_jobs
+             WHERE org_id=?1 AND phase='stopping' AND lease_until<=?2
+             ORDER BY lease_until,host_id LIMIT ?3",
+        )?;
+        let rows = q.query_map(params![state.org_id, now_ms(), free], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    })
+}
+
+/// Retry persisted stop requests after interrupted HTTP responses, slow
+/// deployments or process restarts. Never start a Host on a timer.
+pub(crate) async fn run(state: AppState) {
+    if state.host_hooks.deprovision.is_none() {
+        return std::future::pending().await;
+    }
+    let mut calls = tokio::task::JoinSet::new();
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        while let Some(result) = calls.try_join_next() {
+            if !matches!(result, Ok(Ok(()))) {
+                eprintln!("managed Host retirement check failed");
+            }
+        }
+        let Ok(retries) = due(&state, 8 - calls.len()) else {
+            eprintln!("could not read managed Host retirements");
+            continue;
+        };
+        for (user, id) in retries {
+            let state = state.clone();
+            calls.spawn(async move { attempt(&state, &user, &id, false).await });
+        }
+    }
 }
