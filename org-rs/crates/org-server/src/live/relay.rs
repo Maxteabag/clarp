@@ -130,7 +130,7 @@ async fn pump(
                 if !ready {
                     return Err(());
                 }
-                let input = oracle.from_host(&frame)?;
+                let input = oracle.accept_host_frame(&frame)?;
                 account.check().await?;
                 bounded_write(vertex.send(Wire::text(input.to_string()))).await?;
             }

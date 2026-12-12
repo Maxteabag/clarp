@@ -1,5 +1,5 @@
-mod hooks;
 mod enrollment;
+mod hooks;
 mod provision;
 mod reservation;
 pub(crate) mod retire;
@@ -24,7 +24,10 @@ pub fn router() -> Router<AppState> {
             get(list_managed_hosts).post(create_managed_host),
         )
         .route("/v1/managed-hosts/{id}", delete(delete_managed_host))
-        .route("/v1/users/{id}/host-reservation", post(reservation::reserve))
+        .route(
+            "/v1/users/{id}/host-reservation",
+            post(reservation::reserve),
+        )
         .route("/v1/me/host", post(provision::provision_my_host))
         .route("/v1/me/host/credential", post(enrollment::issue))
 }

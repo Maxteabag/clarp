@@ -193,7 +193,7 @@ impl From<&ModelProfile> for ModelProfilePublic {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutingPolicy {
     #[serde(default)]
     pub managed_mode: bool,
@@ -205,18 +205,6 @@ pub struct RoutingPolicy {
     pub dlp_fallback_profile: Option<String>,
     #[serde(default)]
     pub profiles: Vec<ModelProfile>,
-}
-
-impl Default for RoutingPolicy {
-    fn default() -> Self {
-        Self {
-            managed_mode: false,
-            gateway_url: String::new(),
-            allow_raw_models: false,
-            dlp_fallback_profile: None,
-            profiles: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

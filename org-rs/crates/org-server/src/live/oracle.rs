@@ -54,7 +54,7 @@ impl Oracle {
         Ok((session, base))
     }
 
-    pub fn from_host(&mut self, frame: &Value) -> Result<Value, ()> {
+    pub fn accept_host_frame(&mut self, frame: &Value) -> Result<Value, ()> {
         let Some(body) = frame.get("toolResponse") else {
             return protocol::input(frame).ok_or(());
         };
@@ -142,12 +142,12 @@ mod tests {
         let reply = json!({"toolResponse":{"functionResponses":[
             {"name":DELEGATE,"id":"one","response":{"result":"yes"}}
         ]}});
-        assert!(session.from_host(&reply).is_err());
+        assert!(session.accept_host_frame(&reply).is_err());
         session.inspect(&mut call, false).unwrap();
         session
             .inspect(&mut json!({"toolCallCancellation":{"ids":["one"]}}), false)
             .unwrap();
-        assert!(session.from_host(&reply).is_err());
+        assert!(session.accept_host_frame(&reply).is_err());
         call["toolCall"]["functionCalls"][0]["name"] = json!("unexpected");
         assert!(session.inspect(&mut call, false).is_err());
         assert!(Oracle::default().inspect(&mut call, false).is_err());
