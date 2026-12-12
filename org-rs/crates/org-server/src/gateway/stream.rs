@@ -65,7 +65,6 @@ impl Relay {
         if let Some(sender) = &self.sender {
             // Backpressure must never strand a bill in the provider socket.
             if sender.is_closed()
-                || self.call.check(false).await.is_err()
                 || sender
                     .send_timeout(frame, Duration::from_secs(10))
                     .await
@@ -128,6 +127,7 @@ impl Relay {
 
 pub(super) fn response(upstream: reqwest::Response, call: Arc<Call>) -> Response {
     let (tx, rx) = mpsc::channel(8);
+    let delivery = call.delivery();
     let relay = Relay {
         call,
         sender: Some(tx),
@@ -138,13 +138,27 @@ pub(super) fn response(upstream: reqwest::Response, call: Arc<Call>) -> Response
         // include a provider error or fragment of a prompt in the stream.
         let _ = relay.run(upstream).await;
     });
-    let body = Body::from_stream(unfold(Some(rx), |state| async move {
-        let mut rx = state?;
-        Some(match rx.recv().await {
-            Some(Frame::Data(bytes)) => (Ok(bytes), Some(rx)),
-            Some(Frame::Done) => (Ok(Bytes::from_static(b"data: [DONE]\n\n")), None),
-            None => (Err(io::Error::other("incomplete gateway stream")), None),
-        })
+    // An authorization check before enqueue can go stale behind a slow
+    // consumer. Check on delivery, including the final success marker. An
+    // idle upstream cannot keep a revoked device subscribed indefinitely.
+    let body = Body::from_stream(unfold(Some((rx, delivery)), |state| async move {
+        let (mut rx, delivery) = state?;
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await;
+            if delivery.check().await.is_err() {
+                return Some((Err(io::Error::other("incomplete gateway stream")), None));
+            }
+            match frame {
+                Ok(Some(Frame::Data(bytes))) => return Some((Ok(bytes), Some((rx, delivery)))),
+                Ok(Some(Frame::Done)) => {
+                    return Some((Ok(Bytes::from_static(b"data: [DONE]\n\n")), None))
+                }
+                Ok(None) => {
+                    return Some((Err(io::Error::other("incomplete gateway stream")), None))
+                }
+                Err(_) => continue,
+            }
+        }
     }));
     (
         [

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tokio::task::spawn_blocking;
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub(super) struct Member {
     state: AppState,
     token: String,
@@ -135,6 +136,24 @@ impl Member {
     }
 }
 
+// The response body may outlive the upstream operation. Keep enough context
+// to recheck access, but never keep the provider key or a budget reservation
+// alive merely because the client has not consumed the response yet.
+pub(super) struct Delivery {
+    member: Member,
+    adapter: Adapter,
+    effort: bool,
+}
+
+impl Delivery {
+    pub(super) async fn check(self: &Arc<Self>) -> Result<(), ApiError> {
+        let permit = self.clone();
+        spawn_blocking(move || permit.member.check(&permit.adapter, permit.effort, false))
+            .await
+            .map_err(|_| unavailable())?
+    }
+}
+
 pub(super) struct Call {
     member: Member,
     pub adapter: Adapter,
@@ -145,6 +164,14 @@ pub(super) struct Call {
 }
 
 impl Call {
+    pub(super) fn delivery(&self) -> Arc<Delivery> {
+        Arc::new(Delivery {
+            member: self.member.clone(),
+            adapter: self.adapter.clone(),
+            effort: self.effort,
+        })
+    }
+
     pub fn service(&self) -> Service {
         self.member.service
     }

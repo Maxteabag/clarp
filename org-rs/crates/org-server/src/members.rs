@@ -99,7 +99,7 @@ async fn offboard_user(
     // No entity is needed for a targeted command. Existing clients send {}.
     // Any nonempty payload still goes through Axum's normal JSON validation.
     if !request.body().is_end_stream() {
-        Json::<Offboard>::from_request(request, &())
+        let Json(Offboard {}) = Json::<Offboard>::from_request(request, &())
             .await
             .map_err(|err| {
                 ApiError::new(
