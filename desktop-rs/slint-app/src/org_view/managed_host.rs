@@ -59,6 +59,9 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
 
     let bridge = window.global::<OrgBridge>();
     if !base_url.is_empty() {
+        if bridge.get_server_url().as_str() != base_url {
+            super::console::reset(window);
+        }
         bridge.set_server_url(base_url.into());
     }
     if !disc.org_name.is_empty() {
@@ -201,6 +204,7 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
         .global::<OrgGovBridge>()
         .set_managed_host_status("Opening browser for organization SSO sign-in…".into());
 
+    let generation = super::console::epoch();
     runtime.spawn(async move {
         let start = match client.oidc_start(&redirect_uri, &challenge, "Pod Desktop").await {
             Ok(s) => s,
@@ -265,6 +269,10 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
         let session_res = client.oidc_callback(&state, &code, &verifier).await;
         let _ = slint::invoke_from_event_loop(move || {
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+            if generation != super::console::epoch() {
+                set_managed_busy(&window, false);
+                return;
+            }
             match session_res {
                 Ok(session) => {
                     STATE.with(|s| {
@@ -314,10 +322,15 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
         .set_managed_host_status(format!("Discovering organization at {base_url}…").into());
 
     let client = OrgHttpClient::new(base_url.clone(), "");
+    let generation = super::console::epoch();
     runtime.spawn(async move {
         let res = client.discover_org().await;
         let _ = slint::invoke_from_event_loop(move || {
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+            if generation != super::console::epoch() {
+                set_managed_busy(&window, false);
+                return;
+            }
             match res {
                 Ok(disc) => {
                     apply_discovery(&window, &base_url, &disc);

@@ -1,0 +1,166 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { SelectBox } from "../agent_controls.slint";
+import { Field } from "../fields.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge, Chip } from "../kit/chips.slint";
+import { OrgBridge, OrgCard } from "models.slint";
+import { OrgConsole, ConsoleBar, ConsoleText, CapRow, UsageRow } from "console.slint";
+
+component BudgetEditor inherits OrgCard {
+    // i18n: Usage and budgets, heading above the monthly spending limit editor
+    title: @tr("Monthly budget");
+    // i18n: Usage and budgets, a soft cap warns and a hard cap blocks further usage
+    subtitle: @tr("Soft limits warn. Hard limits stop usage. Zero is a limit.");
+    if OrgConsole.target-index < 0: ConsoleText {
+        // i18n: Usage and budgets, prompt to select an existing account or group
+        text: @tr("Member or group");
+        color: Palette.muted;
+    }
+    SelectBox {
+        accessible-id: "budget-target";
+        // i18n: Usage and budgets, choose the member or group this cap applies to
+        accessible-label: @tr("Member or group");
+        model: OrgConsole.targets;
+        enabled: OrgConsole.editable;
+        current-index <=> OrgConsole.target-index;
+        selected(value) => { OrgConsole.choose-target(self.current-index); }
+    }
+    if OrgConsole.target-index >= 0: ConsoleText {
+        text: OrgConsole.targets[OrgConsole.target-index];
+        color: Palette.muted;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        ConsoleText {
+            // i18n: Usage and budgets, monthly spending limit in US dollars
+            text: @tr("Limit (USD)");
+        }
+        Field {
+            input-id: "budget-amount";
+            text <=> OrgConsole.amount;
+            enabled: OrgConsole.editable;
+            placeholder-text: "0.00";
+        }
+        Chip {
+            // i18n: Usage and budgets, select a warning-only spending limit
+            label: @tr("Soft");
+            active: !OrgConsole.hard;
+            clicked => { if (OrgConsole.editable) { OrgConsole.hard = false; } }
+        }
+        Chip {
+            accessible-id: "budget-hard";
+            // i18n: Usage and budgets, select a blocking spending limit
+            label: @tr("Hard");
+            active: OrgConsole.hard;
+            clicked => { if (OrgConsole.editable) { OrgConsole.hard = true; } }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        TextButton {
+            // i18n: Usage and budgets, reload the last 30 days and monthly limits
+            text: @tr("Refresh");
+            enabled: OrgConsole.editable;
+            clicked => { OrgBridge.select-tab("budgets"); }
+        }
+        TextButton {
+            accessible-id: "budget-save";
+            // i18n: Usage and budgets, create or update a monthly limit
+            text: @tr("Save budget");
+            primary: true;
+            enabled: OrgConsole.editable && OrgConsole.target-index >= 0 && OrgConsole.amount != "";
+            clicked => { OrgConsole.save-cap(); }
+        }
+    }
+}
+
+component BudgetRow inherits VerticalLayout {
+    in property <CapRow> cap;
+    callback edit(int);
+    spacing: 4px;
+    ConsoleText { text: root.cap.target; font-weight: 600; }
+    HorizontalLayout {
+        spacing: 6px;
+        ConsoleText { text: root.cap.spend; horizontal-stretch: 1; }
+        Badge {
+            horizontal-stretch: 0;
+            // i18n: Usage and budgets, label shows whether the cap blocks or warns
+            label: root.cap.hard ? @tr("Hard") : @tr("Soft");
+            tone: root.cap.hard ? "warn" : "accent";
+        }
+        if root.cap.exceeded: Badge {
+            horizontal-stretch: 0;
+            // i18n: Usage and budgets, spending has exceeded this limit
+            label: @tr("Exceeded");
+            tone: "danger";
+        }
+        TextButton {
+            // i18n: Usage and budgets, load this limit in the editor above
+            text: @tr("Edit");
+            enabled: OrgConsole.editable;
+            clicked => { root.edit(root.cap.index); }
+        }
+    }
+    Rectangle { height: 1px; background: Palette.rule; }
+}
+
+component ServiceRow inherits VerticalLayout {
+    in property <UsageRow> entry;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 8px;
+        ConsoleText { text: root.entry.user; font-weight: 600; horizontal-stretch: 1; }
+        Badge { horizontal-stretch: 0; label: root.entry.service; tone: "accent"; }
+    }
+    ConsoleText { text: root.entry.group; color: Palette.muted; }
+    ConsoleText { text: root.entry.units; }
+    ConsoleText { text: root.entry.cost; font-weight: 600; }
+    Rectangle { height: 1px; background: Palette.rule; }
+}
+
+export component BudgetsTab inherits VerticalLayout {
+    min-width: 0px;
+    min-height: 0px;
+    spacing: 8px;
+    ConsoleBar {}
+    scroll := ScrollView {
+        min-width: 0px;
+        min-height: 0px;
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            spacing: 10px;
+            padding-right: 8px;
+            BudgetEditor {}
+            OrgCard {
+                // i18n: Usage and budgets, list of per-member and group spending caps
+                title: @tr("Current limits");
+                if OrgConsole.caps.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
+                    // i18n: Usage and budgets, no caps have been configured
+                    text: @tr("No budgets set");
+                }
+                for item in OrgConsole.caps: BudgetRow {
+                    cap: item;
+                    edit(index) => {
+                        OrgConsole.choose-target(index);
+                        scroll.content-y = 0px;
+                    }
+                }
+            }
+            OrgCard {
+                // i18n: Usage and budgets, breakdown by service over the rolling 30-day window
+                title: @tr("Usage over 30 days");
+                subtitle: OrgConsole.total;
+                if OrgConsole.usage.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
+                    // i18n: Usage and budgets, no metered services used in this period
+                    text: @tr("No usage recorded");
+                }
+                for item in OrgConsole.usage: ServiceRow { entry: item; }
+            }
+        }
+    }
+}

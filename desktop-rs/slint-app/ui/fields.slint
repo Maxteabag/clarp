@@ -6,6 +6,7 @@ import { Palette, Look, ChatLook } from "theme.slint";
 export component Field inherits Rectangle {
     in-out property <string> text <=> inner.text;
     in property <string> placeholder-text;
+    in property <string> input-id;
     in property <InputType> input-type <=> inner.input-type;
     in property <bool> enabled <=> inner.enabled;
     in property <bool> read-only <=> inner.read-only;
@@ -78,6 +79,7 @@ export component Field inherits Rectangle {
             selection-background-color: Palette.accent.with-alpha(0.35);
             selection-foreground-color: Palette.text;
             accessible-role: text-input;
+            accessible-id: root.input-id;
             accessible-label: root.accessible-label;
             accessible-placeholder-text: root.placeholder-text;
             accepted => { root.accepted(); }

@@ -26,6 +26,7 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
         set_error(window, "Sign in on the Overview & Connect tab first.");
         return;
     }
+    let generation = super::console::epoch();
     set_busy(window, true);
     runtime.spawn(async move {
         let me_res = client.me().await;
@@ -35,13 +36,15 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
             let bridge = window.global::<OrgBridge>();
+            if generation != super::console::epoch() { return; }
             match me_res {
                 Ok(profile) => apply_profile_to_bridge(&window, &profile),
-                Err(err) => {
-                    set_error(&window, err);
+                Err(_) => {
+                    super::console::denied(&window);
                     return;
                 }
             }
+            if generation != super::console::epoch() { set_busy(&window, false); return; }
             if let Ok(users) = users_res {
                 let rows: Vec<OrgDirectoryUserItem> = users
                     .into_iter()

@@ -5,6 +5,7 @@
 //! `clarp_net::org::OrgHttpClient` executes these requests and streams room events.
 
 
+pub mod console;
 mod enterprise;
 mod http;
 mod http_rooms;
@@ -195,15 +196,15 @@ pub struct OrgJoinLink {
     pub server_url: Option<String>,
 }
 
-/// Accepts either a raw invite code (`code_...`) or a `pod://org-join?...` deep link
-/// and extracts `code`, optional `org_id`, and optional server URL (`url`/`server`/`base_url`).
+/// Accepts either a raw invite code (`code_...`) or a `pod://org-join?...` or legacy
+/// `clarp://org-join?...` deep link and extracts `code`, optional `org_id`, and optional server URL (`url`/`server`/`base_url`).
 pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return OrgJoinLink::default();
     }
     if let Ok(parsed) = Url::parse(trimmed)
-        && parsed.scheme().eq_ignore_ascii_case("pod")
+        && matches!(parsed.scheme(), "pod" | "clarp")
         && parsed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("org-join"))
     {
         let mut out = OrgJoinLink::default();

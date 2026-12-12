@@ -319,6 +319,8 @@ def read_po(path: Path) -> list[Translation]:
         cur[word] = _unquote(rest.strip())
         last = word
     flush()
+    if path.name == f"{DOMAIN}.po":
+        entries.extend(read_po(path.with_name("org-console.po")))
     return entries
 
 
@@ -333,7 +335,12 @@ def write_po(lang: str, entries: list[Translation]) -> None:
         f'"Plural-Forms: {forms}\\n"',
         "",
     ]
+    path = po_path(lang)
+    section = path.with_name("org-console.po")
+    section_keys = {e.key for e in read_po(section)}
+    main, console = out, []
     for e in sorted(entries, key=lambda e: (e.context, e.text)):
+        out = console if e.key in section_keys else main
         for c in e.comments:
             out.append(f"#. {c}")
         if e.fuzzy:
@@ -348,6 +355,7 @@ def write_po(lang: str, entries: list[Translation]) -> None:
         else:
             out.append(f"msgstr {_po_string(e.msgstr)}")
         out.append("")
-    path = po_path(lang)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(out), encoding="utf-8")
+    path.write_text("\n".join(main), encoding="utf-8")
+    if section_keys:
+        section.write_text("\n".join(console), encoding="utf-8")

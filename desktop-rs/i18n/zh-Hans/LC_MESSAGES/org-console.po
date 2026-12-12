@@ -1,0 +1,304 @@
+#. Members, invitation has already been used
+msgid "Accepted"
+msgstr "已接受"
+
+#. Organization, permission error. Check Health on Overview rechecks the current session.
+msgid "Access changed. Check your connection or sign in again."
+msgstr "访问权限已更改。请检查连接或重新登录。"
+
+#. Members, badge for an enabled account
+msgid "Active"
+msgstr "已启用"
+
+#. Usage and budgets, confirms the monthly limit was saved
+msgid "Budget saved"
+msgstr "预算已保存"
+
+#. Members, button reviews a proposed role change
+msgid "Change role"
+msgstr "更改角色"
+
+#. Members, confirm a change from the current role to another for this account
+msgid "Change {0} from {1} to {2}?"
+msgstr "将 {0} 的角色从“{1}”更改为“{2}”？"
+
+#. Members, missing organization identifier needed to build the link
+msgid "Check the server on Overview before inviting members."
+msgstr "邀请成员前，请在概览中检查服务器。"
+
+#. Members, button copies the full organization join link
+msgid "Copy link"
+msgstr "复制链接"
+
+#. Members, warning that the code cannot be retrieved again
+msgid "Copy this now. The code will not appear in the list."
+msgstr "请立即复制。列表中不会显示此代码。"
+
+#. Members, the invitation could not be copied to the clipboard
+msgid "Could not copy the invitation"
+msgstr "无法复制邀请"
+
+#. Members, button issues a single-use code and link
+msgid "Create invite"
+msgstr "创建邀请"
+
+#. Usage and budgets, list of per-member and group spending caps
+msgid "Current limits"
+msgstr "当前限额"
+
+#. Members, button to disable or re-enable this account
+msgid "Disable"
+msgstr "停用"
+
+#. Members, confirm the name and email before disabling an account
+msgid "Disable access for {}?"
+msgstr "停用 {} 的访问权限？"
+
+#. Members, how the invitee will appear in the directory
+msgid "Display name"
+msgstr "显示名称"
+
+#. Members, email address of the person being invited
+msgid "Email address"
+msgstr "电子邮箱"
+
+#. Members, button to disable or re-enable this account
+msgid "Enable"
+msgstr "启用"
+
+#. Usage and budgets, validation for an invalid monthly cap
+msgid "Enter a non-negative USD amount."
+msgstr "请输入大于或等于零的美元金额。"
+
+#. Members, validation message for incomplete invitation details
+msgid "Enter a valid email address, name and invitation role."
+msgstr "请输入有效的电子邮箱、姓名和邀请角色。"
+
+#. Usage and budgets, spending has exceeded this limit
+msgid "Exceeded"
+msgstr "已超限"
+
+#. Members, invitation past expiry
+msgid "Expired"
+msgstr "已过期"
+
+#. Members, expiry date of a pending invitation
+msgid "Expires {}"
+msgstr "到期日为 {}"
+
+#. Organization, invited outsider with limited access
+msgid "External guest"
+msgstr "外部访客"
+
+#. Organization, role with administration rights in assigned groups
+msgid "Group admin"
+msgstr "群组管理员"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group slugs, comma-separated"
+msgstr "群组短标识，用英文逗号分隔"
+
+#. Usage and budgets, group identified by its slug
+msgid "Group: {}"
+msgstr "群组：{}"
+
+#. Members, list of group slugs
+msgid "Groups: {}"
+msgstr "群组：{}"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Hard"
+msgstr "硬限制"
+
+#. Members, assigned managed Host's name or identifier
+msgid "Host: {}"
+msgstr "Host：{}"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0} · Output {1} · Cached {2}"
+msgstr "输入 {0} · 输出 {1} · 已缓存 {2}"
+
+#. Members, confirms the code can no longer be redeemed
+msgid "Invitation revoked"
+msgstr "邀请已撤销"
+
+#. Members, accessibility label for the invitee's access level
+msgid "Invitation role"
+msgstr "邀请角色"
+
+#. Members, heading of the form to issue a one-time invitation
+msgid "Invite a member"
+msgstr "邀请成员"
+
+#. Members, invite response lost. Read the list before attempting another creation.
+msgid "Invite unconfirmed. Reload the list before creating another."
+msgstr "邀请尚未确认。请先重新加载列表，再创建其他邀请。"
+
+#. Usage, large language model service
+msgid "Language models"
+msgstr "语言模型"
+
+#. Usage and budgets, monthly spending limit in US dollars
+msgid "Limit (USD)"
+msgstr "限额 (USD)"
+
+#. Usage, real-time spoken conversation service
+msgid "Live voice"
+msgstr "实时语音"
+
+#. Organization, role for a regular member
+msgid "Member"
+msgstr "成员"
+
+#. Members, successful completion of offboarding
+msgid "Member offboarded"
+msgstr "已为成员办理离组"
+
+#. Usage and budgets, choose the member or group this cap applies to
+msgid "Member or group"
+msgstr "成员或群组"
+
+#. Members, accessibility label for choosing a new role
+msgid "Member role"
+msgstr "成员角色"
+
+#. Members, confirmation that the account update succeeded
+msgid "Member updated"
+msgstr "成员信息已更新"
+
+#. Usage and budgets, name or ID of a specific member
+msgid "Member: {}"
+msgstr "成员：{}"
+
+#. Organization, tab for member and invitation management
+msgid "Members"
+msgstr "成员"
+
+#. Usage and budgets, heading above the monthly spending limit editor
+msgid "Monthly budget"
+msgstr "月度预算"
+
+#. Members, this member has no managed Host
+msgid "No Host assigned"
+msgstr "未分配 Host"
+
+#. Usage and budgets, no caps have been configured
+msgid "No budgets set"
+msgstr "尚未设置预算"
+
+#. Usage, costs not associated with a group
+msgid "No group"
+msgstr "无群组"
+
+#. Members, this account or invitation has no group assignments
+msgid "No groups"
+msgstr "无群组"
+
+#. Members, empty directory or search with no matches
+msgid "No members or invites found"
+msgstr "未找到成员或邀请"
+
+#. Usage and budgets, no metered services used in this period
+msgid "No usage recorded"
+msgstr "暂无用量记录"
+
+#. Members, verb. Start the process of ending this member’s organization access.
+msgid "Offboard"
+msgstr "办理离组"
+
+#. Members, confirm a departing member’s name and email before ending access
+msgid "Offboard {}?"
+msgstr "为 {} 办理离组手续？"
+
+#. Organization, administrator for the entire organization
+msgid "Organization admin"
+msgstr "组织管理员"
+
+#. Organization, highest privilege role
+msgid "Owner"
+msgstr "所有者"
+
+#. Members, invitation awaiting redemption
+msgid "Pending"
+msgstr "待接受"
+
+#. Organization, request failed. Reload only reads the latest server data.
+msgid "Request failed. Reload to check the latest data."
+msgstr "请求失败。请重新加载以查看最新数据。"
+
+#. Members, confirmation before restoring account access
+msgid "Restore access for {}?"
+msgstr "恢复 {} 的访问权限？"
+
+#. Members, button invalidates a pending invitation
+msgid "Revoke invite"
+msgstr "撤销邀请"
+
+#. Members, confirm withdrawal of an unredeemed invite
+msgid "Revoke the invitation for {}?"
+msgstr "撤销对 {} 的邀请？"
+
+#. Members, invitation withdrawn by an administrator
+msgid "Revoked"
+msgstr "已撤销"
+
+#. Members, optional list of rooms to grant with this invitation
+msgid "Room IDs (optional)"
+msgstr "房间 ID（可选）"
+
+#. Usage and budgets, create or update a monthly limit
+msgid "Save budget"
+msgstr "保存预算"
+
+#. Members, filter both accounts and invitations
+msgid "Search members and invites"
+msgstr "搜索成员和邀请"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Set a hard monthly limit of {0} USD for {1}?"
+msgstr "为 {1} 设置 {0} USD 的月度硬限制？"
+
+#. Organization overview, account name, email and localized role
+msgid "Signed in as {0} ({1}) · {2}"
+msgstr "当前登录身份为 {0} ({1}) · {2}"
+
+#. Members, heading of the invitation result that is only shown once
+msgid "Single-use invitation"
+msgstr "一次性邀请"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Soft"
+msgstr "软限制"
+
+#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
+msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
+msgstr "软限制只发出警告，硬限制会停止使用。零也是有效限额。"
+
+#. Usage and budgets, spent amount and monthly limit, both in US dollars
+msgid "Spent {0} of {1} USD"
+msgstr "已用 {0} USD，限额 {1} USD"
+
+#. Usage, speech synthesis service
+msgid "Text to speech"
+msgstr "文本转语音"
+
+#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
+msgid ""
+"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
+msgstr "此操作会将该成员登出，撤销其邀请和访问权限，并暂停其个人托管 Host。"
+
+#. Organization, server returned a role this app cannot assign
+msgid "Unknown role"
+msgstr "未知角色"
+
+#. Organization, tab for service usage and monthly spending caps
+msgid "Usage & Budgets"
+msgstr "用量与预算"
+
+#. Usage and budgets, breakdown by service over the rolling 30-day window
+msgid "Usage over 30 days"
+msgstr "近 30 天用量"
+
+#. Organization management, progress while waiting for the server
+msgid "Working..."
+msgstr "处理中…"

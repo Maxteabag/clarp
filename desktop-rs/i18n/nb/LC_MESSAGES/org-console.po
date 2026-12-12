@@ -1,0 +1,307 @@
+#. Members, invitation has already been used
+msgid "Accepted"
+msgstr "Godtatt"
+
+#. Organization, permission error. Check Health on Overview rechecks the current session.
+msgid "Access changed. Check your connection or sign in again."
+msgstr "Tilgangen er endret. Sjekk tilkoblingen eller logg inn på nytt."
+
+#. Members, badge for an enabled account
+msgid "Active"
+msgstr "Aktiv"
+
+#. Usage and budgets, confirms the monthly limit was saved
+msgid "Budget saved"
+msgstr "Budsjettet er lagret"
+
+#. Members, button reviews a proposed role change
+msgid "Change role"
+msgstr "Endre rolle"
+
+#. Members, confirm a change from the current role to another for this account
+msgid "Change {0} from {1} to {2}?"
+msgstr "Vil du endre rollen til {0} fra {1} til {2}?"
+
+#. Members, missing organization identifier needed to build the link
+msgid "Check the server on Overview before inviting members."
+msgstr "Sjekk serveren i oversikten før du inviterer medlemmer."
+
+#. Members, button copies the full organization join link
+msgid "Copy link"
+msgstr "Kopier lenke"
+
+#. Members, warning that the code cannot be retrieved again
+msgid "Copy this now. The code will not appear in the list."
+msgstr "Kopier nå. Koden vises ikke i listen."
+
+#. Members, the invitation could not be copied to the clipboard
+msgid "Could not copy the invitation"
+msgstr "Kunne ikke kopiere invitasjonen"
+
+#. Members, button issues a single-use code and link
+msgid "Create invite"
+msgstr "Opprett invitasjon"
+
+#. Usage and budgets, list of per-member and group spending caps
+msgid "Current limits"
+msgstr "Gjeldende grenser"
+
+#. Members, button to disable or re-enable this account
+msgid "Disable"
+msgstr "Deaktiver"
+
+#. Members, confirm the name and email before disabling an account
+msgid "Disable access for {}?"
+msgstr "Vil du deaktivere tilgangen for {}?"
+
+#. Members, how the invitee will appear in the directory
+msgid "Display name"
+msgstr "Visningsnavn"
+
+#. Members, email address of the person being invited
+msgid "Email address"
+msgstr "E-postadresse"
+
+#. Members, button to disable or re-enable this account
+msgid "Enable"
+msgstr "Aktiver"
+
+#. Usage and budgets, validation for an invalid monthly cap
+msgid "Enter a non-negative USD amount."
+msgstr "Skriv inn et beløp i USD som er null eller høyere."
+
+#. Members, validation message for incomplete invitation details
+msgid "Enter a valid email address, name and invitation role."
+msgstr "Oppgi en gyldig e-postadresse, navn og rolle."
+
+#. Usage and budgets, spending has exceeded this limit
+msgid "Exceeded"
+msgstr "Overskredet"
+
+#. Members, invitation past expiry
+msgid "Expired"
+msgstr "Utløpt"
+
+#. Members, expiry date of a pending invitation
+msgid "Expires {}"
+msgstr "Utløper {}"
+
+#. Organization, invited outsider with limited access
+msgid "External guest"
+msgstr "Ekstern gjest"
+
+#. Organization, role with administration rights in assigned groups
+msgid "Group admin"
+msgstr "Gruppeadministrator"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group slugs, comma-separated"
+msgstr "Gruppe-ID-er, skilt med komma"
+
+#. Usage and budgets, group identified by its slug
+msgid "Group: {}"
+msgstr "Gruppe: {}"
+
+#. Members, list of group slugs
+msgid "Groups: {}"
+msgstr "Grupper: {}"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Hard"
+msgstr "Absolutt"
+
+#. Members, assigned managed Host's name or identifier
+msgid "Host: {}"
+msgstr "Host: {}"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0} · Output {1} · Cached {2}"
+msgstr "Inn {0} · Ut {1} · Bufret {2}"
+
+#. Members, confirms the code can no longer be redeemed
+msgid "Invitation revoked"
+msgstr "Invitasjonen er trukket tilbake"
+
+#. Members, accessibility label for the invitee's access level
+msgid "Invitation role"
+msgstr "Rolle ved invitasjon"
+
+#. Members, heading of the form to issue a one-time invitation
+msgid "Invite a member"
+msgstr "Inviter et medlem"
+
+#. Members, invite response lost. Read the list before attempting another creation.
+msgid "Invite unconfirmed. Reload the list before creating another."
+msgstr ""
+"Invitasjonen er ikke bekreftet. Last inn listen på nytt før du oppretter en til."
+
+#. Usage, large language model service
+msgid "Language models"
+msgstr "Språkmodeller"
+
+#. Usage and budgets, monthly spending limit in US dollars
+msgid "Limit (USD)"
+msgstr "Grense (USD)"
+
+#. Usage, real-time spoken conversation service
+msgid "Live voice"
+msgstr "Talesamtale"
+
+#. Organization, role for a regular member
+msgid "Member"
+msgstr "Medlem"
+
+#. Members, successful completion of offboarding
+msgid "Member offboarded"
+msgstr "Medlemskapet er avsluttet"
+
+#. Usage and budgets, choose the member or group this cap applies to
+msgid "Member or group"
+msgstr "Medlem eller gruppe"
+
+#. Members, accessibility label for choosing a new role
+msgid "Member role"
+msgstr "Medlemsrolle"
+
+#. Members, confirmation that the account update succeeded
+msgid "Member updated"
+msgstr "Medlemmet er oppdatert"
+
+#. Usage and budgets, name or ID of a specific member
+msgid "Member: {}"
+msgstr "Medlem: {}"
+
+#. Organization, tab for member and invitation management
+msgid "Members"
+msgstr "Medlemmer"
+
+#. Usage and budgets, heading above the monthly spending limit editor
+msgid "Monthly budget"
+msgstr "Månedsbudsjett"
+
+#. Members, this member has no managed Host
+msgid "No Host assigned"
+msgstr "Ingen Host tildelt"
+
+#. Usage and budgets, no caps have been configured
+msgid "No budgets set"
+msgstr "Ingen budsjetter angitt"
+
+#. Usage, costs not associated with a group
+msgid "No group"
+msgstr "Ingen gruppe"
+
+#. Members, this account or invitation has no group assignments
+msgid "No groups"
+msgstr "Ingen grupper"
+
+#. Members, empty directory or search with no matches
+msgid "No members or invites found"
+msgstr "Fant ingen medlemmer eller invitasjoner"
+
+#. Usage and budgets, no metered services used in this period
+msgid "No usage recorded"
+msgstr "Ingen bruk registrert"
+
+#. Members, verb. Start the process of ending this member’s organization access.
+msgid "Offboard"
+msgstr "Avslutt medlemskap"
+
+#. Members, confirm a departing member’s name and email before ending access
+msgid "Offboard {}?"
+msgstr "Vil du avslutte medlemskapet til {}?"
+
+#. Organization, administrator for the entire organization
+msgid "Organization admin"
+msgstr "Organisasjonsadministrator"
+
+#. Organization, highest privilege role
+msgid "Owner"
+msgstr "Eier"
+
+#. Members, invitation awaiting redemption
+msgid "Pending"
+msgstr "Venter"
+
+#. Organization, request failed. Reload only reads the latest server data.
+msgid "Request failed. Reload to check the latest data."
+msgstr "Forespørselen mislyktes. Last inn på nytt for å se oppdaterte data."
+
+#. Members, confirmation before restoring account access
+msgid "Restore access for {}?"
+msgstr "Vil du gjenopprette tilgangen for {}?"
+
+#. Members, button invalidates a pending invitation
+msgid "Revoke invite"
+msgstr "Trekk tilbake"
+
+#. Members, confirm withdrawal of an unredeemed invite
+msgid "Revoke the invitation for {}?"
+msgstr "Vil du trekke tilbake invitasjonen til {}?"
+
+#. Members, invitation withdrawn by an administrator
+msgid "Revoked"
+msgstr "Trukket tilbake"
+
+#. Members, optional list of rooms to grant with this invitation
+msgid "Room IDs (optional)"
+msgstr "Rom-ID-er (valgfritt)"
+
+#. Usage and budgets, create or update a monthly limit
+msgid "Save budget"
+msgstr "Lagre budsjett"
+
+#. Members, filter both accounts and invitations
+msgid "Search members and invites"
+msgstr "Søk i medlemmer og invitasjoner"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Set a hard monthly limit of {0} USD for {1}?"
+msgstr "Vil du sette en absolutt månedsgrense på {0} USD for {1}?"
+
+#. Organization overview, account name, email and localized role
+msgid "Signed in as {0} ({1}) · {2}"
+msgstr "Logget inn som {0} ({1}) · {2}"
+
+#. Members, heading of the invitation result that is only shown once
+msgid "Single-use invitation"
+msgstr "Engangsinvitasjon"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Soft"
+msgstr "Veiledende"
+
+#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
+msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
+msgstr ""
+"Veiledende grenser varsler. Absolutte grenser stopper bruken. Null er en grense."
+
+#. Usage and budgets, spent amount and monthly limit, both in US dollars
+msgid "Spent {0} of {1} USD"
+msgstr "Brukt {0} av {1} USD"
+
+#. Usage, speech synthesis service
+msgid "Text to speech"
+msgstr "Tekst til tale"
+
+#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
+msgid ""
+"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
+msgstr ""
+"Dette logger medlemmet ut, trekker tilbake invitasjoner og tilgang og setter medlemmets personlige administrerte Host på pause."
+
+#. Organization, server returned a role this app cannot assign
+msgid "Unknown role"
+msgstr "Ukjent rolle"
+
+#. Organization, tab for service usage and monthly spending caps
+msgid "Usage & Budgets"
+msgstr "Bruk og budsjetter"
+
+#. Usage and budgets, breakdown by service over the rolling 30-day window
+msgid "Usage over 30 days"
+msgstr "Bruk siste 30 dager"
+
+#. Organization management, progress while waiting for the server
+msgid "Working..."
+msgstr "Jobber …"

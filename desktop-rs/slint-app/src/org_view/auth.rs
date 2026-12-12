@@ -11,6 +11,7 @@ use super::{
     sync_config_to_bridge,
 };
 use super::rooms::stop_room_stream;
+use super::console;
 
 // ---- Async actions
 
@@ -19,6 +20,7 @@ pub(super) fn run_check_health(window: &AppWindow) {
         return;
     };
     set_busy(window, true);
+    let generation = console::epoch();
     let has_session = cfg.has_session();
     runtime.spawn(async move {
         let health_res = client.healthz().await;
@@ -29,9 +31,13 @@ pub(super) fn run_check_health(window: &AppWindow) {
         };
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
+            if console::epoch() != generation { return; }
             match health_res {
                 Ok(h) => {
                     let bridge = window.global::<OrgBridge>();
+                    if !cfg.org_id.is_empty() && cfg.org_id != h.org_id {
+                        console::reset(&window);
+                    }
                     bridge.set_server_healthy(h.ok);
                     bridge.set_org_name(h.org_name.clone().into());
                     bridge.set_org_id(h.org_id.clone().into());
@@ -50,8 +56,8 @@ pub(super) fn run_check_health(window: &AppWindow) {
                             apply_profile_to_bridge(&window, &profile);
                             set_status(&window, format!("Connected to {}", h.org_name));
                         }
-                        Some(Err(err)) => {
-                            set_error(&window, format!("Server reachable, session error: {err}"));
+                        Some(Err(_)) => {
+                            console::denied(&window);
                         }
                         None => {
                             set_status(&window, format!("Server reachable: {}", h.org_name));
@@ -70,6 +76,9 @@ pub(super) fn run_check_health(window: &AppWindow) {
 pub(super) fn save_auth_session(window: &AppWindow, session: org_client::OrgAuthSession, notice: &str) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
+        if st.config.user_id != session.user.id {
+            st.config.scim_token.clear();
+        }
         st.config.access_token = session.access_token.clone();
         st.config.refresh_token = session.refresh_token.clone();
         st.config.device_id = session.device_id.clone();
@@ -105,10 +114,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         }
         set_busy(&window, true);
         let rt = cfg.refresh_token.clone();
+        let generation = console::epoch();
         runtime.spawn(async move {
             let res = client.refresh(&rt).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != console::epoch() { return; }
                 match res {
                     Ok(rotated) => {
                         STATE.with(|s| {
@@ -122,6 +133,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             sync_config_to_bridge(&window, &st.config);
                         });
                         set_status(&window, "Access and refresh tokens rotated.");
+                        run_check_health(&window);
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -140,10 +152,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         }
         set_busy(&window, true);
         let dev_id = cfg.device_id.clone();
+        let generation = console::epoch();
         runtime.spawn(async move {
             let res = client.revoke_device(&dev_id).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != console::epoch() { return; }
                 match res {
                     Ok(()) => {
                         stop_room_stream();
@@ -200,6 +214,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let generation = console::epoch();
         runtime.spawn(async move {
             let dev = if device.trim().is_empty() {
                 "Pod Desktop"
@@ -209,6 +224,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             let res = client.bootstrap(&token, &name, &email, dev, None).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != console::epoch() { return; }
                 match res {
                     Ok(session) => {
                         window
@@ -249,6 +265,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         // active org base_url or leak old org tokens before join_invite succeeds.
         let client = clarp_net::org::OrgHttpClient::new(target_url.clone(), "");
         set_busy(&window, true);
+        let generation = console::epoch();
         runtime.spawn(async move {
             let dev = if device.trim().is_empty() {
                 "Pod Desktop"
@@ -258,6 +275,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             let res = client.join_invite(&parsed.code, dev, None).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != console::epoch() { return; }
                 match res {
                     Ok(session) => {
                         if let Some(app) = crate::app() {
@@ -339,41 +357,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             &window,
                             format!("Device code {} ready for approval.", started.user_code),
                         );
-                    }
-                    Err(err) => set_error(&window, err),
-                }
-            });
-        });
-    });
-
-    bridge.on_submit_create_invite(|| {
-        let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
-            return;
-        };
-        let b = window.global::<OrgBridge>();
-        let email = b.get_invite_email().to_string();
-        let name = b.get_invite_name().to_string();
-        let role = b.get_invite_role().to_string();
-        let groups = split_csv(&b.get_invite_groups());
-        let rooms = split_csv(&b.get_invite_rooms());
-        if email.trim().is_empty() || name.trim().is_empty() {
-            set_error(&window, "Enter invitee email and display name.");
-            return;
-        }
-        set_busy(&window, true);
-        runtime.spawn(async move {
-            let res = client
-                .create_invite(&email, &name, &role, &groups, &rooms, 3600)
-                .await;
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else { return };
-                match res {
-                    Ok(inv) => {
-                        let b = window.global::<OrgBridge>();
-                        b.set_created_invite_code(inv.code.into());
-                        b.set_created_invite_url(inv.join_url.into());
-                        set_status(&window, "Invite created (valid for 1 hour).");
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -480,10 +463,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         set_busy(&window, true);
+        let generation = console::epoch();
         runtime.spawn(async move {
             let res = client.create_scim_token().await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != console::epoch() { return; }
                 match res {
                     Ok(tok) => {
                         window
@@ -516,10 +501,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let generation = console::epoch();
         runtime.spawn(async move {
             let res = client.scim_list_users(&scim_tok).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if generation != console::epoch() { return; }
                 match res {
                     Ok(users) => {
                         let b = window.global::<OrgBridge>();

@@ -1,3 +1,6 @@
+import { OrgConsole } from "org/console.slint";
+import { MembersTab } from "org/members_tab.slint";
+import { BudgetsTab } from "org/budgets_tab.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { TextButton, IconButton } from "kit/buttons.slint";
 import { Badge } from "kit/chips.slint";
@@ -58,6 +61,8 @@ export component OrgView inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     Text {
+                        min-width: 0px;
+                        overflow: elide;
                         text: OrgBridge.org-name != "" ? OrgBridge.org-name : @tr("Organization");
                         color: Palette.text;
                         font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
@@ -67,7 +72,7 @@ export component OrgView inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         label: OrgBridge.signed-in
-                            ? (OrgBridge.user-role != "" ? OrgBridge.user-role : @tr("Connected"))
+                            ? (OrgConsole.role-label != "" ? OrgConsole.role-label : @tr("Connected"))
                             : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
                         tone: OrgBridge.signed-in ? "good" : OrgBridge.server-healthy ? "accent" : "muted";
                     }
@@ -181,6 +186,22 @@ export component OrgView inherits Rectangle {
                         height: parent.height;
                         spacing: 4px;
                         TabButton { label: @tr("Overview"); tab-id: "connect"; active: OrgBridge.active-tab == "connect"; picked(t) => { OrgBridge.select-tab(t); } }
+                        if OrgConsole.allowed: TabButton {
+                            accessible-id: "org-members";
+                            // i18n: Organization, tab for member and invitation management
+                            label: @tr("Members");
+                            tab-id: "members";
+                            active: OrgBridge.active-tab == self.tab-id;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        if OrgConsole.allowed: TabButton {
+                            accessible-id: "org-budgets";
+                            // i18n: Organization, tab for service usage and monthly spending caps
+                            label: @tr("Usage & Budgets");
+                            tab-id: "budgets";
+                            active: OrgBridge.active-tab == self.tab-id;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
                         TabButton { label: @tr("Rooms"); tab-id: "rooms"; active: OrgBridge.active-tab == "rooms"; picked(t) => { OrgBridge.select-tab(t); } }
                         TabButton { label: @tr("Agents"); tab-id: "agents"; active: OrgBridge.active-tab == "agents"; picked(t) => { OrgBridge.select-tab(t); } }
                         TabButton { label: @tr("Artifacts"); tab-id: "artifacts"; active: OrgBridge.active-tab == "artifacts"; picked(t) => { OrgBridge.select-tab(t); } }
@@ -200,6 +221,8 @@ export component OrgView inherits Rectangle {
 
             // =================================================================
             if OrgBridge.active-tab == "connect": OrgConnectTab { vertical-stretch: 1; }
+            if OrgConsole.allowed && OrgBridge.active-tab == "members": MembersTab { vertical-stretch: 1; }
+            if OrgConsole.allowed && OrgBridge.active-tab == "budgets": BudgetsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "rooms": OrgRoomsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "agents": OrgAgentsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "artifacts": OrgArtifactsTab { vertical-stretch: 1; }

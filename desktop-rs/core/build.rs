@@ -8,14 +8,15 @@ use std::path::Path;
 /// `clarp_core::i18n::LANGUAGES` without English, in its order.
 const LANGUAGES: [&str; 5] = ["nb", "zh-Hans", "hi", "es", "fr"];
 
+#[path = "../i18n/bundle.rs"]
+mod bundle;
+
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n");
-    println!("cargo:rerun-if-changed={}", root.display());
+    let root = bundle::assemble();
     let mut out = String::from("pub static CATALOG: [&[(&str, &str, &[&str])]; 6] = [\n    &[],\n");
     let mut headers = String::from("pub static PLURAL_HEADERS: &[(&str, &str)] = &[\n");
     for language in LANGUAGES {
         let path = root.join(language).join("LC_MESSAGES").join("clarp-slint.po");
-        println!("cargo:rerun-if-changed={}", path.display());
         let mut entries: Vec<(String, String, Vec<String>)> = Vec::new();
         if path.exists() {
             let file = rspolib::pofile(path.as_path()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

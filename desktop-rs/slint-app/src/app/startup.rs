@@ -299,7 +299,12 @@ pub(crate) fn run() {
     if let Some(out) = e2e_out {
         crate::e2e::start(out);
     } else if let Some(name) = check {
-        crate::e2e::start_check(&name, arg("--out").unwrap_or_else(|| ".".into()));
+        let out = arg("--out").unwrap_or_else(|| ".".into());
+        if name == "org-console" {
+            crate::org_view::check::start(out);
+        } else {
+            crate::e2e::start_check(&name, out);
+        }
     } else if let Some(path) = shot {
         crate::e2e::start_shot(path, arg("--select").unwrap_or_default());
     }

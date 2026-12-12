@@ -1,0 +1,306 @@
+#. Members, invitation has already been used
+msgid "Accepted"
+msgstr "Acceptée"
+
+#. Organization, permission error. Check Health on Overview rechecks the current session.
+msgid "Access changed. Check your connection or sign in again."
+msgstr "Les droits ont changé. Vérifiez la connexion ou reconnectez-vous."
+
+#. Members, badge for an enabled account
+msgid "Active"
+msgstr "Actif"
+
+#. Usage and budgets, confirms the monthly limit was saved
+msgid "Budget saved"
+msgstr "Budget enregistré"
+
+#. Members, button reviews a proposed role change
+msgid "Change role"
+msgstr "Changer le rôle"
+
+#. Members, confirm a change from the current role to another for this account
+msgid "Change {0} from {1} to {2}?"
+msgstr "Passer le rôle de {0} de {1} à {2} ?"
+
+#. Members, missing organization identifier needed to build the link
+msgid "Check the server on Overview before inviting members."
+msgstr "Vérifiez le serveur dans la vue d’ensemble avant d’inviter des membres."
+
+#. Members, button copies the full organization join link
+msgid "Copy link"
+msgstr "Copier le lien"
+
+#. Members, warning that the code cannot be retrieved again
+msgid "Copy this now. The code will not appear in the list."
+msgstr "Copiez maintenant. Le code ne figurera pas dans la liste."
+
+#. Members, the invitation could not be copied to the clipboard
+msgid "Could not copy the invitation"
+msgstr "Impossible de copier l’invitation"
+
+#. Members, button issues a single-use code and link
+msgid "Create invite"
+msgstr "Créer une invitation"
+
+#. Usage and budgets, list of per-member and group spending caps
+msgid "Current limits"
+msgstr "Plafonds actuels"
+
+#. Members, button to disable or re-enable this account
+msgid "Disable"
+msgstr "Désactiver"
+
+#. Members, confirm the name and email before disabling an account
+msgid "Disable access for {}?"
+msgstr "Désactiver l’accès de {} ?"
+
+#. Members, how the invitee will appear in the directory
+msgid "Display name"
+msgstr "Nom affiché"
+
+#. Members, email address of the person being invited
+msgid "Email address"
+msgstr "Adresse e-mail"
+
+#. Members, button to disable or re-enable this account
+msgid "Enable"
+msgstr "Activer"
+
+#. Usage and budgets, validation for an invalid monthly cap
+msgid "Enter a non-negative USD amount."
+msgstr "Saisissez un montant en USD supérieur ou égal à zéro."
+
+#. Members, validation message for incomplete invitation details
+msgid "Enter a valid email address, name and invitation role."
+msgstr "Saisissez une adresse e-mail valide, un nom et un rôle."
+
+#. Usage and budgets, spending has exceeded this limit
+msgid "Exceeded"
+msgstr "Dépassé"
+
+#. Members, invitation past expiry
+msgid "Expired"
+msgstr "Expirée"
+
+#. Members, expiry date of a pending invitation
+msgid "Expires {}"
+msgstr "Expire le {}"
+
+#. Organization, invited outsider with limited access
+msgid "External guest"
+msgstr "Invité externe"
+
+#. Organization, role with administration rights in assigned groups
+msgid "Group admin"
+msgstr "Admin du groupe"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group slugs, comma-separated"
+msgstr "Identifiants de groupe séparés par des virgules"
+
+#. Usage and budgets, group identified by its slug
+msgid "Group: {}"
+msgstr "Groupe : {}"
+
+#. Members, list of group slugs
+msgid "Groups: {}"
+msgstr "Groupes : {}"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Hard"
+msgstr "Bloquant"
+
+#. Members, assigned managed Host's name or identifier
+msgid "Host: {}"
+msgstr "Host : {}"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0} · Output {1} · Cached {2}"
+msgstr "Entrée {0} · Sortie {1} · En cache {2}"
+
+#. Members, confirms the code can no longer be redeemed
+msgid "Invitation revoked"
+msgstr "Invitation révoquée"
+
+#. Members, accessibility label for the invitee's access level
+msgid "Invitation role"
+msgstr "Rôle de la personne invitée"
+
+#. Members, heading of the form to issue a one-time invitation
+msgid "Invite a member"
+msgstr "Inviter un membre"
+
+#. Members, invite response lost. Read the list before attempting another creation.
+msgid "Invite unconfirmed. Reload the list before creating another."
+msgstr "Invitation non confirmée. Rechargez la liste avant d’en créer une autre."
+
+#. Usage, large language model service
+msgid "Language models"
+msgstr "Modèles de langage"
+
+#. Usage and budgets, monthly spending limit in US dollars
+msgid "Limit (USD)"
+msgstr "Plafond (USD)"
+
+#. Usage, real-time spoken conversation service
+msgid "Live voice"
+msgstr "Voix en direct"
+
+#. Organization, role for a regular member
+msgid "Member"
+msgstr "Membre"
+
+#. Members, successful completion of offboarding
+msgid "Member offboarded"
+msgstr "Membre retiré de l’organisation"
+
+#. Usage and budgets, choose the member or group this cap applies to
+msgid "Member or group"
+msgstr "Membre ou groupe"
+
+#. Members, accessibility label for choosing a new role
+msgid "Member role"
+msgstr "Rôle du membre"
+
+#. Members, confirmation that the account update succeeded
+msgid "Member updated"
+msgstr "Membre mis à jour"
+
+#. Usage and budgets, name or ID of a specific member
+msgid "Member: {}"
+msgstr "Membre : {}"
+
+#. Organization, tab for member and invitation management
+msgid "Members"
+msgstr "Membres"
+
+#. Usage and budgets, heading above the monthly spending limit editor
+msgid "Monthly budget"
+msgstr "Budget mensuel"
+
+#. Members, this member has no managed Host
+msgid "No Host assigned"
+msgstr "Aucun Host attribué"
+
+#. Usage and budgets, no caps have been configured
+msgid "No budgets set"
+msgstr "Aucun budget défini"
+
+#. Usage, costs not associated with a group
+msgid "No group"
+msgstr "Aucun groupe"
+
+#. Members, this account or invitation has no group assignments
+msgid "No groups"
+msgstr "Aucun groupe"
+
+#. Members, empty directory or search with no matches
+msgid "No members or invites found"
+msgstr "Aucun membre ni invitation"
+
+#. Usage and budgets, no metered services used in this period
+msgid "No usage recorded"
+msgstr "Aucune utilisation enregistrée"
+
+#. Members, verb. Start the process of ending this member’s organization access.
+msgid "Offboard"
+msgstr "Retirer le membre"
+
+#. Members, confirm a departing member’s name and email before ending access
+msgid "Offboard {}?"
+msgstr "Retirer {} de l’organisation ?"
+
+#. Organization, administrator for the entire organization
+msgid "Organization admin"
+msgstr "Admin de l’organisation"
+
+#. Organization, highest privilege role
+msgid "Owner"
+msgstr "Propriétaire"
+
+#. Members, invitation awaiting redemption
+msgid "Pending"
+msgstr "En attente"
+
+#. Organization, request failed. Reload only reads the latest server data.
+msgid "Request failed. Reload to check the latest data."
+msgstr "Échec de la requête. Rechargez pour voir les dernières données."
+
+#. Members, confirmation before restoring account access
+msgid "Restore access for {}?"
+msgstr "Rétablir l’accès de {} ?"
+
+#. Members, button invalidates a pending invitation
+msgid "Revoke invite"
+msgstr "Révoquer l’invitation"
+
+#. Members, confirm withdrawal of an unredeemed invite
+msgid "Revoke the invitation for {}?"
+msgstr "Révoquer l’invitation de {} ?"
+
+#. Members, invitation withdrawn by an administrator
+msgid "Revoked"
+msgstr "Révoquée"
+
+#. Members, optional list of rooms to grant with this invitation
+msgid "Room IDs (optional)"
+msgstr "Identifiants des salons (facultatif)"
+
+#. Usage and budgets, create or update a monthly limit
+msgid "Save budget"
+msgstr "Enregistrer le budget"
+
+#. Members, filter both accounts and invitations
+msgid "Search members and invites"
+msgstr "Rechercher des membres et des invitations"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Set a hard monthly limit of {0} USD for {1}?"
+msgstr "Fixer un plafond mensuel bloquant de {0} USD pour {1} ?"
+
+#. Organization overview, account name, email and localized role
+msgid "Signed in as {0} ({1}) · {2}"
+msgstr "Connecté en tant que {0} ({1}) · {2}"
+
+#. Members, heading of the invitation result that is only shown once
+msgid "Single-use invitation"
+msgstr "Invitation à usage unique"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Soft"
+msgstr "Indicatif"
+
+#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
+msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
+msgstr ""
+"Un plafond indicatif avertit. Un plafond bloquant arrête l’utilisation. Zéro est un plafond."
+
+#. Usage and budgets, spent amount and monthly limit, both in US dollars
+msgid "Spent {0} of {1} USD"
+msgstr "Dépensé : {0} sur {1} USD"
+
+#. Usage, speech synthesis service
+msgid "Text to speech"
+msgstr "Synthèse vocale"
+
+#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
+msgid ""
+"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
+msgstr ""
+"Cette action déconnecte le membre, révoque ses invitations et ses droits d’accès et suspend son Host personnel géré."
+
+#. Organization, server returned a role this app cannot assign
+msgid "Unknown role"
+msgstr "Rôle inconnu"
+
+#. Organization, tab for service usage and monthly spending caps
+msgid "Usage & Budgets"
+msgstr "Utilisation et budgets"
+
+#. Usage and budgets, breakdown by service over the rolling 30-day window
+msgid "Usage over 30 days"
+msgstr "Utilisation sur 30 jours"
+
+#. Organization management, progress while waiting for the server
+msgid "Working..."
+msgstr "Traitement…"

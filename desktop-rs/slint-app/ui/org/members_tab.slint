@@ -1,0 +1,207 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { SelectBox } from "../agent_controls.slint";
+import { Field } from "../fields.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge } from "../kit/chips.slint";
+import { OrgBridge, OrgCard } from "models.slint";
+import { OrgConsole, ConsoleBar, ConsoleText, MemberRow } from "console.slint";
+
+component InviteForm inherits OrgCard {
+    // i18n: Members, heading of the form to issue a one-time invitation
+    title: @tr("Invite a member");
+    HorizontalLayout {
+        spacing: 8px;
+        Field {
+            input-id: "invite-email";
+            text <=> OrgBridge.invite-email;
+            enabled: OrgConsole.editable;
+            // i18n: Members, email address of the person being invited
+            placeholder-text: @tr("Email address");
+        }
+        Field {
+            input-id: "invite-name";
+            text <=> OrgBridge.invite-name;
+            enabled: OrgConsole.editable;
+            // i18n: Members, how the invitee will appear in the directory
+            placeholder-text: @tr("Display name");
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        SelectBox {
+            accessible-id: "invite-role";
+            // i18n: Members, accessibility label for the invitee's access level
+            accessible-label: @tr("Invitation role");
+            model: OrgConsole.invite-roles;
+            enabled: OrgConsole.editable;
+            current-index <=> OrgConsole.invite-index;
+        }
+        Field {
+            text <=> OrgBridge.invite-groups;
+            enabled: OrgConsole.editable;
+            // i18n: Members, enter short group identifiers separated by commas
+            placeholder-text: @tr("Group slugs, comma-separated");
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Field {
+            text <=> OrgBridge.invite-rooms;
+            enabled: OrgConsole.editable;
+            // i18n: Members, optional list of rooms to grant with this invitation
+            placeholder-text: @tr("Room IDs (optional)");
+        }
+        TextButton {
+            accessible-id: "invite-create";
+            // i18n: Members, button issues a single-use code and link
+            text: @tr("Create invite");
+            primary: true;
+            enabled: OrgConsole.editable && OrgBridge.invite-email != "" && OrgBridge.invite-name != "";
+            clicked => { OrgBridge.submit-create-invite(); }
+        }
+    }
+}
+
+component InvitationReceipt inherits OrgCard {
+    // i18n: Members, heading of the invitation result that is only shown once
+    title: @tr("Single-use invitation");
+    // i18n: Members, warning that the code cannot be retrieved again
+    subtitle: @tr("Copy this now. The code will not appear in the list.");
+    HorizontalLayout {
+        spacing: 8px;
+        Field { read-only: true; text: OrgBridge.created-invite-code; }
+        TextButton {
+            // i18n: Members, button copies only the single-use invitation code
+            text: @tr("Copy code");
+            clicked => { OrgConsole.copy-link(false); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Field { read-only: true; text: OrgBridge.created-invite-url; }
+        TextButton {
+            accessible-id: "invite-copy";
+            // i18n: Members, button copies the full organization join link
+            text: @tr("Copy link");
+            primary: true;
+            clicked => { OrgConsole.copy-link(true); }
+        }
+        TextButton {
+            // i18n: Members, dismiss the one-time receipt and show a fresh invite form
+            text: @tr("Done");
+            clicked => { OrgConsole.hide-code(); }
+        }
+    }
+}
+
+component PersonCard inherits Rectangle {
+    in property <MemberRow> person;
+    border-radius: Look.r-card;
+    background: Palette.raised;
+    border-color: Palette.rule;
+    border-width: 1px;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            ConsoleText {
+                text: root.person.name;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            Badge { horizontal-stretch: 0; label: root.person.role; tone: "accent"; }
+            Badge { horizontal-stretch: 0; label: root.person.status; tone: root.person.tone; dot: true; }
+        }
+        ConsoleText { text: root.person.email; }
+        ConsoleText { text: root.person.detail; color: Palette.muted; }
+        if root.person.manageable: HorizontalLayout {
+            spacing: 8px;
+            picker := SelectBox {
+                // i18n: Members, accessibility label for choosing a new role
+                accessible-label: @tr("Member role");
+                model: OrgConsole.roles;
+                current-index: root.person.role-index;
+                enabled: OrgConsole.editable;
+            }
+            TextButton {
+                // i18n: Members, button reviews a proposed role change
+                text: @tr("Change role");
+                enabled: OrgConsole.editable && picker.current-index != root.person.role-index;
+                clicked => { OrgConsole.change-role(root.person.id, picker.current-index); }
+            }
+            TextButton {
+                // i18n: Members, button to disable or re-enable this account
+                text: root.person.active ? @tr("Disable") : @tr("Enable");
+                danger: root.person.active;
+                enabled: OrgConsole.editable;
+                clicked => { OrgConsole.toggle-active(root.person.id); }
+            }
+            if root.person.active: TextButton {
+                accessible-id: "org-offboard:" + root.person.id;
+                // i18n: Members, verb. Start the process of ending this member’s organization access.
+                text: @tr("Offboard");
+                danger: true;
+                enabled: OrgConsole.editable;
+                clicked => { OrgConsole.offboard(root.person.id); }
+            }
+        }
+        if root.person.revocable: HorizontalLayout {
+            alignment: end;
+            TextButton {
+                // i18n: Members, button invalidates a pending invitation
+                text: @tr("Revoke invite");
+                enabled: OrgConsole.editable;
+                danger: true;
+                clicked => { OrgConsole.revoke(root.person.id); }
+            }
+        }
+    }
+}
+
+export component MembersTab inherits VerticalLayout {
+    min-width: 0px;
+    min-height: 0px;
+    spacing: 8px;
+    ConsoleBar {}
+    ScrollView {
+        min-width: 0px;
+        min-height: 0px;
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            spacing: 10px;
+            padding-right: 8px;
+            if OrgBridge.created-invite-code == "": InviteForm {}
+            if OrgBridge.created-invite-code != "": InvitationReceipt {}
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    input-id: "members-search";
+                    text <=> OrgConsole.query;
+                    clearable: true;
+                    search-icon: true;
+                    // i18n: Members, filter both accounts and invitations
+                    placeholder-text: @tr("Search members and invites");
+                    edited(value) => { OrgConsole.search(); }
+                }
+                TextButton {
+                    // i18n: Members, button reloads accounts and invitations
+                    text: @tr("Refresh");
+                    enabled: OrgConsole.editable;
+                    clicked => { OrgBridge.select-tab("members"); }
+                }
+            }
+            if OrgConsole.people.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
+                // i18n: Members, empty directory or search with no matches
+                text: @tr("No members or invites found");
+            }
+            for row in OrgConsole.people: PersonCard { person: row; }
+        }
+    }
+}

@@ -1,3 +1,4 @@
+import { OrgConsole } from "console.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -24,6 +25,7 @@ export component OrgConnectTab inherits VerticalLayout {
                 spacing: 8px;
                 Field {
                     text <=> OrgBridge.server-url;
+                    edited(value) => { OrgConsole.address-edited(); }
                     placeholder-text: "http://127.0.0.1:7690";
                     accepted => { OrgBridge.check-health(); }
                 }
@@ -58,7 +60,8 @@ export component OrgConnectTab inherits VerticalLayout {
                         wrap: word-wrap;
                     }
                     if OrgBridge.signed-in: Text {
-                        text: "Signed in as " + OrgBridge.user-display-name + " (" + OrgBridge.user-email + ") · " + OrgBridge.user-role;
+                        // i18n: Organization overview, account name, email and localized role
+                        text: @tr("Signed in as {0} ({1}) · {2}", OrgBridge.user-display-name, OrgBridge.user-email, OrgConsole.role-label);
                         color: Palette.muted;
                         font-size: 12 * Look.unit;
                         wrap: word-wrap;
@@ -215,54 +218,9 @@ export component OrgConnectTab inherits VerticalLayout {
             }
         }
 
-        // Admin: Create Invite & Runner Enrollment
+        // Runner enrollment
         HorizontalLayout {
             spacing: 14px;
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                title: @tr("Invite Member");
-                subtitle: @tr("Generate a single-use invite code and link.");
-                HorizontalLayout {
-                    spacing: 8px;
-                    Field { text <=> OrgBridge.invite-email; placeholder-text: "colleague@company.com"; }
-                    Field { text <=> OrgBridge.invite-name; placeholder-text: @tr("Display Name"); }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "member"; active: OrgBridge.invite-role == "member"; clicked => { OrgBridge.invite-role = "member"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "group_admin"; active: OrgBridge.invite-role == "group_admin"; clicked => { OrgBridge.invite-role = "group_admin"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "org_admin"; active: OrgBridge.invite-role == "org_admin"; clicked => { OrgBridge.invite-role = "org_admin"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "external_guest"; active: OrgBridge.invite-role == "external_guest"; clicked => { OrgBridge.invite-role = "external_guest"; } }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Field { text <=> OrgBridge.invite-groups; placeholder-text: @tr("Groups (comma-separated, e.g. sales,eng)"); }
-                    Field { text <=> OrgBridge.invite-rooms; placeholder-text: @tr("Room IDs (optional)"); }
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        text: @tr("Create Invite");
-                        primary: true;
-                        enabled: OrgBridge.signed-in;
-                        clicked => { OrgBridge.submit-create-invite(); }
-                    }
-                }
-                if OrgBridge.created-invite-url != "": Rectangle {
-                    border-radius: Look.r-control;
-                    background: Palette.sunken;
-                    border-width: 1px;
-                    border-color: Palette.rule;
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 4px;
-                        Text { text: "Code: " + OrgBridge.created-invite-code; color: Palette.text; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
-                        Text { text: "Join URL: " + OrgBridge.created-invite-url; color: Palette.accent; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
-                    }
-                }
-            }
-
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;

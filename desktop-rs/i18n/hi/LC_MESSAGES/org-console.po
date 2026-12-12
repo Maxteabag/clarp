@@ -1,0 +1,305 @@
+#. Members, invitation has already been used
+msgid "Accepted"
+msgstr "स्वीकृत"
+
+#. Organization, permission error. Check Health on Overview rechecks the current session.
+msgid "Access changed. Check your connection or sign in again."
+msgstr "पहुँच बदल गई है। कनेक्शन जाँचें या फिर से साइन इन करें।"
+
+#. Members, badge for an enabled account
+msgid "Active"
+msgstr "सक्रिय"
+
+#. Usage and budgets, confirms the monthly limit was saved
+msgid "Budget saved"
+msgstr "बजट सहेजा गया"
+
+#. Members, button reviews a proposed role change
+msgid "Change role"
+msgstr "भूमिका बदलें"
+
+#. Members, confirm a change from the current role to another for this account
+msgid "Change {0} from {1} to {2}?"
+msgstr "क्या {0} की भूमिका {1} से बदलकर {2} करें?"
+
+#. Members, missing organization identifier needed to build the link
+msgid "Check the server on Overview before inviting members."
+msgstr "सदस्यों को आमंत्रित करने से पहले अवलोकन में सर्वर जाँचें।"
+
+#. Members, button copies the full organization join link
+msgid "Copy link"
+msgstr "लिंक कॉपी करें"
+
+#. Members, warning that the code cannot be retrieved again
+msgid "Copy this now. The code will not appear in the list."
+msgstr "इसे अभी कॉपी करें। कोड सूची में नहीं दिखेगा।"
+
+#. Members, the invitation could not be copied to the clipboard
+msgid "Could not copy the invitation"
+msgstr "आमंत्रण कॉपी नहीं हो सका"
+
+#. Members, button issues a single-use code and link
+msgid "Create invite"
+msgstr "आमंत्रण बनाएँ"
+
+#. Usage and budgets, list of per-member and group spending caps
+msgid "Current limits"
+msgstr "मौजूदा सीमाएँ"
+
+#. Members, button to disable or re-enable this account
+msgid "Disable"
+msgstr "अक्षम करें"
+
+#. Members, confirm the name and email before disabling an account
+msgid "Disable access for {}?"
+msgstr "क्या {} की पहुँच बंद करें?"
+
+#. Members, how the invitee will appear in the directory
+msgid "Display name"
+msgstr "प्रदर्शित नाम"
+
+#. Members, email address of the person being invited
+msgid "Email address"
+msgstr "ईमेल पता"
+
+#. Members, button to disable or re-enable this account
+msgid "Enable"
+msgstr "सक्षम करें"
+
+#. Usage and budgets, validation for an invalid monthly cap
+msgid "Enter a non-negative USD amount."
+msgstr "USD में शून्य या उससे अधिक राशि डालें।"
+
+#. Members, validation message for incomplete invitation details
+msgid "Enter a valid email address, name and invitation role."
+msgstr "मान्य ईमेल पता, नाम और आमंत्रण की भूमिका दर्ज करें।"
+
+#. Usage and budgets, spending has exceeded this limit
+msgid "Exceeded"
+msgstr "सीमा पार"
+
+#. Members, invitation past expiry
+msgid "Expired"
+msgstr "समाप्त"
+
+#. Members, expiry date of a pending invitation
+msgid "Expires {}"
+msgstr "{} को समाप्त होगा"
+
+#. Organization, invited outsider with limited access
+msgid "External guest"
+msgstr "बाहरी अतिथि"
+
+#. Organization, role with administration rights in assigned groups
+msgid "Group admin"
+msgstr "समूह व्यवस्थापक"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group slugs, comma-separated"
+msgstr "समूह स्लग, अल्पविराम से अलग करें"
+
+#. Usage and budgets, group identified by its slug
+msgid "Group: {}"
+msgstr "समूह: {}"
+
+#. Members, list of group slugs
+msgid "Groups: {}"
+msgstr "समूह: {}"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Hard"
+msgstr "सख्त"
+
+#. Members, assigned managed Host's name or identifier
+msgid "Host: {}"
+msgstr "Host: {}"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0} · Output {1} · Cached {2}"
+msgstr "इनपुट {0} · आउटपुट {1} · कैश में {2}"
+
+#. Members, confirms the code can no longer be redeemed
+msgid "Invitation revoked"
+msgstr "आमंत्रण वापस लिया गया"
+
+#. Members, accessibility label for the invitee's access level
+msgid "Invitation role"
+msgstr "आमंत्रण की भूमिका"
+
+#. Members, heading of the form to issue a one-time invitation
+msgid "Invite a member"
+msgstr "सदस्य को आमंत्रित करें"
+
+#. Members, invite response lost. Read the list before attempting another creation.
+msgid "Invite unconfirmed. Reload the list before creating another."
+msgstr "आमंत्रण की पुष्टि नहीं हुई। दूसरा बनाने से पहले सूची फिर से लोड करें।"
+
+#. Usage, large language model service
+msgid "Language models"
+msgstr "भाषा मॉडल"
+
+#. Usage and budgets, monthly spending limit in US dollars
+msgid "Limit (USD)"
+msgstr "सीमा (USD)"
+
+#. Usage, real-time spoken conversation service
+msgid "Live voice"
+msgstr "लाइव वॉइस"
+
+#. Organization, role for a regular member
+msgid "Member"
+msgstr "सदस्य"
+
+#. Members, successful completion of offboarding
+msgid "Member offboarded"
+msgstr "सदस्यता समाप्त कर दी गई है"
+
+#. Usage and budgets, choose the member or group this cap applies to
+msgid "Member or group"
+msgstr "सदस्य या समूह"
+
+#. Members, accessibility label for choosing a new role
+msgid "Member role"
+msgstr "सदस्य की भूमिका"
+
+#. Members, confirmation that the account update succeeded
+msgid "Member updated"
+msgstr "सदस्य अपडेट किया गया"
+
+#. Usage and budgets, name or ID of a specific member
+msgid "Member: {}"
+msgstr "सदस्य: {}"
+
+#. Organization, tab for member and invitation management
+msgid "Members"
+msgstr "सदस्य"
+
+#. Usage and budgets, heading above the monthly spending limit editor
+msgid "Monthly budget"
+msgstr "मासिक बजट"
+
+#. Members, this member has no managed Host
+msgid "No Host assigned"
+msgstr "कोई Host असाइन नहीं है"
+
+#. Usage and budgets, no caps have been configured
+msgid "No budgets set"
+msgstr "कोई बजट तय नहीं है"
+
+#. Usage, costs not associated with a group
+msgid "No group"
+msgstr "कोई समूह नहीं"
+
+#. Members, this account or invitation has no group assignments
+msgid "No groups"
+msgstr "कोई समूह नहीं"
+
+#. Members, empty directory or search with no matches
+msgid "No members or invites found"
+msgstr "कोई सदस्य या आमंत्रण नहीं मिला"
+
+#. Usage and budgets, no metered services used in this period
+msgid "No usage recorded"
+msgstr "कोई उपयोग दर्ज नहीं है"
+
+#. Members, verb. Start the process of ending this member’s organization access.
+msgid "Offboard"
+msgstr "सदस्यता समाप्त करें"
+
+#. Members, confirm a departing member’s name and email before ending access
+msgid "Offboard {}?"
+msgstr "क्या {} की सदस्यता समाप्त करें?"
+
+#. Organization, administrator for the entire organization
+msgid "Organization admin"
+msgstr "संगठन व्यवस्थापक"
+
+#. Organization, highest privilege role
+msgid "Owner"
+msgstr "स्वामी"
+
+#. Members, invitation awaiting redemption
+msgid "Pending"
+msgstr "लंबित"
+
+#. Organization, request failed. Reload only reads the latest server data.
+msgid "Request failed. Reload to check the latest data."
+msgstr "अनुरोध विफल हुआ। ताज़ा डेटा देखने के लिए फिर से लोड करें।"
+
+#. Members, confirmation before restoring account access
+msgid "Restore access for {}?"
+msgstr "क्या {} की पहुँच बहाल करें?"
+
+#. Members, button invalidates a pending invitation
+msgid "Revoke invite"
+msgstr "आमंत्रण वापस लें"
+
+#. Members, confirm withdrawal of an unredeemed invite
+msgid "Revoke the invitation for {}?"
+msgstr "क्या {} का आमंत्रण वापस लें?"
+
+#. Members, invitation withdrawn by an administrator
+msgid "Revoked"
+msgstr "वापस लिया गया"
+
+#. Members, optional list of rooms to grant with this invitation
+msgid "Room IDs (optional)"
+msgstr "रूम आईडी (वैकल्पिक)"
+
+#. Usage and budgets, create or update a monthly limit
+msgid "Save budget"
+msgstr "बजट सहेजें"
+
+#. Members, filter both accounts and invitations
+msgid "Search members and invites"
+msgstr "सदस्य और आमंत्रण खोजें"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Set a hard monthly limit of {0} USD for {1}?"
+msgstr "क्या {1} के लिए {0} USD की सख्त मासिक सीमा तय करें?"
+
+#. Organization overview, account name, email and localized role
+msgid "Signed in as {0} ({1}) · {2}"
+msgstr "{0} ({1}) के रूप में साइन इन · {2}"
+
+#. Members, heading of the invitation result that is only shown once
+msgid "Single-use invitation"
+msgstr "एक बार का आमंत्रण"
+
+#. Usage and budgets, label shows whether the cap blocks or warns
+msgid "Soft"
+msgstr "चेतावनी"
+
+#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
+msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
+msgstr "नरम सीमा चेतावनी देती है। सख्त सीमा उपयोग रोकती है। शून्य भी एक सीमा है।"
+
+#. Usage and budgets, spent amount and monthly limit, both in US dollars
+msgid "Spent {0} of {1} USD"
+msgstr "{1} USD में से {0} खर्च हुए"
+
+#. Usage, speech synthesis service
+msgid "Text to speech"
+msgstr "टेक्स्ट से वाणी"
+
+#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
+msgid ""
+"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
+msgstr ""
+"इससे सदस्य साइन आउट हो जाएगा, उसके आमंत्रण और पहुँच रद्द हो जाएँगे और उसका व्यक्तिगत प्रबंधित Host निलंबित हो जाएगा।"
+
+#. Organization, server returned a role this app cannot assign
+msgid "Unknown role"
+msgstr "अज्ञात भूमिका"
+
+#. Organization, tab for service usage and monthly spending caps
+msgid "Usage & Budgets"
+msgstr "उपयोग और बजट"
+
+#. Usage and budgets, breakdown by service over the rolling 30-day window
+msgid "Usage over 30 days"
+msgstr "पिछले 30 दिनों का उपयोग"
+
+#. Organization management, progress while waiting for the server
+msgid "Working..."
+msgstr "कार्य जारी है…"

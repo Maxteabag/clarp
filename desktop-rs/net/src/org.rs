@@ -65,7 +65,7 @@ impl OrgHttpClient {
         Self::new(config.effective_base_url(), config.access_token.clone())
     }
 
-    async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
+    pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
         let method = Method::from_bytes(req.method.as_bytes())
             .map_err(|e| format!("Invalid request method: {e}"))?;
         let mut builder = self.http.request(method, &req.url);
@@ -149,6 +149,10 @@ impl OrgHttpClient {
         room_ids: &[String],
         ttl_seconds: i64,
     ) -> Result<OrgInviteCreated, String> {
+        if role.trim() == "org_owner" {
+            // i18n: Members, invitation validation rejects a grant of ownership
+            return Err(clarp_core::tr!("Enter a valid email address, name and invitation role."));
+        }
         let (_, _, obj) = self
             .send_object(self.api.create_invite(
                 email,

@@ -1,3 +1,5 @@
+import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
+export { OrgConsole, MemberRow, CapRow, UsageRow }
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, ChatLook, Motion, Look, VimBridge, SendFlight, ChromeText } from "theme.slint";
 import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
@@ -208,7 +210,11 @@ export component AppWindow inherits Window {
     in property <bool> nav-rail-visible: true;
     in property <bool> explorer-compact;
     in property <length> explorer-compact-width: 200px;
-    property <length> target-sidebar-width: !root.sidebar-visible ? 0px : root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
+    // Give organization forms the available width without changing the saved sidebar preference.
+    property <length> sidebar-size: root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
+    property <bool> narrow-organization: root.surface == "organization"
+        && root.width - root.sidebar-size - (root.nav-rail-visible ? 56px : 0px) < 540px;
+    property <length> target-sidebar-width: root.sidebar-visible && !root.narrow-organization ? root.sidebar-size : 0px;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);
@@ -367,7 +373,7 @@ export component AppWindow inherits Window {
                 live: root.connection == "live";
             }
             sidebar := Sidebar {
-                visible: root.sidebar-visible;
+                visible: root.sidebar-visible && !root.narrow-organization;
                 min-width: root.target-sidebar-width;
                 preferred-width: root.target-sidebar-width;
                 max-width: root.target-sidebar-width;

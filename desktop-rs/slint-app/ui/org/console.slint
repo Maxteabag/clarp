@@ -1,0 +1,106 @@
+import { OrgBridge } from "models.slint";
+import { Look, Palette } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+
+export struct MemberRow {
+    id: string, name: string, email: string, status: string, tone: string,
+    role: string, role-index: int, detail: string, active: bool,
+    invitation: bool, manageable: bool, revocable: bool,
+}
+export struct CapRow {
+    target: string, spend: string, hard: bool, exceeded: bool, index: int,
+}
+export struct UsageRow {
+    user: string, service: string, group: string, units: string, cost: string,
+}
+
+export global OrgConsole {
+    in property <string> verified-url;
+    out property <bool> allowed: OrgBridge.signed-in && self.verified-url != ""
+        && self.verified-url == OrgBridge.server-url
+        && (OrgBridge.user-role == "org_owner" || OrgBridge.user-role == "org_admin");
+    in property <string> role-label;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> notice;
+    in property <string> question;
+    in property <string> confirm-label;
+    in property <[string]> invite-roles;
+    in property <[string]> roles;
+    in-out property <int> invite-index;
+    in-out property <string> query;
+    in property <[MemberRow]> people;
+    in property <[CapRow]> caps;
+    in property <[UsageRow]> usage;
+    in property <string> total;
+    in property <[string]> targets;
+    in-out property <int> target-index: -1;
+    in-out property <string> amount;
+    in-out property <bool> hard;
+    out property <bool> editable: self.allowed && !self.loading && self.question == "";
+
+    callback address-edited();
+    callback search();
+    callback copy-link(bool);
+    callback hide-code();
+    callback change-role(string, int);
+    callback toggle-active(string);
+    callback offboard(string);
+    callback revoke(string);
+    callback confirm(bool);
+    callback choose-target(int);
+    callback save-cap();
+}
+
+export component ConsoleText inherits Text {
+    color: Palette.text;
+    font-size: 12.5 * Look.unit;
+    wrap: word-wrap;
+    min-width: 0px;
+    vertical-alignment: center;
+}
+
+export component ConsoleBar inherits VerticalLayout {
+    spacing: 6px;
+    if OrgConsole.question != "": Rectangle {
+        background: Palette.danger-surface;
+        border-radius: Look.r-control;
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            ConsoleText { text: OrgConsole.question; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                TextButton {
+                    // i18n: Organization confirmation button, abandon the pending change
+                    text: @tr("Cancel");
+                    clicked => { OrgConsole.confirm(false); }
+                }
+                TextButton {
+                    accessible-id: "org-confirm";
+                    // i18n: Organization confirmation button, apply the displayed change
+                    text: OrgConsole.confirm-label != "" ? OrgConsole.confirm-label : @tr("Confirm");
+                    danger: true;
+                    clicked => { OrgConsole.confirm(true); }
+                }
+            }
+        }
+    }
+    if OrgConsole.question == "" && (OrgConsole.loading || OrgConsole.error != "" || OrgConsole.notice != ""):
+    HorizontalLayout {
+        spacing: 8px;
+        ConsoleText {
+            horizontal-stretch: 1;
+            color: OrgConsole.error != "" ? Palette.danger : Palette.muted;
+            // i18n: Organization management, progress while waiting for the server
+            text: OrgConsole.loading ? @tr("Working...") : OrgConsole.error != "" ? OrgConsole.error : OrgConsole.notice;
+        }
+        if OrgConsole.error != "": TextButton {
+            accessible-id: "org-retry";
+            // i18n: Organization management, retry reading the list without resending a change
+            text: @tr("Reload");
+            clicked => { OrgBridge.select-tab(OrgBridge.active-tab); }
+        }
+    }
+}

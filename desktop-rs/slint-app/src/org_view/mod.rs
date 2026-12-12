@@ -8,6 +8,9 @@
 
 mod agents;
 mod auth;
+mod console;
+#[cfg(feature = "e2e")]
+pub(crate) mod check;
 mod enterprise_gov;
 mod governance;
 mod managed_host;
@@ -136,13 +139,26 @@ fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttp
     if switched {
         window.global::<OrgBridge>().set_scim_token(SharedString::new());
         sync_config_to_bridge(window, &cfg);
+    } else if org_client::normalize_org_base_url(&url_input) == cfg.effective_base_url()
+        && url_input != cfg.effective_base_url()
+    {
+        window.global::<OrgBridge>().set_server_url(cfg.effective_base_url().into());
     }
     let client = OrgHttpClient::from_config(&cfg);
     Some((runtime, client, cfg))
 }
 
 fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
+    console::reset(window);
     let bridge = window.global::<OrgBridge>();
+    bridge.set_user_display_name("".into());
+    bridge.set_user_email("".into());
+    bridge.set_user_groups_label("".into());
+    bridge.set_user_admin_groups_label("".into());
+    bridge.set_directory_users(Default::default());
+    bridge.set_scim_users(Default::default());
+    bridge.set_created_runner_info("".into());
+    bridge.set_device_flow_result("".into());
     let base = cfg.effective_base_url();
     if bridge.get_server_url().as_str() != base.as_str() {
         bridge.set_server_url(base.into());
@@ -153,7 +169,7 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     bridge.set_user_id(cfg.user_id.clone().into());
     bridge.set_user_role(cfg.role.clone().into());
     bridge.set_device_id(cfg.device_id.clone().into());
-    sync_governance_roles(window, &cfg.role, &[]);
+    sync_governance_roles(window, "", &[]);
     if cfg.scim_token.is_empty() {
         bridge.set_scim_token(SharedString::new());
     } else if bridge.get_scim_token().is_empty() {
@@ -163,17 +179,28 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
 
 fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
     let bridge = window.global::<OrgBridge>();
+    if !profile.active || bridge.get_user_id().as_str() != profile.id
+        || bridge.get_user_role().as_str() != profile.role
+    {
+        console::reset(window);
+        bridge.set_directory_users(Default::default());
+    }
     bridge.set_user_id(profile.id.clone().into());
     bridge.set_user_display_name(profile.display_name.clone().into());
     bridge.set_user_email(profile.email.clone().into());
     bridge.set_user_role(profile.role.clone().into());
     bridge.set_user_groups_label(profile.groups.join(", ").into());
     bridge.set_user_admin_groups_label(profile.admin_groups.join(", ").into());
-    sync_governance_roles(window, &profile.role, &profile.admin_groups);
+    if profile.active {
+        sync_governance_roles(window, &profile.role, &profile.admin_groups);
+    } else {
+        sync_governance_roles(window, "", &[]);
+    }
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.config.user_id = profile.id.clone();
         st.config.role = profile.role.clone();
+        console::profile(window, &st.config, profile.active);
         if let Some(app) = crate::app() {
             st.config.save(app.engine.borrow_mut().settings_mut());
         }
@@ -200,10 +227,17 @@ pub fn wire(window: &AppWindow) {
     bridge.on_select_tab(|tab| {
         let Some(window) = crate::window() else { return };
         let tab_str = tab.to_string();
+        if console::is_tab(&tab_str) {
+            if !window.global::<crate::OrgConsole>().get_allowed() {
+                return;
+            }
+            window.global::<OrgBridge>().invoke_dismiss_banner();
+        }
         if tab_str != "rooms" {
             stop_room_stream();
         }
         window.global::<OrgBridge>().set_active_tab(tab);
+        console::select(&window);
         let signed_in = STATE.with(|s| s.borrow().config.has_session());
         if !signed_in {
             return;
@@ -233,6 +267,7 @@ pub fn wire(window: &AppWindow) {
 
 
     auth::wire(&bridge);
+    console::wire(window);
     rooms::wire(&bridge);
     agents::wire(&bridge);
     governance::wire(&bridge);
@@ -255,6 +290,7 @@ pub fn refresh_active(window: &AppWindow) {
         return;
     }
     match window.global::<OrgBridge>().get_active_tab().as_str() {
+        "members" | "budgets" => console::select(window),
         "rooms" => run_refresh_rooms(window),
         "agents" => run_refresh_agents(window),
         "artifacts" => run_refresh_artifacts(window),
@@ -282,6 +318,16 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
         OrgConfig::load(engine.settings())
     };
     let had_legacy_plaintext = cfg.has_secrets();
+    // Reopening with keyring disabled must keep the authenticated in-memory account.
+    let cfg = STATE.with_borrow(|s| {
+        if !keyring_enabled() && !had_legacy_plaintext && cfg.user_id == s.config.user_id
+            && cfg.effective_base_url() == s.config.effective_base_url() && s.config.has_session()
+        {
+            s.config.clone()
+        } else {
+            cfg
+        }
+    });
     if had_legacy_plaintext {
         // Migrate legacy plaintext tokens out of settings.json into the credential store.
         cfg.save(app.engine.borrow_mut().settings_mut());
@@ -292,6 +338,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
     });
     sync_config_to_bridge(window, &cfg);
     if !had_legacy_plaintext && keyring_enabled() && !cfg.base_url.trim().is_empty() {
+        let generation = console::epoch();
         let base_expected = cfg.effective_base_url();
         let key = org_client::org_credential_key(&base_expected);
         let backend = clarp_net::credentials::Backend::from_settings(app.engine.borrow().settings());
@@ -300,6 +347,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
             let raw = backend.lookup(&key).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if console::epoch() != generation { return; }
                 if !raw.trim().is_empty() {
                     STATE.with(|s| {
                         let mut st = s.borrow_mut();
