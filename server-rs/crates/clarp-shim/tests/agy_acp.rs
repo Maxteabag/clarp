@@ -13,7 +13,7 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 
-const FAKE: &str = include_str!("fake_acp/agy.py");
+const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake_acp/agy.py");
 
 struct Place {
     dir: PathBuf,
@@ -27,9 +27,10 @@ impl Place {
         std::fs::create_dir_all(dir.join("tmp")).unwrap();
         std::fs::create_dir_all(dir.join("work")).unwrap();
         let agy = dir.join("agy");
-        std::fs::write(&agy, FAKE).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A concurrent fork can inherit a writable descriptor for a freshly
+        // copied executable and cause ETXTBSY. Run the checked-in script via
+        // a private path so its scenario, markers and logs stay in this place.
+        std::os::unix::fs::symlink(FAKE, &agy).unwrap();
         std::fs::write(dir.join("scenario"), scenario).unwrap();
         Self { dir, agy }
     }
@@ -109,6 +110,27 @@ impl Drop for Place {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+#[test]
+fn parallel_places_execute_the_same_unchanged_file_but_keep_private_data() {
+    use std::os::unix::fs::MetadataExt;
+
+    let normal = Place::new("shared-normal", "turn");
+    let signed_out = Place::new("shared-signed-out", "signed-out");
+    let file_id = |place: &Place| {
+        let file = std::fs::metadata(&place.agy).unwrap();
+        (file.dev(), file.ino())
+    };
+    assert_eq!(file_id(&normal), file_id(&signed_out));
+    assert!(normal.run(&normal.order("")).1.success());
+    assert_eq!(normal.sent_of("session/prompt").len(), 1);
+    assert!(signed_out.sent().is_empty());
+    let (printed, status) = signed_out.run(&signed_out.order(""));
+    assert_eq!(status.code(), Some(1));
+    assert_eq!(driver(&printed, "failed")[0]["stage"], "auth");
+    assert!(signed_out.sent_of("session/prompt").is_empty());
+    assert_eq!(normal.sent_of("session/prompt").len(), 1);
 }
 
 fn lines(bytes: &[u8]) -> Vec<Value> {
