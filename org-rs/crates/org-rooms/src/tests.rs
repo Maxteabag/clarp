@@ -83,6 +83,13 @@ async fn rooms_acl_max_hops_stop_resume_signing_and_peer_card() {
     assert_eq!(st, StatusCode::CREATED);
     let room_id = room["room_id"].as_str().expect("room_id").to_string();
 
+    for (token, visible) in [(&eng_tok, true), (&sales_tok, false), (&guest_tok, true)] {
+        let (st, list) = send_json(&app, "GET", "/v1/rooms", Some(token), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let rooms = list["rooms"].as_array().expect("room list");
+        assert_eq!(rooms.iter().any(|r| r["room_id"] == room_id), visible);
+    }
+
     // Sales member (not in engineering and not explicit member) gets 403 on history & post.
     let (st, _) = send_json(
         &app,
@@ -342,11 +349,14 @@ async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
         .unwrap()
         .error_for_status()
         .unwrap();
-    assert!(read_through(&mut other, "\n\n").await.contains("second-catchup"));
+    assert!(read_through(&mut other, "\n\n")
+        .await
+        .contains("second-catchup"));
     state
         .db
         .write(|conn| {
-            let removed = conn.execute("DELETE FROM group_members WHERE user_id=?1", [&other_id])?;
+            let removed =
+                conn.execute("DELETE FROM group_members WHERE user_id=?1", [&other_id])?;
             assert_eq!(removed, 1);
             Ok(())
         })
