@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use beauty_compiler::grammar::Avatar;
 use fancy_regex::{Captures, Regex};
 
 pub const MAX_PORTRAIT_BYTES: usize = 20 * 1024 * 1024;
@@ -209,7 +210,7 @@ fn coverage(side: u32, radius: f32, x: u32, y: u32) -> f32 {
     inside as f32 / 16.0
 }
 
-/// Cuts `image` (a square) to a circle with soft edges.
+/// Coverage of one antialiased pixel on the chosen silhouette.
 fn shape_coverage(side: u32, inset: f32, shape: Avatar, x: u32, y: u32) -> f32 {
     let half = side as f32 / 2.;
     if shape == Avatar::Round {
@@ -224,8 +225,6 @@ fn shape_coverage(side: u32, inset: f32, shape: Avatar, x: u32, y: u32) -> f32 {
     let distance = u.max(0.).hypot(v.max(0.)) + u.max(v).min(0.) - radius;
     (0.5 - distance).clamp(0., 1.)
 }
-
-use beauty_compiler::grammar::Avatar;
 
 fn cut(image: &mut image::RgbaImage, shape: Avatar) {
     let side = image.width();

@@ -167,3 +167,23 @@ fn spinner_mask_renders_rotating_antialiased_arc_frames() {
     assert_ne!(frame0.as_raw(), frame5.as_raw(), "different steps rotate the arc");
     assert_eq!(frame0.as_raw(), spinner_mask(21, 10, 10).as_raw(), "steps wrap cleanly");
 }
+
+#[test]
+fn portrait_and_ring_share_the_theme_silhouette_at_each_device_size() {
+    use beauty_compiler::grammar::Avatar;
+    use clarp_core::media::{shaped_pair, shaped_portrait, shaped_ring};
+    let source = image::RgbaImage::from_pixel(64, 64, image::Rgba([128, 120, 255, 255]));
+    for side in [24, 45, 88] {
+        let mut areas = Vec::new();
+        for shape in [Avatar::Round, Avatar::Soft, Avatar::Tile] {
+            let pixels = shaped_portrait(&source, side, shape);
+            let pair = shaped_pair(&source, &source, side, shape);
+            let ring = shaped_ring(side, 2., shape);
+            assert_eq!(pair, pixels);
+            assert_eq!(ring.get_pixel(side/2, side/2)[3], 0);
+            assert!(ring.pixels().zip(pixels.pixels()).all(|(edge, fill)| edge[3] <= fill[3]));
+            areas.push(pixels.pixels().map(|p| u32::from(p[3])).sum::<u32>());
+        }
+        assert!(areas[0] < areas[1] && areas[1] < areas[2]);
+    }
+}

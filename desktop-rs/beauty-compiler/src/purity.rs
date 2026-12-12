@@ -46,6 +46,20 @@ pub fn inspect(source: &str) -> Result<(), String> {
             let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
             problems.push(format!("{line}:{column} · {value} · {rule}"));
         }
+        if node.kind() == K::BinaryExpression && node.child_token(K::Star).is_some() {
+            // Look.unit is reserved for type and Grid.pixel for converting
+            // measured coordinates. Reject constant pixel arithmetic even
+            // when hidden behind a local property or an alias.
+            let operands: Vec<_> = node
+                .children()
+                .map(|child| child.text().to_string())
+                .collect();
+            if operands.iter().any(|s| s.trim() == "Grid.pixel")
+                && operands.iter().any(|s| s.trim().parse::<f64>().is_ok())
+            {
+                problems.push(format!("literal pixel multiplier · {}", node.text()));
+            }
+        }
         if node.kind() == K::PropertyAnimation
             && !node.children().any(|n| {
                 n.kind() == K::Binding && n.child_text(K::Identifier).as_deref() == Some("duration")
@@ -93,10 +107,9 @@ pub fn inspect(source: &str) -> Result<(), String> {
                 ));
             }
             "spacing" | "padding" | "padding-left" | "padding-right" | "padding-top"
-            | "padding-bottom" | "border-radius" => {
-                if value.contains("Look.unit") || value.contains("Grid.pixel") {
+            | "padding-bottom" | "border-radius"
+                if value.contains("Look.unit") || value.contains("Grid.pixel") => {
                     problems.push(format!("{key} must use a semantic length · {value}"));
-                }
             }
             _ => {}
         }
@@ -174,6 +187,7 @@ mod tests {
             "color: red;",
             "color: rebeccapurple;",
             "padding: 7 * Look.unit;",
+            "property <length> gap: 7 * Grid.pixel; spacing: self.gap;",
             "animate x { duration: Design.duration; easing: cubic-bezier(0, -1, 1, 2); }",
             "animate x { easing: ease-out; }",
             "color: rgb(0, 1, 2);",

@@ -126,6 +126,19 @@ fn check(t: &Object) -> Result<Grammar, String> {
             .ok_or("radius must be an unsigned integer")?,
     )?;
     color::validate(t)?;
+    // The highlight must be visible even before it covers a glyph.
+    let selection = t["selection"].as_str().unwrap();
+    let selected_l = color::oklch(color::parse_rgb(selection).unwrap()).0;
+    for role in ["window", "sunken", "raised", "control", "bubble", "hover"] {
+        let surface = t[role].as_str().unwrap();
+        let dl = (selected_l - color::oklch(color::parse_rgb(surface).unwrap()).0).abs();
+        let de = readability::delta_e(selection, surface);
+        if dl < 0.04 || de < 8. {
+            return Err(format!(
+                "selection against {role} gives ΔL {dl:.4} and ΔE00 {de:.2}, needs 0.04 and 8"
+            ));
+        }
+    }
     if let Some(problem) = readability::failures(t).first() {
         return Err(problem.clone());
     }

@@ -24,15 +24,21 @@ pub(super) fn options_of(spec: &Spec) -> Vec<(String, String)> {
 
 /// The default, which for theme-scoped values is the theme's own.
 pub fn default_value(spec: &Spec, theme: &str) -> Value {
-    let theme_object = reading_theme::effective(theme);
     match spec.kind {
         Kind::Toggle { default, .. } => Value::Bool(default),
         Kind::Number { default, .. } if spec.name == "fontsize" => {
-            json!(theme_object.get("fontPixelSize").and_then(Value::as_f64).unwrap_or(default))
+            json!(reading_theme::effective(theme).get("fontPixelSize").and_then(Value::as_f64).unwrap_or(default))
         }
+        Kind::Number { .. } if spec.name == "radius" => {
+            let g = reading_theme::grammar(theme);
+            json!(f64::from(g.inner + g.inset))
+        }
+        Kind::Number { .. } if spec.name == "scrollbarwidth" => json!(f64::from(reading_theme::grammar(theme).stroke + 2)),
+        Kind::Number { .. } if spec.name == "headingscale" => json!((reading_theme::grammar(theme).ratio.powi(2) * 100.).round()),
         Kind::Number { default, .. } => json!(default),
         Kind::Choice { default, .. } => Value::from(default),
         Kind::Color { role } => {
+            let theme_object = reading_theme::effective(theme);
             let own = theme_object.get(role).and_then(Value::as_str);
             // The focused frame is the theme's own colour, else its accent.
             let own = if role == "focus" { own.or_else(|| theme_object.get("accent").and_then(Value::as_str)) } else { own };

@@ -1,5 +1,5 @@
 import { Design } from "design.slint";
-import { Grid, Defaults } from "@beauty/tokens.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { ChatLook } from "design.slint";
 export { ChatLook }
 export global Palette {
@@ -199,7 +199,7 @@ export global Look {
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
     // Unified top header bar height across all chrome surfaces (4px/8px grid).
-    out property <length> header-height: self.keyboard-focus ? Grid.u16 : Grid.u22;
+    out property <length> header-height: self.keyboard-focus ? Grid.u16 : Math.max(Grid.u22, Design.target + Space.tight);
     // Match nested frames to their inset. Keyboard mode keeps compact chrome.
     out property <length> r-panel: self.keyboard-focus ? Grid.u1 : Design.radius;
     out property <length> r-card: self.keyboard-focus ? Grid.u1 : Design.card;

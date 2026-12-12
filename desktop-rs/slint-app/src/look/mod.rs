@@ -78,6 +78,16 @@ pub fn over_theme(window: &AppWindow, theme: &str) {
     let Ok(engine) = app.engine.try_borrow() else { return };
     let settings = engine.settings();
     let palette = window.global::<Palette>();
+    // A foreign settings edit must never replace Studio's verified colours
+    // with a palette the editor itself would have rejected.
+    if theme == clarp_core::reading_theme::CUSTOM_ID
+        && let Some(overrides) = settings.get(prefs::COLOR_OVERRIDES_KEY).and_then(|v| v.get(theme))
+        && !overrides.is_null()
+        && let Err(e) = beauty_compiler::validate(prefs::themed(settings, theme))
+    {
+        notice(vec![e]);
+        return;
+    }
     for spec in prefs::specs() {
         let Kind::Color { role } = spec.kind else { continue };
         let Some(color) = prefs::stored(settings, spec, theme).and_then(|v| prefs::validate(spec, &v).ok()).and_then(|v| v.as_str().and_then(crate::view::color)) else {
@@ -186,7 +196,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     let heading_scale = n("headingscale");
     let raw_measure = n("measure");
     let bubble_width = n("bubblewidth");
-    let message_spacing = n("messagespacing");
+    let message_spacing = if settings.get("layout/messageSpacing").is_some() { n("messagespacing") } else { n("messagespacing") * window.global::<crate::Design>().get_stream_spacing() };
     let font_weight = choice("fontweight");
     let code = text_of(settings, "codefont");
     let body = window.global::<Palette>().get_body_size();
@@ -196,8 +206,8 @@ pub fn apply(app: &App, window: &AppWindow) {
     let keyboard_focus = prefs::keyboard_focus(settings);
     let measure_px = if raw_measure > 0.0 {
         raw_measure * body * advance
-    } else if !keyboard_focus && settings.get("typography/measure").is_none() {
-        820.0
+    } else if settings.get("typography/measure").is_none() {
+        clarp_core::reading_theme::effective(&prefs::theme_of(settings))["measure"].as_f64().unwrap() as f32
     } else {
         0.0
     };
@@ -222,10 +232,8 @@ pub fn apply(app: &App, window: &AppWindow) {
     set_if!(look.get_pane_gap(), |v| look.set_pane_gap(v), n("panegap"));
     set_if!(look.get_border_width(), |v| look.set_border_width(v), n("borderwidth"));
     set_if!(look.get_focus_border_width(), |v| look.set_focus_border_width(v), n("focusborderwidth"));
-    let design = window.global::<crate::Design>();
-    let radius = if settings.get("layout/radius").is_some() { n("radius") } else { design.get_radius() };
-    set_if!(look.get_radius(), |v| look.set_radius(v), radius);
-    set_if!(look.get_scrollbar_width(), |v| look.set_scrollbar_width(v), if settings.get("layout/scrollbarWidth").is_some() { n("scrollbarwidth") } else { design.get_stroke() + 2.0 });
+    set_if!(look.get_radius(), |v| look.set_radius(v), n("radius"));
+    set_if!(look.get_scrollbar_width(), |v| look.set_scrollbar_width(v), n("scrollbarwidth"));
     let scrollbar = choice("scrollbar");
     if look.get_scrollbar().as_str() != scrollbar.as_str() {
         look.set_scrollbar(scrollbar.into());
@@ -578,7 +586,14 @@ pub(super) fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
         let mut engine = app.engine.borrow_mut();
         let settings = engine.settings_mut();
         let current = prefs::current(settings, spec, &editing.theme);
-        prefs::parse(spec, &current, text).and_then(|value| prefs::set(settings, spec, &editing.theme, value))
+        prefs::parse(spec, &current, text).and_then(|value| {
+            if editing.theme == clarp_core::reading_theme::CUSTOM_ID && let Kind::Color { role } = spec.kind {
+                let mut candidate = prefs::themed(settings, &editing.theme);
+                candidate.insert(role.into(), value.clone());
+                beauty_compiler::validate(candidate)?;
+            }
+            prefs::set(settings, spec, &editing.theme, value)
+        })
     };
     match result {
         Ok(()) => {

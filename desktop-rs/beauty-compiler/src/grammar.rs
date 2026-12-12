@@ -80,28 +80,28 @@ impl Grammar {
         self.prove_row()
     }
 
-    /// The compact rail has a single centered target. In a labelled row the
-    /// two end targets reserve their own width first and the title elides.
-    /// Both bounds are affine on each side of the breakpoints, so the
-    /// smallest width and largest scale prove every interior point too.
+    /// In sidebar.slint, the compact header and the optional filter share
+    /// a row. Padding is 8 on each end and the gap is 6. Scope buttons
+    /// have a 24px minimum and switch to icons before their labels elide.
+    /// Width is tightest at each mode's left endpoint. Vertical demand
+    /// increases monotonically with Look.unit over 0.85 through 1.5.
     fn prove_row(self) -> Result<(), String> {
         let target = f64::from(self.target);
-        let pad = f64::from(self.inset);
-        let line = (14. * 1.5 * self.ui_leading).ceil();
-        if line > target {
+        let line = (11. * 1.5 * self.ratio * self.ui_leading).ceil();
+        let needed = line + 2. * f64::from(self.stroke) + 2.;
+        if needed > target {
             return Err(format!(
-                "UI line {line}px exceeds target {target}px at 150%"
+                "SectionHeader needs {needed}px at 150%, grammar.target is {target}px"
             ));
         }
-        for (mode, width, controls, title) in [
-            ("rail", 64., 1., 0.),
-            ("narrow", 200., 2., 64.),
-            ("wide", 300., 3., 96.),
-        ] {
-            let needed = controls * target + (controls + 1.) * pad + title;
-            if needed > width {
+        for (mode, width) in [("compact", 120.), ("narrow", 180.), ("wide", 300.)] {
+            let primary = width - 2. * 8. - 6. - target;
+            // Outer list padding plus the widest inset in either keyboard mode.
+            let inset = if width < 180. { 4. + 2. } else { 8. + 10. };
+            let scope = (width - 2. * inset - 2. * 2. - 3. * 2.) / 4.;
+            if primary < target || scope < 24. {
                 return Err(format!(
-                    "{mode} row needs {needed}px at 150%, available {width}px"
+                    "{mode} sidebar leaves {primary}px for New chat and {scope}px per filter"
                 ));
             }
         }

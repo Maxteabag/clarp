@@ -77,7 +77,7 @@ fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() 
     assert_eq!(prefs::number_of(&again, "fontsize"), 15.0, "reset: the theme's size");
     assert!(again.get("appearance/fontOverrides").is_none(), "an empty override leaves no trace");
     assert_eq!(prefs::reset_section(&mut again, prefs::LAYOUT, &theme), 1, "reset section: the radius");
-    assert_eq!(prefs::number_of(&again, "radius"), 6.0);
+    assert_eq!(prefs::number_of(&again, "radius"), 10.0);
     assert_eq!(prefs::reset_all(&mut again, &theme), 1, "reset all: the clock");
     assert_eq!(prefs::choice_of(&Settings::at(&path), "timeformat"), "12h", "and the file forgot it");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -214,7 +214,7 @@ fn invalid_values_in_the_file_are_reported_and_read_as_defaults() {
         assert!(problems.iter().any(|p| p.contains(word)), "{word} is reported: {problems:#?}");
     }
     assert_eq!(prefs::number_of(&settings, "measure"), 0.0);
-    assert_eq!(prefs::number_of(&settings, "radius"), 6.0);
+    assert_eq!(prefs::number_of(&settings, "radius"), 10.0);
     assert_eq!(prefs::number_of(&settings, "fontsize"), 15.0);
     assert!(!prefs::flag(&settings, "timestamps"));
     assert_eq!(prefs::shown(&settings, prefs::find("color.text").unwrap()), "#eeece6");

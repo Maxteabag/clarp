@@ -87,7 +87,11 @@ def render(folder, axes, definitions, out):
 
     try:
         case = read(folder / "case.json")
-        if case["themes"] != list(definitions) or case["definition"] != definitions[axes["theme"]]:
+        raw = definitions[axes["theme"]]
+        # The compiler converts imported OKLCH triples to verified sRGB bytes.
+        same = all(case["definition"].get(k) == v for k, v in raw.items()
+                   if not (isinstance(v, list) and k != "fontFamilies"))
+        if case["themes"] != list(definitions) or not same:
             errors.append("compiled reading themes differ from source, check binary")
         if case["scenes"] != SCENES or any(case[k] != v for k, v in axes.items()):
             errors.append("unexpected scene list or case identity")
@@ -148,6 +152,8 @@ def main():
     scales = list(dict.fromkeys(args.scale or SCALES))
     cases = list(itertools.product(selected, layouts, scales))
     manifest = {
+        "binarySha256": hashlib.file_digest(binary.open("rb"), "sha256").hexdigest(),
+        "revision": os.environ.get("CLARP_VISUAL_REVISION", ""),
         "version": 1, "status": "running", "profile": profile, "physical": SIZE,
         "themes": [definitions[key] for key in selected], "layouts": layouts,
         "scales": [float(n) for n in scales], "scenes": SCENES,

@@ -157,6 +157,40 @@ impl Audit {
             tree.ids.get("sidebar-new-chat").and_then(enclosing_clip),
         );
         let new_chat = self.add("new-chat", id("sidebar-new-chat"));
+        let target = w.global::<crate::Design>().get_target();
+        self.require(
+            new_chat.2 >= target - 1. && new_chat.3 >= target - 1.,
+            format!("New chat target {new_chat:?} below {target}px"),
+        );
+        if let Some(filter) = id("sidebar-filter-toggle") {
+            let filter = self.add("filter", Some(filter));
+            self.left(new_chat, filter, "header actions");
+            self.inside("filter", filter, sidebar);
+            self.require(
+                filter.2 >= target - 1. && filter.3 >= target - 1.,
+                "undersized search target",
+            );
+        }
+        if id("explorer-scopes").is_some() {
+            let mut previous = None;
+            for key in [
+                "scope-all",
+                "scope-working",
+                "scope-needs-you",
+                "scope-snoozed",
+            ] {
+                let scope = self.add(key, id(key));
+                self.inside(key, scope, sidebar);
+                self.require(
+                    scope.2 >= 24. && scope.3 >= target - 1.,
+                    format!("{key} undersized {scope:?}"),
+                );
+                if let Some(last) = previous {
+                    self.left(last, scope, "filters");
+                }
+                previous = Some(scope);
+            }
+        }
         let rachel = self.add("rachel", explorer_row("Rachel"));
         let mike = self.add("mike", explorer_row("Mike"));
         let expected_width = case
@@ -198,6 +232,10 @@ impl Audit {
                 if scene == "composer" {
                     let send = self.add("send", id("composer-send"));
                     self.inside("send", send, composer);
+                    self.require(
+                        send.2 >= 32. && send.3 >= 32.,
+                        format!("send target {send:?} below 32px"),
+                    );
                     self.left(editor, send, "editor and send");
                 }
                 if let Err(details) = row_overlap_checks::tiling() {
@@ -210,6 +248,20 @@ impl Audit {
                 self.inside("question", q, chat);
                 self.inside("answer", a, chat);
                 self.above(q, a, "question and answer");
+                let log = w.global::<crate::Design>().get_log();
+                if log {
+                    let gutter =
+                        28. * w.global::<crate::Palette>().get_body_size() * case.scale / 15.;
+                    self.require(
+                        (q.0 - a.0 - gutter).abs() <= 2. && (q.0 + q.2 - a.0 - a.2).abs() <= 2.,
+                        format!("log lane {q:?} vs {a:?} with {gutter}px gutter"),
+                    );
+                } else {
+                    self.require(
+                        q.0 >= a.0 + a.2 * 0.24 && (q.0 + q.2 - a.0 - a.2).abs() <= 2.,
+                        format!("outgoing alignment {q:?} vs {a:?}"),
+                    );
+                }
             }
             "settings" => {
                 let local = self.add("local", labelled("This Computer"));
@@ -358,8 +410,35 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         errors: vec![],
         pixels: BTreeMap::new(),
     };
+    let design = w.global::<crate::Design>();
+    let grammar = clarp_core::reading_theme::grammar(&case.theme);
+    let live = json!({
+        "material":design.get_material().to_string(), "rhythm":design.get_rhythm().to_string(),
+        "stream":design.get_stream().to_string(), "chrome":design.get_chrome().to_string(),
+        "weight":design.get_weight(), "stroke":design.get_stroke(), "inner":design.get_inner(),
+        "inset":design.get_inset(), "radius":design.get_radius(), "target":design.get_target(),
+        "tracking":design.get_tracking(), "damping":design.get_damping(), "duration":design.get_duration_ms(),
+        "ratio":design.get_ratio(), "leading":design.get_leading(), "uiLeading":design.get_ui_leading(),
+        "measure":look.get_measure()
+    });
     let palette = w.global::<Palette>();
     let theme = clarp_core::reading_theme::theme(&case.theme);
+    for (key, value) in live.as_object().unwrap() {
+        let expected = if matches!(key.as_str(), "radius" | "measure") {
+            &theme[key]
+        } else {
+            &theme["grammar"][key]
+        };
+        let same = match (value.as_f64(), expected.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() < 0.0001,
+            _ => value == expected,
+        };
+        audit.require(same, format!("live {key} {value} differs from {expected}"));
+    }
+    audit.require(
+        design.get_log() == (grammar.stream == beauty_compiler::grammar::Stream::Log),
+        "wrong stream mode",
+    );
     audit.require(
         app.engine.borrow().reading_theme() == case.theme,
         "theme selection mismatch",
@@ -375,7 +454,9 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
         );
     }
     audit.require(
-        (unit - case.scale).abs() < 0.001 && (zoom - case.scale).abs() < 0.001 && (scale - 1.).abs() < 0.001
+        (unit - case.scale).abs() < 0.001
+            && (zoom - case.scale).abs() < 0.001
+            && (scale - 1.).abs() < 0.001
             && (screen.2 * scale - size.width as f32).abs() <= 1.
             && (screen.3 * scale - size.height as f32).abs() <= 1.,
         format!(
@@ -399,7 +480,7 @@ pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
     let report = json!({
         "scene":scene, "file":file, "surface":w.get_surface().to_string(), "overlay":w.get_overlay().to_string(),
         "theme":case.theme, "layout":case.layout, "scale":unit, "chatZoom":zoom, "deviceScale":scale, "screen":screen, "physical":[size.width,size.height],
-        "frame":headless::frames_drawn(), "logicalXYWH":audit.boxes, "pixels":audit.pixels, "errors":audit.errors,
+        "grammar":live, "frame":headless::frames_drawn(), "logicalXYWH":audit.boxes, "pixels":audit.pixels, "errors":audit.errors,
     });
     if let Err(e) = fs::write(format!("{}/{scene}.json", case.out), report.to_string()) {
         audit.errors.push(e.to_string());

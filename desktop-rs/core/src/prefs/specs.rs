@@ -346,7 +346,7 @@ const SPECS_A: &[Spec] = &[
         description: en::tr!("Roundness of pane outlines, bubbles and cards; 0 is square"),
         aliases: &["rounding", "rounded corners", "border radius", "corners", "roundness"],
         section: LAYOUT,
-        kind: number(6.0, 0.0, 20.0, 1.0, "px"),
+        kind: number(10.0, 0.0, 24.0, 1.0, "px"),
         scope: G,
     },
     Spec {

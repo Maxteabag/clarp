@@ -75,12 +75,15 @@ export global RowMenu {
 // A compact single-row segmented filter pill for the sidebar triage bar.
 export component ScopePill inherits Button {
     in property <string> label;
+    in property <image> icon;
+    property <bool> icon-only: self.width < (root.words.length * 0.64 * ChromeText.note + Grid.u5);
     in property <bool> on;
     in property <int> count;
     property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;
     callback clicked();
     horizontal-stretch: 1;
-    min-width: 0px;
+    min-width: Grid.u12;
+    preferred-width: Grid.u12;
     height: Design.target;
     primary: root.on;
     subtle: true;
@@ -89,7 +92,14 @@ export component ScopePill inherits Button {
     accessible-label: root.words;
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
-    HorizontalLayout {
+    if root.icon-only: Image {
+        source: root.icon;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Grid.u7; height: Grid.u7;
+        colorize: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+    }
+    if !root.icon-only: HorizontalLayout {
         padding-left: Space.tight;
         padding-right: Space.tight;
         alignment: center;

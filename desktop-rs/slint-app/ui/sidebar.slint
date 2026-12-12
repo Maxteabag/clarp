@@ -190,7 +190,7 @@ export component Sidebar inherits Surface {
                 Button {
                     y: (parent.height - self.height) / 2;
                     min-width: 0px;
-                    height: Math.min(Design.target, Look.header-height - Grid.u2);
+                    height: Design.target;
                     horizontal-stretch: 1;
                     tinted: true;
                     down: new-touch.pressed;
@@ -222,7 +222,7 @@ export component Sidebar inherits Surface {
                 if root.minimal || root.compact: Button {
                     y: (parent.height - self.height) / 2;
                     width: self.height;
-                    height: Math.min(Design.target, Look.header-height - Grid.u2);
+                    height: Design.target;
                     down: filter-touch.pressed;
                     hovered: filter-touch.has-hover;
                     selected: root.searching || search.text != "";
@@ -271,8 +271,8 @@ export component Sidebar inherits Surface {
             min-width: 0px;
             vertical-stretch: 1;
             padding-top: Look.keyboard-focus ? 0px : Space.normal;
-            padding-left: Space.normal;
-            padding-right: Space.normal;
+            padding-left: root.width < Grid.u90 ? Space.tight : Space.normal;
+            padding-right: root.width < Grid.u90 ? Space.tight : Space.normal;
             padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
             spacing: Design.gap;
         if Look.keyboard-focus && !root.minimal: HorizontalLayout {
@@ -312,8 +312,8 @@ export component Sidebar inherits Surface {
             }
         }
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? Space.room : Space.tight;
-            padding-right: Look.keyboard-focus ? Space.room : Space.tight;
+            padding-left: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
+            padding-right: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
             vertical-stretch: 0;
             spacing: Space.small;
             visible: (!Look.keyboard-focus && !root.minimal && !root.compact) || root.searching || search.text != "";
@@ -352,7 +352,7 @@ export component Sidebar inherits Surface {
             padding-right: Space.tight;
             spacing: Space.tight;
             vertical-stretch: 0;
-            height: Grid.u13;
+            height: Design.target;
             Chip {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
@@ -388,8 +388,8 @@ export component Sidebar inherits Surface {
         // Needs you / Snoozed) uses one target plus the two edges.
         if !root.minimal: VerticalLayout {
             vertical-stretch: 0;
-            padding-left: Look.keyboard-focus ? Space.room : Space.tight;
-            padding-right: Look.keyboard-focus ? Space.room : Space.tight;
+            padding-left: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
+            padding-right: root.width < Grid.u90 ? Space.pin : Look.keyboard-focus ? Space.room : Space.tight;
             spacing: Space.tight;
             scopes := Rectangle {
                 min-width: 0px;
@@ -406,13 +406,13 @@ export component Sidebar inherits Surface {
                     padding: Space.pin;
                     spacing: Space.pin;
                     // i18n: chat list, filter pill above the chats: shows every chat
-                    ScopePill { label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
+                    ScopePill { accessible-id: "scope-all"; icon: @image-url("icons/rail-chats.svg"); label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
-                    ScopePill { label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
+                    ScopePill { icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    ScopePill { label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    ScopePill { icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
-                    ScopePill { label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
+                    ScopePill { icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
             if root.scope == "unread" || root.scope == "done": HorizontalLayout {

@@ -176,6 +176,7 @@ export component Block inherits VerticalLayout {
         wrap: word-wrap;
         font-family: Palette.body-family;
         font-size: root.body-size;
+        line-height-factor: root.body-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
         color: root.body-color;
     }
     if !root.editorial-system && root.block.kind == "prose" && !root.direct-prose && !(root.measuring && root.block.plain): StyledText {
@@ -194,6 +195,7 @@ export component Block inherits VerticalLayout {
         wrap: word-wrap;
         font-family: Palette.body-family;
         font-size: root.body-size;
+        line-height-factor: root.body-size * Design.leading / Math.max(Grid.pixel, self.font-metrics.ascent - self.font-metrics.descent);
         color: root.body-color;
         selection-background-color: Palette.selection;
         selection-foreground-color: Palette.selected-text;

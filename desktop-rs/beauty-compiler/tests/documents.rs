@@ -87,3 +87,23 @@ fn gamut_rejection_precedes_conversion_and_contrast_checks_use_encoded_bytes() {
     spec.insert("text".into(), json!("#eeece6"));
     assert_eq!(validate(spec).unwrap().spec["shadow"], "#000000");
 }
+
+#[test]
+fn visible_selection_and_cross_token_constraints() {
+    let mut theme = themes().remove(0);
+    theme.insert("selection".into(), theme["control"].clone());
+    theme.insert("selectedText".into(), theme["text"].clone());
+    assert!(
+        validate(theme)
+            .unwrap_err()
+            .contains("selection against")
+    );
+    let mut theme = themes().remove(0);
+    let g = theme.get_mut("grammar").unwrap();
+    // Each value is legal on its own. Together they clip the title.
+    g["target"] = json!(32);
+    g["ratio"] = json!(1.333);
+    g["uiLeading"] = json!(1.4);
+    g["stroke"] = json!(2);
+    assert!(validate(theme).unwrap_err().contains("SectionHeader"));
+}

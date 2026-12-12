@@ -110,7 +110,7 @@ pub fn customize_check(out: String) {
             check(window.get_switcher_open(), "+ steps the font size in place: the switcher stays open");
             let value = window.get_switcher_rows().iter().find(|r| r.label == "Font size").map(|r| r.value.to_string()).unwrap_or_default();
             check(value == "17 px", &format!("and shows the new value: {value}"));
-            check(stored("appearance/fontOverrides").is_some_and(|v| v["terminal"]["size"] == 17.0), "and it is saved for the theme");
+            check(stored("appearance/fontOverrides").is_some_and(|v| v["studio-dark"]["size"] == 17.0), "and it is saved for the theme");
             shot(&o2, "customize-02-ctrlk-font-17");
             headless::press(Key::Escape);
             true
@@ -158,19 +158,19 @@ pub fn customize_check(out: String) {
             }
             let editor = window.global::<crate::PrefEditor>();
             check(editor.get_colour() && editor.get_swatches().row_count() >= 8, "the picker offers the theme's palette");
-            check(editor.get_text() == "#e7e1dc", &format!("starting from the theme's colour: {}", editor.get_text()));
+            check(editor.get_text() == "#f0eee8", &format!("starting from the theme's colour: {}", editor.get_text()));
             // The field selected its text when it opened: typing replaces it.
-            headless::type_text("#1a1b26");
+            headless::type_text("#1b1a18");
             true
         })),
         ("warned", Box::new(move |_, window, elapsed| {
             let editor = window.global::<crate::PrefEditor>();
-            if editor.get_text() != "#1a1b26" || elapsed < Duration::from_millis(300) {
+            if editor.get_text() != "#1b1a18" || elapsed < Duration::from_millis(300) {
                 return false;
             }
             let warnings: Vec<String> = editor.get_warnings().iter().map(|w| w.to_string()).collect();
             check(warnings.iter().any(|w| w.contains("text on window")), &format!("text the colour of the window warns: {warnings:?}"));
-            check(hex(window.global::<crate::Palette>().get_text()) == "#1a1b26", "and previews anyway (a warning, not a block)");
+            check(hex(window.global::<crate::Palette>().get_text()) == "#1b1a18", "and previews anyway (a warning, not a block)");
             shot(&o5, "customize-05-colour-warning");
             headless::press(Key::Escape);
             true
@@ -179,7 +179,7 @@ pub fn customize_check(out: String) {
             if !window.get_overlay().is_empty() {
                 return false;
             }
-            check(hex(window.global::<crate::Palette>().get_text()) == "#e7e1dc", "Escape puts the colour back");
+            check(hex(window.global::<crate::Palette>().get_text()) == "#f0eee8", "Escape puts the colour back");
             check(stored("appearance/colorOverrides").is_none(), "and nothing is kept");
             crate::settings_view::change(&app_now(), window, "color.accent", 0);
             true
@@ -196,7 +196,7 @@ pub fn customize_check(out: String) {
             if !window.get_overlay().is_empty() || hex(window.global::<crate::Palette>().get_accent()) != "#ff8800" {
                 return false;
             }
-            check(stored("appearance/colorOverrides").is_some_and(|v| v["terminal"]["accent"] == "#ff8800"), "Enter keeps a colour, for this theme");
+            check(stored("appearance/colorOverrides").is_some_and(|v| v["studio-dark"]["accent"] == "#ff8800"), "Enter keeps a colour, for this theme");
             let row = setting_row(window, "color.accent").map(|(_, r)| r).unwrap_or_default();
             check(row.changed && row.detail == "#ff8800", "Settings shows the colour changed");
             *valid1.borrow_mut() = std::fs::read_to_string(settings_path()).unwrap_or_default();
@@ -263,10 +263,10 @@ pub fn customize_check(out: String) {
             true
         })),
         ("reset all", Box::new(|_, window, _| {
-            if window.global::<crate::Look>().get_radius() != 6.0 {
+            if window.global::<crate::Look>().get_radius() != 10.0 {
                 return false;
             }
-            check(hex(window.global::<crate::Palette>().get_accent()) == "#bb9af7", "Reset every setting puts the theme's colours back");
+            check(hex(window.global::<crate::Palette>().get_accent()) == "#ffd996", "Reset every setting puts the theme's colours back");
             run(window, "pref-import");
             true
         })),
@@ -302,7 +302,7 @@ pub fn customize_check(out: String) {
             crate::settings_view::change(&app, window, "measure", -1);
             check(number("measure") == 0.0, &format!("and Left back to full width: {}", number("measure")));
             crate::settings_view::reset(&app, window, "radius", false);
-            check(number("radius") == 6.0, &format!("Delete puts Corner radius's default back: {}", number("radius")));
+            check(number("radius") == 10.0, &format!("Delete puts Corner radius's default back: {}", number("radius")));
             for line in [
                 "density=compact", "radius=0", "explorerwidth=240", "messagespacing=24", "bubblewidth=60", "measure=60", "paragraphspacing=16",
                 "chromesize=120", "headingscale=180", "codesize=110", "timeformat=24h", "timestamps", "avatarsize=large", "borderwidth=3", "panegap=10",
@@ -344,7 +344,7 @@ pub fn customize_check(out: String) {
             true
         })),
         ("defaults", Box::new(move |_, window, elapsed| {
-            if body(window) != 15.0 || window.global::<crate::Look>().get_radius() != 6.0 || elapsed < Duration::from_millis(1500) {
+            if body(window) != 15.0 || window.global::<crate::Look>().get_radius() != 10.0 || elapsed < Duration::from_millis(1500) {
                 return false;
             }
             row_overlap_checks::assert_tiled("every setting back at its default");

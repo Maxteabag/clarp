@@ -84,6 +84,18 @@ impl Case {
         );
         app.engine.borrow_mut().set_reading_theme(&self.theme);
         crate::pump();
+        let now = chrono::Utc::now().timestamp_millis();
+        for (session, stamp, message) in [
+            ("rachel", now - 120_000, "The ferry leaves at 09:40."),
+            ("mike", now - 1_200_000, "I added the trail map."),
+        ] {
+            let patch =
+                json!({"session":session,"set":{"last_activity":stamp,"last_message":message}});
+            check(
+                control("/__control/agent", &patch).is_ok(),
+                "fixture updates sidebar preview",
+            );
+        }
         let sample = json!({"session":"rachel", "turns":[
             {"id":"trip-q","role":"user","text":"Can I get from Oslo to the island before lunch on Friday?"},
             {"id":"trip-a","role":"assistant","text":"## Friday morning\n\nThe **08:20 train** gives you time to pick up breakfast on the quay. Take the footbridge at the north end of the station.\n\n- 09:12 · Arrive at the harbour\n- 09:40 · Ferry to the island"},
@@ -195,7 +207,7 @@ pub(super) fn start(out: String) {
                         }
                         "composer" => app.set_draft_at(&app.active_id(), DRAFT, DRAFT.len()),
                         "settings" => headless::press_with(&[Key::Control], ","),
-                        "keymap" => headless::press_with(&[Key::Control, Key::Alt], ","),
+                        "keymap" => w.invoke_run_command("edit-keymap".into()),
                         "connection" => w.invoke_run_command("connection".into()),
                         "members" => organization(w),
                         "budgets" => w

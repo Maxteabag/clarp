@@ -90,7 +90,7 @@ export component TranscriptRow inherits HorizontalLayout {
         : root.message.prompt.key != "" && !root.message.prompt.expanded ? Grid.optical5
         : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
     property <length> side-pad: root.padded ? Design.message-x * ChatText.scale : root.inset;
-    property <length> half-gap: Look.message-spacing * Look.zoom * Design.stream-spacing / 2;
+    property <length> half-gap: Look.message-spacing * Look.zoom / 2;
     padding-left: root.gutter + root.action-gutter;
     padding-right: root.gutter;
     padding-top: root.half-gap;

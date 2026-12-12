@@ -1,4 +1,4 @@
-//! Agent portraits as drawn: round, at exactly the device pixels they
+//! Agent portraits with the active silhouette, at exactly the device pixels they
 //! cover (the size setting × the interface and monitor scale), with soft
 //! edges made here, because the software renderer neither smooths a
 //! scaled image nor clips round. Each size is made once from the Host's
@@ -123,7 +123,7 @@ fn scale() -> f32 {
 }
 
 struct State {
-    /// Round portraits by their sized file's path (bounded LRU).
+    /// Shaped portraits by their sized file's path (bounded LRU).
     images: LruCache<String, slint::Image>,
     /// The latest one made for each portrait, by its sources: shown
     /// (scaled) while the new size is being made, not the initial.
@@ -166,7 +166,7 @@ pub(crate) fn set_shape(shape: Avatar) {
     }
 }
 
-/// What the decoder makes: `sources`' round portrait at `side` px,
+/// What the decoder makes: `sources`' shaped portrait at `side` px,
 /// cached at `path`.
 struct Job {
     shape: Avatar,
@@ -215,7 +215,7 @@ fn sized(urls: &[String], logical: f32) -> slint::Image {
         eprintln!("clarp-slint: a portrait is not a local file: {urls:?}");
         return slint::Image::default();
     };
-    let (key, sources) = (job.key(), urls.join("\n"));
+    let (key, sources) = (job.key(), format!("{}\n{}", job.shape.token(), urls.join("\n")));
     let found = STATE.with(|s| {
         let mut state = s.borrow_mut();
         if let Some(image) = state.images.get_cloned(&key) {
