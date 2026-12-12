@@ -5,8 +5,9 @@
 mod sealed;
 
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
+use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -49,7 +50,7 @@ fn command(root: &Path) -> std::process::Command {
 }
 
 impl Host {
-    fn start(root: &Path, org: &str) -> Self {
+    fn start(root: &Path, org: &str, public_key: &str) -> Self {
         let child = command(root)
             .arg("--data")
             .arg(root.join("data"))
@@ -70,7 +71,7 @@ impl Host {
             .env("POD_HOST_MODE", "managed")
             .env("POD_ORG_TOKEN", "synthetic-org")
             .env("POD_ORG_URL", org)
-            .env("POD_ORG_PUBLIC_KEY", "synthetic")
+            .env("POD_ORG_PUBLIC_KEY", public_key)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -97,6 +98,25 @@ impl Host {
             .expect("sealed Host should listen");
         host.origin = format!("http://{addr}");
         std::thread::spawn(move || for _ in lines {});
+        let read = |path: &str| -> Value {
+            host.agent
+                .get(format!("{}{path}", host.origin))
+                .header("Authorization", format!("Bearer {OWNER}"))
+                .call()
+                .unwrap()
+                .body_mut()
+                .read_json()
+                .unwrap()
+        };
+        assert_eq!(read("/peers"), json!([]));
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while read("/server-info")["routing_profiles"][0]["id"] != "europe" {
+            assert!(
+                Instant::now() < deadline,
+                "waiting for the signed developer policy"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
         host
     }
 
@@ -178,25 +198,49 @@ async fn managed_activity_tracks_turn_and_job_overlap_and_recovers_after_restart
     }
     let (tx, mut rx) = mpsc::channel(10);
     let first = Arc::new(AtomicBool::new(true));
-    let org = Router::new().route(
-        "/v1/me/host/activity",
-        post(
-            move |headers: HeaderMap, Json(body): Json<Value>| async move {
-                assert_eq!(headers["authorization"], "Bearer synthetic-org");
-                let fail = body["keep_awake"] == true && first.swap(false, Ordering::SeqCst);
-                tx.send(body).await.unwrap();
-                if fail {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::NO_CONTENT
+    // Starting the scripted test agent requires a verified developer grant.
+    let key = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+    let pair = Ed25519KeyPair::from_pkcs8(key.as_ref()).unwrap();
+    let public_key = clarp_org::encode_base64(pair.public_key().as_ref());
+    let mut policy = json!({
+        "org_id":"fixture", "revision":1, "issued_at":1, "user_id":"fixture-member",
+        "effective_classification":"internal", "managed_mode":true,
+        "routing":{"managed_mode":true,"allow_raw_models":true,"profiles":[
+            {"id":"europe","label":"Europe","default":true}
+        ]}
+    });
+    let data = clarp_org::canonical_bundle_payload(&policy).unwrap();
+    policy["signature"] = json!(clarp_org::encode_base64(pair.sign(&data).as_ref()));
+    let org = Router::new()
+        .route(
+            "/v1/bundle",
+            get(move |headers: HeaderMap| {
+                let signed = policy.clone();
+                async move {
+                    assert_eq!(headers["authorization"], "Bearer synthetic-org");
+                    Json(signed)
                 }
-            },
-        ),
-    );
+            }),
+        )
+        .route(
+            "/v1/me/host/activity",
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    assert_eq!(headers["authorization"], "Bearer synthetic-org");
+                    let fail = body["keep_awake"] == true && first.swap(false, Ordering::SeqCst);
+                    tx.send(body).await.unwrap();
+                    if fail {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    } else {
+                        StatusCode::NO_CONTENT
+                    }
+                },
+            ),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let mock = tokio::spawn(async move { axum::serve(listener, org).await.unwrap() });
-    let host = Host::start(&root.0, &url);
+    let host = Host::start(&root.0, &url, &public_key);
     host.expect(0, 0);
     assert_eq!(next(&mut rx).await, counts(0, 0));
     let endpoint = format!("{}/host/activity", host.origin);
@@ -228,7 +272,7 @@ async fn managed_activity_tracks_turn_and_job_overlap_and_recovers_after_restart
     assert_eq!(next(&mut rx).await, counts(0, 1));
     assert_eq!(next(&mut rx).await, counts(0, 1));
     drop(host);
-    let host = Host::start(&root.0, &url);
+    let host = Host::start(&root.0, &url, &public_key);
     assert_eq!(next(&mut rx).await, counts(0, 1));
     host.post(
         "/send",
