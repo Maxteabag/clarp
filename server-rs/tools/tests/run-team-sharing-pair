@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run the matching Org, Host and shim binaries with disposable storage.
+set -euo pipefail
+if (( $# != 3 )); then
+    echo "Usage: run-team-sharing-pair <pod-org-host> <clarp-host> <local Python 3 image>" >&2
+    exit 2
+fi
+tests=$(cd "$(dirname "$0")" && pwd)
+org=$(realpath -e "$1")
+host=$(realpath -e "$2")
+shim="$(dirname "$host")/clarp-shim"
+[[ $(basename "$org") == pod-org-host && $(basename "$host") == clarp-host ]]
+for binary in "$org" "$host" "$shim"; do
+    [[ -f $binary && -x $binary ]]
+done
+docker=(docker --host unix:///var/run/docker.sock)
+image=$("${docker[@]}" image inspect --format '{{.Id}}' "$3")
+[[ $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
+"${docker[@]}" run --rm --init --pull=never --read-only --network none --cap-drop ALL \
+    --security-opt no-new-privileges --tmpfs /tmp:rw,exec,mode=1777 --user "$(id -u):$(id -g)" \
+    --ulimit nofile=65536:65536 \
+    --mount "type=bind,src=$org,dst=/opt/bin/pod-org-host,readonly" \
+    --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
+    --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
+    --mount "type=bind,src=$tests/team_sharing_pair.py,dst=/opt/tests/pair.py,readonly" \
+    --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin \
+    python3 -IB /opt/tests/pair.py

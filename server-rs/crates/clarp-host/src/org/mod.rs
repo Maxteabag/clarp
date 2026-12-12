@@ -5,6 +5,8 @@
 //! `If-None-Match` + monotonic revision guard).
 
 pub mod activity;
+pub(crate) mod front_desk;
+mod skills;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -27,6 +29,7 @@ pub use clarp_org::{
 #[derive(Clone, Default)]
 pub struct OrgState {
     inner: Arc<RwLock<Option<PolicyBundle>>>,
+    desk: Arc<std::sync::OnceLock<front_desk::Client>>,
     generation: Arc<AtomicU64>,
     requires_bundle: Arc<AtomicBool>,
 }
@@ -357,6 +360,9 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
         return;
     };
     org_state.require_bundle();
+    if let Some(client) = front_desk::Client::new(&url, &host_token) {
+        let _ = org_state.desk.set(client);
+    }
     let pinned_key = std::env::var("POD_ORG_PUBLIC_KEY")
         .or_else(|_| std::env::var("CLARP_ORG_PUBLIC_KEY"))
         .ok()

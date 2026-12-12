@@ -275,6 +275,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         return feature.run_admin_command(app, call, rest).await;
     }
     match call.argv.split_first() {
+        Some((command, rest)) if command == "front-desk" => {
+            crate::org::front_desk::command(app, call, owner_token, rest).await
+        }
         Some((command, rest)) if command == "controller-action" => {
             crate::controller_action_tool::run(app, call, rest).await
         }
@@ -347,7 +350,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             crate::admin_ops::backup(app, rest, owner_token).await
         }
         Some((command, rest)) if command == "skills" => {
-            crate::admin_ops::skills(app, rest, owner_token).await
+            crate::admin_ops::skills(app, call, rest, owner_token).await
         }
         Some((command, _)) if command == "update" => crate::admin_ops::update(),
         Some((command, _)) if command == "rollback" => crate::admin_ops::rollback(),

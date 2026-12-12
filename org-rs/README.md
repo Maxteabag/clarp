@@ -18,6 +18,10 @@ The public discovery document lists labels and profile metadata. The Host reads 
 
 Keep `managed_mode` true and `allow_raw_models` explicitly false in organization policy. A member normally sees only managed profiles. An owner can [grant direct selection to individual members](docs/developer-routing.md). Those members retain the managed choices and sign in to their own provider accounts on an [optional developer Host](deploy/enterprise-pilot/developer/README.md). This leaves personal installations unchanged.
 
+## Collaboration
+
+[Propose a reusable skill or ask a team front desk](docs/team-sharing.md). Members choose their subscriptions. A desk answers from approved group publications and sends requests for judgment to its designated owner.
+
 ## Administration
 
 - [Declarative administration, compliance evidence and usage value](docs/pod-ctl.md)

@@ -493,9 +493,18 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
     }
 }
 
-/// `pod-admin skills repair-links`: reconciles managed skill symlinks on this Host.
-pub(crate) async fn skills(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
+/// Read a signed Org skill or reconcile managed release links on this Host.
+pub(crate) async fn skills(
+    app: &App,
+    call: &crate::tools::ToolCall,
+    args: &[String],
+    owner_token: bool,
+) -> ToolAnswer {
     match args.split_first() {
+        Some((action, rest)) if action == "show" => {
+            let reader = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
+            app.org.show_skill(reader.ok(), rest)
+        }
         Some((action, rest)) if action == "repair-links" => {
             if !owner_token {
                 return ToolAnswer::said(
@@ -540,14 +549,7 @@ pub(crate) async fn skills(app: &App, args: &[String], owner_token: bool) -> Too
                 Err(why) => ToolAnswer::said(1, format!("pod-admin skills repair-links: {why}")),
             }
         }
-        Some((action, _)) => ToolAnswer::said(
-            2,
-            format!(
-                "pod-admin skills {action}: only `pod-admin skills repair-links` is supported \
-                 on this Host (release skills are managed automatically from the installed release)."
-            ),
-        ),
-        None => ToolAnswer::said(2, "usage: pod-admin skills [-h] repair-links"),
+        _ => ToolAnswer::said(2, "usage: pod-admin skills [-h] {show NAME [--json],repair-links}"),
     }
 }
 

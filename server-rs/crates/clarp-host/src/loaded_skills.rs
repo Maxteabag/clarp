@@ -135,6 +135,9 @@ fn read_bounded_utf8(path: &Path) -> Option<String> {
 }
 
 fn scope_provenance(scope: &str) -> (&'static str, String, Option<String>) {
+    if scope == "personal" {
+        return ("personal", "Personal".to_string(), None);
+    }
     if let Some(slug) = scope
         .trim()
         .strip_prefix("group:")
