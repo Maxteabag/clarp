@@ -155,11 +155,10 @@ fn fit_of(item: &ItemRc) -> Option<Fit> {
     } else if let Some(text) = item.downcast::<SimpleText>() {
         let text = text.as_pin_ref();
         (RenderText::wrap(text), needs(item, text, RenderText::wrap(text), width)?, words(&text.text()), lines_of(text.text().as_str()), RenderText::alignment(text).1)
-    } else if let Some(text) = item.downcast::<ComplexText>() {
+    } else {
+        let text = item.downcast::<ComplexText>()?;
         let text = text.as_pin_ref();
         (RenderText::wrap(text), needs(item, text, RenderText::wrap(text), width)?, words(&text.text()), lines_of(text.text().as_str()), RenderText::alignment(text).1)
-    } else {
-        return None;
     };
     let align = match vertical {
         TextVerticalAlignment::Center => 0.5,
@@ -643,11 +642,10 @@ fn sized(item: &ItemRc) -> Option<(String, f32)> {
     } else if let Some(text) = item.downcast::<ComplexText>() {
         let text = text.as_pin_ref();
         (words(&text.text()), text.font_size().get())
-    } else if let Some(text) = item.downcast::<TextInput>() {
+    } else {
+        let text = item.downcast::<TextInput>()?;
         let text = text.as_pin_ref();
         (words(&text.text()), text.font_size().get())
-    } else {
-        return None;
     };
     (!what.is_empty()).then_some((what, size))
 }
@@ -726,9 +724,10 @@ fn survey_stage(label: &'static str, into: std::rc::Rc<std::cell::RefCell<Survey
     (label, Box::new(move |_, window, _| {
         let n = step.get();
         if n == 0 {
-            let mut fresh = Survey::default();
-            fresh.body = window.global::<crate::Palette>().get_body_size() * window.global::<crate::Look>().get_zoom();
-            *into.borrow_mut() = fresh;
+            *into.borrow_mut() = Survey {
+                body: window.global::<crate::Palette>().get_body_size() * window.global::<crate::Look>().get_zoom(),
+                ..Survey::default()
+            };
             app_now().focus_transcript();
         } else if n == 1 {
             if !super::report().transcript_focused {

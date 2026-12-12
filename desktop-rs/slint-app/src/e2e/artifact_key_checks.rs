@@ -669,10 +669,12 @@ fn audio_stages(out: &str) -> Vec<Stage> {
 
 // ---- cards that open something
 
+type OpenCase = (&'static str, &'static str, fn(&str) -> bool);
+
 fn open_stages(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let mut stages: Vec<Stage> = Vec::new();
-    let opens: [(&'static str, &'static str, fn(&str) -> bool); 5] = [
+    let opens: [OpenCase; 5] = [
         ("form-trip-k", "O Open form", |u| u.contains("/form/")),
         ("vid-demo-k", "O Play video", |u| u.starts_with("file://") && u.ends_with("cards-demo.mp4")),
         ("file-pdf-k", "O Open file", |u| u.starts_with("file://") && u.ends_with("contract-2026-signed.pdf")),

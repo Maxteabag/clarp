@@ -224,13 +224,15 @@ fn agent_state(session: &str, state: &str) {
     event(json!({"type": "agent-state", "session": session, "kind": state, "ts": 1}));
 }
 
+type AgentStep = (String, Box<dyn Fn()>);
+
 /// One working turn of an agent as the Host reports it: it starts
 /// thinking, runs tools (activity rows that come and go), files tool-only
 /// turns, streams a live reply that grows, then the durable reply
 /// replaces the live row and the agent goes idle.
-fn agent_turn(session: &'static str, turn: usize) -> Vec<(String, Box<dyn Fn()>)> {
+fn agent_turn(session: &'static str, turn: usize) -> Vec<AgentStep> {
     let id = move |name: &str| format!("{session}-t{turn}-{name}");
-    let mut steps: Vec<(String, Box<dyn Fn()>)> = vec![
+    let mut steps: Vec<AgentStep> = vec![
         ("the agent starts thinking".into(), Box::new(move || agent_state(session, "thinking"))),
         ("a tool starts".into(), Box::new(move || {
             agent_state(session, "tool");
@@ -263,7 +265,7 @@ fn agent_turn(session: &'static str, turn: usize) -> Vec<(String, Box<dyn Fn()>)
 /// A stage that plays `steps`, 500 ms apart, and checks after each that
 /// the reader's first visible row has not moved from where it was when
 /// the stage began.
-fn reader_holds(state: Rc<RefCell<State>>, label: &'static str, steps: Vec<(String, Box<dyn Fn()>)>) -> Stage {
+fn reader_holds(state: Rc<RefCell<State>>, label: &'static str, steps: Vec<AgentStep>) -> Stage {
     (label, Box::new(move |_, _, _| {
         let mut st = state.borrow_mut();
         if st.step == 0 {
@@ -1442,10 +1444,10 @@ pub(super) fn scroll_jump_check(out: String) {
             let state = s();
             move |_, _, elapsed| {
                 let mut st = state.borrow_mut();
-                if let Some(now) = seen() {
-                    if st.lowest.as_ref().is_none_or(|l| now.first > l.first) {
-                        st.lowest = Some(now);
-                    }
+                if let Some(now) = seen()
+                    && st.lowest.as_ref().is_none_or(|l| now.first > l.first)
+                {
+                    st.lowest = Some(now);
                 }
                 if elapsed < Duration::from_secs(3) {
                     return false;
@@ -1603,7 +1605,7 @@ pub(super) fn scroll_paint_check(out: String) {
     const SESSION: &str = "paint";
     const ROWS: usize = 200;
     const STEP_MS: u64 = 120;
-    let mut steps: Vec<(String, Box<dyn Fn()>)> = Vec::new();
+    let mut steps: Vec<AgentStep> = Vec::new();
     for turn in 0..3 {
         steps.extend(agent_turn(SESSION, turn));
         steps.push((format!("turn {turn}: three rows land at once"), Box::new(move || {
@@ -1759,7 +1761,7 @@ pub(super) fn scroll_flash_check(out: String) {
     const ROWS: usize = 200;
     let state = Rc::new(RefCell::new(Dash::default()));
     let (s1, s2, s3) = (state.clone(), state.clone(), state.clone());
-    let mut steps: Vec<(String, Box<dyn Fn()>)> = Vec::new();
+    let mut steps: Vec<AgentStep> = Vec::new();
     // Replies shorter than 75% of the viewport so this flash check stays in
     // continuous follow mode across all 54 updates without colliding with
     // #825's intentional long-reply follow-stop (covered by `--check scroll`).
@@ -2004,10 +2006,10 @@ pub(super) fn scroll_shake_check(out: String) {
     const FLIP_MS: u64 = 180;
     let state = Rc::new(RefCell::new(Shake::default()));
     let (s1, s2, s3, s4, s5, s6) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
-    let settle = |n: usize| -> serde_json::Value { json!([{"id": "shake-settling", "role": "assistant", "text": LOREM.repeat(if n % 2 == 0 { 1 } else { 6 })}]) };
-    let quiet: Rc<Vec<(String, Box<dyn Fn()>)>> = Rc::new(
+    let settle = |n: usize| -> serde_json::Value { json!([{"id": "shake-settling", "role": "assistant", "text": LOREM.repeat(if n.is_multiple_of(2) { 1 } else { 6 })}]) };
+    let quiet: Rc<Vec<AgentStep>> = Rc::new(
         (0..12)
-            .map(|n| -> (String, Box<dyn Fn()>) {
+            .map(|n| -> AgentStep {
                 if n % 3 == 0 {
                     (format!("a row lands at the end ({n})"), Box::new(move || {
                         upsert(SESSION, json!([{"id": format!("shake-quiet-{n}"), "role": if n % 2 == 0 { "user" } else { "assistant" }, "text": LOREM.repeat(1 + n % 3)}]));
@@ -2020,7 +2022,7 @@ pub(super) fn scroll_shake_check(out: String) {
             })
             .collect(),
     );
-    let turns: Rc<Vec<(String, Box<dyn Fn()>)>> = Rc::new((0..2).flat_map(|turn| agent_turn(SESSION, turn)).collect());
+    let turns: Rc<Vec<AgentStep>> = Rc::new((0..2).flat_map(|turn| agent_turn(SESSION, turn)).collect());
     let (quiet_count, turn_count) = (quiet.len(), turns.len());
     let stages: Vec<Stage> = vec![
         ("live", Box::new(|app, _, _| {

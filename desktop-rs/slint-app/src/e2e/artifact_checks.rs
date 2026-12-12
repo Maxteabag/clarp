@@ -1545,8 +1545,10 @@ fn workflow_stages(out: &str) -> Vec<Stage> {
 
 // ---- images in messages
 
+type ImageState = (String, bool, bool, u32);
+
 /// The image blocks of a row: (gallery, [(alt, loaded, failed, width)]).
-fn image_blocks(window: &crate::AppWindow, id: &str) -> Vec<(bool, Vec<(String, bool, bool, u32)>)> {
+fn image_blocks(window: &crate::AppWindow, id: &str) -> Vec<(bool, Vec<ImageState>)> {
     let Some(row) = rows(window).into_iter().find(|r| r.id == id) else { return Vec::new() };
     row.blocks
         .iter()
