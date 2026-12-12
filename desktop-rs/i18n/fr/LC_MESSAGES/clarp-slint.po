@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 01:25+0000\n"
+"PO-Revision-Date: 2026-12-12 03:02+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: fr\n"
 "MIME-Version: 1.0\n"
@@ -4764,6 +4764,12 @@ msgstr "Sans IA"
 #. error banner: no Host address is saved on this computer
 msgid "No Host endpoint is configured"
 msgstr "Aucune adresse de Host n’est configurée"
+
+#. A signed-in member has workspace access but no assigned Host.
+msgid ""
+"No Host is assigned yet. You can use rooms or ask your administrator for a Host."
+msgstr ""
+"Aucun Host ne vous est encore attribué. Vous pouvez utiliser les salons ou demander un Host à votre administrateur."
 
 #. Managed sign-in, administrator has not assigned a usable Host.
 msgid "No Host is available for this account. Contact your administrator."

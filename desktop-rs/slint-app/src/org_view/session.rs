@@ -232,6 +232,7 @@ fn clear_governance(bridge: &OrgGovBridge<'_>) {
     bridge.set_discovered_profiles_summary(Default::default());
     bridge.set_managed_host_status(Default::default());
     bridge.set_managed_host_busy(false);
+    bridge.set_managed_host_unassigned(false);
     bridge.set_skills_scope_filter("all".into());
     bridge.set_skills_group_filter(Default::default());
     bridge.set_skills_search(Default::default());

@@ -78,6 +78,12 @@ component ConnectedAccount inherits OrgCard {
         // i18n: Signed-in organization, fallback before the member profile arrives.
         : @tr("Connected");
     subtitle: OrgBridge.user-email != "" ? OrgBridge.user-email + "  ·  " + OrgBridge.server-url : OrgBridge.server-url;
+    if OrgGovBridge.managed-host-unassigned: Text {
+        text: OrgGovBridge.managed-host-status;
+        color: Palette.chrome-text;
+        font-size: 13 * Look.unit;
+        wrap: word-wrap;
+    }
     HorizontalLayout {
         alignment: start;
         spacing: 8px;

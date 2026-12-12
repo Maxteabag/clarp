@@ -24,6 +24,17 @@ impl OrgHttpClient {
         Ok(org_client::parse_provisioned_managed_host(&obj))
     }
 
+    /// An existing workspace without a Host is different from a missing
+    /// endpoint on an older server. Never infer this from translated prose.
+    pub async fn managed_host_assignment(&self) -> Result<Option<ProvisionedManagedHost>, String> {
+        let (status, _, body) = self.send_raw(self.api.provision_my_host()).await?;
+        if no_assignment(status, &body) {
+            return Ok(None);
+        }
+        let obj = Self::decode_object(status, &body)?;
+        Ok(Some(org_client::parse_provisioned_managed_host(&obj)))
+    }
+
     pub async fn list_skills_scoped(&self, scope: Option<&str>) -> Result<Vec<OrgSkill>, String> {
         let (_, _, obj) = self.send_object(self.api.list_skills_scoped(scope)).await?;
         Ok(org_client::parse_skills_list(&obj))
@@ -123,5 +134,26 @@ impl OrgHttpClient {
     pub async fn delete_managed_host(&self, id: &str) -> Result<(), String> {
         let _ = self.send_object(self.api.delete_managed_host(id)).await?;
         Ok(())
+    }
+}
+
+fn no_assignment(status: u16, body: &str) -> bool {
+    status == 404
+        && serde_json::from_str::<serde_json::Value>(body)
+            .is_ok_and(|reply| reply["error"] == "managed_host_not_assigned")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::no_assignment;
+
+    #[test]
+    fn only_the_services_unassigned_response_opens_the_workspace() {
+        let reply = r#"{"error":"managed_host_not_assigned"}"#;
+        assert!(no_assignment(404, reply));
+        assert!(!no_assignment(404, "missing route"));
+        assert!(!no_assignment(404, r#"{"message":"managed_host_not_assigned"}"#));
+        assert!(!no_assignment(401, reply));
+        assert!(!no_assignment(500, reply));
     }
 }

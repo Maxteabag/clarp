@@ -554,3 +554,44 @@ pub fn policies_check() {
     ];
     run_stages(stages);
 }
+
+/// A valid organization login can finish without any personal Host.
+pub fn unassigned_check(out: String) {
+    use slint::Model;
+    let stages: Vec<Stage> = vec![
+        ("new installation", Box::new(|_, window, elapsed| {
+            let dialog = window.global::<crate::ConnectionBridge>();
+            if window.get_overlay() != "connection" || dialog.get_dialog_state() != "offline"
+                || elapsed < Duration::from_millis(2300) { return false; }
+            signal("no-assignment");
+            dialog.invoke_add_managed_host(std::fs::read_to_string(marker("base")).unwrap().into());
+            true
+        })),
+        ("work browser", Box::new(|_, _, _| {
+            if !opened(1) { return false; }
+            signal("return-1");
+            true
+        })),
+        ("no assignment", Box::new(move |_, window, elapsed| {
+            let bridge = window.global::<OrgBridge>();
+            let gov = window.global::<OrgGovBridge>();
+            if !marker("assigned").exists() || gov.get_managed_host_busy() || bridge.get_busy()
+                || elapsed < Duration::from_millis(900) { return false; }
+            shot(&out, "01-unassigned");
+            check(bridge.get_signed_in(), "the workspace login remains valid without an assigned Host");
+            check(window.get_surface() == "organization" && window.get_overlay().is_empty(),
+                "the connection dialog gives way to the organization");
+            check(bridge.get_error_message().is_empty()
+                && window.global::<crate::ConnectionBridge>().get_dialog_error().is_empty(),
+                "an absent assignment is not an HTTP failure in the UI");
+            check(gov.get_managed_host_status().contains("No Host is assigned"),
+                "the account shows how to proceed without a Host");
+            check(window.global::<crate::ConnectionBridge>().get_saved_hosts().row_count() == 0,
+                "a missing assignment never creates a paired Host");
+            check(std::fs::read_to_string(marker("assigned")).unwrap_or_default() == "assigned\n",
+                "a missing assignment is requested only once");
+            true
+        })),
+    ];
+    run_stages(stages);
+}

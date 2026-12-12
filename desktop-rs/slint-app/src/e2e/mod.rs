@@ -619,6 +619,7 @@ pub fn start_check(name: &str, out: String) {
         "artifact-summary" => artifact_checks::artifact_summary_check(out),
         "artifact-keys" => artifact_key_checks::artifact_keys_check(out),
         "organization-first" => organization_checks::first_run_check(out),
+        "organization-no-host" => organization_checks::unassigned_check(out),
         "organization-rooms" => organization_checks::rooms_check(),
         "organization-policies" => organization_checks::policies_check(),
         "organization-sso" => organization_checks::sso_check(out),

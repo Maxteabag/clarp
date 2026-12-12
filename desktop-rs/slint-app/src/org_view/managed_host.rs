@@ -39,7 +39,9 @@ pub fn cancel_managed_login(window: &AppWindow) {
 }
 
 fn set_managed_busy(window: &AppWindow, busy: bool) {
-    window.global::<OrgGovBridge>().set_managed_host_busy(busy);
+    let gov = window.global::<OrgGovBridge>();
+    gov.set_managed_host_busy(busy);
+    if busy { gov.set_managed_host_unassigned(false); }
 }
 
 fn set_managed_status(window: &AppWindow, msg: impl Into<String>) {
@@ -110,6 +112,26 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     );
 }
 
+fn show_unassigned_workspace(app: &Rc<App>, window: &AppWindow) {
+    STATE.with(|s| s.borrow_mut().managed_login = None);
+    let gov = window.global::<OrgGovBridge>();
+    gov.set_managed_host_busy(false);
+    gov.set_managed_host_unassigned(true);
+    // i18n: A signed-in member has workspace access but no assigned Host.
+    let message = clarp_core::tr!("No Host is assigned yet. You can use rooms or ask your administrator for a Host.");
+    gov.set_managed_host_status(message.into());
+    let bridge = window.global::<OrgBridge>();
+    bridge.set_error_message(Default::default());
+    bridge.set_active_tab("connect".into());
+    if window.get_overlay() == "connection" {
+        window.global::<ConnectionBridge>().set_dialog_error(Default::default());
+        crate::commands::close_overlay(app, window);
+    }
+    if window.get_surface() != "organization" {
+        super::open(app, window);
+    }
+}
+
 /// Runs `POST /v1/me/host` with `client` and connects Desktop to the provisioned Managed Host.
 fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
     set_managed_busy(window, true);
@@ -118,12 +140,13 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: 
     window.global::<OrgGovBridge>().set_managed_host_status(status.into());
     let id = uuid::Uuid::new_v4();
     let task = runtime.spawn(async move {
-        let res = client.provision_my_host().await;
+        let res = client.managed_host_assignment().await;
         let _ = slint::invoke_from_event_loop(move || {
             if !is_current(id) { return; }
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
             match res {
-                Ok(prov) => connect_provisioned_host(&app, &window, prov),
+                Ok(Some(prov)) => connect_provisioned_host(&app, &window, prov),
+                Ok(None) => show_unassigned_workspace(&app, &window),
                 Err(err) => set_managed_error(&window, err),
             }
         });

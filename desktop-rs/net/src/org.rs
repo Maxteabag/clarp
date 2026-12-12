@@ -74,7 +74,7 @@ impl OrgHttpClient {
         Self::new(config.effective_base_url(), config.access_token.clone())
     }
 
-    async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
+    pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
         let method = Method::from_bytes(req.method.as_bytes())
             .map_err(|e| format!("Invalid request method: {e}"))?;
         let mut builder = self.http.request(method, &req.url);
@@ -107,19 +107,23 @@ impl OrgHttpClient {
 
     pub(crate) async fn send_object(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, Object), String> {
         let (status, etag, body) = self.send_raw(req).await?;
+        Ok((status, etag, Self::decode_object(status, &body)?))
+    }
+
+    pub(crate) fn decode_object(status: u16, body: &str) -> Result<Object, String> {
         if !(200..300).contains(&status) {
-            return Err(org_client::format_api_error(status, &body));
+            return Err(org_client::format_api_error(status, body));
         }
         if body.trim().is_empty() {
-            return Ok((status, etag, Object::new()));
+            return Ok(Object::new());
         }
-        let val: Value = serde_json::from_str(&body)
+        let val: Value = serde_json::from_str(body)
             .map_err(|e| format!("Unexpected response format: {e}"))?;
         let obj = val
             .as_object()
             .cloned()
             .ok_or_else(|| "Unexpected response structure from server".to_owned())?;
-        Ok((status, etag, obj))
+        Ok(obj)
     }
 
     // ---- Health

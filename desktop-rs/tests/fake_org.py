@@ -199,6 +199,8 @@ class Fixture(BaseHTTPRequestHandler):
             assert self.headers.get("Authorization") == "Bearer sample-access"
             with (scratch / "assigned").open("a") as f:
                 print("assigned", file=f)
+            if (scratch / "no-assignment").exists():
+                return self.reply({"error": "managed_host_not_assigned", "message": "No matching assignment"}, 404)
             port = (scratch.parent / "port").read_text().strip()
             return self.reply({"host_mode": "managed", "host_name": "Project Host",
                                "org_name": "Example Studio", "host_url": f"http://127.0.0.1:{port}",

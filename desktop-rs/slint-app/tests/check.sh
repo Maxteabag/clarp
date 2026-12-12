@@ -134,7 +134,7 @@ if [ ! -s "$scratch/port" ]; then
 fi
 host_url="http://127.0.0.1:$(cat "$scratch/port")"
 host_token=probe-token
-if [[ "$name" == organization-first ]]; then
+if [[ "$name" == organization-first || "$name" == organization-no-host ]]; then
     export CLARP_TEST_FIRST_RUN=1 CLARP_OUTAGE_GRACE_MS=1500
 fi
 keyring=off
@@ -154,7 +154,7 @@ if [[ "$name" == organization || "$name" == organization-* ]]; then
     for _ in $(seq 50); do [ -s "$CLARP_TEST_ORG/base" ] && break; sleep 0.1; done
     [ -s "$CLARP_TEST_ORG/base" ] || { echo "FAIL fake Organization did not start"; exit 1; }
 fi
-if [[ "$name" == organization-first ]]; then
+if [[ "$name" == organization-first || "$name" == organization-no-host ]]; then
     host_url=$(cat "$CLARP_TEST_ORG/unpaired") || exit 1
     host_token=""
 fi
