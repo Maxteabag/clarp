@@ -7,20 +7,25 @@ with Tailscale, LAN, or an existing HTTPS proxy.
 
 ## Pair a phone
 
-Use `pod-admin pair create --relay` to display a one-use QR code and Pod
-pairing link. The code expires after ten minutes by default. The phone exchanges
-it for its own device credential; the Host stores only its hash. Normal app
-connections remain automatic. List and revoke devices with `pod-admin pair
-list` and `pod-admin pair revoke DEVICE_ID`. Revocation closes that device's
-active HTTP/event-stream/WebSocket connections as well as rejecting new requests.
+On the Host, choose the address the phone will use. For a configured relay, run
 
-Passkeys, passwords, and recurring MFA prompts are not part of this setup.
-Existing device credentials remain valid after the connector migration.
+```sh
+pod-admin pair create --relay
+```
 
-The Pair iPhone screen offers the primary connection and the managed relay when
-both are available. It waits for the relay to connect before enabling Generate QR.
+To pair through a specific HTTPS address instead, use
+`pod-admin pair create --url https://host.example.org` with your own Host
+address. Each command prints a QR code and a link for one device. Keep both
+private. Scan the QR code with the phone or open the link on that device.
 
-![Pairing screen with example relay addresses](relay-pairing.png)
+The code expires after ten minutes by default. The phone exchanges it for a
+device credential. The Host stores only the credential hash. The app connects
+automatically afterward. Existing credentials remain valid when you migrate
+the connector.
+
+To remove a device, find its ID with `pod-admin pair list` and run
+`pod-admin pair revoke DEVICE_ID`. Revocation closes that device’s active HTTP,
+event-stream and WebSocket connections and rejects new requests.
 
 ## Configure the connector
 
