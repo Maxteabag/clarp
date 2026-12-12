@@ -169,8 +169,10 @@ if [ "$name" = notify-restart ]; then
     export CLARP_RESTART_LOG="$scratch/daemon.jsonl" CLARP_TRANSCRIPT_CACHE="$scratch/d/notification-cache"
     wrap=(/usr/bin/python3 "$PWD/slint-app/tests/restart-notifications.py" "${wrap[@]}")
 fi
+failed=0
 for pass in "${passes[@]}"; do
 [ "$pass" = once ] || echo "perf pass: $pass"
+status=0
 CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_SESSION_ID CLARP_BASE_URL="http://127.0.0.1:$(cat "$scratch/port")" CLARP_TOKEN=probe-token CLARP_SETTINGS="$settings" \
     HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
     XDG_CONFIG_HOME="$scratch/c" XDG_CACHE_HOME="$scratch/k" XDG_DATA_HOME="$scratch/d" XDG_STATE_HOME="$scratch/s" \
@@ -180,7 +182,14 @@ CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY 
     CLARP_TEST_FOREGROUND=1 CLARP_TEST_CLIPBOARD="$scratch/clipboard" \
     CLARP_TEST_TERMINAL_LOG="$scratch/terminal.jsonl" PATH="$scratch/bin:$PATH" \
     timeout "$limit" dbus-run-session --config-file="$PWD/tests/private-bus.conf" -- \
-    "${wrap[@]}" "target/${CLARP_CHECK_PROFILE:-debug}/clarp-slint" --check "$name" --out "$out" 2>&1 | tee -a "$scratch/run.log" | grep -E "^(ok|FAIL|E2E|perf)|panicked"
+    "${wrap[@]}" "target/${CLARP_CHECK_PROFILE:-debug}/clarp-slint" --check "$name" --out "$out" 2>&1 | tee -a "$scratch/run.log" "$scratch/$pass.log" | grep -E "^(ok|FAIL|E2E|perf)|panicked" || status=$?
+# Check each launch and its own verdict. A successful first pass must
+# never hide a crash, timeout or empty log on restart (or vice versa).
+if ((status != 0)) || ! grep -qx E2E_PASS "$scratch/$pass.log" || grep -q '^E2E_FAIL' "$scratch/$pass.log"; then
+    echo "FAIL $name ($pass) did not finish successfully" >&2
+    failed=1
+    break
+fi
 done
 # The app's whole log beside the shots, to read when a stage times out.
 cp "$scratch/run.log" "$out/app.log"
@@ -192,4 +201,4 @@ if [ "$name" = notify-restart ]; then
     cp "$CLARP_RESTART_LOG" "$out/daemon.jsonl"
     [ "$(grep -c '^E2E_PASS' "$scratch/run.log")" = 2 ] || exit 1
 fi
-grep -q "^E2E_PASS" "$scratch/run.log" && ! grep -q "^E2E_FAIL" "$scratch/run.log"
+exit "$failed"
