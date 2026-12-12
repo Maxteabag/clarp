@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 03:02+0000\n"
+"PO-Revision-Date: 2026-12-12 03:12+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: es\n"
 "MIME-Version: 1.0\n"
@@ -272,6 +272,10 @@ msgstr "Añadir miembro al equipo"
 #. Canvas, label for added to composer.
 msgid "Added to composer"
 msgstr "Añadido al editor de mensajes"
+
+#. Organization role, an administrator across all groups.
+msgid "Administrator"
+msgstr "Administrador"
 
 #. Organization sign-in, show or hide advanced setup for administrators.
 msgid "Administrator setup"
@@ -1235,6 +1239,10 @@ msgstr "Chats y alertas"
 #. Organization address, button to test the server connection (verb).
 msgid "Check Health"
 msgstr "Comprobar conexión"
+
+#. Organization account, check again for an administrator-assigned Host.
+msgid "Check for a Host"
+msgstr "Buscar Host"
 
 #. Organization invitation, malformed invitation or missing code.
 msgid "Check the invite code or link and try again."
@@ -3126,6 +3134,10 @@ msgstr "Grupos y roles (p. ej., Sales=member, Platform-Admins=org_admin)"
 msgid "Group Routing"
 msgstr "Enrutamiento de grupo"
 
+#. Organization role, an administrator of selected groups.
+msgid "Group admin"
+msgstr "Admin. de grupo"
+
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -3159,6 +3171,10 @@ msgstr "Agrupada"
 #. Member invitation, input hint for groups (comma-separated, e.g. sales,eng).
 msgid "Groups (comma-separated, e.g. sales,eng)"
 msgstr "Grupos separados por comas (p. ej., sales,eng)"
+
+#. Organization role, a guest with limited access.
+msgid "Guest"
+msgstr "Invitado"
 
 #. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
 msgid "Guide current reply"
@@ -5441,6 +5457,10 @@ msgstr "Abrir informes dentro de Pod"
 #. research card, button: open the research brief (imperative)
 msgid "Open research"
 msgstr "Abrir investigación"
+
+#. Organization account, open the member’s rooms without adding a Host.
+msgid "Open rooms"
+msgstr "Abrir salas"
 
 #. release viewer, link to the release's source page (imperative)
 #. code change viewer, link to the change's source page (imperative)

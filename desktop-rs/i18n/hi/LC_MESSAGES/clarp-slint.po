@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 03:02+0000\n"
+"PO-Revision-Date: 2026-12-12 03:12+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: hi\n"
 "MIME-Version: 1.0\n"
@@ -272,6 +272,10 @@ msgstr "टीम में सदस्य जोड़ें"
 #. Canvas, label for added to composer.
 msgid "Added to composer"
 msgstr "मैसेज बॉक्स में जोड़ा गया"
+
+#. Organization role, an administrator across all groups.
+msgid "Administrator"
+msgstr "एडमिन"
 
 #. Organization sign-in, show or hide advanced setup for administrators.
 msgid "Administrator setup"
@@ -1230,6 +1234,10 @@ msgstr "चैट और अलर्ट"
 #. Organization address, button to test the server connection (verb).
 msgid "Check Health"
 msgstr "कनेक्शन जाँचें"
+
+#. Organization account, check again for an administrator-assigned Host.
+msgid "Check for a Host"
+msgstr "Host खोजें"
 
 #. Organization invitation, malformed invitation or missing code.
 msgid "Check the invite code or link and try again."
@@ -3111,6 +3119,10 @@ msgstr "समूह और भूमिका (जैसे Sales=member, Platf
 msgid "Group Routing"
 msgstr "समूह रूटिंग"
 
+#. Organization role, an administrator of selected groups.
+msgid "Group admin"
+msgstr "ग्रुप एडमिन"
+
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -3144,6 +3156,10 @@ msgstr "समूहों में"
 #. Member invitation, input hint for groups (comma-separated, e.g. sales,eng).
 msgid "Groups (comma-separated, e.g. sales,eng)"
 msgstr "समूह (कॉमा से अलग करें, जैसे sales,eng)"
+
+#. Organization role, a guest with limited access.
+msgid "Guest"
+msgstr "मेहमान"
 
 #. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
 msgid "Guide current reply"
@@ -5410,6 +5426,10 @@ msgstr "Pod के अंदर रिपोर्ट खोलें"
 #. research card, button: open the research brief (imperative)
 msgid "Open research"
 msgstr "रिसर्च खोलें"
+
+#. Organization account, open the member’s rooms without adding a Host.
+msgid "Open rooms"
+msgstr "रूम खोलें"
 
 #. release viewer, link to the release's source page (imperative)
 #. code change viewer, link to the change's source page (imperative)

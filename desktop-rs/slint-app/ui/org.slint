@@ -69,7 +69,7 @@ export component OrgView inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         label: OrgBridge.signed-in
                             // i18n: Organization overview, badge for an authenticated session.
-                            ? (OrgBridge.user-role != "" ? OrgBridge.user-role : @tr("Connected"))
+                            ? (OrgBridge.user-role != "" ? OrgBridge.role-title(OrgBridge.user-role) : @tr("Connected"))
                             // i18n: Organization overview, badge for network availability before login.
                             : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
                         tone: OrgBridge.signed-in ? "good" : OrgBridge.server-healthy ? "accent" : "muted";

@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 03:02+0000\n"
+"PO-Revision-Date: 2026-12-12 03:12+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: zh-Hans\n"
 "MIME-Version: 1.0\n"
@@ -264,6 +264,10 @@ msgstr "添加团队成员"
 #. Canvas, label for added to composer.
 msgid "Added to composer"
 msgstr "已添加到输入框"
+
+#. Organization role, an administrator across all groups.
+msgid "Administrator"
+msgstr "管理员"
 
 #. Organization sign-in, show or hide advanced setup for administrators.
 msgid "Administrator setup"
@@ -1207,6 +1211,10 @@ msgstr "聊天与提醒"
 #. Organization address, button to test the server connection (verb).
 msgid "Check Health"
 msgstr "检查连接"
+
+#. Organization account, check again for an administrator-assigned Host.
+msgid "Check for a Host"
+msgstr "检查 Host"
 
 #. Organization invitation, malformed invitation or missing code.
 msgid "Check the invite code or link and try again."
@@ -3068,6 +3076,10 @@ msgstr "组角色映射（如 Sales=member, Platform-Admins=org_admin）"
 msgid "Group Routing"
 msgstr "群组路由"
 
+#. Organization role, an administrator of selected groups.
+msgid "Group admin"
+msgstr "群组管理员"
+
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -3101,6 +3113,10 @@ msgstr "全部折叠"
 #. Member invitation, input hint for groups (comma-separated, e.g. sales,eng).
 msgid "Groups (comma-separated, e.g. sales,eng)"
 msgstr "组（用逗号分隔，例如 sales,eng）"
+
+#. Organization role, a guest with limited access.
+msgid "Guest"
+msgstr "访客"
 
 #. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
 msgid "Guide current reply"
@@ -5345,6 +5361,10 @@ msgstr "在 Pod 内打开报告"
 #. research card, button: open the research brief (imperative)
 msgid "Open research"
 msgstr "打开研究"
+
+#. Organization account, open the member’s rooms without adding a Host.
+msgid "Open rooms"
+msgstr "打开房间"
 
 #. release viewer, link to the release's source page (imperative)
 #. code change viewer, link to the change's source page (imperative)

@@ -584,12 +584,27 @@ pub fn unassigned_check(out: String) {
             check(bridge.get_error_message().is_empty()
                 && window.global::<crate::ConnectionBridge>().get_dialog_error().is_empty(),
                 "an absent assignment is not an HTTP failure in the UI");
-            check(gov.get_managed_host_status().contains("No Host is assigned"),
+            check(gov.get_managed_host_status() == label("No Host is assigned yet. You can use rooms or ask your administrator for a Host.").as_str(),
                 "the account shows how to proceed without a Host");
             check(window.global::<crate::ConnectionBridge>().get_saved_hosts().row_count() == 0,
                 "a missing assignment never creates a paired Host");
             check(std::fs::read_to_string(marker("assigned")).unwrap_or_default() == "assigned\n",
                 "a missing assignment is requested only once");
+            check(bridge.get_user_role() == "org_owner"
+                && bridge.invoke_role_title(bridge.get_user_role()) == label("Owner").as_str(),
+                "the role title is translated without changing the stored role");
+            check(bridge.invoke_role_title("custom_role".into()) == "custom_role",
+                "unknown roles keep their service name");
+            action(&label("Open rooms"));
+            true
+        })),
+        ("open rooms", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_active_tab() != "rooms" || bridge.get_busy() { return false; }
+            check(bridge.get_rooms().row_count() == 1,
+                "the room list is usable without a paired Host");
+            check(std::fs::read_to_string(marker("assigned")).unwrap_or_default() == "assigned\n",
+                "opening rooms does not request another assignment");
             true
         })),
     ];

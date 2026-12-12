@@ -4,6 +4,17 @@ import { Badge, Chip } from "../kit/chips.slint";
 import { Field } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 
+component InviteRole inherits Chip {
+    in property <string> value;
+    chip-height: 28px;
+    chip-radius: Look.r-chip;
+    label-size: 12 * Look.unit;
+    pad-x: 10px;
+    label: OrgBridge.role-title(root.value);
+    active: OrgBridge.invite-role == root.value;
+    clicked => { OrgBridge.invite-role = root.value; }
+}
+
 // Account maintenance and administration stay separate from member sign-in.
 // The directory tools also accept a bearer token without an interactive login.
 export component OrgServerTools inherits VerticalLayout {
@@ -133,11 +144,16 @@ export component OrgAdminSetup inherits VerticalLayout {
                 Field { text <=> OrgBridge.invite-name; placeholder-text: @tr("Display Name"); }
             }
             HorizontalLayout {
+                alignment: start;
                 spacing: 6px;
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "member"; active: OrgBridge.invite-role == "member"; clicked => { OrgBridge.invite-role = "member"; } }
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "group_admin"; active: OrgBridge.invite-role == "group_admin"; clicked => { OrgBridge.invite-role = "group_admin"; } }
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "org_admin"; active: OrgBridge.invite-role == "org_admin"; clicked => { OrgBridge.invite-role = "org_admin"; } }
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "external_guest"; active: OrgBridge.invite-role == "external_guest"; clicked => { OrgBridge.invite-role = "external_guest"; } }
+                InviteRole { value: "member"; }
+                InviteRole { value: "external_guest"; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                InviteRole { value: "group_admin"; }
+                InviteRole { value: "org_admin"; }
             }
             HorizontalLayout {
                 spacing: 8px;

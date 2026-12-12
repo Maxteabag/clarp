@@ -36,7 +36,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                     // i18n: Organization profile, action to reload the current data (verb).
                     TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-policies(); } }
                 }
-                Text { text: "Role: " + OrgBridge.user-role + " · ID: " + OrgBridge.user-id; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
+                Text { text: OrgBridge.role-title(OrgBridge.user-role) + " · " + OrgBridge.user-id; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
                 Text { text: "Groups: " + (OrgBridge.user-groups-label != "" ? OrgBridge.user-groups-label : "none"); color: Palette.chrome-text; font-size: 12 * Look.unit; wrap: word-wrap; }
                 Text { text: "Group Admin: " + (OrgBridge.user-admin-groups-label != "" ? OrgBridge.user-admin-groups-label : "none"); color: Palette.chrome-text; font-size: 12 * Look.unit; wrap: word-wrap; }
             }
@@ -128,7 +128,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                             padding: 6px;
                             spacing: 8px;
                             Text { text: u.display-name + " (" + u.email + ")"; color: Palette.text; font-size: 11.5 * Look.unit; horizontal-stretch: 1; overflow: elide; }
-                            Badge { label: u.role; tone: "muted"; }
+                            Badge { label: OrgBridge.role-title(u.role); tone: "muted"; }
                         }
                     }
                 }

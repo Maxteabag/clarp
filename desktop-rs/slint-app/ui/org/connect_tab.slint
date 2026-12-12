@@ -87,10 +87,19 @@ component ConnectedAccount inherits OrgCard {
     HorizontalLayout {
         alignment: start;
         spacing: 8px;
-        if !OrgGovBridge.managed-host-busy: TextButton {
-            // i18n: Organization account, connect to the Host assigned to the signed-in member.
-            text: @tr("Connect my managed Host");
+        if OrgGovBridge.managed-host-unassigned: TextButton {
+            // i18n: Organization account, open the member’s rooms without adding a Host.
+            text: @tr("Open rooms");
             primary: true;
+            clicked => { OrgBridge.select-tab("rooms"); }
+        }
+        if !OrgGovBridge.managed-host-busy: TextButton {
+            text: OrgGovBridge.managed-host-unassigned
+                // i18n: Organization account, check again for an administrator-assigned Host.
+                ? @tr("Check for a Host")
+                // i18n: Organization account, connect to the Host assigned to the signed-in member.
+                : @tr("Connect my managed Host");
+            primary: !OrgGovBridge.managed-host-unassigned;
             clicked => { OrgGovBridge.provision-managed-host(); }
         }
         if OrgGovBridge.managed-host-busy: TextButton {

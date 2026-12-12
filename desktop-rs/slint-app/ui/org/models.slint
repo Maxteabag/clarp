@@ -102,6 +102,21 @@ export struct OrgAuditRow {
 }
 
 export global OrgBridge {
+    // Show a readable role while retaining the service value in requests.
+    public pure function role-title(role: string) -> string {
+        // i18n: Organization role, the user who owns the organization.
+        if (role == "org_owner") { return @tr("Owner"); }
+        // i18n: Organization role, an administrator across all groups.
+        if (role == "org_admin") { return @tr("Administrator"); }
+        // i18n: Organization role, an administrator of selected groups.
+        if (role == "group_admin") { return @tr("Group admin"); }
+        // i18n: Organization role, a member without administrative rights.
+        if (role == "member") { return @tr("Member"); }
+        // i18n: Organization role, a guest with limited access.
+        if (role == "external_guest") { return @tr("Guest"); }
+        return role;
+    }
+
     // Active sub-tab: "connect", "rooms", "agents", "artifacts", "policies", "mcp", "audit"
     in-out property <string> active-tab: "connect";
     in property <bool> busy;
