@@ -54,6 +54,11 @@ class Worker(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(size)) if size else {}
         if self.path == "/trap":
             return self.reply(500, {})
+        if self.path == f"/v2/speak?model={FLUX}&encoding=mp3":
+            assert self.headers.get("Authorization") == "Token synthetic-personal"
+            assert "Idempotency-Key" not in self.headers
+            assert data == {"text": "personal sample"}
+            return self.reply(200, fixture.audio)
         if fixture.failure:
             return self.reply(fixture.failure, {"error": CREDENTIAL, "text": PRIVATE},
                               Location=fixture.origin + "/trap")
@@ -140,6 +145,7 @@ def launch(root, fixture, provider="deepgram", model=FLUX, language="en-US", tes
     env = {"HOME": str(root), "PATH": "/usr/bin:/bin", "CLARP_HOST_TOKEN": OWNER,
            "CLARP_AUDIO_CENTRAL_PROVIDER": provider, "CLARP_AUDIO_CENTRAL_MODEL": model,
            "CLARP_AUDIO_CENTRAL_LANGUAGE": language,
+           "DEEPGRAM_API_KEY": "synthetic-personal", "CLARP_DEEPGRAM_VOICE_ENDPOINT": fixture.origin,
            "CLARP_AUDIO_CENTRAL_TEST_URL" if test else "CLARP_AUDIO_CENTRAL_URL": fixture.origin}
     cmd = [binary, "--data", root / "data", "--run", root / "run", "--cwd", work,
            "--listen", "127.0.0.1:0", "--launcher", "direct", "--shim", shim]
@@ -172,7 +178,7 @@ def launch(root, fixture, provider="deepgram", model=FLUX, language="en-US", tes
                 process.kill()
                 process.wait()
                 raise
-            for private in (CREDENTIAL, OWNER, fixture.code, PRIVATE):
+            for private in (CREDENTIAL, OWNER, fixture.code, PRIVATE, "synthetic-personal"):
                 assert private.encode() not in log.read_bytes(), "sensitive Host log"
             assert not fixture.errors, fixture.errors
             assert "/trap" not in fixture.requests, "followed redirect"
@@ -217,6 +223,13 @@ def provision(root, worker):
                                             "account_id": ACCOUNT, "restart_scheduled": False}
         assert worker.requests.count("/v1/computers/claim") == 1
         assert host.request(ENGINES)["provider"] == byok
+        assert not host.request(STATUS)["selected"]
+        host.request(ENGINES, {"provider": "deepgram", "fallback": "none"})
+        charges = len(worker.billed)
+        sample = host.request("/preview", {"voice_id": FLUX, "text": "personal sample"})
+        assert host.request(sample["url"], audio=True) == worker.audio
+        assert len(worker.billed) == charges and worker.requests[-1].startswith("/v2/speak?")
+        print("PASS personal Deepgram still uses its own endpoint and key")
         link = root / "data/audio-central.json"
         assert link.stat().st_mode & 0o777 == 0o600
         assert CODE not in link.read_text()
@@ -247,6 +260,9 @@ def playback(host, worker, token):
 def scripted_turn(host, worker, limited, full):
     agent = host.request("/agents", {"name": "Echo", "backend": "scripted"}, expected=(200, 201))
     session = agent["session"]
+    speech = agent["agent"]["voice_profile"]["speech"]
+    assert speech["provider"] == "audio-central" and speech["voice_id"] == FLUX
+    assert not speech["streaming"]
     body = {"session": session, "text": "<speak>spoken-regression</speak>",
             "client_msg_id": "managed-one", "synthesize_audio": True}
     charges = len(worker.billed)
