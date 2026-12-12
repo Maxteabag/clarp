@@ -29,6 +29,9 @@ pub struct Made {
     pub peer: bool,
     /// Authenticated with this Host's administrator token.
     pub owner_token: bool,
+    /// Authenticated HTTP senders without billing rights may still send text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted_speech: bool,
     /// A fixed sender authorized by the Host itself. Never accepted from an HTTP request.
     #[serde(skip)]
     pub internal_sender: Option<&'static str>,
@@ -92,6 +95,7 @@ pub(crate) async fn made(
         peer,
         trace_named,
         owner_token,
+        restricted_speech: peer,
         internal_sender: None,
         housekeeping: false,
         text_chat: false,

@@ -135,13 +135,27 @@ async fn engines_told(State(app): State<App>) -> Json<Value> {
     let has_key = |provider: &str| app.mouth.has_key(provider, &owners);
     let told = engines(&owners, &has_key);
     let refusal = app.mouth.google_refusal().await;
-    Json(clarp_voice::catalog::project_engines_status(
-        told, &BUILT, refusal,
-    ))
+    Json(
+        app.mouth
+            .central
+            .project(clarp_voice::catalog::project_engines_status(
+                told, &BUILT, refusal,
+            )),
+    )
 }
 
 /// Persists validated provider selection changes and broadcasts the update.
 async fn choose_validated(app: App, changes: Vec<(String, String)>) -> Result<Value, ApiError> {
+    if changes
+        .iter()
+        .any(|(key, value)| key == "speech.provider" && value == crate::voice::central::ENGINE)
+        && !app.mouth.central.available()
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "audio_central_not_connected",
+        ));
+    }
     app.fleet.set(changes).await.map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -166,6 +180,7 @@ struct CatalogCacheKey {
     google_refusal: Option<&'static str>,
     google_error: Option<&'static str>,
     env_keys_mask: u8,
+    central_available: bool,
     cartesia_len: usize,
     current: String,
 }
@@ -236,7 +251,13 @@ fn catalogue_with(
     let agents = agents_of(directory);
     let has_key = |provider: &str| app.mouth.has_key(provider, owners);
     let found = told(owners, &agents, current, &has_key, cartesia);
-    clarp_voice::catalog::project_host_catalog(found, &BUILT, google_refusal)
+    app.mouth
+        .central
+        .project(clarp_voice::catalog::project_host_catalog(
+            found,
+            &BUILT,
+            google_refusal,
+        ))
 }
 
 /// `GET /voice-catalog?for=<session>`.
@@ -251,6 +272,7 @@ async fn catalog(
         tokio::join!(app.mouth.cartesia_list(), app.mouth.google_refusal());
     let speech_stamp = owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref());
     let env_mask = crate::voice::env_keys_mask();
+    let central_available = app.mouth.central.available();
     let google_error = app.mouth.google_voice_error_shared();
     if let Some(speech_stamp) = speech_stamp {
         let mouth_ptr = Arc::as_ptr(&app.mouth);
@@ -267,6 +289,7 @@ async fn catalog(
                 && entry.key.google_refusal == google_refusal
                 && entry.key.google_error == google_error
                 && entry.key.env_keys_mask == env_mask
+                && entry.key.central_available == central_available
                 && entry.key.cartesia_len == cartesia.len()
                 && entry.key.current == current
         }) {
@@ -292,6 +315,7 @@ async fn catalog(
                     google_refusal,
                     google_error,
                     env_keys_mask: env_mask,
+                    central_available,
                     cartesia_len: cartesia.len(),
                     current: current.to_owned(),
                 };
@@ -358,6 +382,11 @@ async fn agent_voice(
     raw_provider: String,
 ) -> Result<Response, ApiError> {
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
+    if raw_provider.eq_ignore_ascii_case(crate::voice::central::ENGINE)
+        && app.mouth.central.model() != Some(voice.as_str())
+    {
+        return Err(bad("audio_central_invalid_voice"));
+    }
     let inferred = said::infer_provider(&voice);
     let needs_google = raw_provider.eq_ignore_ascii_case("google")
         || (raw_provider.is_empty() && inferred == Some("google"));

@@ -83,10 +83,11 @@ pub(crate) fn sender(app: &App, named: Option<&Value>) -> Option<Sender> {
 pub(super) async fn send(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    Extension(presented): Extension<Presented>,
     headers: HeaderMap,
     Json(request): Json<SendRequest>,
 ) -> Response {
-    let mut made = match made_by(&app, &principal, &headers, &request).await {
+    let mut made = match made_by(&app, &principal, presented, &headers, &request).await {
         Ok(made) => made,
         Err(why) => return why.into_response(),
     };
@@ -132,6 +133,7 @@ pub(super) async fn send(
 pub(super) async fn made_by(
     app: &App,
     principal: &Principal,
+    presented: Presented,
     headers: &HeaderMap,
     request: &SendRequest,
 ) -> Result<crate::coordination::Made, ApiError> {
@@ -140,8 +142,9 @@ pub(super) async fn made_by(
     let agent = *principal == Principal::Tools;
     let peer = !agent && crate::coordination::from_a_peer(headers);
     let owner_token = has_owner_token(app, principal);
-    let made =
+    let mut made =
         crate::coordination::made(app, turn_of(headers), peer, trace_named, owner_token).await?;
+    made.restricted_speech = !crate::voice::central::allowed(principal, presented, headers);
     if agent && !matches!(made.turn, Some((_, Some(_)))) {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",
@@ -156,11 +159,12 @@ pub(super) async fn made_by(
 pub(super) async fn route_delegation(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    Extension(presented): Extension<Presented>,
     headers: HeaderMap,
     Json(mut request): Json<SendRequest>,
 ) -> Response {
     request.orchestrator_fallback = Some(true);
-    let made = match made_by(&app, &principal, &headers, &request).await {
+    let made = match made_by(&app, &principal, presented, &headers, &request).await {
         Ok(made) => made,
         Err(why) => return why.into_response(),
     };

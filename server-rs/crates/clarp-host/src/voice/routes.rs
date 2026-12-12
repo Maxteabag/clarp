@@ -28,7 +28,7 @@ use crate::wire;
 // ---- the routes -------------------------------------------------------------------------------
 
 pub fn routes() -> Router<App> {
-    super::port::routes_for::<App>()
+    super::port::routes_for::<App>().merge(super::central::routes())
 }
 
 /// `GET /audio/<name>`: a clip by the name of its file. One that is being made is sent as

@@ -83,7 +83,14 @@ impl Mouth {
         provider: &str,
         directory: &Directory,
         record: &AgentRecord,
+        line_id: &str,
     ) -> Option<Box<dyn Speaker>> {
+        if provider == super::central::ENGINE {
+            return Some(
+                self.central
+                    .speaker(format!("agent:{}:{line_id}", record.agent_id)),
+            );
+        }
         let cartesia = (provider == said::CARTESIA).then(|| {
             self.cartesia_language(directory, speaker(record).who, &owner::cartesia_model(file))
         });
@@ -344,6 +351,14 @@ impl Mouth {
         add_opening_tag(event, &tag);
     }
 
+    pub(crate) async fn uses_managed(self: &Arc<Self>, record: &AgentRecord) -> bool {
+        if self.central.model().is_none() {
+            return false;
+        }
+        let (_, view) = self.speech_snapshot(&self.fleet.directory()).await;
+        view.voices.route(speaker(record).who).provider == super::central::ENGINE
+    }
+
     async fn speech_snapshot(
         self: &Arc<Self>,
         directory: &Arc<Directory>,
@@ -362,12 +377,12 @@ impl Mouth {
             let refusal = named_google
                 .then(|| mouth.owner.google_refusal(&owners))
                 .flatten();
-            let view = Arc::new(speech_view_with(
+            let view = Arc::new(mouth.central.apply(speech_view_with(
                 &owners,
                 voices,
                 &|provider| mouth.has_key(provider, &owners),
                 refusal,
-            ));
+            )));
             if !named_google && let Some(stamp) = stamp {
                 mouth.store_speech_snapshot(
                     stamp,
@@ -442,7 +457,10 @@ impl Mouth {
                 provider,
             } => {
                 let route = view.voices.route(speaker(record).who);
-                if reason == voice_profile::PROVIDER_OFF || route.fallback.is_empty() {
+                if reason == voice_profile::PROVIDER_OFF
+                    || route.fallback.is_empty()
+                    || route.provider == super::central::ENGINE
+                {
                     let told = Some((reason, provider));
                     return self.unsaid(member, &line, None, &why, told).await;
                 }
@@ -457,7 +475,7 @@ impl Mouth {
             .iter()
             .filter_map(|(provider, voice)| {
                 Some((
-                    self.engine_for_agent(&owners, provider, &directory, record)?,
+                    self.engine_for_agent(&owners, provider, &directory, record, &line.id)?,
                     voice.clone(),
                     provider.clone(),
                 ))

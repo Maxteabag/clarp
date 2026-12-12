@@ -8,6 +8,10 @@ async fn preview_voice_name(
     provider: &str,
     voice: &str,
 ) -> Option<String> {
+    if provider == crate::voice::central::ENGINE {
+        return (app.mouth.central.available() && app.mouth.central.model() == Some(voice))
+            .then(|| voice.to_string());
+    }
     if !BUILT.contains(&provider) || !app.mouth.has_key(provider, owners) {
         return None;
     }
@@ -66,12 +70,14 @@ pub(super) async fn preview(
     };
     let said = clarp_voice::preview::preview_prompt(&name);
     // What can change the sound is in the name the preview is kept under.
-    let kept_as: String = Sha256::digest(
-        clarp_voice::preview::catalogue_preview_hash_input(&provider, voice, &said).as_bytes(),
-    )
-    .iter()
-    .map(|byte| format!("{byte:02x}"))
-    .collect();
+    let mut cache_key = clarp_voice::preview::catalogue_preview_hash_input(&provider, voice, &said);
+    if provider == crate::voice::central::ENGINE {
+        cache_key.push_str(&app.mouth.central.preview_scope());
+    }
+    let kept_as: String = Sha256::digest(cache_key.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let range = header_text(&headers, "range");
     let cartesia_lang = (provider == said::CARTESIA)
         .then(|| app.mouth.cartesia_preview_language(&directory, &owners));
@@ -278,6 +284,7 @@ pub(super) async fn legacy_preview(
     session: String,
     voice: String,
     text: String,
+    allow_managed: bool,
 ) -> Result<Value, ApiError> {
     let default;
     let session = if session.is_empty() {
@@ -290,9 +297,12 @@ pub(super) async fn legacy_preview(
     };
     let name = app
         .mouth
-        .legacy_preview(session, &voice, &text)
+        .legacy_preview(session, &voice, &text, allow_managed)
         .await
         .map_err(|e| {
+            if let Some(error) = crate::voice::central::preview_error(&e) {
+                return error;
+            }
             ApiError::new(
                 if clarp_voice::preview::legacy_preview_error_is_conflict(&e) {
                     StatusCode::CONFLICT
