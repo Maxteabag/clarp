@@ -6,6 +6,7 @@ pub mod oidc;
 pub mod policy;
 pub mod routing;
 pub mod scim;
+mod usage;
 
 use axum::extract::State;
 use axum::routing::get;
@@ -22,6 +23,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routing::router())
         .merge(managed_hosts::router())
         .merge(policy::router())
+        .merge(usage::router())
         .merge(artifacts::router())
         .merge(audit::router())
         .merge(org_mcp::router())
