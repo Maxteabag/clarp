@@ -285,11 +285,13 @@ export component Row inherits Rectangle {
                 if root.shimmering: shimmer := Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
+                    min-height: shimmer-row.preferred-height;
+                    preferred-height: shimmer-row.preferred-height;
                     clip: true;
                     // The glow's centre runs a little past both ends.
                     property <float> phase: root.on-screen ? Math.mod(Motion.spin / 1800ms, 1.0) * 1.6 - 0.3 : -0.3;
                     property <int> count: root.chat.letters.length;
-                    HorizontalLayout {
+                    shimmer-row := HorizontalLayout {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
