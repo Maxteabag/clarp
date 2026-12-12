@@ -25,9 +25,7 @@ uuid = { version = "1", features = ["v4"] }
 rodio = "0.22"
 serde = "1"
 futures-util = { version = "0.3", default-features = false }
-libc = "0.2"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
-backtrace = { version = "0.3", features = ["cpp_demangle"] }
 libloading = "0.8"
 clarp-engine = { path = "../engine" }
 clarp-input = { path = "../input" }
@@ -71,6 +69,10 @@ fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] 
 
 [build-dependencies]
 slint-build = "1.19.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+backtrace = { version = "0.3", features = ["cpp_demangle"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

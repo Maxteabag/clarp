@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 /// True on Linux when `main.rs` intentionally forced winit onto XWayland so
