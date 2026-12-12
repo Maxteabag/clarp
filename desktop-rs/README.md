@@ -72,7 +72,8 @@ checks below run against `tests/fake_host.py` (fixtures in `tests/fixtures/`)
 with no display, a private bus (`tests/private-bus.conf`) and scratch config.
 
 ```sh
-cargo build --workspace && cargo test --workspace
+cargo build --locked -p clarp-slint --features e2e
+cargo test --locked --workspace --features clarp-slint/e2e
 slint-app/tests/check.sh NAME [OUT]      # e.g. startup, artifacts, scroll, transcript, composer,
                                          # panes, sidebar, updates, launch, profile, extras, voice
 slint-app/tests/shot.sh OUT.png SESSION  # one screenshot
@@ -80,8 +81,21 @@ slint-app/tests/perf.sh [RUNS]           # launch-to-first-chat time and memory 
 net/tests/run-keyring-tests.sh           # keyring against a throwaway gnome-keyring
 ```
 
-`check.sh` prints `ok`/`FAIL` lines; read those, not the exit code alone.
-Screenshots land in `slint-app/docs/checks/` by default.
+Run `slint-app/tests/check.sh settings` to check the two settings tabs,
+keyboard search and a Host disconnect and recovery. The standalone
+`preview-manager` check starts a temporary catalog helper. The `preview`
+check uses a fixed catalog inside the chat window.
+
+For the organization flow, use `organization-sso`, `organization`,
+`organization-selection` and `organization-storage`. These use a local
+fixture for account responses and record the sign-in URL. They require
+no identity provider or personal credentials.
+
+Each launch must exit successfully and print `E2E_PASS`. The `ok` and
+`FAIL` lines identify the steps. To check the runner’s handling of failed
+restarts, use `bash slint-app/tests/check-outcomes.sh`. Screenshots go to
+`slint-app/docs/checks/` by default. The checked-in settings and preview
+examples are headless captures with synthetic data.
 
 ## macOS (Apple Silicon)
 
