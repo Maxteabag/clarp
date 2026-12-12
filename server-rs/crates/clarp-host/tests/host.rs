@@ -34790,7 +34790,11 @@ impl RelayedTerminal {
     }
 
     fn until(&mut self, session: &mut Session, what: &str) {
-        while !self.printed.contains(what) {
+        self.until_one_of(session, &[what]);
+    }
+
+    fn until_one_of(&mut self, session: &mut Session, what: &[&str]) {
+        while !what.iter().any(|part| self.printed.contains(*part)) {
             let (kind, of, payload) = session.frame();
             assert_eq!(
                 (kind, of, payload.first()),
@@ -34865,7 +34869,9 @@ fn a_terminal_is_carried_through_the_relay_as_it_is_at_the_door() {
     // The shell ends: the socket is closed with the route's code and the connector's
     // word, and is no stream of the session any more.
     terminal.types(&mut session, b"bye\n");
-    terminal.until(&mut session, "leaving");
+    // The PTY can deliver the line ending in a separate data frame. Read the
+    // complete line before requiring the next frame to close this exact stream.
+    terminal.until_one_of(&mut session, &["leaving\r\n", "leaving\n"]);
     let (kind, of, payload) = session.frame();
     assert_eq!((kind, of), (relay_rules::WS_CLOSE, 7));
     assert_eq!(
