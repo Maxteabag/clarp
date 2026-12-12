@@ -136,12 +136,7 @@ struct TokenRow {
 
 // Enrolled Hosts can also exist independently of the managed directory.
 // For a managed Host, check the current assignment as well as token revocation.
-fn managed_scope(
-    conn: &Connection,
-    host: &str,
-    user: &str,
-    hash: &str,
-) -> Result<bool, ApiError> {
+fn managed_scope(conn: &Connection, host: &str, user: &str, hash: &str) -> Result<bool, ApiError> {
     let (managed, eligible): (bool, bool) = conn.query_row(
         "SELECT m.id IS NOT NULL OR j.host_id IS NOT NULL,
                 m.disabled=0 AND (m.user_id IS NULL OR m.user_id=?2)
@@ -156,7 +151,10 @@ fn managed_scope(
         |row| Ok((row.get(0)?, row.get::<_, Option<bool>>(1)?.unwrap_or(false))),
     )?;
     if managed && !eligible {
-        return Err(ApiError::unauthorized("host_inactive", "Host is not assigned"));
+        return Err(ApiError::unauthorized(
+            "host_inactive",
+            "Host is not assigned",
+        ));
     }
     Ok(managed)
 }
@@ -245,7 +243,10 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 })?;
                 if managed_scope(conn, id, &uid, &token_hash)? {
                     if role == Role::ExternalGuest {
-                        return Err(ApiError::unauthorized("host_inactive", "Host is not assigned"));
+                        return Err(ApiError::unauthorized(
+                            "host_inactive",
+                            "Host is not assigned",
+                        ));
                     }
                     // An owner's personal Host cannot administer the organization.
                     role = Role::Member;

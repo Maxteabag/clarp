@@ -33,7 +33,9 @@ impl ScimAuth {
             "SELECT EXISTS(SELECT 1 FROM users WHERE id=(SELECT value FROM org_meta WHERE key='scim_issuer')
              AND active=1 AND role='org_owner')", [], |r| r.get(0),
         )?;
-        if !issuer_active || !expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), self.0.as_bytes())) {
+        if !issuer_active
+            || !expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), self.0.as_bytes()))
+        {
             return Err(ApiError::unauthorized(
                 "invalid_scim_token",
                 "invalid SCIM bearer token",
@@ -199,8 +201,15 @@ async fn create_scim_user(
                 "email must be non-empty",
             ));
         }
-        if req.external_id.as_deref().is_some_and(|id| id.trim().is_empty() || id.trim()!=id) {
-            return Err(ApiError::bad_request("invalid_external_id","invalid SCIM externalId"));
+        if req
+            .external_id
+            .as_deref()
+            .is_some_and(|id| id.trim().is_empty() || id.trim() != id)
+        {
+            return Err(ApiError::bad_request(
+                "invalid_external_id",
+                "invalid SCIM externalId",
+            ));
         }
         let dup: i64 = conn.query_row(
             "SELECT COUNT(1) FROM users WHERE email = ?1 COLLATE NOCASE OR external_id = ?2",

@@ -446,7 +446,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(MEMBERSHIP_INVARIANTS)?;
     let has_disabled: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('managed_hosts') WHERE name='disabled')",
-        [], |r| r.get(0),
+        [],
+        |r| r.get(0),
     )?;
     if !has_disabled {
         tx.execute_batch(

@@ -1,4 +1,4 @@
-use org_core::{AppState, Role, create_test_user_and_token, verify_audit_chain};
+use org_core::{create_test_user_and_token, verify_audit_chain, AppState, Role};
 use reqwest::Method;
 use serde_json::{json, Value};
 
@@ -24,12 +24,29 @@ impl Server {
     }
 
     fn account(&self, name: &str, role: Role) -> (String, String) {
-        create_test_user_and_token(&self.state, &format!("{name}@example.test"), name,
-            role, &[], &[]).unwrap()
+        create_test_user_and_token(
+            &self.state,
+            &format!("{name}@example.test"),
+            name,
+            role,
+            &[],
+            &[],
+        )
+        .unwrap()
     }
 
-    async fn call(&self, method: reqwest::Method, path: &str, token: &str, body: Value, status: u16) -> Value {
-        let mut request = self.state.http_client.request(method.clone(), format!("{}{path}", self.url));
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: &str,
+        body: Value,
+        status: u16,
+    ) -> Value {
+        let mut request = self
+            .state
+            .http_client
+            .request(method.clone(), format!("{}{path}", self.url));
         if !token.is_empty() {
             request = request.bearer_auth(token);
         }
@@ -47,12 +64,21 @@ impl Server {
     }
 
     async fn join(&self, invite: &Value, status: u16) -> Value {
-        self.call(Method::POST, "/v1/auth/join", "",
-            json!({"code":invite["code"],"device_name":"test-device"}), status).await
+        self.call(
+            Method::POST,
+            "/v1/auth/join",
+            "",
+            json!({"code":invite["code"],"device_name":"test-device"}),
+            status,
+        )
+        .await
     }
 
     fn count(&self, sql: &str) -> i64 {
-        self.state.db.with_conn(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap()
+        self.state
+            .db
+            .with_conn(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+            .unwrap()
     }
 
     fn audit(&self) {
@@ -76,12 +102,102 @@ async fn reactivation_cannot_recover_old_personal_host_bearer() {
         "id":"direct","user_id":id,"host_name":"direct","host_url":"https://direct.example.test",
         "host_token":"old-owner-bearer"
     }), 201).await;
-    s.call(Method::POST, "/v1/me/host", string(&member,"access_token"), json!({}), 200).await;
-    for active in [false,true] {
-        s.call(Method::PATCH, &format!("/v1/users/{id}"), &owner, json!({"active":active}), 200).await;
+    s.call(
+        Method::POST,
+        "/v1/me/host",
+        string(&member, "access_token"),
+        json!({}),
+        200,
+    )
+    .await;
+    for active in [false, true] {
+        s.call(
+            Method::PATCH,
+            &format!("/v1/users/{id}"),
+            &owner,
+            json!({"active":active}),
+            200,
+        )
+        .await;
     }
     let fresh = s.join(&s.invite(&owner, "direct", &[]).await, 200).await;
-    s.call(Method::POST, "/v1/me/host", string(&fresh,"access_token"), json!({}), 404).await;
-    assert_eq!(s.count("SELECT count(*) FROM managed_hosts WHERE disabled=1 AND host_token_enc=''"),1);
+    s.call(
+        Method::POST,
+        "/v1/me/host",
+        string(&fresh, "access_token"),
+        json!({}),
+        404,
+    )
+    .await;
+    assert_eq!(
+        s.count("SELECT count(*) FROM managed_hosts WHERE disabled=1 AND host_token_enc=''"),
+        1
+    );
     s.audit();
 }
+
+#[path = "lifecycle_http/hooks.rs"]
+mod hooks;
+#[path = "lifecycle_http/pilot.rs"]
+mod pilot;
+#[path = "lifecycle_http/races.rs"]
+mod races;
+
+impl Server {
+    async fn provision(&self, token: &str, status: u16) -> Value {
+        self.call(Method::POST, "/v1/me/host", token, json!({}), status)
+            .await
+    }
+
+    async fn offboard(&self, token: &str, user: &str, status: u16) -> Value {
+        self.call(
+            Method::POST,
+            &format!("/v1/users/{user}/offboard"),
+            token,
+            json!({}),
+            status,
+        )
+        .await
+    }
+
+    async fn grant(&self, owner: &str, ids: &[&str]) {
+        self.call(
+            Method::PUT,
+            "/v1/groups/team/raw-models",
+            owner,
+            json!({"allow_raw_models":!ids.is_empty(),"user_ids":ids}),
+            200,
+        )
+        .await;
+    }
+
+    async fn bundle(&self, token: &str, status: u16) -> Value {
+        self.call(Method::GET, "/v1/bundle", token, Value::Null, status)
+            .await
+    }
+
+    async fn usage(&self, token: &str, id: &str, status: u16) {
+        self.call(
+            Method::POST,
+            "/v1/usage/events",
+            token,
+            json!({
+                "event_id":uuid::Uuid::new_v4().to_string(),"user_id":id,
+                "service":"llm","input_units":1,"output_units":1,
+                "cached_units":0,"cost_usd":0.01,"cost_nok":0.1
+            }),
+            status,
+        )
+        .await;
+    }
+
+    fn sql(&self, statement: &str) {
+        self.state
+            .db
+            .write(|conn| Ok(conn.execute_batch(statement)?))
+            .unwrap();
+    }
+}
+
+#[path = "lifecycle_http/identity.rs"]
+mod identity;

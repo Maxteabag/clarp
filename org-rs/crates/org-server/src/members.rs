@@ -144,7 +144,16 @@ async fn offboard_user(
     id: Path<String>,
     Json(_): Json<Offboard>,
 ) -> Result<Json<Value>, ApiError> {
-    patch_user(state, session, id, Json(UserPatch { role: None, active: Some(false) })).await
+    patch_user(
+        state,
+        session,
+        id,
+        Json(UserPatch {
+            role: None,
+            active: Some(false),
+        }),
+    )
+    .await
 }
 
 async fn patch_user(

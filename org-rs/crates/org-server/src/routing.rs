@@ -1,7 +1,8 @@
 mod raw_models;
 
 pub(crate) fn developer(conn: &Connection, who: &Principal) -> Result<bool, ApiError> {
-    Ok(raw_models::allowed(conn, who)? && resolve_effective_routing_conn(conn, who)?.allow_raw_models)
+    Ok(raw_models::allowed(conn, who)?
+        && resolve_effective_routing_conn(conn, who)?.allow_raw_models)
 }
 
 use axum::extract::{Path, State};

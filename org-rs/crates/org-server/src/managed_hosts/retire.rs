@@ -12,7 +12,8 @@ pub(crate) fn suspend(
     let args = params![state.org_id, user];
     let pending = conn.execute(
         "UPDATE host_jobs SET phase='stopping', pending_secret=NULL
-         WHERE org_id=?1 AND user_id=?2 AND phase='pending'", args,
+         WHERE org_id=?1 AND user_id=?2 AND phase='pending'",
+        args,
     )?;
     // Never ask a hook to stop an endpoint shared by another assignment.
     // Existing direct rows may predate the automatic provisioner.
@@ -23,17 +24,19 @@ pub(crate) fn suspend(
              WHERE h.org_id=?1 AND h.user_id=?2 AND h.group_slug IS NULL AND h.disabled=0
              AND NOT EXISTS(SELECT 1 FROM managed_hosts other WHERE other.id!=h.id
                  AND other.disabled=0 AND other.host_url=h.host_url
-                 AND (other.user_id IS NOT h.user_id OR other.group_slug IS NOT NULL))", args,
+                 AND (other.user_id IS NOT h.user_id OR other.group_slug IS NOT NULL))",
+            args,
         )?;
     }
     conn.execute(
         "UPDATE host_jobs SET phase='stopping'
-         WHERE org_id=?1 AND user_id=?2 AND phase='ready'", args,
+         WHERE org_id=?1 AND user_id=?2 AND phase='ready'",
+        args,
     )?;
     let hosts = conn.execute(
         "UPDATE managed_hosts SET disabled=1,host_token_enc='',updated_at_ms=?3
          WHERE org_id=?1 AND user_id=?2 AND group_slug IS NULL AND disabled=0",
-        params![state.org_id,user,now_ms()],
+        params![state.org_id, user, now_ms()],
     )?;
     Ok((hosts, pending))
 }
@@ -43,8 +46,9 @@ fn jobs(state: &AppState, user: &str) -> Result<Vec<String>, ApiError> {
         let mut q = conn.prepare(
             "SELECT host_id FROM host_jobs WHERE org_id=?1 AND user_id=?2 AND phase='stopping'",
         )?;
-        let ids = q.query_map(params![state.org_id,user], |r| r.get(0))?
-            .collect::<Result<_,_>>()?;
+        let ids = q
+            .query_map(params![state.org_id, user], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         Ok(ids)
     })
 }

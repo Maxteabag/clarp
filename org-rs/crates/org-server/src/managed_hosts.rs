@@ -139,7 +139,10 @@ async fn create_managed_host(
 
     let validated_url = validate_outbound_url(&req.host_url, state.allow_loopback_outbound)?;
     if validated_url.query().is_some() || validated_url.fragment().is_some() {
-        return Err(ApiError::bad_request("invalid_host_url", "expected a Host base URL"));
+        return Err(ApiError::bad_request(
+            "invalid_host_url",
+            "expected a Host base URL",
+        ));
     }
     let host_url = validated_url.as_str().trim_end_matches('/').to_string();
 
@@ -176,7 +179,10 @@ async fn create_managed_host(
         if let Some(uid) = &user_id {
             let (role, active) = crate::members::account(conn, uid)?;
             if !active || role == org_core::Role::ExternalGuest {
-                return Err(ApiError::forbidden("invalid_assignment", "active internal member required"));
+                return Err(ApiError::forbidden(
+                    "invalid_assignment",
+                    "active internal member required",
+                ));
             }
         }
         let protected: bool = conn.query_row(
@@ -188,11 +194,22 @@ async fn create_managed_host(
                        WHERE h.host_url=?5)
              OR EXISTS(SELECT 1 FROM tokens WHERE kind='host' AND host_id=?1
                        AND NOT EXISTS(SELECT 1 FROM managed_hosts WHERE id=?1))",
-            params![id,state.org_id,user_id,group_slug,host_url,sha256_hex(raw_token.as_bytes()),has_token],
+            params![
+                id,
+                state.org_id,
+                user_id,
+                group_slug,
+                host_url,
+                sha256_hex(raw_token.as_bytes()),
+                has_token
+            ],
             |r| r.get(0),
         )?;
         if protected {
-            return Err(ApiError::conflict("protected_host", "cannot reuse a managed Host or credential"));
+            return Err(ApiError::conflict(
+                "protected_host",
+                "cannot reuse a managed Host or credential",
+            ));
         }
         let existing_created: Option<i64> = conn
             .query_row(
@@ -376,51 +393,55 @@ fn assignment(
         "SELECT EXISTS(SELECT 1 FROM host_jobs j LEFT JOIN tokens t ON j.org_hash=t.token_hash
          WHERE j.host_id=?1 AND (j.phase!='ready' OR t.token_hash IS NULL OR t.revoked!=0
              OR t.expires_at<=?2 OR t.user_id IS NOT ?3 OR t.host_id IS NOT ?1 OR t.kind!='host'))",
-        params![host.id,now_ms(),principal.user_id], |r| r.get(0),
+        params![host.id, now_ms(), principal.user_id],
+        |r| r.get(0),
     )?;
     if inactive {
-        return Err(ApiError::forbidden("host_inactive", "Host credential is inactive"));
+        return Err(ApiError::forbidden(
+            "host_inactive",
+            "Host credential is inactive",
+        ));
     }
-        let (url, token, mode): (String, String, String) = conn.query_row(
+    let (url, token, mode): (String, String, String) = conn.query_row(
             "SELECT host_url, host_token_enc, host_mode FROM managed_hosts WHERE id = ?1 AND org_id = ?2 AND disabled=0",
             params![host.id, state.org_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         )?;
-        let session_token = if !token.is_empty() {
-            state.signing_key.open_secret(&token)?
-        } else {
-            let now = now_ms();
-            let minted = format!("pod_ht_{}", random_token_hex(24));
-            let hash = sha256_hex(minted.as_bytes());
-            conn.execute(
+    let session_token = if !token.is_empty() {
+        state.signing_key.open_secret(&token)?
+    } else {
+        let now = now_ms();
+        let minted = format!("pod_ht_{}", random_token_hex(24));
+        let hash = sha256_hex(minted.as_bytes());
+        conn.execute(
                 "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
                  VALUES (?1, 'host', ?2, NULL, ?3, 0, 0, ?4, ?5)",
                 params![hash, principal.user_id, host.id, now + HOST_TOKEN_TTL_MS, now],
             )?;
-            minted
-        };
+        minted
+    };
 
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "managed_host.provision",
-            &format!("managed_host:{}", host.id),
-            "success",
-            &json!({
-                "host_id": host.id,
-                "match_type": match_type,
-                "host_mode": mode,
-            }),
-        )?;
-
-        Ok(Json(json!({
+    record_audit(
+        conn,
+        Some(&principal.user_id),
+        "managed_host.provision",
+        &format!("managed_host:{}", host.id),
+        "success",
+        &json!({
             "host_id": host.id,
-            "host_url": url,
+            "match_type": match_type,
             "host_mode": mode,
-            "host_name": host.name,
-            "org_id": state.org_id,
-            "org_name": state.org_name,
-            "session_token": session_token,
-            "bundle_url": "/v1/bundle",
-            "org_public_key": state.signing_key.public_key_b64(),
-        })))
+        }),
+    )?;
+
+    Ok(Json(json!({
+        "host_id": host.id,
+        "host_url": url,
+        "host_mode": mode,
+        "host_name": host.name,
+        "org_id": state.org_id,
+        "org_name": state.org_name,
+        "session_token": session_token,
+        "bundle_url": "/v1/bundle",
+        "org_public_key": state.signing_key.public_key_b64(),
+    })))
 }

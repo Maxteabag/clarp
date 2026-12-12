@@ -29,13 +29,16 @@ pub(super) fn bind(
          LEFT JOIN login_issuers i ON i.user_id=?2
          WHERE s.state=?1 AND o.used=1 AND o.expires_at>?3
          AND s.generation>=coalesce(b.generation,0) AND (i.issuer IS NULL OR i.issuer=?4))",
-        params![state,user,org_core::now_ms(),config.issuer_url], |r| r.get(0),
+        params![state, user, org_core::now_ms(), config.issuer_url],
+        |r| r.get(0),
     )?;
     if !valid {
         return Err(stale());
     }
-    conn.execute("INSERT OR IGNORE INTO login_issuers(user_id,issuer) VALUES(?1,?2)",
-        params![user,config.issuer_url])?;
+    conn.execute(
+        "INSERT OR IGNORE INTO login_issuers(user_id,issuer) VALUES(?1,?2)",
+        params![user, config.issuer_url],
+    )?;
     conn.execute("DELETE FROM login_starts WHERE state=?1", [state])?;
     Ok(())
 }

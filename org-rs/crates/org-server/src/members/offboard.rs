@@ -16,13 +16,16 @@ pub(crate) fn disable(
         super::require_other_owner(conn, id)?;
     }
     let devices = conn.execute(
-        "UPDATE devices SET revoked=1 WHERE user_id=?1 AND revoked=0", [id],
+        "UPDATE devices SET revoked=1 WHERE user_id=?1 AND revoked=0",
+        [id],
     )?;
     let tokens = conn.execute(
-        "UPDATE tokens SET revoked=1 WHERE user_id=?1 AND revoked=0", [id],
+        "UPDATE tokens SET revoked=1 WHERE user_id=?1 AND revoked=0",
+        [id],
     )?;
     let approvals = conn.execute(
-        "DELETE FROM device_auth_sessions WHERE approved_by_user_id=?1", [id],
+        "DELETE FROM device_auth_sessions WHERE approved_by_user_id=?1",
+        [id],
     )?;
     let invites = conn.execute(
         "UPDATE invites SET revoked=1 WHERE used=0 AND revoked=0 AND expires_at>?2
@@ -35,11 +38,13 @@ pub(crate) fn disable(
     let artifacts = conn.execute("DELETE FROM artifact_grants WHERE user_id=?1", [id])?;
     let mcp = conn.execute(
         "UPDATE mcp_approvals SET status='expired' WHERE status IN ('pending','approved')
-         AND (requested_by_user_id=?1 OR resolved_by_user_id=?1)", [id],
+         AND (requested_by_user_id=?1 OR resolved_by_user_id=?1)",
+        [id],
     )?;
     let scim = conn.execute(
         "DELETE FROM org_meta WHERE key='scim_token_hash'
-         AND (SELECT value FROM org_meta WHERE key='scim_issuer')=?1", [id],
+         AND (SELECT value FROM org_meta WHERE key='scim_issuer')=?1",
+        [id],
     )?;
     let (hosts, pending) = retire::suspend(conn, state, id)?;
     conn.execute("UPDATE users SET active=0 WHERE id=?1", [id])?;
@@ -49,7 +54,13 @@ pub(crate) fn disable(
         "groups":groups,"rooms":rooms,"artifact_grants":artifacts,
         "mcp_approvals":mcp,"scim_tokens":scim,
     });
-    record_audit(conn, Some(actor), "user_offboarded", id, "success",
-        &json!({"actor":actor,"target":id,"counts":counts,"was_active":active}))?;
+    record_audit(
+        conn,
+        Some(actor),
+        "user_offboarded",
+        id,
+        "success",
+        &json!({"actor":actor,"target":id,"counts":counts,"was_active":active}),
+    )?;
     Ok(counts)
 }
