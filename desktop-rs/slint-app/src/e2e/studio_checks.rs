@@ -1,10 +1,202 @@
-//! Open both real pickers, choose a late catalog entry and keep a valid
-//! draft across a restart. The fake Host never receives theme documents.
-use super::{Stage, check, run_stages, shot};
-use crate::{AppWindow, ChatLook, Design, Look, Palette, Studio, headless};
+//! Drive the pickers, edit and apply a custom theme, replace it in the
+//! same slot and check the replacement again in a fresh process.
+use super::{Stage, check, rect, run_stages, shot};
+use crate::{App, AppWindow, ChatLook, Design, Look, Palette, Studio, headless};
+use clarp_core::json::Object;
+use clarp_core::prefs::THEME_KEY;
 use clarp_core::reading_theme::{self, CUSTOM_ID, CUSTOM_KEY};
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
+use i_slint_core::platform::Clipboard::DefaultClipboard;
+use serde_json::Value;
 use slint::{ComponentHandle, Model, platform::Key};
 use std::time::Duration;
+
+const PRESET: &str = "cyber-terminal";
+
+// Use the compiled catalog as the source of expected values, independent of
+// the custom slot. All three designs have different accents and streams.
+fn draft(base: &str, name: &str) -> Object {
+    let mut spec = reading_theme::theme(base).clone();
+    spec.insert("id".into(), CUSTOM_ID.into());
+    spec.insert("label".into(), name.into());
+    spec
+}
+
+fn fern() -> Object {
+    draft("nordic-paper", "Fern")
+}
+
+fn juniper() -> Object {
+    draft("arctic-glass", "Juniper")
+}
+
+fn unreadable() -> Object {
+    let mut spec = fern();
+    spec.insert("text".into(), spec["window"].clone());
+    spec
+}
+
+fn color(spec: &Object, key: &str) -> slint::Color {
+    spec[key]
+        .as_str()
+        .and_then(crate::view::color)
+        .expect("compiled theme color")
+}
+
+fn check_live(w: &AppWindow, spec: &Object, when: &str) {
+    let palette = w.global::<Palette>();
+    let design = w.global::<Design>();
+    let grammar = &spec["grammar"];
+    check(
+        palette.get_accent() == color(spec, "accent")
+            && palette.get_window() == color(spec, "window")
+            && palette.get_text() == color(spec, "text"),
+        &format!(
+            "{when} shows the {} palette with accent {}",
+            spec["label"], spec["accent"]
+        ),
+    );
+    check(
+        design.get_stream() == grammar["stream"].as_str().unwrap()
+            && design.get_material() == grammar["material"].as_str().unwrap()
+            && design.get_rhythm() == grammar["rhythm"].as_str().unwrap()
+            && design.get_chrome() == grammar["chrome"].as_str().unwrap(),
+        &format!(
+            "{when} uses the {} grammar with stream {}",
+            spec["label"], grammar["stream"]
+        ),
+    );
+}
+
+fn check_saved(app: &App, w: &AppWindow, expected: &Object, when: &str) {
+    // This check starts with a fresh settings file. Until the first Apply
+    // the selected preset must be intact and there must be no custom slot.
+    let id = expected["id"].as_str().unwrap();
+    let matches = |settings: &Object| {
+        settings.get(THEME_KEY).and_then(Value::as_str) == Some(id)
+            && match settings.get(CUSTOM_KEY) {
+                Some(value) => id == CUSTOM_ID && value.as_object() == Some(expected),
+                None => id != CUSTOM_ID,
+            }
+    };
+    let engine = app.engine.borrow();
+    check(
+        engine.reading_theme() == id
+            && matches(engine.settings().values())
+            && reading_theme::effective(id).as_ref() == expected,
+        &format!("{when} selects the complete {} document", expected["label"]),
+    );
+    let file = engine
+        .settings()
+        .path()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<Object>(&bytes).ok());
+    check(
+        file.as_ref().is_some_and(matches),
+        &format!("{when} has the expected selection and Studio slot on disk"),
+    );
+    check_live(w, expected, when);
+}
+
+fn element(w: &AppWindow, id: &'static str) -> Option<ElementHandle> {
+    ElementQuery::from_root(w)
+        .match_predicate(move |e| {
+            e.accessible_id().is_some_and(|a| a == id)
+                && e.size().width > 0.0
+                && e.size().height > 0.0
+        })
+        .find_first()
+}
+
+fn click(element: &ElementHandle) {
+    let (x, y, width, height) = rect(element);
+    headless::click(x + width / 2.0, y + height / 2.0);
+}
+
+fn paste(w: &AppWindow, spec: &Object) {
+    let Some(editor) = element(w, "studio-source") else {
+        check(false, "the Studio editor is drawn");
+        return;
+    };
+    click(&editor);
+    headless::press_with(&[Key::Control], "a");
+    check(
+        crate::platform::keyboard::focused_selected_text(w.window()).as_deref()
+            == Some(w.global::<Studio>().get_source().as_str()),
+        "Ctrl+A selects the Studio document in the focused editor",
+    );
+
+    let Some(path) = std::env::var_os("CLARP_TEST_CLIPBOARD") else {
+        check(false, "the check has a private clipboard");
+        return;
+    };
+    let source = serde_json::to_string_pretty(spec).unwrap();
+    if let Err(error) = std::fs::write(path, &source) {
+        check(false, &format!("write test clipboard ({error})"));
+        return;
+    }
+    let platform = i_slint_core::window::WindowInner::from_pub(w.window())
+        .context()
+        .platform();
+    platform.set_clipboard_text(&source, DefaultClipboard);
+    if platform.clipboard_text(DefaultClipboard).is_some() {
+        println!("E2E Studio paste via Ctrl+V");
+        headless::press_with(&[Key::Control], "v");
+    } else {
+        // The software window has no platform clipboard. Deliver its entire
+        // payload as one text event through the focused Slint TextInput.
+        println!("E2E Studio paste via one headless text event from the test clipboard");
+        if let Some(text) = crate::platform::clipboard::text() {
+            headless::press(text);
+        } else {
+            check(false, "read test clipboard");
+        }
+    }
+}
+
+fn check_source(w: &AppWindow, spec: &Object) {
+    let expected = serde_json::to_string_pretty(spec).unwrap();
+    check(
+        element(w, "studio-source")
+            .and_then(|e| e.accessible_value())
+            .is_some_and(|text| text == expected.as_str())
+            && w.global::<Studio>().get_source() == expected.as_str(),
+        "the editor and Studio both contain the exact input",
+    );
+}
+
+fn feedback_shows(w: &AppWindow, needle: &str) -> bool {
+    element(w, "studio-feedback")
+        .and_then(|e| e.accessible_label())
+        .is_some_and(|text| text.contains(needle))
+}
+
+fn check_preview(w: &AppWindow, spec: &Object) {
+    check_source(w, spec);
+    let studio = w.global::<Studio>();
+    check(
+        studio.get_valid()
+            && feedback_shows(w, "Lc")
+            && studio.get_name() == spec["label"].as_str().unwrap()
+            && studio.get_sample().accent == color(spec, "accent"),
+        &format!(
+            "{} has a measured preview with its own accent",
+            spec["label"]
+        ),
+    );
+}
+
+fn click_apply(w: &AppWindow, enabled: bool) {
+    let Some(button) = element(w, "studio-apply") else {
+        check(false, "the Apply button is drawn");
+        return;
+    };
+    check(
+        button.accessible_enabled() == Some(enabled),
+        &format!("Apply enabled = {enabled}"),
+    );
+    click(&button);
+}
 
 // Re-read the cursor after each key. Results may be re-ranked while typing,
 // and Settings skips section headings when moving between rows.
@@ -35,28 +227,20 @@ pub(super) fn start(out: String) {
     if std::env::var("CLARP_CHECK_PASS").as_deref() == Ok("restart") {
         return run_stages(vec![(
             "restored",
-            Box::new(|app, w, elapsed| {
+            Box::new(move |app, w, elapsed| {
                 if elapsed < Duration::from_millis(500) {
                     return false;
                 }
-                check(
-                    app.engine.borrow().reading_theme() == CUSTOM_ID,
-                    "Studio selection survived restart",
-                );
-                check(
-                    reading_theme::effective(CUSTOM_ID)["label"] == "Juniper",
-                    "restored the verified document",
-                );
-                check(
-                    w.global::<Design>().get_stream() == "log",
-                    "restored visual grammar",
-                );
+                check_saved(app, w, &juniper(), "Restart");
+                shot(&out, "theme-restored");
                 true
             }),
         )]);
     }
     let picker = out.clone();
     let invalid = out.clone();
+    let studio_out = out.clone();
+    let preview_out = out.clone();
     let stages: Vec<Stage> = vec![
         (
             "open",
@@ -136,12 +320,22 @@ pub(super) fn start(out: String) {
                     return false;
                 }
                 check(
-                    app.engine.borrow().reading_theme() == "cyber-terminal",
+                    app.engine.borrow().reading_theme() == PRESET,
                     "Ctrl+K changes the theme live",
                 );
+                let preset = reading_theme::theme(PRESET);
+                check_live(w, preset, "Ctrl+K");
+                let first = fern();
+                let second = juniper();
+                let [a, b, c] = [preset, &first, &second].map(|spec| color(spec, "accent"));
                 check(
-                    w.global::<Design>().get_stream() == "log",
-                    "stream grammar switched",
+                    a != b
+                        && b != c
+                        && a != c
+                        && preset["grammar"]["stream"] == "log"
+                        && first["grammar"]["stream"] == "editorial"
+                        && second["grammar"]["stream"] == "bubble",
+                    "the preset and both Studio documents have distinct accents and streams",
                 );
                 let motion = w.global::<ChatLook>();
                 motion.set_reduced_motion(true);
@@ -231,59 +425,125 @@ pub(super) fn start(out: String) {
                 }
                 let studio = w.global::<Studio>();
                 check(
-                    studio.get_valid() && studio.get_feedback().contains("Lc"),
+                    studio.get_valid()
+                        && feedback_shows(w, "Lc")
+                        && studio.get_sample().accent
+                            == color(reading_theme::theme(PRESET), "accent"),
                     "initial draft has measured feedback",
                 );
-                shot(&out, "theme-studio");
-                let mut broken = reading_theme::theme("cyber-terminal").clone();
-                broken.insert("text".into(), broken["window"].clone());
-                studio.set_source(serde_json::to_string_pretty(&broken).unwrap().into());
-                studio.invoke_edited(studio.get_source());
-                studio.invoke_apply();
+                shot(&studio_out, "theme-studio");
+                paste(w, &unreadable());
                 true
             }),
         ),
         (
             "rejected",
+            Box::new(move |_, w, elapsed| {
+                if elapsed < Duration::from_millis(500) {
+                    return false;
+                }
+                check_source(w, &unreadable());
+                let studio = w.global::<Studio>();
+                check(
+                    !studio.get_valid() && feedback_shows(w, "APCA"),
+                    "invalid text shows measured diagnostic",
+                );
+                shot(&invalid, "theme-rejected");
+                click_apply(w, false);
+                true
+            }),
+        ),
+        (
+            "correct contrast",
+            Box::new(|app, w, _| {
+                check(
+                    w.get_overlay() == "theme-studio",
+                    "clicking disabled Apply keeps the draft open",
+                );
+                check_source(w, &unreadable());
+                check_saved(app, w, reading_theme::theme(PRESET), "Rejected draft");
+                paste(w, &fern());
+                true
+            }),
+        ),
+        (
+            "edit JSON",
+            Box::new(|_, w, _| {
+                check_preview(w, &fern());
+                headless::press(Key::Backspace);
+                true
+            }),
+        ),
+        (
+            "repair JSON",
+            Box::new(|_, w, _| {
+                let studio = w.global::<Studio>();
+                let json = serde_json::to_string_pretty(&fern()).unwrap();
+                check(
+                    studio.get_source() == json.strip_suffix('}').unwrap()
+                        && !studio.get_valid()
+                        && feedback_shows(w, "JSON"),
+                    "deleting the closing brace invalidates the preview",
+                );
+                headless::press("}");
+                true
+            }),
+        ),
+        (
+            "apply corrected document",
+            Box::new(|app, w, _| {
+                check_preview(w, &fern());
+                check_saved(app, w, reading_theme::theme(PRESET), "Before Apply");
+                click_apply(w, true);
+                true
+            }),
+        ),
+        (
+            "first save",
+            Box::new(|app, w, _| {
+                if !w.get_overlay().is_empty() {
+                    return false;
+                }
+                check_saved(app, w, &fern(), "First Apply");
+                true
+            }),
+        ),
+        (
+            "reopen Studio",
+            Box::new(|_, w, _| activate_setting(w, "theme-studio")),
+        ),
+        (
+            "replace custom theme",
+            Box::new(|_, w, elapsed| {
+                if w.get_overlay() != "theme-studio" || elapsed < Duration::from_millis(500) {
+                    return false;
+                }
+                check_preview(w, &fern());
+                paste(w, &juniper());
+                true
+            }),
+        ),
+        (
+            "apply replacement",
             Box::new(move |app, w, elapsed| {
                 if elapsed < Duration::from_millis(500) {
                     return false;
                 }
-                let studio = w.global::<Studio>();
-                check(
-                    !studio.get_valid() && studio.get_feedback().contains("APCA"),
-                    "invalid text shows measured diagnostic",
-                );
-                check(
-                    app.engine.borrow().settings().get(CUSTOM_KEY).is_none(),
-                    "rejected draft made no settings write",
-                );
-                shot(&invalid, "theme-rejected");
-                let mut valid = reading_theme::theme("cyber-terminal").clone();
-                valid.insert("label".into(), "Juniper".into());
-                studio.set_source(serde_json::to_string_pretty(&valid).unwrap().into());
-                studio.invoke_edited(studio.get_source());
-                studio.invoke_apply();
+                check_preview(w, &juniper());
+                check_saved(app, w, &fern(), "Before replacement");
+                shot(&preview_out, "theme-replacement-preview");
+                click_apply(w, true);
                 true
             }),
         ),
         (
             "saved",
-            Box::new(|app, w, _| {
-                if !w.get_overlay().is_empty() {
+            Box::new(move |app, w, elapsed| {
+                if !w.get_overlay().is_empty() || elapsed < Duration::from_millis(500) {
                     return false;
                 }
-                check(
-                    app.engine.borrow().reading_theme() == CUSTOM_ID,
-                    "applied Studio theme",
-                );
-                let accent = reading_theme::theme("cyber-terminal")["accent"]
-                    .as_str()
-                    .and_then(crate::view::color);
-                check(
-                    Some(w.global::<Palette>().get_accent()) == accent,
-                    "custom accent reached the live palette",
-                );
+                check_saved(app, w, &juniper(), "Replacement Apply");
+                shot(&out, "theme-applied");
                 true
             }),
         ),
