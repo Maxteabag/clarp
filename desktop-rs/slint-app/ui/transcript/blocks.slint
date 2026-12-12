@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { Palette, Focus, ChatLook, Look, ChatText } from "../theme.slint";
 import { ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
@@ -42,20 +44,20 @@ export global TableFit {
 export component BlockIcon inherits Rectangle {
     in property <image> icon;
     in property <string> label;
-    in property <length> size: 16px * ChatText.scale;
+    in property <length> size: Grid.u8 * ChatText.scale;
     // A toggle that is on (the viewer's wrap) stays lit.
     in property <bool> on;
     callback clicked();
-    width: self.size + 12px;
-    height: self.size + 12px;
-    border-radius: touch.has-hover ? 4px : 0px;
+    width: self.size + Grid.u6;
+    height: self.size + Grid.u6;
+    border-radius: touch.has-hover ? Design.chip : 0px;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: self.label;
     accessible-action-default => { root.clicked(); }
     Image {
-        x: 6px;
-        y: 6px;
+        x: Grid.u3;
+        y: Grid.u3;
         source: root.icon;
         width: root.size;
         height: root.size;
@@ -72,7 +74,7 @@ export component CopyIcon inherits Rectangle {
     in property <string> text;
     // i18n: chat, code block header, accessibility label of the copy icon button (an action: copy the code)
     in property <string> label: @tr("Copy code");
-    in property <length> size: 16px * ChatText.scale;
+    in property <length> size: Grid.u8 * ChatText.scale;
     // Its button's accessible id.
     in property <string> key;
     out property <bool> copied;
@@ -115,38 +117,38 @@ export component Block inherits VerticalLayout {
     // Renders a single-block system/stopped closing line as a centered hairline pill
     // without wrapping `for block` in a conditional VerticalLayout inside ListView.
     in property <bool> editorial-system: false;
-    in property <length> max-pill-width: 320px;
+    in property <length> max-pill-width: Grid.u160;
     callback link-clicked(string);
     // A right-click on a code block: the message's own (its work).
     callback secondary-clicked();
     property <bool> direct-prose: !root.measuring && (root.block.plain || root.selectable);
     if root.editorial-system: HorizontalLayout {
-        spacing: 12px * ChatText.scale;
-        padding-top: 4px * ChatText.scale;
-        padding-bottom: 4px * ChatText.scale;
+        spacing: Space.medium * ChatText.scale;
+        padding-top: Space.tight * ChatText.scale;
+        padding-bottom: Space.tight * ChatText.scale;
         alignment: center;
         Rectangle {
             horizontal-stretch: 1;
-            height: 1px;
+            height: Grid.pixel;
             y: (parent.height - self.height) / 2;
             background: Palette.rule.with-alpha(0.7);
         }
         Rectangle {
-            height: 24px * ChatText.scale;
-            width: Math.min(sys-pill-row.preferred-width, Math.max(80px, root.max-pill-width));
-            border-radius: 12px * ChatText.scale;
+            height: Grid.u12 * ChatText.scale;
+            width: Math.min(sys-pill-row.preferred-width, Math.max(Grid.u40, root.max-pill-width));
+            border-radius: Design.card * ChatText.scale;
             background: Palette.raised.with-alpha(0.65);
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.rule;
             sys-pill-row := HorizontalLayout {
-                padding-left: 10px * ChatText.scale;
-                padding-right: 11px * ChatText.scale;
-                spacing: 6px * ChatText.scale;
+                padding-left: Space.room * ChatText.scale;
+                padding-right: Space.medium * ChatText.scale;
+                spacing: Space.small * ChatText.scale;
                 Rectangle {
-                    width: 5px * ChatText.scale;
-                    height: 5px * ChatText.scale;
+                    width: Grid.optical5 * ChatText.scale;
+                    height: Grid.optical5 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 1.5px * ChatText.scale;
+                    border-radius: Design.fine * ChatText.scale;
                     background: Palette.warning.with-alpha(0.80);
                 }
                 Text {
@@ -162,7 +164,7 @@ export component Block inherits VerticalLayout {
         }
         Rectangle {
             horizontal-stretch: 1;
-            height: 1px;
+            height: Grid.pixel;
             y: (parent.height - self.height) / 2;
             background: Palette.rule.with-alpha(0.7);
         }
@@ -229,20 +231,20 @@ export component Block inherits VerticalLayout {
     // directly selectable read-only TextInput; Expand or double-clicking
     // the header opens it in the right-hand side panel.
     if root.block.kind == "code": code-box := Rectangle {
-        property <length> line: 30px * ChatText.scale;
+        property <length> line: Grid.u15 * ChatText.scale;
         // i18n: chat, code block header, left label when the code names no language (noun: a block of program code)
         property <string> name: root.block.language != "" ? root.block.language : @tr("Code");
         background: Palette.sunken;
-        border-radius: 6px;
-        border-width: 1px;
+        border-radius: Design.chip;
+        border-width: Grid.pixel;
         border-color: Palette.border;
         clip: true;
-        min-width: copy-code.width + expand-code.width + 16px;
-        property <length> span: Math.max(0px, code-text.preferred-width + 24px - self.width);
+        min-width: copy-code.width + expand-code.width + Grid.u8;
+        property <length> span: Math.max(0px, code-text.preferred-width + Grid.u12 - self.width);
         property <length> offset;
         changed span => { self.offset = Math.min(self.offset, self.span); }
-        preferred-width: Math.max(code-text.preferred-width + 24px, language.preferred-width + copy-code.width + expand-code.width + 32px);
-        height: self.line + code-text.preferred-height + 20px;
+        preferred-width: Math.max(code-text.preferred-width + Grid.u12, language.preferred-width + copy-code.width + expand-code.width + Grid.u16);
+        height: self.line + code-text.preferred-height + Grid.u10;
         accessible-role: groupbox;
         accessible-id: root.measuring ? "" : "code-block";
         accessible-label: self.name;
@@ -269,9 +271,9 @@ export component Block inherits VerticalLayout {
         body-scroll := TouchArea {
             enabled: !root.measuring;
             x: 0;
-            y: code-box.line + 1px;
+            y: code-box.line + Grid.pixel;
             width: parent.width;
-            height: parent.height - code-box.line - 1px;
+            height: parent.height - code-box.line - Grid.pixel;
             scroll-event(event) => {
                 let dx = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
                 if (dx == 0px || code-box.span == 0px) { return reject; }
@@ -285,9 +287,9 @@ export component Block inherits VerticalLayout {
             }
         }
         language := Text {
-            x: 12px;
+            x: Grid.u6;
             y: 0px;
-            width: Math.max(0px, (root.viewer ? expand-code.x : copy-code.x) - 16px);
+            width: Math.max(0px, (root.viewer ? expand-code.x : copy-code.x) - Grid.u8);
             height: code-box.line;
             text: code-box.name;
             color: Palette.muted;
@@ -297,31 +299,31 @@ export component Block inherits VerticalLayout {
             overflow: elide;
         }
         copy-code := CopyIcon {
-            x: (root.viewer ? expand-code.x : parent.width - 4px) - self.width;
+            x: (root.viewer ? expand-code.x : parent.width - Grid.u2) - self.width;
             y: (code-box.line - self.height) / 2;
-            size: 16px * ChatText.scale;
+            size: Grid.u8 * ChatText.scale;
             key: root.measuring ? "" : "code-copy";
             text: root.block.text;
         }
         expand-code := BlockIcon {
             visible: root.viewer;
-            x: parent.width - self.width - 4px;
+            x: parent.width - self.width - Grid.u2;
             y: (code-box.line - self.height) / 2;
-            size: 16px * ChatText.scale;
+            size: Grid.u8 * ChatText.scale;
             accessible-id: root.measuring || !root.viewer ? "" : "code-expand";
             icon: @image-url("../icons/expand.svg");
             // i18n: chat, code block header, accessibility label of the icon button that opens the code in the side panel (verb)
             label: @tr("Expand");
             clicked => { BlockBridge.open(root.block); }
         }
-        Rectangle { y: code-box.line; height: 1px; background: Palette.border; }
+        Rectangle { y: code-box.line; height: Grid.pixel; background: Palette.border; }
         // Lightweight measurement twin (hidden live, visible during measuring).
         code-text := Text {
             visible: root.measuring;
-            x: 12px - code-box.offset;
-            y: code-box.line + 10px;
-            width: Math.max(parent.width - 24px, self.preferred-width);
-            height: parent.height - code-box.line - 20px;
+            x: Grid.u6 - code-box.offset;
+            y: code-box.line + Grid.u5;
+            width: Math.max(parent.width - Grid.u12, self.preferred-width);
+            height: parent.height - code-box.line - Grid.u10;
             text: root.block.text;
             font-family: Palette.code-family;
             font-size: root.body-size * Look.code-scale;
@@ -329,10 +331,10 @@ export component Block inherits VerticalLayout {
             wrap: no-wrap;
         }
         if !root.measuring: code-input := TextInput {
-            x: 12px - code-box.offset;
-            y: code-box.line + 10px;
-            width: Math.max(parent.width - 24px, code-text.preferred-width);
-            height: parent.height - code-box.line - 20px;
+            x: Grid.u6 - code-box.offset;
+            y: code-box.line + Grid.u5;
+            width: Math.max(parent.width - Grid.u12, code-text.preferred-width);
+            height: parent.height - code-box.line - Grid.u10;
             text: root.block.text;
             read-only: true;
             text-cursor-width: 0px;
@@ -347,8 +349,8 @@ export component Block inherits VerticalLayout {
         }
         for mark in root.block.code-marks: Rectangle {
             x: code-text.x + prefix.preferred-width - sentinel.preferred-width;
-            y: code-text.y + (mark.line-index + 1) * matched.preferred-height - 2px;
-            height: 2px;
+            y: code-text.y + (mark.line-index + 1) * matched.preferred-height - Grid.u1;
+            height: Grid.u1;
             width: matched.preferred-width;
             background: Palette.warning;
             prefix := Text {
@@ -375,14 +377,14 @@ export component Block inherits VerticalLayout {
         }
     }
     if root.block.kind == "quote": Rectangle {
-        min-width: quote-text.min-width + 13px;
-        preferred-width: quote-text.preferred-width + 13px;
+        min-width: quote-text.min-width + Grid.optical13;
+        preferred-width: quote-text.preferred-width + Grid.optical13;
         height: quote-text.preferred-height;
-        Rectangle { x: 0; width: 3px; height: parent.height; background: Palette.accent; }
+        Rectangle { x: 0; width: Grid.optical3; height: parent.height; background: Palette.accent; }
         quote-text := StyledText {
             visible: !root.direct-prose;
-            x: 13px;
-            width: parent.width - 13px;
+            x: Grid.optical13;
+            width: parent.width - Grid.optical13;
             height: parent.height;
             text: root.block.styled;
             default-color: Palette.muted;
@@ -392,8 +394,8 @@ export component Block inherits VerticalLayout {
             link-clicked(url) => { root.link-clicked(url); }
         }
         if root.direct-prose: TextInput {
-            x: 13px;
-            width: parent.width - 13px;
+            x: Grid.optical13;
+            width: parent.width - Grid.optical13;
             height: parent.height;
             text: root.block.text;
             read-only: true;
@@ -419,18 +421,18 @@ export component Block inherits VerticalLayout {
     // chat.
     if root.block.kind == "table": table-box := Rectangle {
         property <length> char: root.body-size * 0.62;
-        property <length> pad: 12px;
+        property <length> pad: Space.medium;
         property <int> count: root.block.columns.length;
-        property <length> natural: root.block.table-chars * self.char + self.count * self.pad + 2px;
-        property <float> room: Math.max(0px, self.width - 2px) / 1px;
+        property <length> natural: root.block.table-chars * self.char + self.count * self.pad + Grid.u1;
+        property <float> room: Math.max(0px, self.width - Grid.u1) / Grid.pixel;
         // The furthest the scrolled part can start: 1 when it all fits.
-        property <int> end: TableFit.end(root.block.columns, self.room, self.char / 1px, self.pad / 1px);
+        property <int> end: TableFit.end(root.block.columns, self.room, self.char / Grid.pixel, self.pad / Grid.pixel);
         property <bool> wide: self.end > 1;
         // The first scrolled column asked for, and as it can be now.
         property <int> first: 1;
         property <int> from: Math.max(1, Math.min(self.first, self.end));
-        property <int> last: TableFit.last(root.block.columns, self.from, self.room, self.char / 1px, self.pad / 1px);
-        property <[float]> sizes: TableFit.widths(root.block.columns, self.from, self.room, self.char / 1px, self.pad / 1px);
+        property <int> last: TableFit.last(root.block.columns, self.from, self.room, self.char / Grid.pixel, self.pad / Grid.pixel);
+        property <[float]> sizes: TableFit.widths(root.block.columns, self.from, self.room, self.char / Grid.pixel, self.pad / Grid.pixel);
         property <int> page: Math.max(1, self.last - self.from + 1);
         // A sideways wheel's travel not yet a column's step.
         property <length> nudge;
@@ -449,10 +451,10 @@ export component Block inherits VerticalLayout {
             // opens it over the window.
             Rectangle {
                 visible: table-box.wide && root.viewer;
-                height: self.visible ? 30px * ChatText.scale : 0px;
+                height: self.visible ? Grid.u15 * ChatText.scale : 0px;
                 min-width: 0px;
                 BlockIcon {
-                    x: parent.width - self.width - 2px;
+                    x: parent.width - self.width - Grid.u1;
                     y: (parent.height - self.height) / 2;
                     accessible-id: root.measuring ? "" : "table-expand";
                     icon: @image-url("../icons/expand.svg");
@@ -466,7 +468,7 @@ export component Block inherits VerticalLayout {
                 min-width: 0px;
                 preferred-width: table-box.natural;
                 clip: true;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.border;
                 // Flickable isolates table-grid's horizontal layout info from
                 // table-box.width so column widths computed from room never
@@ -491,9 +493,9 @@ export component Block inherits VerticalLayout {
                             // A notch of the wheel is a column; a touchpad's
                             // small steps add up to one.
                             table-box.nudge += along;
-                            if (table-box.nudge <= -24px) {
+                            if (table-box.nudge <= -Grid.u12) {
                                 table-box.go(table-box.from + 1);
-                            } else if (table-box.nudge >= 24px) {
+                            } else if (table-box.nudge >= Grid.u12) {
                                 table-box.go(table-box.from - 1);
                             }
                             accept
@@ -508,18 +510,18 @@ export component Block inherits VerticalLayout {
                             alignment: start;
                             for cell[column] in table-row.cells: cell-box := Rectangle {
                                 // Its width from table_fit.rs: 0 out of view.
-                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * 1px : 0px;
+                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * Grid.pixel : 0px;
                                 horizontal-stretch: 0;
                                 min-width: self.size;
                                 max-width: self.size;
                                 preferred-width: self.size;
-                                border-width: self.size > 0px ? 1px : 0px;
+                                border-width: self.size > 0px ? Grid.pixel : 0px;
                                 border-color: Palette.rule;
                                 accessible-role: text;
                                 accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
                                 background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
                                 if cell-box.size > 0px: VerticalLayout {
-                                    padding: 6px;
+                                    padding: Space.small;
                                     StyledText {
                                         text: cell;
                                         default-color: table-row.header ? Palette.chrome-text : root.body-color;
@@ -536,24 +538,24 @@ export component Block inherits VerticalLayout {
                 // The fixed first column's edge, and a fade where columns
                 // are out of view (after it, or at the right).
                 if table-box.wide && table-box.sizes.length > 0: Rectangle {
-                    x: table-box.sizes[0] * 1px - 1px;
-                    width: 2px;
+                    x: table-box.sizes[0] * Grid.pixel - Grid.pixel;
+                    width: Grid.u1;
                     background: table-box.from > 1 ? Palette.border : Palette.rule;
                 }
                 if table-box.wide && table-box.from > 1 && table-box.sizes.length > 0: Rectangle {
-                    x: table-box.sizes[0] * 1px + 1px;
-                    width: 18px;
+                    x: table-box.sizes[0] * Grid.pixel + Grid.pixel;
+                    width: Grid.u9;
                     background: @linear-gradient(90deg, Palette.window.with-alpha(0.7) 0%, Palette.window.with-alpha(0) 100%);
                 }
                 if table-box.wide && table-box.last < table-box.count - 1: Rectangle {
                     x: parent.width - self.width;
-                    width: 18px;
+                    width: Grid.u9;
                     background: @linear-gradient(90deg, Palette.window.with-alpha(0) 0%, Palette.window.with-alpha(0.7) 100%);
                 }
             }
             Rectangle {
                 visible: table-box.wide;
-                height: table-box.wide ? 24px : 0px;
+                height: table-box.wide ? Grid.u12 : 0px;
                 min-width: 0px;
                 accessible-role: AccessibleRole.button;
                 accessible-id: root.measuring ? "" : "table-scroll";
@@ -582,23 +584,23 @@ export component Block inherits VerticalLayout {
                 // The bar: which columns show, of all after the first. A
                 // click on the track pages that way; the thumb drags.
                 track := Rectangle {
-                    x: hint.preferred-width + 8px;
+                    x: hint.preferred-width + Grid.u4;
                     width: Math.max(0px, parent.width - self.x);
                     y: (parent.height - self.height) / 2;
-                    height: 4px;
-                    border-radius: 2px;
+                    height: Grid.u2;
+                    border-radius: Design.fine;
                     background: Palette.rule;
                     thumb := Rectangle {
-                        width: Math.min(track.width, Math.max(24px, track.width * table-box.page / Math.max(1, table-box.count - 1)));
+                        width: Math.min(track.width, Math.max(Grid.u12, track.width * table-box.page / Math.max(1, table-box.count - 1)));
                         x: table-box.end > 1 ? (track.width - self.width) * (table-box.from - 1) / (table-box.end - 1) : 0px;
-                        animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+                        animate x { duration: Design.feedback; easing: ease-out; }
                         height: parent.height;
-                        border-radius: 2px;
+                        border-radius: Design.fine;
                         background: drag.has-hover || drag.pressed ? Palette.muted : Palette.faint;
                     }
                     drag := TouchArea {
-                        y: -6px;
-                        height: 16px;
+                        y: -Grid.u3;
+                        height: Grid.u8;
                         mouse-cursor: pointer;
                         property <bool> dragging;
                         pointer-event(event) => {
@@ -623,11 +625,11 @@ export component Block inherits VerticalLayout {
             }
         }
     }
-    if root.block.kind == "rule": Rectangle { height: 1px; background: Palette.rule; }
+    if root.block.kind == "rule": Rectangle { height: Grid.pixel; background: Palette.rule; }
     // An image keeps its space before it arrives (iOS: up to 360 tall; a
     // gallery's tiles 120): landing never moves the chat.
     if root.block.kind == "images": images := HorizontalLayout {
-        spacing: 6px;
+        spacing: Space.small;
         alignment: start;
         Timer {
             interval: 150ms;
@@ -637,18 +639,18 @@ export component Block inherits VerticalLayout {
         for picture[index] in root.block.images: Rectangle {
             // The layout sizes them: a gallery's tiles up to 150 wide, an
             // image up to 480, both shrinking to fit.
-            preferred-width: root.block.gallery ? 140px : 480px;
-            max-width: root.block.gallery ? 150px : 480px;
-            min-width: 48px;
-            height: picture.foreign && !root.block.gallery ? 36px : root.block.gallery ? 120px : 270px;
-            border-radius: 6px;
+            preferred-width: root.block.gallery ? Grid.u70 : Grid.u240;
+            max-width: root.block.gallery ? Grid.u75 : Grid.u240;
+            min-width: Grid.u24;
+            height: picture.foreign && !root.block.gallery ? Grid.u18 : root.block.gallery ? Grid.u60 : Grid.u135;
+            border-radius: Design.chip;
             clip: true;
             background: Palette.sunken;
             accessible-role: image;
             accessible-label: picture.alt;
             // The keyboard's tile (a single image is its own).
             property <bool> on-tile: root.selected && (!root.block.gallery || ArtifactBridge.tile == index);
-            border-width: self.on-tile ? 2px : 0px;
+            border-width: self.on-tile ? Grid.u1 : 0px;
             border-color: Palette.accent;
             if picture.loaded: Image {
                 width: parent.width;
@@ -663,15 +665,15 @@ export component Block inherits VerticalLayout {
             }
             // Its keys only while they work: the chat has the keyboard.
             if self.on-tile && Focus.mode == "pane": Rectangle {
-                x: 6px;
-                y: parent.height - self.height - 6px;
-                width: hint-row.preferred-width + 8px;
-                height: 22px;
-                border-radius: 4px;
+                x: Grid.u3;
+                y: parent.height - self.height - Grid.u3;
+                width: hint-row.preferred-width + Grid.u4;
+                height: Grid.u11;
+                border-radius: Design.chip;
                 background: Palette.window.with-alpha(0.85);
                 hint-row := HorizontalLayout {
-                    padding-left: 4px;
-                    spacing: 6px;
+                    padding-left: Space.tight;
+                    spacing: Space.small;
                     // A tile is narrow: its keys, briefly.
                     KeyHint {
                         key: "O";
@@ -687,8 +689,8 @@ export component Block inherits VerticalLayout {
                 }
             }
             if !picture.loaded: Text {
-                width: parent.width - 16px;
-                x: 8px;
+                width: parent.width - Grid.u8;
+                x: Grid.u4;
                 height: parent.height;
                 text: !picture.failed ? picture.alt : picture.alt != ""
                     // i18n: chat, in place of an image that could not be loaded; {} is the image's description from the message

@@ -1,37 +1,42 @@
-// The reading theme's colours (set from Rust per theme), like Theme.qml.
+import { Design } from "design.slint";
+import { Grid, Defaults } from "@beauty/tokens.slint";
+import { ChatLook } from "design.slint";
+export { ChatLook }
 export global Palette {
     in property <bool> light: false;
-    in property <color> window: #1a1b26;
-    in property <color> raised: #20212e;
-    in property <color> sunken: #12131a;
-    in property <color> control: #292b3a;
-    in property <color> hover: #22232f;
-    in property <color> border: #41445a;
-    in property <color> rule: #303342;
-    in property <color> text: #e7e1dc;
-    in property <color> chrome-text: #c0caf5;
-    in property <color> muted: #8f96bc;
-    in property <color> faint: #8085a0;
-    in property <color> accent: #bb9af7;
+    in property <color> scrim: Defaults.scrim;
+    in property <color> shadow: Defaults.shadow;
+    in property <color> window: Defaults.window;
+    in property <color> raised: Defaults.raised;
+    in property <color> sunken: Defaults.sunken;
+    in property <color> control: Defaults.control;
+    in property <color> hover: Defaults.hover;
+    in property <color> border: Defaults.border;
+    in property <color> rule: Defaults.rule;
+    in property <color> text: Defaults.text;
+    in property <color> chrome-text: Defaults.chrome-text;
+    in property <color> muted: Defaults.muted-text;
+    in property <color> faint: Defaults.faint-text;
+    in property <color> accent: Defaults.accent;
     // The focused pane's frame (the theme's "focus", else its accent).
-    in property <color> focus: #bb9af7;
-    in property <color> accent-text: #1a1b26;
-    in property <color> bubble: #20212e;
-    in property <color> success: #9ece6a;
-    in property <color> warning: #e0af68;
-    in property <color> danger: #c98a98;
-    in property <color> danger-surface: #2b2028;
-    in property <color> link: #7aa2f7;
-    in property <color> selection: #bb9af755;
-    in property <color> selected-text: #e7e1dc;
+    in property <color> focus: Defaults.focus;
+    in property <color> accent-text: Defaults.accent-text;
+    in property <color> bubble: Defaults.bubble;
+    in property <color> success: Defaults.success;
+    in property <color> warning: Defaults.warning;
+    in property <color> danger: Defaults.danger;
+    in property <color> danger-surface: Defaults.danger-surface;
+    in property <color> link: Defaults.link;
+    in property <color> selection: Defaults.selection;
+    in property <color> selected-text: Defaults.selected-text;
     // A working row's shimmer per tone (live_view::shimmer_colours): its
     // letters rest at the low colour and the glow passing through brings
     // them to the high one.
-    in property <color> shimmer-accent-low: #a587d9;
-    in property <color> shimmer-accent-high: #d4c2f0;
-    in property <color> shimmer-muted-low: #7980a2;
-    in property <color> shimmer-muted-high: #c0bdd0;
-    in property <length> body-size: 15px;
+    in property <color> shimmer-accent-low: Defaults.accent;
+    in property <color> shimmer-accent-high: Defaults.text;
+    in property <color> shimmer-muted-low: Defaults.muted-text;
+    in property <color> shimmer-muted-high: Defaults.text;
+    in property <length> body-size: Grid.optical15;
     in property <string> body-family: "JetBrains Mono";
     // Interface labels, sidebar, headers and controls: proportional sans-serif
     // in Standard mode, JetBrains Mono in Keyboard focus mode or terminal themes.
@@ -39,20 +44,6 @@ export global Palette {
     // Code blocks and tool output: the reader's own font when it is
     // monospace, else JetBrains Mono.
     in property <string> code-family: "JetBrains Mono";
-}
-
-// What the chats show and animate, set from Rust: the live status line
-// (Settings, off by default), Reduce Motion, and whether the window is on
-// screen at all (covered or minimised: nothing animates).
-export global ChatLook {
-    in property <bool> live-status-line;
-    in property <bool> reduced-motion;
-    in property <bool> window-shown: true;
-    // Settings → Send animation (on by default): a sent message flies from
-    // the composer to its place in the chat.
-    in property <bool> send-animation: true;
-    // Settings → Plan approval buttons (off by default): Edit steps / Approve & Run / Request Changes under plan cards.
-    in property <bool> plan-preflight-controls: false;
 }
 
 // The one clock of what animates while something works, advanced from Rust
@@ -87,31 +78,31 @@ export global SendFlight {
     // little bounce (SwiftUI's spring(duration:bounce:)) to the bubble's
     // frame; on the way the corners go 24 to 8, the text 0.88 to 1 of the
     // bubble's size and the user wash 0 to 1.
-    out property <duration> flight: 320ms;
-    out property <float> flight-bounce: 0.12;
-    out property <length> from-radius: 24px;
-    out property <length> to-radius: 8px;
+    out property <duration> flight: ChatLook.reduced-motion ? 0ms : 320ms;
+    out property <float> flight-bounce: 1 - Math.min(1, Design.damping);
+    out property <length> from-radius: Grid.u12;
+    out property <length> to-radius: Grid.u4;
     out property <float> from-text-scale: 0.88;
     // No bubble laid out this long after the send: no copy, the bubble
     // shows.
     out property <duration> destination-wait: 600ms;
     // Landed, the real bubble shows at once under the copy, which fades
     // over 0.14 s and is gone at 0.2 s.
-    out property <duration> settle-fade: 140ms;
-    out property <duration> settle: 200ms;
+    out property <duration> settle-fade: ChatLook.reduced-motion ? 0ms : 140ms;
+    out property <duration> settle: ChatLook.reduced-motion ? 0ms : 200ms;
     // The composer clears and shrinks with a 0.3 s spring (no bounce);
     // its height moves this way only within 0.6 s of a send.
-    out property <duration> composer: 300ms;
+    out property <duration> composer: ChatLook.reduced-motion ? 0ms : 300ms;
     out property <float> composer-bounce: 0;
     out property <duration> composer-window: 600ms;
     // Reduce Motion, or a send with no text (voice), with attachments or
     // longer than the composer shows: no copy, the bubble fades in,
     // ease-out 0.2 s.
-    out property <duration> fade: 200ms;
+    out property <duration> fade: ChatLook.reduced-motion ? 0ms : 200ms;
     // An unsent message's status, a queued-turn label: shown only after
     // the grace period (a failure at once), each fading in, ease-out 0.2 s.
     in property <duration> status-grace: 1750ms;
-    out property <duration> reveal: 200ms;
+    out property <duration> reveal: ChatLook.reduced-motion ? 0ms : 200ms;
     // Ease-out (CSS's cubic-bezier(0, 0, 0.58, 1), near enough).
     public pure function ease-out(x: float) -> float {
         return 1 - (1 - Math.clamp(x, 0, 1)) * (1 - Math.clamp(x, 0, 1));
@@ -160,9 +151,9 @@ export component RevealText inherits Text {
         SendFlight.reveals += 1;
         SendFlight.reveal-text = self.text;
     }
-    opacity: self.revealing ? SendFlight.ease-out((animation-tick() - self.born) / SendFlight.reveal) : 1;
+    opacity: self.revealing && SendFlight.reveal > 0ms ? SendFlight.ease-out((animation-tick() - self.born) / SendFlight.reveal) : 1;
     Timer {
-        interval: SendFlight.reveal;
+        interval: Math.max(1ms, SendFlight.reveal);
         running: root.revealing;
         triggered => {
             root.revealing = false;
@@ -177,11 +168,11 @@ export component RevealText inherits Text {
 // of it was a setting.
 export global Look {
     // Interface text: a label written "12 * Look.unit" is 12px at 100%.
-    in property <length> unit: 1px;
+    in property <length> unit: Grid.pixel;
     // Code blocks' size relative to the message text.
     in property <float> code-scale: 0.9;
     // Between a message's paragraphs, lists, code and headings.
-    in property <length> paragraph-spacing: 8px;
+    in property <length> paragraph-spacing: Grid.u4;
     // A top-level heading's size relative to the text (smaller levels follow).
     in property <float> heading-scale: 1.4;
     // The longest line of message text, 0px for the pane's width.
@@ -189,37 +180,35 @@ export global Look {
     in property <int> weight: 400;
     // Extra padding per side of list rows: compact < 0 < spacious.
     in property <length> density-pad: 0px;
-    in property <length> explorer-width: 320px;
+    in property <length> explorer-width: Grid.u160;
     // The widest your own bubble gets, as a share of the chat.
     in property <float> bubble-share: 0.75;
-    in property <length> message-spacing: 14px;
-    in property <length> pane-gap: 4px;
-    in property <length> border-width: 1.5px;
-    in property <length> focus-border-width: 2.5px;
-    in property <length> radius: 6px;
-    in property <length> scrollbar-width: 3px;
+    in property <length> message-spacing: Grid.u7;
+    in property <length> pane-gap: Grid.u2;
+    in property <length> border-width: Grid.optical1_5;
+    in property <length> focus-border-width: Grid.optical2_5;
+    in property <length> radius: Grid.u3;
+    in property <length> scrollbar-width: Grid.optical3;
     // "auto", "always" or "never".
     in property <string> scrollbar: "auto";
     // New rows keep the chat at its end while the reader is there.
     in property <bool> follow: true;
     // Up/Down's step in the chat.
-    in property <length> line-step: 40px;
+    in property <length> line-step: Grid.u20;
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
     // Unified top header bar height across all chrome surfaces (4px/8px grid).
-    out property <length> header-height: self.keyboard-focus ? 32px : 44px;
-    // Semantic concentric corner radii: crisp rounded hierarchy in Standard mode
-    // (outer = inner + inset padding), tight geometric radii in Keyboard focus mode.
-    out property <length> r-panel: self.keyboard-focus ? 3px : 14px;
-    out property <length> r-card: self.keyboard-focus ? 3px : 12px;
-    out property <length> r-control: self.keyboard-focus ? 3px : 8px;
-    out property <length> r-chip: self.keyboard-focus ? 2px : 6px;
-    out property <length> r-composer: self.keyboard-focus ? 0px : 22px;
-    // Snappy deceleration animation durations (always 0ms when Reduce Motion is on).
-    out property <duration> t-fast: ChatLook.reduced-motion ? 0ms : 110ms;
-    out property <duration> t-normal: ChatLook.reduced-motion ? 0ms : 160ms;
-    out property <duration> t-panel: ChatLook.reduced-motion ? 0ms : 220ms;
+    out property <length> header-height: self.keyboard-focus ? Grid.u16 : Grid.u22;
+    // Match nested frames to their inset. Keyboard mode keeps compact chrome.
+    out property <length> r-panel: self.keyboard-focus ? Grid.u1 : Design.radius;
+    out property <length> r-card: self.keyboard-focus ? Grid.u1 : Design.card;
+    out property <length> r-control: self.keyboard-focus ? Grid.u1 : Design.control;
+    out property <length> r-chip: self.keyboard-focus ? Grid.u1 : Design.chip;
+    out property <length> r-composer: self.keyboard-focus ? 0px : Design.radius;
+    out property <duration> t-fast: Design.feedback;
+    out property <duration> t-normal: Design.duration;
+    out property <duration> t-panel: Design.duration;
     // Settings → Attention queue numbers: show Ctrl+J order numbers in sidebar.
     in property <bool> show-attention-numbers: false;
     // Changes whenever something that changes a row's height does, so the
@@ -245,7 +234,7 @@ export global ChatText {
     out property <length> body: Palette.body-size * Look.zoom;
     // How far the reading size is from the default's 15px: a row's marks,
     // avatars, line heights and padding that sit against its text.
-    out property <float> scale: Palette.body-size * Look.zoom / 15px;
+    out property <float> scale: Palette.body-size * Look.zoom / Grid.optical15;
     // A receipt's question, a card's title (14px beside 15px).
     out property <length> lead: Palette.body-size * Look.zoom * 14 / 15;
     // A live row's label, reasoning and plan lines, a prompt's line (13).
@@ -266,8 +255,17 @@ export global ChatText {
 // is the chat's reading text and the composer's alone. The window's default
 // size, so a chrome text without its own size takes it too.
 export global ChromeText {
-    out property <length> title: 20 * Look.unit;
-    out property <length> heading: 16 * Look.unit;
+    out property <length> micro: 10 * Look.unit;
+    out property <length> note: 11 * Look.unit;
+    out property <length> small: 11.5 * Look.unit;
+    out property <length> hint: 12.5 * Look.unit;
+    out property <length> key: 13.5 * Look.unit;
+    out property <length> control: 14 * Look.unit;
+    out property <length> copy: 14.5 * Look.unit;
+    out property <length> subhead: self.heading + Look.unit;
+    out property <length> headline: self.heading + 2 * Look.unit;
+    out property <length> title: self.heading * Design.ratio;
+    out property <length> heading: self.label * Design.ratio;
     out property <length> body: 15 * Look.unit;
     out property <length> label: 13 * Look.unit;
     out property <length> detail: 12 * Look.unit;
@@ -294,7 +292,7 @@ export global VimBridge {
 // quiet elevation and subtle borders.
 export component FocusRing inherits Rectangle {
     in property <bool> shown;
-    border-width: root.shown && Look.keyboard-focus ? Math.max(1px, Look.focus-border-width - 0.5px) : 0px;
+    border-width: root.shown && Look.keyboard-focus ? Math.max(Grid.pixel, Look.focus-border-width - Grid.optical0_5) : 0px;
     border-color: Palette.focus;
     border-radius: Look.radius;
     opacity: root.shown && Look.keyboard-focus ? 1 : 0;
@@ -307,9 +305,9 @@ export component FocusRing inherits Rectangle {
 // take the accent while the region has the keyboard. Place it last in the
 // region (it fills it) and keep the content FRAME-INSET inside.
 export global Frame {
-    out property <length> top: 16px;
-    out property <length> side: 6px;
-    out property <length> bottom: 6px;
+    out property <length> top: Grid.u8;
+    out property <length> side: Grid.u3;
+    out property <length> bottom: Grid.u3;
 }
 
 export component PaneFrame inherits Rectangle {
@@ -335,22 +333,22 @@ export component PaneFrame inherits Rectangle {
     // keyboard-hint title tabs.
     Rectangle {
         x: 0;
-        y: Look.keyboard-focus ? 7px : 0px;
+        y: Look.keyboard-focus ? Grid.optical7 : 0px;
         width: root.width;
-        height: Look.keyboard-focus ? root.height - 7px : root.height;
-        border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? 1px : 1px);
+        height: Look.keyboard-focus ? root.height - Grid.optical7 : root.height;
+        border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? Grid.pixel : Grid.pixel);
         border-color: Look.keyboard-focus ? root.tone : Palette.rule;
         border-radius: Look.radius;
         animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if Look.keyboard-focus: Rectangle {
-        x: 10px;
+        x: Grid.u5;
         y: 0;
-        width: title.preferred-width + 8px;
-        height: 14px;
+        width: title.preferred-width + Grid.u4;
+        height: Grid.u7;
         background: root.surface;
         title := Text {
-            x: 4px;
+            x: Grid.u2;
             height: parent.height;
             text: "[" + root.key + "] " + root.label;
             color: root.active ? Palette.focus : Palette.muted;
@@ -363,21 +361,21 @@ export component PaneFrame inherits Rectangle {
     // Sized from its two texts' own widths (not from a layout sized by
     // this box, which could settle on a stale width and leave the title
     // mid-border with the line missing after it).
-    property <length> info-gap: root.info-name != "" && root.info != "" ? 6px : 0px;
-    property <length> info-room: Math.max(0px, root.width - 40px - 2 * 10px - 60px - root.right-room);
+    property <length> info-gap: root.info-name != "" && root.info != "" ? Grid.u3 : 0px;
+    property <length> info-room: Math.max(0px, root.width - Grid.u20 - 2 * Grid.u5 - Grid.u30 - root.right-room);
     property <length> info-want: (root.info-name != "" ? name-text.preferred-width : 0px) + root.info-gap + (root.info != "" ? info-text.preferred-width : 0px);
     if root.info-name != "" || root.info != "": Rectangle {
-        width: Math.min(root.info-want, root.info-room) + 8px;
-        height: 14px;
-        x: root.width - self.width - 10px - root.right-room;
+        width: Math.min(root.info-want, root.info-room) + Grid.u4;
+        height: Grid.u7;
+        x: root.width - self.width - Grid.u5 - root.right-room;
         y: 0;
         background: root.surface;
     }
     name-text := Text {
         visible: root.info-name != "";
-        x: root.width - 10px - root.right-room - 4px - Math.min(root.info-want, root.info-room);
+        x: root.width - Grid.u5 - root.right-room - Grid.u2 - Math.min(root.info-want, root.info-room);
         y: 0;
-        height: 14px;
+        height: Grid.u7;
         width: Math.min(self.preferred-width, root.info-room);
         text: root.info-name;
         color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
@@ -395,8 +393,8 @@ export component PaneFrame inherits Rectangle {
         visible: root.info != "";
         x: name-text.x + (root.info-name != "" ? name-text.width : 0px) + root.info-gap;
         y: 0;
-        height: 14px;
-        width: Math.max(0px, root.width - 10px - root.right-room - 4px - self.x);
+        height: Grid.u7;
+        width: Math.max(0px, root.width - Grid.u5 - root.right-room - Grid.u2 - self.x);
         text: root.info;
         color: root.info-color;
         font-size: 11 * Look.unit;

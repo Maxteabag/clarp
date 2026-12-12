@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner, ProgressIndicator } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
@@ -58,29 +61,29 @@ component ArtifactCard inherits Rectangle {
     callback delete(string);
     callback cancel-delete();
     background: Palette.raised;
-    border-width: root.selected ? 2px : 1px;
+    border-width: root.selected ? Grid.u1 : Grid.pixel;
     border-color: root.selected ? Palette.accent : root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
-    border-radius: Look.keyboard-focus ? 6px : 10px;
+    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
     VerticalLayout {
-        padding: 14px;
-        spacing: 7px;
+        padding: Space.gutter;
+        spacing: Space.normal;
         HorizontalLayout {
-            Text { text: root.artifact.kind; color: Palette.muted; font-size: 11 * Look.unit; font-weight: 600; horizontal-stretch: 1; }
-            Text { text: root.artifact.outcome; color: root.artifact.failed ? Palette.danger : Palette.muted; font-size: 11.5 * Look.unit; }
+            Text { text: root.artifact.kind; color: Palette.muted; font-size: ChromeText.note; font-weight: 600; horizontal-stretch: 1; }
+            Text { text: root.artifact.outcome; color: root.artifact.failed ? Palette.danger : Palette.muted; font-size: ChromeText.small; }
         }
-        Text { text: root.artifact.title; color: Palette.text; font-size: 14.5 * Look.unit; font-weight: 600; wrap: word-wrap; }
+        Text { text: root.artifact.title; color: Palette.text; font-size: ChromeText.copy; font-weight: 600; wrap: word-wrap; }
         if root.artifact.summary != "": Text {
             text: root.artifact.summary;
             color: Palette.chrome-text;
-            font-size: 12.5 * Look.unit;
+            font-size: ChromeText.hint;
             wrap: word-wrap;
             overflow: elide;
-            max-height: 38px;
+            max-height: Grid.u19;
         }
-        if root.artifact.progress != "": Text { text: root.artifact.progress; color: Palette.text; font-size: 12 * Look.unit; }
-        if root.artifact.countdown != "": Text { text: root.artifact.countdown; color: Palette.text; font-size: 12 * Look.unit; wrap: word-wrap; }
+        if root.artifact.progress != "": Text { text: root.artifact.progress; color: Palette.text; font-size: ChromeText.detail; }
+        if root.artifact.countdown != "": Text { text: root.artifact.countdown; color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: start;
             if root.artifact.readable: TextButton {
                 // i18n: Updates page, artifact card, button (verb, imperative): open the artifact to read it
@@ -99,7 +102,7 @@ component ArtifactCard inherits Rectangle {
                 clicked => { root.delete(root.artifact.id); }
             }
             if root.artifact.can-delete && root.artifact.confirm-delete: HorizontalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 TextButton {
                     // i18n: Updates page, artifact card, confirmation button (verb phrase): permanently deletes the artifact
                     text: root.artifact.deleting ? @tr("Deleting…") : @tr("Confirm delete");
@@ -118,7 +121,7 @@ component ArtifactCard inherits Rectangle {
                 // i18n: Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
                 text: @tr("Interactive form unavailable");
                 color: Palette.warning;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 vertical-alignment: center;
                 wrap: word-wrap;
             }
@@ -159,7 +162,7 @@ export component Updates inherits Rectangle {
                 }
                 updates-scroll.content-y = Math.max(
                     Math.min(0px, updates-scroll.visible-height - updates-scroll.content-height),
-                    updates-scroll.content-y - 60px
+                    updates-scroll.content-y - Grid.u30
                 );
                 return accept;
             }
@@ -167,7 +170,7 @@ export component Updates inherits Rectangle {
                 if (root.artifacts.length > 0) {
                     root.selected-artifact = Math.max(0, root.selected-artifact <= 0 ? 0 : root.selected-artifact - 1);
                 }
-                updates-scroll.content-y = Math.min(0px, updates-scroll.content-y + 60px);
+                updates-scroll.content-y = Math.min(0px, updates-scroll.content-y + Grid.u30);
                 return accept;
             }
             if (event.text == Key.PageDown) {
@@ -215,33 +218,33 @@ export component Updates inherits Rectangle {
             height: Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
-                width: Math.min(parent.width, 1280px);
+                width: Math.min(parent.width, Grid.u640);
                 height: parent.height;
                 x: (parent.width - self.width) / 2;
-                padding-left: 24px;
-                padding-right: 24px;
-                spacing: 10px;
+                padding-left: Space.panel;
+                padding-right: Space.panel;
+                spacing: Space.room;
                 Text {
                     // i18n: Updates page, title at the top (noun, plural)
                     text: Look.keyboard-focus ? @tr("UPDATES") : @tr("Updates");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                     vertical-alignment: center;
                 }
                 if root.attention.length > 0: Text {
                     // i18n: Updates page, line beside the title; {n} is how many items wait for the user to answer or act
                     text: @tr("{n} needs attention" | "{n} need attention" % root.attention.length);
                     color: Palette.danger;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if root.visible && root.loading: Spinner { width: 16px; height: 16px; indeterminate: true; y: (parent.height - self.height) / 2; }
+                if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; y: (parent.height - self.height) / 2; }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
                     label: @tr("Refresh updates (Ctrl+R)");
@@ -249,7 +252,7 @@ export component Updates inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/close.svg");
                     // i18n: Updates page, close button that returns to chats
                     label: @tr("Back to chats");
@@ -257,54 +260,54 @@ export component Updates inherits Rectangle {
                 }
             }
             Rectangle {
-                y: parent.height - 1px;
+                y: parent.height - Grid.pixel;
                 width: parent.width;
-                height: 1px;
+                height: Grid.pixel;
                 background: Palette.rule;
             }
         }
         Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
-                width: Math.min(parent.width, 1280px);
+                width: Math.min(parent.width, Grid.u640);
                 height: parent.height;
                 x: (parent.width - self.width) / 2;
-                padding-left: 24px;
-                padding-right: 24px;
-                padding-top: 14px;
-                padding-bottom: 18px;
-                spacing: 14px;
+                padding-left: Space.panel;
+                padding-right: Space.panel;
+                padding-top: Space.gutter;
+                padding-bottom: Space.inset;
+                spacing: Space.gutter;
         if root.error != "": Rectangle {
             background: Palette.danger-surface;
-            border-radius: 3px;
-            border-width: 1px;
+            border-radius: Design.fine;
+            border-width: Grid.pixel;
             border-color: Palette.danger.with-alpha(0.55);
             VerticalLayout {
-                padding: 7px;
-                Text { text: root.error; color: Palette.danger; font-size: 12 * Look.unit; wrap: word-wrap; }
+                padding: Space.normal;
+                Text { text: root.error; color: Palette.danger; font-size: ChromeText.detail; wrap: word-wrap; }
             }
         }
         updates-scroll := ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 14px;
-                padding-right: 12px;
+                spacing: Space.gutter;
+                padding-right: Space.medium;
                 // i18n: Updates page, section heading over agents with recent Stories (noun, plural)
                 if root.stories.length > 0: SectionTitle { text: @tr("STORIES"); }
                 if root.stories.length > 0: ScrollView {
-                    height: 82px;
+                    height: Grid.u41;
                     vertical-scrollbar-policy: always-off;
                     content-width: Math.max(self.visible-width, story-strip.preferred-width);
-                    content-height: 78px;
+                    content-height: Grid.u39;
                     story-strip := HorizontalLayout {
-                        spacing: 12px;
+                        spacing: Space.medium;
                         alignment: start;
-                        padding-top: 4px;
-                        padding-bottom: 4px;
+                        padding-top: Space.tight;
+                        padding-bottom: Space.tight;
                         for bubble in root.stories: Rectangle {
-                            width: 68px;
-                            height: 70px;
-                            border-radius: 10px;
+                            width: Grid.u34;
+                            height: Grid.u35;
+                            border-radius: Design.card;
                             background: sb-touch.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: Updates page, story bubble accessibility label; {} is the agent's name
@@ -312,11 +315,11 @@ export component Updates inherits Rectangle {
                             accessible-action-default => { root.open-story(bubble.session); }
                             VerticalLayout {
                                 alignment: center;
-                                spacing: 5px;
+                                spacing: Space.small;
                                 HorizontalLayout {
                                     alignment: center;
                                     AgentAvatar {
-                                        size: 42px;
+                                        size: Grid.u21;
                                         portrait: bubble.portrait;
                                         name: bubble.name;
                                         initial: bubble.initial;
@@ -328,7 +331,7 @@ export component Updates inherits Rectangle {
                                 Text {
                                     text: bubble.name;
                                     color: bubble.unseen ? Palette.text : Palette.muted;
-                                    font-size: 11 * Look.unit;
+                                    font-size: ChromeText.note;
                                     font-weight: bubble.unseen ? 600 : 400;
                                     horizontal-alignment: center;
                                     overflow: elide;
@@ -345,28 +348,28 @@ export component Updates inherits Rectangle {
                 if root.attention.length > 0: SectionTitle { text: @tr("NEEDS ATTENTION"); }
                 for item in root.attention: Rectangle {
                     background: Palette.raised;
-                    border-radius: Look.keyboard-focus ? 3px : 10px;
-                    border-width: 1px;
+                    border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     VerticalLayout {
-                        padding: 14px;
-                        spacing: 8px;
-                        Text { text: item.title; color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; overflow: elide; }
-                        if item.question != "": Text { text: item.question; color: Palette.chrome-text; font-size: 13 * Look.unit; wrap: word-wrap; }
+                        padding: Space.gutter;
+                        spacing: Space.normal;
+                        Text { text: item.title; color: Palette.text; font-size: ChromeText.control; font-weight: 600; overflow: elide; }
+                        if item.question != "": Text { text: item.question; color: Palette.chrome-text; font-size: ChromeText.label; wrap: word-wrap; }
                         if item.context != "": Text {
                             text: item.context;
                             color: Palette.muted;
-                            font-size: 11.5 * Look.unit;
+                            font-size: ChromeText.small;
                             wrap: word-wrap;
                             overflow: elide;
-                            max-height: 60px;
+                            max-height: Grid.u30;
                         }
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             Text {
                                 text: item.meta;
                                 color: Palette.muted;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 overflow: elide;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
@@ -389,48 +392,48 @@ export component Updates inherits Rectangle {
                 // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
                 if root.jobs.length > 0: SectionTitle { text: @tr("BACKGROUND JOBS"); }
                 for job in root.jobs: HorizontalLayout {
-                    padding: 8px;
-                    spacing: 9px;
+                    padding: Space.normal;
+                    spacing: Space.room;
                     // A running job turns a spinner; a finished one is a dot.
                     Rectangle {
-                        width: 12px;
-                        height: 12px;
-                        y: 5px;
-                        if job.active: ProcessSpinner { size: 12px; running: root.visible; }
+                        width: Grid.u6;
+                        height: Grid.u6;
+                        y: Grid.optical5;
+                        if job.active: ProcessSpinner { size: Grid.u6; running: root.visible; }
                         if !job.active: Rectangle {
-                            x: 3px;
-                            y: 3px;
-                            width: 6px;
-                            height: 6px;
-                            border-radius: 3px;
+                            x: Grid.optical3;
+                            y: Grid.optical3;
+                            width: Grid.u3;
+                            height: Grid.u3;
+                            border-radius: Design.fine;
                             background: job.failed ? Palette.danger : Palette.muted;
                         }
                     }
                     VerticalLayout {
                         horizontal-stretch: 1;
-                        spacing: 2px;
-                        Text { text: job.title; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
-                        if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
-                        if job.active && job.progress >= 0: ProgressIndicator { height: 3px; progress: job.progress; }
+                        spacing: Space.pin;
+                        Text { text: job.title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; overflow: elide; }
+                        if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
+                        if job.active && job.progress >= 0: ProgressIndicator { height: Grid.optical3; progress: job.progress; }
                     }
                     Text {
                         text: job.status;
                         color: job.active ? Palette.chrome-text : Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         vertical-alignment: center;
                     }
                     IconButton {
                         icon: @image-url("icons/terminal.svg");
                         // i18n: Updates page, background job row, button that shows the job's output (noun phrase)
                         label: @tr("Job output");
-                        size: 26px;
+                        size: Grid.u13;
                         clicked => { root.job-output(job.id); }
                     }
                     if job.active && job.can-cancel: IconButton {
                         icon: @image-url("icons/rail-close.svg");
                         // i18n: Updates page, background job row, button (verb phrase): stop the job
                         label: @tr("Cancel background job");
-                        size: 26px;
+                        size: Grid.u13;
                         enabled: !job.pending;
                         clicked => { root.cancel-job(job.id); }
                     }
@@ -446,11 +449,11 @@ export component Updates inherits Rectangle {
                     cancel-delete => { root.cancel-delete-artifact(); }
                 }
                 if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
-                    padding-top: 80px;
-                    spacing: 7px;
-                    Text { text: "✓"; color: Palette.chrome-text; font-size: 17 * Look.unit; horizontal-alignment: center; }
+                    padding-top: Grid.u40;
+                    spacing: Space.normal;
+                    Text { text: "✓"; color: Palette.chrome-text; font-size: ChromeText.subhead; horizontal-alignment: center; }
                     // i18n: Updates page, empty state when nothing needs the user and nothing new was published
-                    Text { text: @tr("No updates"); color: Palette.text; font-size: 14 * Look.unit; horizontal-alignment: center; }
+                    Text { text: @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
                 }
             }
         }

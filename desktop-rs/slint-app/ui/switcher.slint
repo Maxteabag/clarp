@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
@@ -52,7 +54,7 @@ export component Switcher inherits Rectangle {
     // The theme picker contains only previews. Keep its rows uniformly
     // sized so the keyboard scroll calculation also works far down the list.
     property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].adjustable;
-    property <length> row-height: root.theme-picker ? Math.max(62px, 58 * Look.unit) : 46px;
+    property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit) : Grid.u23;
     callback edited(string);
     callback chosen(int);
     callback moved(int);
@@ -89,25 +91,25 @@ export component Switcher inherits Rectangle {
         search.focus();
         search.cursor-to-end();
     }
-    background: #00000066;
+    background: Palette.scrim;
     opacity: root.visible ? 1 : 0;
-    animate opacity { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+    animate opacity { duration: Design.feedback; easing: ease-out; }
     // A click outside the panel closes it.
     TouchArea { clicked => { root.dismissed(); } }
     panel := Rectangle {
-        width: Math.min(580px, root.width - 32px);
-        height: Math.min(520px, root.height - 80px);
+        width: Math.min(Grid.u290, root.width - Grid.u16);
+        height: Math.min(Grid.u260, root.height - Grid.u40);
         x: (root.width - self.width) / 2;
-        property <length> open-y: Math.min(130px, root.height * 0.14);
-        y: root.visible ? self.open-y : self.open-y - 8px;
-        animate y { duration: ChatLook.reduced-motion ? 0ms : 130ms; easing: ease-out; }
-        border-radius: Look.keyboard-focus ? 3px : 14px;
+        property <length> open-y: Math.min(Grid.u65, root.height * 0.14);
+        y: root.visible ? self.open-y : self.open-y - Grid.u4;
+        animate y { duration: Design.feedback; easing: ease-out; }
+        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : 32px;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 10px;
-        drop-shadow-color: #00000040;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u16;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u5;
+        drop-shadow-color: Palette.shadow.with-alpha(0.251);
         clip: true;
         TouchArea { }
         keys := FocusScope {
@@ -132,20 +134,20 @@ export component Switcher inherits Rectangle {
                 reject
             }
             VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
+                padding: Space.room;
+                spacing: Space.small;
                 search := Field {
-                    height: 40px;
+                    height: Grid.u20;
                     search-icon: true;
                     clearable: true;
                     accessible-label: root.placeholder;
-                    font-size: 14 * Look.unit;
+                    font-size: ChromeText.control;
                     placeholder-text: root.placeholder;
                     edited(text) => { root.edited(text); }
                 }
                 if root.tabs.length > 0: HorizontalLayout {
-                    height: 28px;
-                    spacing: 4px;
+                    height: Grid.u14;
+                    spacing: Space.tight;
                     alignment: start;
                     for count[index] in root.tabs: Rectangle {
                         property <bool> more: root.tabs-more && index != 1;
@@ -160,10 +162,10 @@ export component Switcher inherits Rectangle {
                         // i18n: search page, the Messages tab while more can be loaded; {0} is how many so far (reads "20+")
                         property <string> messages-more: @tr("search.tab.messages_more" => "Messages {0}+", count);
                         property <string> label: index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
-                        width: tab-text.preferred-width + 20px;
-                        border-radius: Look.keyboard-focus ? 3px : 7px;
+                        width: tab-text.preferred-width + Grid.u10;
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                         background: index == root.tab ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
-                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        animate background { duration: Design.feedback; easing: ease-out; }
                         accessible-role: AccessibleRole.tab;
                         accessible-id: "search-tab:" + index;
                         accessible-label: self.label;
@@ -171,15 +173,15 @@ export component Switcher inherits Rectangle {
                         tab-text := Text {
                             text: parent.label;
                             color: index == root.tab ? Palette.text : Palette.muted;
-                            font-size: 12 * Look.unit;
+                            font-size: ChromeText.detail;
                             font-weight: index == root.tab ? 700 : 400;
                             vertical-alignment: center;
                         }
                         Rectangle {
-                            y: parent.height - 2px;
-                            height: 2px;
+                            y: parent.height - Grid.u1;
+                            height: Grid.u1;
                             background: index == root.tab ? Palette.accent : transparent;
-                            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                            animate background { duration: Design.feedback; easing: ease-out; }
                         }
                         tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.tab-chosen(index); } }
                     }
@@ -187,33 +189,33 @@ export component Switcher inherits Rectangle {
                 if root.rows.length == 0 && root.empty-text != "": Text {
                     text: root.empty-text;
                     color: Palette.faint;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     horizontal-alignment: center;
                 }
                 list := ListView {
                     vertical-stretch: 1;
                     for row[index] in root.rows: Rectangle {
                         height: root.row-height;
-                        border-radius: Look.keyboard-focus ? 3px : 8px;
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                         background: index == root.current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-                        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                        animate background { duration: Design.feedback; easing: ease-out; }
                         // Crisp left accent indicator on the selected palette row.
                         Rectangle {
-                            x: 2px;
-                            width: 3px;
-                            height: index == root.current ? 22px : 8px;
+                            x: Grid.u1;
+                            width: Grid.optical3;
+                            height: index == root.current ? Grid.u11 : Grid.u4;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 1.5px;
+                            border-radius: Design.fine;
                             background: Palette.accent;
                             opacity: index == root.current ? 1 : 0;
-                            animate opacity { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
-                            animate height { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                            animate y { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                            animate opacity { duration: Design.feedback; easing: ease-out; }
+                            animate height { duration: Design.feedback; easing: ease-out; }
+                            animate y { duration: Design.feedback; easing: ease-out; }
                         }
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 16px;
-                            spacing: 10px;
+                            padding-left: Space.medium;
+                            padding-right: Space.large;
+                            spacing: Space.room;
                             // Marks the interface font draws itself: a mark it
                             // lacks has the first row that shows it search every
                             // font on the machine, and the window stood still
@@ -228,15 +230,15 @@ export component Switcher inherits Rectangle {
                                 text: row.kind == "agent" ? "●" : row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
                                 color: row.kind == "agent" ? Palette.success : Palette.faint;
                                 vertical-alignment: center;
-                                width: 12px;
+                                width: Grid.u6;
                             }
                             VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
                                 if row.kind != "message": Text { font-size: ChromeText.body; text: row.label; color: Palette.text; overflow: elide; }
-                                if row.kind == "message": Text { text: row.label; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                                if row.kind == "message": Text { text: row.label; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                                 if row.kind == "message": Rectangle {
-                                    height: 16px;
+                                    height: Grid.u8;
                                     clip: true;
                                     StyledText {
                                         x: 0;
@@ -244,30 +246,30 @@ export component Switcher inherits Rectangle {
                                         width: parent.width;
                                         text: row.snippet;
                                         default-color: Palette.text;
-                                        default-font-size: 12 * Look.unit;
+                                        default-font-size: ChromeText.detail;
                                     }
                                 }
                                 if row.detail != "" && row.kind != "message": Text {
                                     text: row.sample.tagline != "" ? row.sample.tagline : row.detail;
                                     color: Palette.muted;
-                                    font-size: 11 * Look.unit;
+                                    font-size: ChromeText.note;
                                     wrap: root.theme-picker ? word-wrap : no-wrap;
-                                    max-height: root.theme-picker ? 30 * Look.unit : 18 * Look.unit;
+                                    max-height: root.theme-picker ? 30 * Look.unit : ChromeText.headline;
                                     overflow: elide;
                                 }
                             }
                             if row.value != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: 20px;
-                                width: row.sample.present ? Math.min(value-text.preferred-width + 14px, panel.width * 0.3)
-                                    : value-text.preferred-width + 14px;
-                                border-radius: 10px;
+                                height: Grid.u10;
+                                width: row.sample.present ? Math.min(value-text.preferred-width + Grid.u7, panel.width * 0.3)
+                                    : value-text.preferred-width + Grid.u7;
+                                border-radius: Design.card;
                                 background: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent : Palette.sunken;
                                 value-text := Text {
                                     text: row.value;
                                     overflow: elide;
                                     color: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent-text : Palette.text;
-                                    font-size: 11 * Look.unit;
+                                    font-size: ChromeText.note;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
@@ -275,7 +277,7 @@ export component Switcher inherits Rectangle {
                             if row.adjustable && index == root.current: Text {
                                 text: "−  +";
                                 color: Palette.accent;
-                                font-size: 13 * Look.unit;
+                                font-size: ChromeText.label;
                                 font-weight: 700;
                                 vertical-alignment: center;
                                 // i18n: quick switcher, accessibility label of the "−  +" sign on a setting that steps: the minus and plus keys change its value
@@ -283,17 +285,17 @@ export component Switcher inherits Rectangle {
                             }
                             if row.key != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: 22px;
-                                width: key-cap.preferred-width + 12px;
-                                border-radius: Look.keyboard-focus ? 3px : 6px;
+                                height: Grid.u11;
+                                width: key-cap.preferred-width + Grid.u6;
+                                border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
                                 background: Palette.window;
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 key-cap := Text {
                                     text: row.key;
                                     color: Look.keyboard-focus ? Palette.accent : Palette.muted;
                                     font-family: Palette.code-family;
-                                    font-size: 10.5 * Look.unit;
+                                    font-size: ChromeText.caption;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
@@ -307,7 +309,7 @@ export component Switcher inherits Rectangle {
                 if root.note != "": Text {
                     text: root.note;
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     wrap: word-wrap;
                     accessible-role: text;
                     accessible-id: "switcher-note";
@@ -316,7 +318,7 @@ export component Switcher inherits Rectangle {
                 if root.hint != "": Text {
                     text: root.hint;
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }

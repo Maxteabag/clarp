@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, Look, Focus, FocusRing } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "../dialogs.slint";
@@ -13,17 +16,17 @@ export component Confirm inherits Modal {
     in property <string> yes-tip;
     in property <bool> danger;
     callback accepted();
-    card-width: 420px;
-    card-height: 164px;
+    card-width: Grid.u210;
+    card-height: Grid.u82;
     dismissed => { ProfileBridge.confirm = ""; }
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
-        Text { text: root.title; color: Palette.text; font-size: 16 * Look.unit; font-weight: 600; }
-        Text { text: root.message; color: Palette.muted; font-size: 12.5 * Look.unit; wrap: word-wrap; }
+        padding: Space.section;
+        spacing: Space.room;
+        Text { text: root.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; }
+        Text { text: root.message; color: Palette.muted; font-size: ChromeText.hint; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: agent profile, confirmation dialog (compact or release), tooltip of the button that closes the question without doing it (verb)
             TextButton { text: @tr("Cancel"); clicked => { ProfileBridge.confirm = ""; } }
@@ -43,15 +46,15 @@ export component Confirm inherits Modal {
 // be chosen and Enter picks one, or moves on the last step (the keymap's
 // "transit" context, so focus never moves).
 export component TransitPicker inherits Modal {
-    card-width: 460px;
-    card-height: ProfileBridge.transit-step == "confirm" ? 190px : 420px;
+    card-width: Grid.u230;
+    card-height: ProfileBridge.transit-step == "confirm" ? Grid.u95 : Grid.u210;
     dismissed => { ProfileBridge.transit-back(); }
     VerticalLayout {
-        padding: 18px;
-        spacing: 10px;
+        padding: Space.inset;
+        spacing: Space.room;
         HorizontalLayout {
-            spacing: 6px;
-            Text { text: ProfileBridge.transit-title; color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
+            spacing: Space.small;
+            Text { text: ProfileBridge.transit-title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
             IconButton {
                 icon: @image-url("../icons/close.svg");
                 tip: ProfileBridge.transit-step == "backends"
@@ -65,12 +68,12 @@ export component TransitPicker inherits Modal {
         if ProfileBridge.transit-step == "confirm": Text {
             text: ProfileBridge.transit-body;
             color: Palette.muted;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             wrap: word-wrap;
         }
         if ProfileBridge.transit-step == "confirm": Rectangle { vertical-stretch: 1; }
         if ProfileBridge.transit-step == "confirm": HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: backend picker, last step, button that steps back without moving the agent (verb)
             TextButton { text: @tr("Cancel"); clicked => { ProfileBridge.transit-back(); } }
@@ -78,7 +81,7 @@ export component TransitPicker inherits Modal {
             TextButton { text: @tr("Move"); primary: true; clicked => { ProfileBridge.confirm-transit(); } }
         }
         if ProfileBridge.transit-step != "confirm" && (ProfileBridge.transit-loading || ProfileBridge.transit-error != "" || ProfileBridge.transit-choices.length == 0): HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             Text {
                 text: ProfileBridge.transit-loading
                     // i18n: backend picker, shown while the list of backends or models loads
@@ -87,7 +90,7 @@ export component TransitPicker inherits Modal {
                     // i18n: backend picker, empty state when there is no other backend or model the agent can move to
                     : @tr("Nothing to move to");
                 color: ProfileBridge.transit-error != "" ? Palette.danger : Palette.muted;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 horizontal-stretch: 1;
             }
             if ProfileBridge.transit-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
@@ -98,27 +101,27 @@ export component TransitPicker inherits Modal {
             content-height: choices.preferred-height;
             choices := VerticalLayout {
                 width: parent.width;
-                spacing: 2px;
+                spacing: Space.pin;
                 for choice[index] in ProfileBridge.transit-choices: Rectangle {
-                    border-radius: Look.keyboard-focus ? 2px : 8px;
+                    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                     background: (touch.has-hover && choice.enabled) || index == ProfileBridge.transit-cursor ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-label: choice.detail != "" ? choice.label + ", " + choice.detail : choice.label;
                     accessible-enabled: choice.enabled;
                     accessible-action-default => { if (choice.enabled) { ProfileBridge.pick-transit(choice.id); } }
                     HorizontalLayout {
-                        padding: 9px;
-                        spacing: 8px;
+                        padding: Space.room;
+                        spacing: Space.normal;
                         VerticalLayout {
                             horizontal-stretch: 1;
-                            spacing: 2px;
-                            Text { text: choice.label; color: choice.enabled ? Palette.text : Palette.faint; font-size: 13 * Look.unit; overflow: elide; }
-                            if choice.detail != "": Text { text: choice.detail; color: choice.enabled ? Palette.muted : Palette.faint; font-size: 11 * Look.unit; overflow: elide; }
+                            spacing: Space.pin;
+                            Text { text: choice.label; color: choice.enabled ? Palette.text : Palette.faint; font-size: ChromeText.label; overflow: elide; }
+                            if choice.detail != "": Text { text: choice.detail; color: choice.enabled ? Palette.muted : Palette.faint; font-size: ChromeText.note; overflow: elide; }
                         }
                         if choice.current: Image {
                             source: @image-url("../icons/check.svg");
-                            width: 14px;
-                            height: 14px;
+                            width: Grid.u7;
+                            height: Grid.u7;
                             y: (parent.height - self.height) / 2;
                             colorize: Palette.accent;
                         }

@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 
 export struct Hint {
@@ -24,29 +26,29 @@ export component ShortcutBar inherits Rectangle {
     in property <string> vim-mode-label;
     in property <string> vim-line;
     in property <string> vim-message;
-    height: 30px;
+    height: Grid.u15;
     background: Palette.sunken;
-    Rectangle { y: 0; height: 1px; background: Palette.border; }
+    Rectangle { y: 0; height: Grid.pixel; background: Palette.border; }
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 16px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.large;
         if root.vim-mode != "": VerticalLayout {
             alignment: center;
             Rectangle {
                 accessible-role: text;
                 accessible-id: "vim-mode";
                 accessible-label: root.vim-mode-label;
-                height: 18px;
-                width: mode-text.preferred-width + 12px;
-                border-radius: 3px;
+                height: Grid.u9;
+                width: mode-text.preferred-width + Grid.u6;
+                border-radius: Design.fine;
                 background: root.vim-mode == "INSERT" ? Palette.success : root.vim-mode == "NORMAL" ? Palette.accent : Palette.warning;
                 mode-text := Text {
                     width: parent.width;
                     height: parent.height;
                     text: root.vim-mode-label;
                     color: Palette.sunken;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     font-weight: 700;
                     vertical-alignment: center;
                     horizontal-alignment: center;
@@ -60,7 +62,7 @@ export component ShortcutBar inherits Rectangle {
             horizontal-stretch: 1;
             text: root.vim-line + "▏";
             color: Palette.chrome-text;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -73,21 +75,21 @@ export component ShortcutBar inherits Rectangle {
             hint-row := HorizontalLayout {
                 width: self.preferred-width;
                 height: hint-strip.height;
-                spacing: 8px;
+                spacing: Space.normal;
                 for hint in root.hints: HorizontalLayout {
-                    spacing: 5px;
+                    spacing: Space.small;
                     // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
-                    Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
-                    Text { text: hint.keys; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
+                    Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
+                    Text { text: hint.keys; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
                 }
             }
         }
         if root.vim-message != "": Text {
             text: root.vim-message;
             color: Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             vertical-alignment: center;
-            max-width: 360px;
+            max-width: Grid.u180;
             overflow: elide;
         }
         Text {
@@ -108,7 +110,7 @@ export component ShortcutBar inherits Rectangle {
                 : root.connection == "pairing" ? @tr("pairing")
                 : root.connection;
             color: root.connection == "live" ? Palette.success : Palette.warning;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             vertical-alignment: center;
         }
     }
@@ -120,11 +122,11 @@ export component ErrorBanner inherits Rectangle {
     in property <string> error;
     in property <string> dismiss-key;
     callback dismiss();
-    height: 36px;
+    height: Grid.u18;
     // Opaque under the theme's colour, whatever its alpha.
     background: Palette.window;
-    drop-shadow-blur: 8px;
-    drop-shadow-color: #00000060;
+    drop-shadow-blur: Grid.u4;
+    drop-shadow-color: Palette.shadow.with-alpha(0.376);
     accessible-role: text;
     // i18n: main window, accessibility label of the red banner across the top that shows an error (noun)
     accessible-label: @tr("Error banner");
@@ -132,8 +134,8 @@ export component ErrorBanner inherits Rectangle {
     // Clicks on the banner stay on it.
     TouchArea {}
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
+        padding-left: Space.large;
+        padding-right: Space.large;
         Text {
             font-size: ChromeText.body;
             text: root.error;
@@ -144,21 +146,21 @@ export component ErrorBanner inherits Rectangle {
         }
         // The key that dismisses it, as the shortcut bar spells keys.
         if root.dismiss-key != "": HorizontalLayout {
-            spacing: 4px;
-            padding-left: 12px;
-            Text { text: root.dismiss-key; color: Palette.danger; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
+            spacing: Space.tight;
+            padding-left: Space.medium;
+            Text { text: root.dismiss-key; color: Palette.danger; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
             // i18n: main window, error banner, word after the key that closes the banner (verb: dismiss the error)
-            Text { text: @tr("Dismiss"); color: Palette.danger; font-size: 11 * Look.unit; vertical-alignment: center; }
+            Text { text: @tr("Dismiss"); color: Palette.danger; font-size: ChromeText.note; vertical-alignment: center; }
         }
         Rectangle {
-            width: 28px;
+            width: Grid.u14;
             accessible-role: button;
             // i18n: main window, error banner, accessibility label of the close button (verb: dismiss the error)
             accessible-label: @tr("Dismiss");
             Image {
                 source: @image-url("icons/rail-close.svg");
-                width: 16px;
-                height: 16px;
+                width: Grid.u8;
+                height: Grid.u8;
                 colorize: Palette.danger;
             }
             TouchArea { mouse-cursor: pointer; clicked => { root.dismiss(); } }
@@ -173,20 +175,20 @@ export component VimWhichKey inherits Rectangle {
     in property <[Hint]> items;
     accessible-role: list;
     accessible-id: "vim-which";
-    width: 270px;
+    width: Grid.u135;
     height: which-list.preferred-height;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
-    border-radius: 6px;
+    border-radius: Design.chip;
     which-list := VerticalLayout {
-        padding: 10px;
-        spacing: 2px;
-        Text { text: root.pending; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; }
+        padding: Space.room;
+        spacing: Space.pin;
+        Text { text: root.pending; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; }
         for hint in root.items: HorizontalLayout {
-            spacing: 12px;
-            Text { text: hint.keys; width: 52px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; horizontal-alignment: right; }
-            Text { text: hint.label; color: Palette.chrome-text; font-size: 12 * Look.unit; overflow: elide; horizontal-stretch: 1; }
+            spacing: Space.medium;
+            Text { text: hint.keys; width: Grid.u26; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; horizontal-alignment: right; }
+            Text { text: hint.label; color: Palette.chrome-text; font-size: ChromeText.detail; overflow: elide; horizontal-stretch: 1; }
         }
     }
 }
@@ -194,30 +196,30 @@ export component VimWhichKey inherits Rectangle {
 // Transient confirmation pill when saving or exporting an artifact.
 export component SaveToast inherits Rectangle {
     in property <string> message;
-    height: 32px;
-    width: save-toast-row.preferred-width + 24px;
-    border-radius: 16px;
+    height: Grid.u16;
+    width: save-toast-row.preferred-width + Grid.u12;
+    border-radius: Design.card;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.success;
-    drop-shadow-blur: 10px;
-    drop-shadow-color: #00000044;
+    drop-shadow-blur: Grid.u5;
+    drop-shadow-color: Palette.shadow.with-alpha(0.267);
     save-toast-row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 6px;
+        padding-left: Space.medium;
+        padding-right: Space.medium;
+        spacing: Space.small;
         alignment: center;
         Image {
             source: @image-url("icons/check.svg");
-            width: 14px;
-            height: 14px;
+            width: Grid.u7;
+            height: Grid.u7;
             y: (parent.height - self.height) / 2;
             colorize: Palette.success;
         }
         Text {
             text: root.message;
             color: Palette.chrome-text;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -231,40 +233,40 @@ export component HelpOverlay inherits Rectangle {
     in property <[HelpGroup]> groups;
     in property <string> footer;
     callback close();
-    background: #00000080;
+    background: Defaults.media-black.with-alpha(0.502);
     TouchArea { clicked => { root.close(); } }
     Rectangle {
         accessible-role: list;
         accessible-id: "help";
         accessible-label: root.title;
-        width: Math.min(parent.width - 40px, 820px);
+        width: Math.min(parent.width - Grid.u20, Grid.u410);
         height: help-column.preferred-height;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        border-radius: 8px;
+        border-radius: Design.control;
         TouchArea { }
         help-column := VerticalLayout {
-            padding: 18px;
-            spacing: 12px;
-            Text { text: root.title; color: Palette.chrome-text; font-size: 15 * Look.unit; font-weight: 700; }
+            padding: Space.inset;
+            spacing: Space.medium;
+            Text { text: root.title; color: Palette.chrome-text; font-size: ChromeText.body; font-weight: 700; }
             HorizontalLayout {
-                spacing: 28px;
+                spacing: Space.stack;
                 alignment: start;
                 for group in root.groups: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Space.tight;
                     alignment: start;
-                    Text { text: group.title; color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                    Text { text: group.title; color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
                     for item in group.items: HorizontalLayout {
-                        spacing: 10px;
-                        Text { text: item.keys; min-width: 72px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; }
-                        Text { text: item.label; color: Palette.chrome-text; font-size: 12 * Look.unit; }
+                        spacing: Space.room;
+                        Text { text: item.keys; min-width: Grid.u36; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; }
+                        Text { text: item.label; color: Palette.chrome-text; font-size: ChromeText.detail; }
                     }
                 }
             }
-            Text { text: root.footer; color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
+            Text { text: root.footer; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
         }
     }
 }

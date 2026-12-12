@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { Palette, Focus, ChatText } from "../theme.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
@@ -13,10 +15,10 @@ export component HintRow inherits Rectangle {
     property <[CardHint]> none;
     min-width: 0px;
     clip: true;
-    height: 20px * ChatText.scale;
+    height: Grid.u10 * ChatText.scale;
     HorizontalLayout {
         alignment: start;
-        spacing: 8px;
+        spacing: Space.normal;
         for hint in root.live || root.decision ? root.artifact.hints : root.none: KeyHint {
             chat: true;
             key: root.live ? hint.key : "";
@@ -33,7 +35,7 @@ export component HintRow inherits Rectangle {
 // clock, so its height never changes.
 export component CountdownBody inherits VerticalLayout {
     in property <ArtifactItem> artifact;
-    spacing: 3px;
+    spacing: Space.tight;
     if !root.artifact.countdown-set: Text {
         text: root.artifact.countdown-note;
         color: root.artifact.countdown-cancelled ? Palette.muted : Palette.warning;
@@ -45,11 +47,11 @@ export component CountdownBody inherits VerticalLayout {
         font-size: ChatText.note;
     }
     if root.artifact.countdown-set: Text {
-        height: 30px * ChatText.scale;
+        height: Grid.u15 * ChatText.scale;
         text: ArtifactBridge.countdown-clock(root.artifact.countdown-at, ArtifactBridge.now);
         color: Palette.text;
         font-family: "JetBrains Mono";
-        font-size: 24px * ChatText.scale;
+        font-size: Grid.u12 * ChatText.scale;
         font-weight: 600;
         vertical-alignment: center;
         accessible-role: text;
@@ -74,8 +76,8 @@ export component OptionRow inherits Rectangle {
     in property <bool> show-number;
     in property <bool> emphasised;
     callback clicked();
-    height: root.detail != "" ? 38px : 26px;
-    border-radius: 6px;
+    height: root.detail != "" ? Grid.u19 : Grid.u13;
+    border-radius: Design.chip;
     background: root.chosen ? Palette.accent.with-alpha(0.14) : area.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: radio-button;
     accessible-checked: root.chosen;
@@ -86,11 +88,11 @@ export component OptionRow inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 8px;
+        padding-left: Space.small;
+        padding-right: Space.small;
+        spacing: Space.normal;
         Text {
-            width: 14px * ChatText.scale;
+            width: Grid.u7 * ChatText.scale;
             text: root.chosen ? (root.enabled ? "●" : "✓") : "○";
             color: root.chosen ? Palette.accent : Palette.faint;
             font-size: ChatText.detail;
@@ -101,7 +103,7 @@ export component OptionRow inherits Rectangle {
             horizontal-stretch: 1;
             HorizontalLayout {
                 alignment: start;
-                spacing: 8px;
+                spacing: Space.normal;
                 // Its key, only while it works.
                 if root.show-number: Text { text: root.number; color: root.emphasised ? Palette.accent : Palette.accent.with-alpha(0.6); font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
                 Text { text: root.label; color: root.enabled || root.chosen ? Palette.text : Palette.muted; font-size: ChatText.detail; font-weight: root.chosen ? 600 : 400; overflow: elide; }
@@ -121,11 +123,11 @@ export component OwnAnswer inherits HorizontalLayout {
     in property <bool> measuring;
     in property <int> number;
     property <bool> chosen: root.artifact.chosen == root.artifact.options.length;
-    height: 30px * ChatText.scale;
-    padding-left: 6px;
-    spacing: 8px;
+    height: Grid.u15 * ChatText.scale;
+    padding-left: Space.small;
+    spacing: Space.normal;
     Text {
-        width: 14px * ChatText.scale;
+        width: Grid.u7 * ChatText.scale;
         text: root.chosen ? (root.artifact.pending ? "●" : "✓") : "○";
         color: root.chosen ? Palette.accent : Palette.faint;
         font-size: ChatText.detail;
@@ -140,13 +142,13 @@ export component OwnAnswer inherits HorizontalLayout {
         horizontal-stretch: 1;
         Rectangle {
             horizontal-stretch: 1;
-            height: 26px * ChatText.scale;
-            border-radius: 4px;
-            border-width: 1px;
+            height: Grid.u13 * ChatText.scale;
+            border-radius: Design.chip;
+            border-width: Grid.pixel;
             border-color: field.has-focus ? Palette.accent : Palette.border;
             background: Palette.sunken;
             if field.text == "": Text {
-                x: 8px;
+                x: Grid.u4;
                 height: parent.height;
                 // i18n: decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
                 text: @tr("Write my own answer");
@@ -155,8 +157,8 @@ export component OwnAnswer inherits HorizontalLayout {
                 vertical-alignment: center;
             }
             field := TextInput {
-                x: 8px;
-                width: parent.width - 16px;
+                x: Grid.u4;
+                width: parent.width - Grid.u8;
                 height: parent.height;
                 text: root.artifact.draft;
                 color: Palette.text;
@@ -215,12 +217,12 @@ export component DecisionBody inherits VerticalLayout {
     property <bool> question: !root.artifact.approval;
     // Its digits work while it is selected and the chat has the keyboard.
     property <bool> live: root.artifact.selected && Focus.mode == "pane";
-    spacing: 5px;
+    spacing: Space.small;
     if root.artifact.question != "": Text { text: root.artifact.question; color: Palette.text; font-size: ChatText.label; font-weight: 600; wrap: word-wrap; }
     if root.artifact.context != "": Text { text: root.artifact.context; color: Palette.muted; font-size: ChatText.detail; wrap: word-wrap; }
     // Settled with nothing to say, a decision has no line to keep.
     if root.artifact.keep-line: Text {
-        height: 15px * ChatText.scale;
+        height: Grid.optical15 * ChatText.scale;
         text: root.artifact.pending ? root.artifact.meta : root.artifact.delivery;
         color: root.artifact.pending ? Palette.warning : Palette.muted;
         font-size: ChatText.note;
@@ -228,7 +230,7 @@ export component DecisionBody inherits VerticalLayout {
     }
     // A question's options, pending and answered alike (the answer marked).
     if root.question: VerticalLayout {
-        spacing: 2px;
+        spacing: Space.pin;
         for option[index] in root.artifact.options: OptionRow {
             number: index + 1;
             label: option.label;
@@ -247,13 +249,13 @@ export component DecisionBody inherits VerticalLayout {
         }
     }
     if root.artifact.question != "" || root.artifact.resolved != "": HorizontalLayout {
-        height: 28px * ChatText.scale;
+        height: Grid.u14 * ChatText.scale;
         alignment: start;
-        spacing: 8px;
+        spacing: Space.normal;
         // Its keys: an approval's answers, send and discard.
         if root.artifact.pending: HintRow { artifact: root.artifact; }
         if !root.artifact.pending && root.artifact.resolved != "": HorizontalLayout {
-            spacing: 6px;
+            spacing: Space.small;
             Text {
                 text: root.artifact.resolved-ok ? "✓" : "–";
                 color: root.artifact.resolved-ok ? Palette.success : Palette.muted;
@@ -278,10 +280,10 @@ export component DecisionBody inherits VerticalLayout {
 export component VideoBody inherits VerticalLayout {
     in property <ArtifactItem> artifact;
     in property <color> tint;
-    spacing: 4px;
+    spacing: Space.tight;
     Rectangle {
-        height: 180px;
-        border-radius: 6px;
+        height: Grid.u90;
+        border-radius: Design.chip;
         clip: true;
         background: Palette.sunken;
         if root.artifact.has-poster: Image {
@@ -291,15 +293,15 @@ export component VideoBody inherits VerticalLayout {
             image-fit: contain;
         }
         if root.artifact.action != "": Rectangle {
-            width: 44px * ChatText.scale;
-            height: 44px * ChatText.scale;
+            width: Grid.u22 * ChatText.scale;
+            height: Grid.u22 * ChatText.scale;
             border-radius: self.width / 2;
             background: Palette.window.with-alpha(0.7);
-            Text { width: parent.width; height: parent.height; text: "▶"; color: root.tint; font-size: 18px * ChatText.scale; horizontal-alignment: center; vertical-alignment: center; }
+            Text { width: parent.width; height: parent.height; text: "▶"; color: root.tint; font-size: Grid.u9 * ChatText.scale; horizontal-alignment: center; vertical-alignment: center; }
         }
         if root.artifact.media-length != "": Text {
-            x: parent.width - self.width - 8px;
-            y: parent.height - self.height - 6px;
+            x: parent.width - self.width - Grid.u4;
+            y: parent.height - self.height - Grid.u3;
             text: root.artifact.media-length;
             color: Palette.text;
             font-family: "JetBrains Mono";
@@ -316,21 +318,21 @@ export component MediaBody inherits VerticalLayout {
     in property <color> tint;
     property <int> played: root.artifact.media-played + (root.artifact.media-started >= 0 ? Math.max(0, ArtifactBridge.now - root.artifact.media-started) : 0);
     property <string> position: ArtifactBridge.media-position(root.artifact.media-played, root.artifact.media-started, ArtifactBridge.now);
-    spacing: 4px;
+    spacing: Space.tight;
     // Played from the keyboard (its hints): the bar and the clock.
     if root.artifact.action != "": HorizontalLayout {
-        spacing: 10px;
-        height: 20px * ChatText.scale;
+        spacing: Space.room;
+        height: Grid.u10 * ChatText.scale;
         Rectangle {
             y: (parent.height - self.height) / 2;
-            height: 4px;
+            height: Grid.u2;
             horizontal-stretch: 1;
-            border-radius: 2px;
+            border-radius: Design.fine;
             background: Palette.control;
             Rectangle {
                 x: 0;
                 height: parent.height;
-                border-radius: 2px;
+                border-radius: Design.fine;
                 background: root.tint;
                 width: root.artifact.media-seconds <= 0 ? 0 : parent.width * Math.min(1, root.played / root.artifact.media-seconds);
             }
@@ -344,7 +346,7 @@ export component MediaBody inherits VerticalLayout {
         }
     }
     Text {
-        height: 15px * ChatText.scale;
+        height: Grid.optical15 * ChatText.scale;
         text: root.artifact.media-text;
         color: root.artifact.media-state == "failed" || root.artifact.action == "" ? Palette.warning : Palette.muted;
         font-size: ChatText.note;
@@ -357,21 +359,21 @@ export component MediaBody inherits VerticalLayout {
 export component ProgressBody inherits VerticalLayout {
     in property <ArtifactItem> artifact;
     in property <color> tint;
-    spacing: 4px;
+    spacing: Space.tight;
     if root.artifact.progress-value >= 0 || root.artifact.progress-value < -1.5: HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         Rectangle {
             y: (parent.height - self.height) / 2;
-            height: 6px;
+            height: Grid.u3;
             horizontal-stretch: 1;
-            border-radius: 3px;
+            border-radius: Design.fine;
             background: Palette.control;
             Rectangle {
                 x: 0;
                 height: parent.height;
                 // Under way without a count: a third, at rest.
                 width: parent.width * (root.artifact.progress-value < 0 ? 0.33 : Math.min(1, root.artifact.progress-value));
-                border-radius: 3px;
+                border-radius: Design.fine;
                 background: root.tint;
             }
         }
@@ -380,7 +382,7 @@ export component ProgressBody inherits VerticalLayout {
     // One line, there whenever the plan is known: a step finishing, the
     // next beginning or the plan completing never changes the height.
     if root.artifact.current != "" || root.artifact.progress-value >= 0: HorizontalLayout {
-        spacing: 6px;
+        spacing: Space.small;
         if root.artifact.current != "" && root.artifact.progress-value >= 0: Text {
             text: root.artifact.current-blocked ? "■" : "▶";
             color: root.artifact.current-blocked ? Palette.danger : root.tint;
@@ -397,7 +399,7 @@ export component ProgressBody inherits VerticalLayout {
             color: root.artifact.current == "" ? Palette.muted : root.artifact.progress-value >= 0 ? Palette.text : Palette.warning;
             font-size: ChatText.detail;
             overflow: elide;
-            height: 16px * ChatText.scale;
+            height: Grid.u8 * ChatText.scale;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }

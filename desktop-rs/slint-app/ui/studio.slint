@@ -1,3 +1,5 @@
+import { ChromeText } from "theme.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Modal } from "dialogs.slint";
 import { PlainEditor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -19,54 +21,54 @@ export global Studio {
 }
 
 export component ThemeStudio inherits Modal {
-    card-width: 740px;
-    card-height: 680px;
+    card-width: Grid.u370;
+    card-height: Grid.u340;
     dismissed => { Studio.cancel(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
+        padding: Space.section;
+        spacing: Space.medium;
         HorizontalLayout {
-            spacing: 12px;
+            spacing: Space.medium;
             SectionHeader { text: @tr("Theme Studio"); font-size: 19 * Look.unit; horizontal-stretch: 1; }
             TextButton { text: @tr("Open JSON or TOML…"); clicked => { Studio.load(); } }
         }
         Text {
             text: @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme.");
-            font-size: 13 * Look.unit;
+            font-size: ChromeText.label;
             color: Palette.muted;
             wrap: word-wrap;
         }
         Rectangle {
             vertical-stretch: 1;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-radius: Look.r-control;
             border-color: Studio.valid ? Palette.border : Palette.danger;
             background: Palette.sunken;
             PlainEditor {
-                x: 12px; y: 10px; width: parent.width - 24px; height: parent.height - 20px;
+                x: Grid.u6; y: Grid.u5; width: parent.width - Grid.u12; height: parent.height - Grid.u10;
                 accessible-id: "studio-source";
                 accessible-label: @tr("Theme source");
                 text <=> Studio.source;
                 font-family: Palette.code-family;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 wrap: word-wrap;
                 init => { self.focus(); }
                 edited(source) => { Studio.edited(source); }
             }
         }
         if Studio.valid: Rectangle {
-            height: Math.max(76px, 58 * Look.unit);
+            height: Math.max(Grid.u38, 58 * Look.unit);
             background: Studio.sample.paper;
-            border-radius: Studio.sample.radius * 1px;
+            border-radius: Studio.sample.radius * Grid.pixel;
             HorizontalLayout {
-                padding: 12px;
-                spacing: 12px;
+                padding: Space.medium;
+                spacing: Space.medium;
                 alignment: start;
                 ThemeSwatch { sample: Studio.sample; }
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text { text: Studio.name; color: Studio.sample.ink; font-family: Studio.sample.family; font-size: 16 * Look.unit; overflow: elide; }
-                    Text { text: Studio.sample.tagline; color: Studio.sample.link; font-family: Studio.sample.family; font-size: 12 * Look.unit; overflow: elide; }
+                    Text { text: Studio.name; color: Studio.sample.ink; font-family: Studio.sample.family; font-size: ChromeText.heading; overflow: elide; }
+                    Text { text: Studio.sample.tagline; color: Studio.sample.link; font-family: Studio.sample.family; font-size: ChromeText.detail; overflow: elide; }
                 }
             }
         }
@@ -74,14 +76,14 @@ export component ThemeStudio inherits Modal {
             accessible-id: "studio-feedback";
             text: Studio.feedback;
             color: Studio.valid ? Palette.success : Palette.danger;
-            font-size: 13 * Look.unit;
+            font-size: ChromeText.label;
             wrap: word-wrap;
             overflow: elide;
             height: 60 * Look.unit;
         }
         HorizontalLayout {
             alignment: end;
-            spacing: 10px;
+            spacing: Space.room;
             TextButton { text: @tr("Cancel"); clicked => { Studio.cancel(); } }
             TextButton { text: @tr("Apply theme"); primary: true; enabled: Studio.valid; clicked => { Studio.apply(); } }
         }

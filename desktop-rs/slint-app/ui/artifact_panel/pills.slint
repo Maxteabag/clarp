@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, Look, ChatText, ChatLook } from "../theme.slint";
 
 export component PanelTableCell inherits Rectangle {
@@ -5,11 +8,11 @@ export component PanelTableCell inherits Rectangle {
     in property <bool> header;
     in property <float> zoom: 1.0;
     callback link-clicked(string);
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.rule;
     background: root.header ? Palette.raised : transparent;
     VerticalLayout {
-        padding: 8px;
+        padding: Space.normal;
         StyledText {
             text: root.text;
             default-color: root.header ? Palette.chrome-text : Palette.text;
@@ -26,9 +29,9 @@ export component TabPill inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     callback clicked();
-    height: 22px;
-    width: pill-text.preferred-width + 14px;
-    border-radius: 4px;
+    height: Grid.u11;
+    width: pill-text.preferred-width + Grid.u7;
+    border-radius: Design.chip;
     background: touch.pressed ? Palette.control.darker(0.10) : root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
@@ -38,7 +41,7 @@ export component TabPill inherits Rectangle {
         text: root.label;
         color: root.active ? Palette.chrome-text : touch.has-hover ? Palette.text : Palette.muted;
         animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        font-size: 11 * Look.unit;
+        font-size: ChromeText.note;
         font-weight: root.active ? 600 : 400;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -56,11 +59,11 @@ export component AuxTabPill inherits Rectangle {
     in property <bool> active;
     in property <string> key-id;
     callback clicked();
-    height: 26px;
+    height: Grid.u13;
     width: inner.preferred-width;
     border-radius: Look.r-chip;
     background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
-    border-width: root.active ? 1px : 0px;
+    border-width: root.active ? Grid.pixel : 0px;
     border-color: Palette.accent.with-alpha(0.4);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -69,22 +72,22 @@ export component AuxTabPill inherits Rectangle {
     accessible-label: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
     accessible-action-default => { root.clicked(); }
     inner := HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 4px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.tight;
         Text {
             text: root.label;
             color: root.active ? Palette.accent : touch.has-hover ? Palette.chrome-text : Palette.muted;
             animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             font-weight: root.active ? 600 : 500;
             vertical-alignment: center;
         }
         if root.count > 0: Rectangle {
             y: (parent.height - self.height) / 2;
-            height: 15px;
-            width: Math.max(15px, cnt.preferred-width + 8px);
-            border-radius: 7.5px;
+            height: Grid.optical15;
+            width: Math.max(Grid.optical15, cnt.preferred-width + Grid.u4);
+            border-radius: Design.control;
             background: Palette.control;
             cnt := Text {
                 text: root.count;
@@ -109,15 +112,15 @@ export component CanvasActionPill inherits Rectangle {
     in property <bool> active;
     in property <string> key-id;
     callback clicked();
-    height: 24px;
-    width: lbl.preferred-width + 16px;
+    height: Grid.u12;
+    width: lbl.preferred-width + Grid.u8;
     border-radius: Look.r-chip;
     background: root.primary
         ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
         : root.active
             ? (touch.pressed ? Palette.accent.with-alpha(0.26) : Palette.accent.with-alpha(0.18))
             : (touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control);
-    border-width: root.primary ? 0px : 1px;
+    border-width: root.primary ? 0px : Grid.pixel;
     border-color: root.active ? Palette.accent.with-alpha(0.5) : touch.has-hover ? Palette.accent.with-alpha(0.4) : Palette.border;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -128,7 +131,7 @@ export component CanvasActionPill inherits Rectangle {
     lbl := Text {
         text: root.label;
         color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
-        font-size: 11 * Look.unit;
+        font-size: ChromeText.note;
         font-weight: root.primary || root.active ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;

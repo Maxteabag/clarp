@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -14,9 +16,9 @@ export component OrgMcpGovTab inherits VerticalLayout {
         vertical-stretch: 1;
         min-width: 0px;
         VerticalLayout {
-            spacing: 14px;
-            padding-right: 8px;
-            padding-bottom: 20px;
+            spacing: Space.gutter;
+            padding-right: Space.normal;
+            padding-bottom: Space.section;
 
             // Pending Approvals (existing workflow preserved)
             OrgCard {
@@ -25,7 +27,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 // i18n: Organization MCP tab card subtitle for pending approvals
                 subtitle: @tr("Approve or deny gated tool requests.");
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field {
                         text <=> OrgBridge.approval-note;
                         // i18n: Organization MCP tab placeholder for optional approval note
@@ -41,23 +43,23 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     // i18n: Organization MCP tab empty state when no approvals are pending
                     text: @tr("No pending approvals.");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                 }
                 for apr in OrgBridge.approvals: Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: apr.status == "pending" ? Palette.warning.with-alpha(0.5) : Palette.rule;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 6px;
+                        padding: Space.room;
+                        spacing: Space.small;
                         HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: apr.server-id + " / " + apr.tool-name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; }
+                            spacing: Space.normal;
+                            Text { text: apr.server-id + " / " + apr.tool-name; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; }
                             Badge { label: apr.status; tone: apr.status == "approved" ? "good" : apr.status == "pending" ? "warn" : "danger"; }
                         }
                         if apr.status == "pending": HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             alignment: end;
                             // i18n: Organization MCP approval card Deny button (verb)
                             TextButton { text: @tr("Deny"); danger: true; clicked => { OrgBridge.resolve-approval(apr.approval-id, false); } }
@@ -76,27 +78,27 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 subtitle: @tr("Manage org-wide and group-scoped MCP servers, authentication modes, and allowed tools.");
 
                 HorizontalLayout {
-                    spacing: 6px;
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                    spacing: Space.small;
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                         // i18n: Organization MCP tab filter chip for all scopes (noun)
                         label: @tr("All");
                         active: OrgGovBridge.mcp-scope-filter == "all";
                         clicked => { OrgGovBridge.mcp-scope-filter = "all"; OrgGovBridge.filter-gov-mcp(); }
                     }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                         // i18n: Organization MCP tab filter chip for org-wide servers (noun)
                         label: @tr("Org");
                         active: OrgGovBridge.mcp-scope-filter == "org";
                         clicked => { OrgGovBridge.mcp-scope-filter = "org"; OrgGovBridge.filter-gov-mcp(); }
                     }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                         // i18n: Organization MCP tab filter chip for group-scoped servers (noun)
                         label: @tr("Group");
                         active: OrgGovBridge.mcp-scope-filter == "group";
                         clicked => { OrgGovBridge.mcp-scope-filter = "group"; OrgGovBridge.filter-gov-mcp(); }
                     }
                     if OrgGovBridge.mcp-scope-filter == "group": Field {
-                        width: 170px; horizontal-stretch: 0;
+                        width: Grid.u85; horizontal-stretch: 0;
                         text <=> OrgGovBridge.mcp-group-filter;
                         // i18n: Organization MCP tab placeholder to filter by group slug
                         placeholder-text: @tr("Group slug (optional)");
@@ -114,20 +116,20 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     // i18n: Organization MCP tab empty state when no MCP servers exist
                     text: @tr("No MCP servers configured yet.");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                 }
 
                 for srv in OrgGovBridge.gov-mcp-servers: Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: srv.locked ? Palette.accent.with-alpha(0.4) : Palette.rule;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 4px;
+                        padding: Space.room;
+                        spacing: Space.tight;
                         HorizontalLayout {
-                            spacing: 6px;
-                            Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                            spacing: Space.small;
+                            Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
                             Badge { label: srv.scope; tone: srv.scope-tone == "indigo" ? "accent" : "good"; }
                             Badge { label: srv.policy; tone: srv.policy == "denied" ? "danger" : srv.policy == "required" ? "accent" : "muted"; }
                             Badge { label: srv.auth-mode; tone: "muted"; }
@@ -136,9 +138,9 @@ export component OrgMcpGovTab inherits VerticalLayout {
                             // i18n: Organization MCP tab row button to delete a server (verb)
                             TextButton { text: @tr("Delete"); danger: true; clicked => { OrgGovBridge.delete-gov-mcp(srv.id); } }
                         }
-                        if srv.description != "": Text { text: srv.description; color: Palette.chrome-text; font-size: 12 * Look.unit; wrap: word-wrap; }
-                        Text { text: srv.transport + " · " + srv.endpoint-label; color: Palette.muted; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
-                        if srv.allowed-tools != "": Text { text: "Allowed tools: " + srv.allowed-tools; color: Palette.chrome-text; font-size: 11.5 * Look.unit; wrap: word-wrap; }
+                        if srv.description != "": Text { text: srv.description; color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
+                        Text { text: srv.transport + " · " + srv.endpoint-label; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.small; wrap: word-wrap; }
+                        if srv.allowed-tools != "": Text { text: "Allowed tools: " + srv.allowed-tools; color: Palette.chrome-text; font-size: ChromeText.small; wrap: word-wrap; }
                     }
                 }
             }
@@ -148,7 +150,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 // i18n: Organization MCP tab form title when editing vs adding an MCP server
                 title: OrgGovBridge.mcp-edit-id != "" ? @tr("Edit MCP Server") : @tr("Register MCP Server");
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field { text <=> OrgGovBridge.mcp-id; placeholder-text: "hubspot"; }
                     Field { text <=> OrgGovBridge.mcp-name; placeholder-text: "HubSpot CRM"; }
                     Field { text <=> OrgGovBridge.mcp-scope; placeholder-text: "org | group:sales"; }
@@ -159,35 +161,35 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     placeholder-text: @tr("Description (optional)");
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Space.small;
                     FormLabel {
                         // i18n: Organization MCP form label for transport chips (noun)
                         text: @tr("Transport:");
                         vertical-alignment: center;
                     }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "streamable_http"; active: OrgGovBridge.mcp-transport == "streamable_http"; clicked => { OrgGovBridge.mcp-transport = "streamable_http"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "stdio"; active: OrgGovBridge.mcp-transport == "stdio"; clicked => { OrgGovBridge.mcp-transport = "stdio"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "streamable_http"; active: OrgGovBridge.mcp-transport == "streamable_http"; clicked => { OrgGovBridge.mcp-transport = "streamable_http"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "stdio"; active: OrgGovBridge.mcp-transport == "stdio"; clicked => { OrgGovBridge.mcp-transport = "stdio"; } }
                     FormLabel {
                         // i18n: Organization MCP form label for policy chips (noun)
                         text: @tr("Policy:");
                         vertical-alignment: center;
                     }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "required"; active: OrgGovBridge.mcp-policy == "required"; clicked => { OrgGovBridge.mcp-policy = "required"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "approved"; active: OrgGovBridge.mcp-policy == "approved"; clicked => { OrgGovBridge.mcp-policy = "approved"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "denied"; active: OrgGovBridge.mcp-policy == "denied"; clicked => { OrgGovBridge.mcp-policy = "denied"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "required"; active: OrgGovBridge.mcp-policy == "required"; clicked => { OrgGovBridge.mcp-policy = "required"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "approved"; active: OrgGovBridge.mcp-policy == "approved"; clicked => { OrgGovBridge.mcp-policy = "approved"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "denied"; active: OrgGovBridge.mcp-policy == "denied"; clicked => { OrgGovBridge.mcp-policy = "denied"; } }
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Space.small;
                     FormLabel {
                         // i18n: Organization MCP form label for auth mode chips (noun)
                         text: @tr("Auth:");
                         vertical-alignment: center;
                     }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "obo_entra"; active: OrgGovBridge.mcp-auth-mode == "obo_entra"; clicked => { OrgGovBridge.mcp-auth-mode = "obo_entra"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "bearer"; active: OrgGovBridge.mcp-auth-mode == "bearer"; clicked => { OrgGovBridge.mcp-auth-mode = "bearer"; } }
-                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "none"; active: OrgGovBridge.mcp-auth-mode == "none"; clicked => { OrgGovBridge.mcp-auth-mode = "none"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "obo_entra"; active: OrgGovBridge.mcp-auth-mode == "obo_entra"; clicked => { OrgGovBridge.mcp-auth-mode = "obo_entra"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "bearer"; active: OrgGovBridge.mcp-auth-mode == "bearer"; clicked => { OrgGovBridge.mcp-auth-mode = "bearer"; } }
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "none"; active: OrgGovBridge.mcp-auth-mode == "none"; clicked => { OrgGovBridge.mcp-auth-mode = "none"; } }
                     Chip {
-                        chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                         // i18n: Organization MCP form toggle chip for whether server is enabled
                         label: OrgGovBridge.mcp-enabled ? @tr("Enabled") : @tr("Disabled");
                         active: OrgGovBridge.mcp-enabled;
@@ -195,7 +197,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field {
                         text <=> OrgGovBridge.mcp-url;
                         // i18n: Organization MCP form placeholder for streamable_http server URL
@@ -208,7 +210,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field {
                         text <=> OrgGovBridge.mcp-allowed-tools;
                         // i18n: Organization MCP form placeholder for comma-separated allowed tool names
@@ -227,7 +229,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                     placeholder-text: @tr("Upstream Authorization header (write-only)");
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: end;
                     if OrgGovBridge.mcp-edit-id != "": TextButton {
                         // i18n: Organization MCP form button to cancel editing (verb phrase)

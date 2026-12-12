@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -6,76 +8,76 @@ import { Field, Editor } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 
 export component OrgRoomsTab inherits HorizontalLayout {
-    spacing: 14px;
+    spacing: Space.gutter;
     min-width: 0px;
 
     // Left: Rooms list & Create Room
     Rectangle {
-        width: 310px;
+        width: Grid.u155;
         border-radius: Look.r-card;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.rule;
         VerticalLayout {
-            padding: 12px;
-            spacing: 10px;
+            padding: Space.medium;
+            spacing: Space.room;
             HorizontalLayout {
                 alignment: space-between;
                 // i18n: Organization rooms, heading above the list of shared conversations
-                Text { text: @tr("Organization Rooms"); color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                Text { text: @tr("Organization Rooms"); color: Palette.text; font-size: ChromeText.control; font-weight: 600; vertical-alignment: center; }
                 // i18n: Organization rooms, button reloading the available rooms
                 TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-rooms(); } }
             }
             ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
-                    spacing: 6px;
+                    spacing: Space.small;
                     if OrgBridge.rooms.length == 0: Text {
                         // i18n: Organization rooms, empty state pointing to the room creation form below
                         text: @tr("No rooms yet. Create one below.");
                         color: Palette.muted;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         wrap: word-wrap;
                     }
                     for r in OrgBridge.rooms: Rectangle {
                         border-radius: Look.r-control;
                         background: r.selected ? Palette.accent.with-alpha(0.18) : room-touch.has-hover ? Palette.hover : Palette.sunken;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: r.selected ? Palette.accent : Palette.rule;
                         room-touch := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { OrgBridge.select-room(r.room-id); }
                         }
                         VerticalLayout {
-                            padding: 10px;
-                            spacing: 4px;
+                            padding: Space.room;
+                            spacing: Space.tight;
                             HorizontalLayout {
-                                spacing: 6px;
-                                Text { text: "# " + r.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
+                                spacing: Space.small;
+                                Text { text: "# " + r.name; color: Palette.text; font-size: ChromeText.label; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
                                 // i18n: Organization rooms, status badge beside a room with posting paused
                                 if r.stopped: Badge { label: @tr("Paused"); tone: "danger"; }
                             }
                             if r.group-slug != "": Text {
                                 text: r.group-slug;
                                 color: Palette.muted;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 overflow: elide;
                             }
                         }
                     }
                 }
             }
-            Rectangle { height: 1px; background: Palette.rule; }
+            Rectangle { height: Grid.pixel; background: Palette.rule; }
             // i18n: Organization rooms, heading for creating a shared conversation
-            Text { text: @tr("New Room"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; }
+            Text { text: @tr("New Room"); color: Palette.text; font-size: ChromeText.hint; font-weight: 600; }
             // i18n: Organization rooms, hint for the title of the room
             Field { text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 // i18n: Organization rooms, room type option for a group conversation
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Group"); active: OrgBridge.new-room-kind == "group"; clicked => { OrgBridge.new-room-kind = "group"; } }
+                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Group"); active: OrgBridge.new-room-kind == "group"; clicked => { OrgBridge.new-room-kind = "group"; } }
                 // i18n: Organization rooms, room type option for a direct conversation
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
+                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
             }
             // i18n: Organization rooms, optional field identifying the team that can access the room
             Field { text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
@@ -95,24 +97,24 @@ export component OrgRoomsTab inherits HorizontalLayout {
         min-width: 0px;
         border-radius: Look.r-card;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.rule;
         VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
+            padding: Space.gutter;
+            spacing: Space.room;
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 alignment: space-between;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    spacing: 2px;
+                    spacing: Space.pin;
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Space.normal;
                         Text {
                             // i18n: Organization rooms, detail title before a room is selected
                             text: OrgBridge.selected-room-name != "" ? "# " + OrgBridge.selected-room-name : @tr("Select a room");
                             color: Palette.text;
-                            font-size: 15 * Look.unit;
+                            font-size: ChromeText.body;
                             font-weight: 700;
                             vertical-alignment: center;
                         }
@@ -130,12 +132,12 @@ export component OrgRoomsTab inherits HorizontalLayout {
                     if OrgBridge.selected-room-meta != "": Text {
                         text: OrgBridge.selected-room-meta;
                         color: Palette.muted;
-                        font-size: 11.5 * Look.unit;
+                        font-size: ChromeText.small;
                         overflow: elide;
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     if OrgBridge.selected-room-id != "": TextButton {
                         // i18n: Organization rooms, button changing whether members can post in this room
                         text: OrgBridge.selected-room-stopped ? @tr("Resume Room") : @tr("Pause Room");
@@ -149,43 +151,43 @@ export component OrgRoomsTab inherits HorizontalLayout {
             if OrgBridge.peer-card-summary != "": Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.sunken;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 VerticalLayout {
-                    padding: 8px;
+                    padding: Space.normal;
                     Text {
                         text: OrgBridge.peer-card-summary;
                         color: Palette.muted;
                         font-family: Palette.code-family;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         wrap: word-wrap;
                     }
                 }
             }
 
-            Rectangle { height: 1px; background: Palette.rule; }
+            Rectangle { height: Grid.pixel; background: Palette.rule; }
 
             ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
-                    spacing: 8px;
-                    padding-right: 6px;
+                    spacing: Space.normal;
+                    padding-right: Space.small;
                     if OrgBridge.room-messages.length == 0: Text {
                         // i18n: Organization rooms, guidance before selection or empty history message after selection
                         text: OrgBridge.selected-room-id == "" ? @tr("Pick a room on the left to inspect history and live messages.") : @tr("No messages in this room yet.");
                         color: Palette.muted;
-                        font-size: 12.5 * Look.unit;
+                        font-size: ChromeText.hint;
                     }
                     for msg in OrgBridge.room-messages: VerticalLayout {
-                        padding-top: 6px;
-                        padding-bottom: 6px;
-                        spacing: 3px;
+                        padding-top: Space.small;
+                        padding-bottom: Space.small;
+                        spacing: Space.tight;
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             Text {
                                 text: msg.from-display-name + (msg.from-agent != "" ? " · " + msg.from-agent : "");
                                 color: Palette.text;
-                                font-size: 12.5 * Look.unit;
+                                font-size: ChromeText.hint;
                                 font-weight: 600;
                                 vertical-alignment: center;
                             }
@@ -197,14 +199,14 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             if msg.time-label != "": Text {
                                 text: msg.time-label;
                                 color: Palette.faint;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 vertical-alignment: center;
                             }
                         }
                         StyledText {
                             text: msg.body-styled;
                             default-color: Palette.text;
-                            default-font-size: 13.5 * Look.unit;
+                            default-font-size: ChromeText.key;
                             default-font-family: Palette.body-family;
                             link-color: Palette.link;
                             link-clicked(url) => { OrgBridge.link-clicked(url); }
@@ -214,7 +216,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 Field {
                     text <=> OrgBridge.room-composer-text;
                     enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
@@ -240,12 +242,12 @@ export component OrgAgentsTab inherits VerticalLayout {
     vertical-stretch: 1;
     min-width: 0px;
     VerticalLayout {
-        spacing: 14px;
-        padding-right: 8px;
-        padding-bottom: 20px;
+        spacing: Space.gutter;
+        padding-right: Space.normal;
+        padding-bottom: Space.section;
 
         HorizontalLayout {
-            spacing: 14px;
+            spacing: Space.gutter;
             // Left: Shared Agents catalog
             OrgCard {
                 horizontal-stretch: 1;
@@ -255,7 +257,7 @@ export component OrgAgentsTab inherits VerticalLayout {
                 // i18n: Organization shared agents, explanation of how group membership affects visibility
                 subtitle: @tr("Agents shared with your groups.");
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     // i18n: Organization shared agents, search hint for filtering agents by a group's short identifier
                     Field { text <=> OrgBridge.agents-group-filter; placeholder-text: @tr("Filter by group slug (optional)"); accepted => { OrgBridge.refresh-agents(); } }
                     // i18n: Organization shared agents, button reloading the list of accessible agents
@@ -265,28 +267,28 @@ export component OrgAgentsTab inherits VerticalLayout {
                     // i18n: Organization shared agents, empty state when the member's groups have no shared agents
                     text: @tr("No shared agents visible for your groups yet.");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                 }
                 for ag in OrgBridge.shared-agents: Rectangle {
                     border-radius: Look.r-control;
                     background: ag.selected ? Palette.accent.with-alpha(0.18) : ag-touch.has-hover ? Palette.hover : Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: ag.selected ? Palette.accent : Palette.rule;
                     ag-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { OrgBridge.select-agent(ag.agent-id); }
                     }
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 4px;
+                        padding: Space.room;
+                        spacing: Space.tight;
                         HorizontalLayout {
-                            spacing: 6px;
-                            Text { text: ag.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                            spacing: Space.small;
+                            Text { text: ag.name; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
                             if ag.group-slug != "": Badge { label: ag.group-slug; tone: "neutral"; }
                             if ag.redactions-count > 0: Badge { label: ag.redactions-count + " redacted"; tone: "warn"; }
                         }
-                        if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
-                        if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.faint; font-size: 11 * Look.unit; overflow: elide; }
+                        if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
+                        if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.faint; font-size: ChromeText.note; overflow: elide; }
                     }
                 }
             }
@@ -302,23 +304,23 @@ export component OrgAgentsTab inherits VerticalLayout {
                 if OrgBridge.selected-agent-summary != "": Text {
                     text: OrgBridge.selected-agent-summary;
                     color: Palette.chrome-text;
-                    font-size: 12.5 * Look.unit;
+                    font-size: ChromeText.hint;
                     wrap: word-wrap;
                 }
                 for turn in OrgBridge.agent-turns: Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     VerticalLayout {
-                        padding: 9px;
-                        spacing: 3px;
-                        Text { text: turn.attributed-prompt; color: Palette.text; font-size: 12.5 * Look.unit; wrap: word-wrap; }
-                        Text { text: turn.time-label; color: Palette.faint; font-size: 10.5 * Look.unit; }
+                        padding: Space.room;
+                        spacing: Space.tight;
+                        Text { text: turn.attributed-prompt; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; }
+                        Text { text: turn.time-label; color: Palette.faint; font-size: ChromeText.caption; }
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field {
                         text <=> OrgBridge.agent-turn-body;
                         enabled: OrgBridge.selected-agent-id != "";
@@ -344,18 +346,18 @@ export component OrgAgentsTab inherits VerticalLayout {
             // i18n: Organization shared agents, description of how sharing handles private data
             subtitle: @tr("Share a local agent with your group. Sensitive secrets and paths are redacted automatically.");
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: Organization shared agents, hint and example for the name teammates will see
                 Field { text <=> OrgBridge.grad-name; placeholder-text: @tr("Shared Agent Name (e.g. Sales RFP Helper)"); }
                 // i18n: Organization shared agents, hint and example for the receiving group's short identifier
                 Field { text <=> OrgBridge.grad-group; placeholder-text: @tr("Target Group Slug (e.g. sales)"); }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: Organization shared agents, option to share an agent without previous messages
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
+                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
                 // i18n: Organization shared agents, option to include earlier conversation context
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
+                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
                 // i18n: Organization shared agents, list of skills to share, keep the comma delimiter
                 Field { text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
             }
@@ -367,9 +369,9 @@ export component OrgAgentsTab inherits VerticalLayout {
             FormLabel { text: @tr("Optional Transcript Lines (one per line)"); }
             Editor {
                 text <=> OrgBridge.grad-transcript;
-                min-height: 74px;
-                preferred-height: 84px;
-                font-size: 12.5 * Look.unit;
+                min-height: Grid.u37;
+                preferred-height: Grid.u42;
+                font-size: ChromeText.hint;
                 wrap: word-wrap;
             }
             HorizontalLayout {
@@ -385,14 +387,14 @@ export component OrgAgentsTab inherits VerticalLayout {
             if OrgBridge.dlp-report != "": Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.warning.with-alpha(0.14);
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.warning.with-alpha(0.45);
                 VerticalLayout {
-                    padding: 10px;
+                    padding: Space.room;
                     Text {
                         text: OrgBridge.dlp-report;
                         color: Palette.warning;
-                        font-size: 12.5 * Look.unit;
+                        font-size: ChromeText.hint;
                         font-weight: 600;
                         wrap: word-wrap;
                     }
@@ -404,11 +406,11 @@ export component OrgAgentsTab inherits VerticalLayout {
 }
 
 export component OrgArtifactsTab inherits VerticalLayout {
-    spacing: 12px;
+    spacing: Space.medium;
     min-width: 0px;
 
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         Field {
             search-icon: true;
             clearable: true;
@@ -418,13 +420,13 @@ export component OrgArtifactsTab inherits VerticalLayout {
             accepted => { OrgBridge.refresh-artifacts(); }
         }
         // i18n: Organization shared artifacts, filter showing every accessible publication
-        Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("All"); active: OrgBridge.artifacts-scope == "all"; clicked => { OrgBridge.artifacts-scope = "all"; OrgBridge.refresh-artifacts(); } }
+        Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("All"); active: OrgBridge.artifacts-scope == "all"; clicked => { OrgBridge.artifacts-scope = "all"; OrgBridge.refresh-artifacts(); } }
         // i18n: Organization shared artifacts, filter for publications visible to the organization
-        Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Org"); active: OrgBridge.artifacts-scope == "org"; clicked => { OrgBridge.artifacts-scope = "org"; OrgBridge.refresh-artifacts(); } }
+        Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Org"); active: OrgBridge.artifacts-scope == "org"; clicked => { OrgBridge.artifacts-scope = "org"; OrgBridge.refresh-artifacts(); } }
         // i18n: Organization shared artifacts, filter for private publications
-        Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Private"); active: OrgBridge.artifacts-scope == "private"; clicked => { OrgBridge.artifacts-scope = "private"; OrgBridge.refresh-artifacts(); } }
+        Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Private"); active: OrgBridge.artifacts-scope == "private"; clicked => { OrgBridge.artifacts-scope = "private"; OrgBridge.refresh-artifacts(); } }
         Field {
-            width: 150px;
+            width: Grid.u75;
             horizontal-stretch: 0;
             text <=> OrgBridge.artifacts-group-scope;
             placeholder-text: "group:sales";
@@ -444,7 +446,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
         // i18n: Organization shared artifacts, heading for sharing a new item
         title: @tr("Publish Shared Artifact");
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             // i18n: Organization shared artifacts, title field hint for the new publication
             Field { text <=> OrgBridge.pub-art-title; placeholder-text: @tr("Artifact title"); }
             Field { text <=> OrgBridge.pub-art-scope; placeholder-text: "org | private | group:sales"; }
@@ -454,9 +456,9 @@ export component OrgArtifactsTab inherits VerticalLayout {
         Field { text <=> OrgBridge.pub-art-summary; placeholder-text: @tr("Short summary"); }
         Editor {
             text <=> OrgBridge.pub-art-content;
-            min-height: 80px;
-            preferred-height: 90px;
-            font-size: 12.5 * Look.unit;
+            min-height: Grid.u40;
+            preferred-height: Grid.u45;
+            font-size: ChromeText.hint;
             wrap: word-wrap;
         }
         HorizontalLayout {
@@ -473,47 +475,47 @@ export component OrgArtifactsTab inherits VerticalLayout {
 
     HorizontalLayout {
         vertical-stretch: 1;
-        spacing: 14px;
+        spacing: Space.gutter;
         min-width: 0px;
 
         Rectangle {
-            width: 340px;
+            width: Grid.u170;
             border-radius: Look.r-card;
             background: Palette.raised;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.rule;
             ScrollView {
                 width: parent.width;
                 height: parent.height;
                 VerticalLayout {
-                    padding: 10px;
-                    spacing: 6px;
+                    padding: Space.room;
+                    spacing: Space.small;
                     if OrgBridge.artifacts.length == 0: Text {
                         // i18n: Organization shared artifacts, empty state when the active search finds no items
                         text: @tr("No shared artifacts match this filter.");
                         color: Palette.muted;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         wrap: word-wrap;
                     }
                     for art in OrgBridge.artifacts: Rectangle {
                         border-radius: Look.r-control;
                         background: art.selected ? Palette.accent.with-alpha(0.18) : art-touch.has-hover ? Palette.hover : Palette.sunken;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: art.selected ? Palette.accent : Palette.rule;
                         art-touch := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { OrgBridge.select-artifact(art.artifact-id); }
                         }
                         VerticalLayout {
-                            padding: 10px;
-                            spacing: 4px;
+                            padding: Space.room;
+                            spacing: Space.tight;
                             HorizontalLayout {
-                                spacing: 6px;
-                                Text { text: art.title; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
+                                spacing: Space.small;
+                                Text { text: art.title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
                                 Badge { label: art.scope; tone: "accent"; }
                             }
-                            if art.summary != "": Text { text: art.summary; color: Palette.muted; font-size: 11.5 * Look.unit; wrap: word-wrap; }
-                            Text { text: art.content-type; color: Palette.faint; font-size: 10.5 * Look.unit; }
+                            if art.summary != "": Text { text: art.summary; color: Palette.muted; font-size: ChromeText.small; wrap: word-wrap; }
+                            Text { text: art.content-type; color: Palette.faint; font-size: ChromeText.caption; }
                         }
                     }
                 }
@@ -525,22 +527,22 @@ export component OrgArtifactsTab inherits VerticalLayout {
             min-width: 0px;
             border-radius: Look.r-card;
             background: Palette.raised;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.rule;
             VerticalLayout {
-                padding: 14px;
-                spacing: 8px;
+                padding: Space.gutter;
+                spacing: Space.normal;
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: space-between;
                     VerticalLayout {
                         horizontal-stretch: 1;
-                        spacing: 2px;
+                        spacing: Space.pin;
                         Text {
                             // i18n: Organization shared artifacts, instruction before an item is selected for inspection
                             text: OrgBridge.selected-artifact-title != "" ? OrgBridge.selected-artifact-title : @tr("Select an artifact to inspect");
                             color: Palette.text;
-                            font-size: 15 * Look.unit;
+                            font-size: ChromeText.body;
                             font-weight: 700;
                             overflow: elide;
                         }
@@ -548,7 +550,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
                             text: OrgBridge.selected-artifact-meta;
                             color: Palette.muted;
                             font-family: Palette.code-family;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             overflow: elide;
                         }
                     }
@@ -558,16 +560,16 @@ export component OrgArtifactsTab inherits VerticalLayout {
                         clicked => { OrgBridge.open-artifact-in-panel(); }
                     }
                 }
-                Rectangle { height: 1px; background: Palette.rule; }
+                Rectangle { height: Grid.pixel; background: Palette.rule; }
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
-                        padding-right: 6px;
+                        padding-right: Space.small;
                         Text {
                             text: OrgBridge.selected-artifact-content;
                             color: Palette.text;
                             font-family: Palette.code-family;
-                            font-size: 12.5 * Look.unit;
+                            font-size: ChromeText.hint;
                             wrap: word-wrap;
                         }
                     }

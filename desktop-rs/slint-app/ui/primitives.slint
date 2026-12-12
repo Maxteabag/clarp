@@ -1,3 +1,5 @@
+import { ChromeText } from "theme.slint";
+import { Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Palette, Look, ChatLook, Focus } from "theme.slint";
 
@@ -26,7 +28,7 @@ export component Panel inherits Surface {
         : Design.recessed ? Palette.rule : Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? 0px : Design.blur;
     drop-shadow-offset-y: Look.keyboard-focus ? 0px : Design.elevation;
-    drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent : Palette.light ? #00000020 : #00000048;
+    drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent : Palette.light ? Palette.shadow.with-alpha(0.125) : Palette.shadow.with-alpha(0.282);
 }
 
 export component Row inherits Rectangle {
@@ -91,7 +93,7 @@ export component Composer inherits Panel {
     border-width: Look.keyboard-focus ? 0px : Design.stroke;
     border-color: root.editing ? Palette.accent : Palette.border;
     drop-shadow-color: Design.elevation == 0px || Look.keyboard-focus ? transparent
-        : root.editing ? Palette.accent.with-alpha(0.20) : #00000024;
+        : root.editing ? Palette.accent.with-alpha(0.20) : Defaults.media-black.with-alpha(0.141);
     animate border-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
     animate drop-shadow-color { duration: ChatLook.reduced-motion ? 0ms : Design.duration; easing: ease-out; }
 }
@@ -106,7 +108,7 @@ export component MessageBubble inherits Rectangle {
         : root.filled && root.outgoing ? Palette.bubble.with-alpha(root.arrival)
         : root.filled ? (Design.recessed ? Palette.sunken : Palette.raised)
         : root.outgoing && !Design.log ? Palette.bubble.with-alpha(0.55 * root.arrival) : transparent;
-    border-width: root.highlighted ? Math.max(2px, Design.stroke) : root.filled ? Design.stroke * root.arrival : 0px;
+    border-width: root.highlighted ? Math.max(Grid.u1, Design.stroke) : root.filled ? Design.stroke * root.arrival : 0px;
     border-color: root.highlighted ? Palette.accent
         : root.outgoing ? Palette.accent.with-alpha(0.32) : Palette.rule;
     property <length> corner: Look.keyboard-focus ? Look.radius / 3 : root.filled ? Design.radius
@@ -118,7 +120,7 @@ export component MessageBubble inherits Rectangle {
         x: 0px;
         y: 0px;
         width: Design.log ? Design.stroke * 3 : Design.stroke * 2;
-        height: Design.log ? Math.min(parent.height, 12px) : parent.height;
+        height: Design.log ? Math.min(parent.height, Grid.u6) : parent.height;
         background: Palette.accent.with-alpha(root.arrival);
     }
     @children
@@ -136,5 +138,5 @@ export component ChromeLabel inherits Text {
 export component SectionHeader inherits ChromeLabel {
     color: Palette.chrome-text;
     font-weight: Design.weight;
-    font-size: 11 * Look.unit * Design.ratio;
+    font-size: ChromeText.note * Design.ratio;
 }

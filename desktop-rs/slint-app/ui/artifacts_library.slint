@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
@@ -58,29 +61,29 @@ component KindPill inherits Rectangle {
         : root.tone == "accent" ? Palette.accent
         : Palette.muted;
 
-    height: 22px;
+    height: Grid.u11;
     width: pill-row.preferred-width;
     border-radius: Look.r-chip;
     background: root.tint.with-alpha(0.15);
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.tint.with-alpha(0.32);
 
     pill-row := HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 5px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.small;
         alignment: center;
         Image {
             source: @image-url("icons/artifacts.svg");
-            width: 11px;
-            height: 11px;
+            width: Grid.optical11;
+            height: Grid.optical11;
             y: (parent.height - self.height) / 2;
             colorize: root.tint;
         }
         Text {
             text: root.label;
             color: root.tint;
-            font-size: 10.5 * Look.unit;
+            font-size: ChromeText.caption;
             font-weight: 700;
             vertical-alignment: center;
         }
@@ -90,29 +93,29 @@ component KindPill inherits Rectangle {
 component AgentBadge inherits Rectangle {
     in property <string> name;
 
-    height: 22px;
+    height: Grid.u11;
     width: badge-row.preferred-width;
     border-radius: Look.r-chip;
     background: Palette.control;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.rule;
 
     badge-row := HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 8px;
-        spacing: 5px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.small;
         alignment: center;
         Image {
             source: @image-url("icons/agent.svg");
-            width: 11px;
-            height: 11px;
+            width: Grid.optical11;
+            height: Grid.optical11;
             y: (parent.height - self.height) / 2;
             colorize: Palette.muted;
         }
         Text {
             text: root.name;
             color: Palette.chrome-text;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             font-weight: 500;
             vertical-alignment: center;
             overflow: elide;
@@ -126,14 +129,14 @@ component LibraryFilterChip inherits Rectangle {
     in property <bool> selected;
     callback clicked();
 
-    height: 28px;
+    height: Grid.u14;
     width: chip-row.preferred-width;
     border-radius: Look.r-control;
     background: root.selected ? Palette.accent
         : touch.pressed ? Palette.control.darker(0.10)
         : touch.has-hover ? Palette.hover
         : Palette.control;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.selected ? Palette.accent : Palette.border;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -143,21 +146,21 @@ component LibraryFilterChip inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     chip-row := HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.small;
         alignment: center;
         Text {
             text: root.label;
             color: root.selected ? Palette.accent-text : Palette.text;
-            font-size: 11.5 * Look.unit;
+            font-size: ChromeText.small;
             font-weight: 600;
             vertical-alignment: center;
         }
         Text {
             text: root.count;
             color: root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -181,12 +184,12 @@ component ArtifactLibraryCard inherits Rectangle {
         : card-touch.pressed && root.item.can-open ? Palette.control
         : card-touch.has-hover && root.item.can-open ? Palette.hover
         : Palette.raised;
-    border-width: root.selected ? 1.5px : 1px;
+    border-width: root.selected ? Grid.optical1_5 : Grid.pixel;
     border-color: root.selected ? Palette.accent
         : root.item.failed ? Palette.danger.with-alpha(0.55)
         : card-touch.has-hover && root.item.can-open ? Palette.border
         : Palette.rule;
-    border-radius: Look.keyboard-focus ? 6px : 10px;
+    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: list-item;
@@ -202,11 +205,11 @@ component ArtifactLibraryCard inherits Rectangle {
     }
 
     VerticalLayout {
-        padding: 14px;
-        spacing: 7px;
+        padding: Space.gutter;
+        spacing: Space.normal;
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: start;
 
             KindPill {
@@ -219,7 +222,7 @@ component ArtifactLibraryCard inherits Rectangle {
             if root.item.outcome != "": Text {
                 text: root.item.outcome;
                 color: root.item.failed ? Palette.danger : Palette.muted;
-                font-size: 11.5 * Look.unit;
+                font-size: ChromeText.small;
                 font-weight: root.item.failed ? 600 : 400;
                 vertical-alignment: center;
                 overflow: elide;
@@ -228,7 +231,7 @@ component ArtifactLibraryCard inherits Rectangle {
             if root.item.updated-label != "": Text {
                 text: root.item.updated-label;
                 color: Palette.faint;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 vertical-alignment: center;
             }
         }
@@ -236,7 +239,7 @@ component ArtifactLibraryCard inherits Rectangle {
         Text {
             text: root.item.title;
             color: Palette.text;
-            font-size: 14.5 * Look.unit;
+            font-size: ChromeText.copy;
             font-weight: 600;
             wrap: word-wrap;
         }
@@ -244,38 +247,38 @@ component ArtifactLibraryCard inherits Rectangle {
         if root.item.summary != "": Text {
             text: root.item.summary;
             color: Palette.chrome-text;
-            font-size: 12.5 * Look.unit;
+            font-size: ChromeText.hint;
             wrap: word-wrap;
             overflow: elide;
-            max-height: 38px;
+            max-height: Grid.u19;
         }
 
         if root.item.progress != "": Text {
             text: root.item.progress;
             color: Palette.muted;
-            font-size: 11.5 * Look.unit;
+            font-size: ChromeText.small;
             font-weight: 500;
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: start;
 
             if root.item.can-open: TextButton {
-                height: 28px;
+                height: Grid.u14;
                 // i18n: Artifacts Library, card button (verb, imperative): opens the artifact viewer
                 text: @tr("verb" => "Open");
                 clicked => { root.open(root.item.id); }
             }
             if root.item.session != "": TextButton {
-                height: 28px;
+                height: Grid.u14;
                 // i18n: Artifacts Library, card button (verb phrase): jumps to the agent chat that produced the artifact
                 text: @tr("Open chat");
                 clicked => { root.chat(root.item.session); }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.item.can-delete && !root.item.confirm-delete: TextButton {
-                height: 28px;
+                height: Grid.u14;
                 // i18n: Artifacts Library, card destructive button (verb): removes the artifact
                 text: root.item.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
                 danger: true;
@@ -283,9 +286,9 @@ component ArtifactLibraryCard inherits Rectangle {
                 clicked => { root.delete(root.item.id); }
             }
             if root.item.can-delete && root.item.confirm-delete: HorizontalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 TextButton {
-                    height: 28px;
+                    height: Grid.u14;
                     // i18n: Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
                     text: root.item.deleting ? @tr("Deleting…") : @tr("Confirm delete");
                     danger: true;
@@ -293,7 +296,7 @@ component ArtifactLibraryCard inherits Rectangle {
                     clicked => { root.delete(root.item.id); }
                 }
                 TextButton {
-                    height: 28px;
+                    height: Grid.u14;
                     // i18n: Artifacts Library, cancels armed artifact deletion
                     text: @tr("Cancel");
                     enabled: !root.item.deleting;
@@ -314,7 +317,7 @@ export component ArtifactsLibrary inherits Rectangle {
     out property <bool> search-focused: search-field.has-focus;
     in-out property <int> selected-index: -1;
 
-    property <length> max-content-width: 1240px;
+    property <length> max-content-width: Grid.u620;
     property <length> content-width: Math.min(root.width, root.max-content-width);
     property <length> content-x: (root.width - root.content-width) / 2;
 
@@ -333,7 +336,7 @@ export component ArtifactsLibrary inherits Rectangle {
                 }
                 library-scroll.content-y = Math.max(
                     Math.min(0px, library-scroll.visible-height - library-scroll.content-height),
-                    library-scroll.content-y - 72px
+                    library-scroll.content-y - Grid.u36
                 );
                 return accept;
             }
@@ -344,7 +347,7 @@ export component ArtifactsLibrary inherits Rectangle {
                         root.selected-index <= 0 ? 0 : root.selected-index - 1
                     );
                 }
-                library-scroll.content-y = Math.min(0px, library-scroll.content-y + 72px);
+                library-scroll.content-y = Math.min(0px, library-scroll.content-y + Grid.u36);
                 return accept;
             }
             if (event.text == Key.PageDown) {
@@ -401,16 +404,16 @@ export component ArtifactsLibrary inherits Rectangle {
     }
 
     if root.width > root.max-content-width: Rectangle {
-        x: root.content-x - 1px;
+        x: root.content-x - Grid.pixel;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: root.height;
         background: Palette.rule;
     }
     if root.width > root.max-content-width: Rectangle {
         x: root.content-x + root.content-width;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: root.height;
         background: Palette.rule;
     }
@@ -427,30 +430,30 @@ export component ArtifactsLibrary inherits Rectangle {
             height: Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 10px;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                spacing: Space.room;
                 Text {
                     // i18n: Artifacts Library page, title at the top (noun, plural)
                     text: Look.keyboard-focus ? @tr("ARTIFACTS") : @tr("Artifacts");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                     vertical-alignment: center;
                 }
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 20px;
-                    width: count-badge.preferred-width + 14px;
-                    border-radius: 10px;
+                    height: Grid.u10;
+                    width: count-badge.preferred-width + Grid.u7;
+                    border-radius: Design.card;
                     background: Palette.control;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     count-badge := Text {
                         text: ArtifactsLibraryBridge.items.length;
                         color: Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         font-weight: 600;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -458,14 +461,14 @@ export component ArtifactsLibrary inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.visible && ArtifactsLibraryBridge.loading: Spinner {
-                    width: 16px;
-                    height: 16px;
+                    width: Grid.u8;
+                    height: Grid.u8;
                     y: (parent.height - self.height) / 2;
                     indeterminate: true;
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Artifacts Library page, refresh button (verb phrase)
                     label: @tr("Refresh artifacts");
@@ -473,7 +476,7 @@ export component ArtifactsLibrary inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/close.svg");
                     // i18n: Artifacts Library page, close button that returns to chats
                     label: @tr("Back to chats");
@@ -481,9 +484,9 @@ export component ArtifactsLibrary inherits Rectangle {
                 }
             }
             Rectangle {
-                y: parent.height - 1px;
+                y: parent.height - Grid.pixel;
                 width: parent.width;
-                height: 1px;
+                height: Grid.pixel;
                 background: Palette.rule;
             }
         }
@@ -493,16 +496,16 @@ export component ArtifactsLibrary inherits Rectangle {
             vertical-stretch: 0;
             background: Palette.sunken;
             VerticalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 10px;
-                padding-bottom: 10px;
-                spacing: 8px;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                padding-top: Space.room;
+                padding-bottom: Space.room;
+                spacing: Space.normal;
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     search-field := Field {
-                        height: Look.keyboard-focus ? 26px : 32px;
+                        height: Look.keyboard-focus ? Grid.u13 : Grid.u16;
                         horizontal-stretch: 1;
                         search-icon: true;
                         clearable: true;
@@ -525,12 +528,12 @@ export component ArtifactsLibrary inherits Rectangle {
                 }
 
                 ScrollView {
-                    height: 30px;
+                    height: Grid.u15;
                     vertical-scrollbar-policy: always-off;
                     content-width: Math.max(self.visible-width, chips-row.preferred-width);
-                    content-height: 28px;
+                    content-height: Grid.u14;
                     chips-row := HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Space.small;
                         alignment: start;
                         LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip showing all artifact categories
@@ -596,22 +599,22 @@ export component ArtifactsLibrary inherits Rectangle {
                 }
             }
         }
-        Rectangle { height: 1px; background: Palette.rule; }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
 
         if ArtifactsLibraryBridge.error != "": Rectangle {
             vertical-stretch: 0;
             background: Palette.danger-surface;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.danger.with-alpha(0.55);
             HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 8px;
-                padding-bottom: 8px;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                padding-top: Space.normal;
+                padding-bottom: Space.normal;
                 Text {
                     text: ArtifactsLibraryBridge.error;
                     color: Palette.danger;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     wrap: word-wrap;
                 }
             }
@@ -620,36 +623,36 @@ export component ArtifactsLibrary inherits Rectangle {
         library-scroll := ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 14px;
-                padding-bottom: 20px;
-                spacing: 10px;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                padding-top: Space.gutter;
+                padding-bottom: Space.section;
+                spacing: Space.room;
                 alignment: start;
 
                 if ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
-                    height: 120px;
+                    height: Grid.u60;
                     VerticalLayout {
                         alignment: center;
                         Text {
                             // i18n: Artifacts Library, shown while the cross-agent artifacts feed loads
                             text: @tr("Loading artifacts…");
                             color: Palette.muted;
-                            font-size: 13 * Look.unit;
+                            font-size: ChromeText.label;
                             horizontal-alignment: center;
                         }
                     }
                 }
 
                 if !ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
-                    min-height: 150px;
+                    min-height: Grid.u75;
                     background: Palette.raised;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     border-radius: Look.r-card;
                     VerticalLayout {
-                        padding: 24px;
-                        spacing: 8px;
+                        padding: Space.panel;
+                        spacing: Space.normal;
                         alignment: center;
                         Text {
                             text: ArtifactsLibraryBridge.total-count == 0
@@ -658,7 +661,7 @@ export component ArtifactsLibrary inherits Rectangle {
                                 // i18n: Artifacts Library, empty state title when the active filter or search matches nothing
                                 : @tr("No artifacts match this filter");
                             color: Palette.text;
-                            font-size: 15 * Look.unit;
+                            font-size: ChromeText.body;
                             font-weight: 600;
                             horizontal-alignment: center;
                         }
@@ -669,7 +672,7 @@ export component ArtifactsLibrary inherits Rectangle {
                                 // i18n: Artifacts Library, empty state hint when search or filter yields no matches
                                 : @tr("Try another category or clear your search text.");
                             color: Palette.muted;
-                            font-size: 12.5 * Look.unit;
+                            font-size: ChromeText.hint;
                             wrap: word-wrap;
                             horizontal-alignment: center;
                         }

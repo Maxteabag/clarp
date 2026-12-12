@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
 import { RailItem, RailIcon } from "../navrail.slint";
 
@@ -28,39 +31,39 @@ component FooterIconButton inherits Rectangle {
 
     if root.icon-key != "more": RailIcon {
         icon-key: root.icon-key;
-        width: 17px;
-        height: 17px;
+        width: Grid.optical17;
+        height: Grid.optical17;
         colorize: root.active ? Palette.accent : touch.has-hover ? Palette.text : Palette.muted;
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if root.icon-key == "more": Image {
         source: @image-url("../icons/more.svg");
-        width: 17px;
-        height: 17px;
+        width: Grid.optical17;
+        height: Grid.optical17;
         colorize: root.active ? Palette.accent : touch.has-hover ? Palette.text : Palette.muted;
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 
     if root.badge > 0: Rectangle {
-        x: parent.width / 2 + 4px;
-        y: 3px;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
+        x: parent.width / 2 + Grid.u2;
+        y: Grid.optical3;
+        width: Grid.u8;
+        height: Grid.u8;
+        border-radius: Design.control;
         background: Palette.accent;
         Text {
             text: root.badge > 9 ? "9+" : root.badge;
             color: Palette.accent-text;
-            font-size: 10 * Look.unit;
+            font-size: ChromeText.micro;
             font-weight: 700;
         }
     }
     if root.badge == 0 && root.dot: Rectangle {
-        x: parent.width / 2 + 7px;
-        y: 5px;
-        width: 7px;
-        height: 7px;
-        border-radius: 3.5px;
+        x: parent.width / 2 + Grid.optical7;
+        y: Grid.optical5;
+        width: Grid.optical7;
+        height: Grid.optical7;
+        border-radius: Design.chip;
         background: Palette.accent;
     }
 
@@ -73,19 +76,19 @@ component FooterIconButton inherits Rectangle {
         x: root.tip-align == "start" ? 0px
             : root.tip-align == "end" ? parent.width - self.width
             : (parent.width - self.width) / 2;
-        y: -30px;
-        width: tip-lbl.preferred-width + 14px;
-        height: 24px;
-        border-radius: 6px;
+        y: -Grid.u15;
+        width: tip-lbl.preferred-width + Grid.u7;
+        height: Grid.u12;
+        border-radius: Design.chip;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: 10px;
-        drop-shadow-color: #00000038;
+        drop-shadow-blur: Grid.u5;
+        drop-shadow-color: Palette.shadow.with-alpha(0.220);
         tip-lbl := Text {
             text: root.tip;
             color: Palette.text;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -111,15 +114,15 @@ export component SidebarFooterStrip inherits VerticalLayout {
         || root.surface == "teams";
 
     vertical-stretch: 0;
-    spacing: 6px;
-    padding-left: 4px;
-    padding-right: 4px;
+    spacing: Space.small;
+    padding-left: Space.tight;
+    padding-right: Space.tight;
 
-    Rectangle { height: 1px; background: Palette.rule; }
+    Rectangle { height: Grid.pixel; background: Palette.rule; }
 
     HorizontalLayout {
-        height: 34px;
-        spacing: 4px;
+        height: Grid.u17;
+        spacing: Space.tight;
 
         if root.footer-nav-items.length >= 2: FooterIconButton {
             icon-key: root.footer-nav-items[0].icon-key;
@@ -195,16 +198,16 @@ export component WorkspacePopover inherits Rectangle {
     }
 
     card := Rectangle {
-        width: Math.min(228px, parent.width - 16px);
+        width: Math.min(Grid.u114, parent.width - Grid.u8);
         height: menu-col.preferred-height;
         x: (parent.width - self.width) / 2;
-        y: Math.max(8px, parent.height - self.height - 48px);
+        y: Math.max(Grid.u4, parent.height - self.height - Grid.u24);
         border-radius: Look.r-card;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
         background: Palette.window;
-        drop-shadow-blur: 14px;
-        drop-shadow-color: #00000040;
+        drop-shadow-blur: Grid.u7;
+        drop-shadow-color: Palette.shadow.with-alpha(0.251);
         accessible-role: AccessibleRole.list;
         accessible-id: "workspace-popover";
         // i18n: sidebar footer popover, accessibility label of the Workspace menu
@@ -214,18 +217,18 @@ export component WorkspacePopover inherits Rectangle {
         TouchArea { }
 
         menu-col := VerticalLayout {
-            padding: 5px;
-            spacing: 2px;
+            padding: Space.small;
+            spacing: Space.pin;
 
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                height: 22px;
+                padding-left: Space.room;
+                padding-right: Space.room;
+                height: Grid.u11;
                 Text {
                     // i18n: sidebar footer popover, subtle header above workspace surface destinations
                     text: @tr("Workspace");
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     font-weight: 600;
                     vertical-alignment: center;
                     overflow: elide;
@@ -234,7 +237,7 @@ export component WorkspacePopover inherits Rectangle {
 
             for item in root.items: Rectangle {
                 property <bool> is-active: root.surface == item.action;
-                height: 32px;
+                height: Grid.u16;
                 border-radius: Look.r-control;
                 background: row-touch.pressed ? Palette.control
                     : is-active ? Palette.accent.with-alpha(0.14)
@@ -250,20 +253,20 @@ export component WorkspacePopover inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 9px;
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    spacing: Space.room;
                     RailIcon {
                         icon-key: item.icon-key;
-                        width: 15px;
-                        height: 15px;
+                        width: Grid.optical15;
+                        height: Grid.optical15;
                         y: (parent.height - self.height) / 2;
                         colorize: is-active ? Palette.accent : row-touch.has-hover ? Palette.text : Palette.muted;
                     }
                     Text {
                         text: item.tip;
                         color: is-active ? Palette.text : Palette.chrome-text;
-                        font-size: 12.5 * Look.unit;
+                        font-size: ChromeText.hint;
                         font-weight: is-active ? 600 : 400;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -271,17 +274,17 @@ export component WorkspacePopover inherits Rectangle {
                     }
                     if item.badge-kind == "intentions" && root.intentions-attention > 0: Rectangle {
                         y: (parent.height - self.height) / 2;
-                        min-width: 18px;
-                        height: 18px;
-                        border-radius: 9px;
+                        min-width: Grid.u9;
+                        height: Grid.u9;
+                        border-radius: Design.control;
                         background: Palette.accent;
                         HorizontalLayout {
-                            padding-left: 5px;
-                            padding-right: 5px;
+                            padding-left: Space.small;
+                            padding-right: Space.small;
                             Text {
                                 text: root.intentions-attention > 9 ? "9+" : root.intentions-attention;
                                 color: Palette.accent-text;
-                                font-size: 10 * Look.unit;
+                                font-size: ChromeText.micro;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -300,18 +303,18 @@ export component WorkspacePopover inherits Rectangle {
             }
 
             Rectangle {
-                height: 9px;
+                height: Grid.optical9;
                 Rectangle {
-                    y: 4px;
-                    x: 6px;
-                    width: parent.width - 12px;
-                    height: 1px;
+                    y: Grid.u2;
+                    x: Grid.u3;
+                    width: parent.width - Grid.u6;
+                    height: Grid.pixel;
                     background: Palette.rule;
                 }
             }
 
             Rectangle {
-                height: 32px;
+                height: Grid.u16;
                 border-radius: Look.r-control;
                 background: rail-touch.pressed ? Palette.control
                     : rail-touch.has-hover ? Palette.hover
@@ -327,13 +330,13 @@ export component WorkspacePopover inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 9px;
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    spacing: Space.room;
                     Image {
                         source: @image-url("../icons/sidebar.svg");
-                        width: 15px;
-                        height: 15px;
+                        width: Grid.optical15;
+                        height: Grid.optical15;
                         y: (parent.height - self.height) / 2;
                         colorize: rail-touch.has-hover ? Palette.text : Palette.muted;
                     }
@@ -341,7 +344,7 @@ export component WorkspacePopover inherits Rectangle {
                         // i18n: sidebar footer popover, menu item that turns the left navigation rail on
                         text: @tr("Show navigation rail");
                         color: Palette.chrome-text;
-                        font-size: 12.5 * Look.unit;
+                        font-size: ChromeText.hint;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;

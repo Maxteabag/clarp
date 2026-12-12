@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView, ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { IconButton, TextButton, IconTextButton } from "kit/buttons.slint";
@@ -12,21 +14,21 @@ export component Dashboards inherits Rectangle {
     background: Palette.window;
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
-    property <length> max-content-width: 1360px;
+    property <length> max-content-width: Grid.u680;
     property <length> content-width: Math.min(root.width, root.max-content-width);
     property <length> content-x: (root.width - root.content-width) / 2;
     keys := FocusScope { }
     if root.width > root.max-content-width: Rectangle {
-        x: root.content-x - 1px;
+        x: root.content-x - Grid.pixel;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: root.height;
         background: Palette.rule;
     }
     if root.width > root.max-content-width: Rectangle {
         x: root.content-x + root.content-width;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: root.height;
         background: Palette.rule;
     }
@@ -41,35 +43,35 @@ export component Dashboards inherits Rectangle {
             height: Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                spacing: 10px;
+                padding-left: Space.large;
+                padding-right: Space.large;
+                spacing: Space.room;
                 Text {
                     // i18n: Dashboard library, page heading in uppercase and regular display styles
                     text: Look.keyboard-focus ? @tr("DASHBOARDS") : @tr("Dashboards");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                     vertical-alignment: center;
                 }
                 Text {
                     // i18n: Dashboard library, count of dashboards on the selected Host
                     text: @tr("{n} dashboard" | "{n} dashboards" % DashboardsBridge.dashboards.length);
                     color: Palette.muted;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.visible && (DashboardsBridge.loading || DashboardsBridge.detail-loading || DashboardsBridge.action-running): Spinner {
-                    width: 16px;
-                    height: 16px;
+                    width: Grid.u8;
+                    height: Grid.u8;
                     y: (parent.height - self.height) / 2;
                     indeterminate: true;
                 }
                 IconTextButton {
                     y: (parent.height - self.height) / 2;
-                    height: Look.keyboard-focus ? 24px : 30px;
+                    height: Look.keyboard-focus ? Grid.u12 : Grid.u15;
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Dashboard library, button to load the latest list
                     text: @tr("Refresh");
@@ -78,7 +80,7 @@ export component Dashboards inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/close.svg");
                     // i18n: Dashboard library, navigation button returning to conversations
                     label: @tr("Back to chats");
@@ -86,24 +88,24 @@ export component Dashboards inherits Rectangle {
                 }
             }
             Rectangle {
-                y: parent.height - 1px;
+                y: parent.height - Grid.pixel;
                 width: parent.width;
-                height: 1px;
+                height: Grid.pixel;
                 background: Palette.rule;
             }
         }
 
         // Global error / toast banners
         if DashboardsBridge.error != "": Rectangle {
-            height: 36px;
+            height: Grid.u18;
             background: Palette.danger-surface;
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 12px;
+                padding-left: Space.large;
+                padding-right: Space.medium;
                 Text {
                     text: DashboardsBridge.error;
                     color: Palette.danger;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
@@ -111,24 +113,24 @@ export component Dashboards inherits Rectangle {
             }
         }
         if DashboardsBridge.toast != "": Rectangle {
-            height: 36px;
+            height: Grid.u18;
             background: Palette.success.with-alpha(0.14);
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 10px;
-                spacing: 8px;
+                padding-left: Space.large;
+                padding-right: Space.room;
+                spacing: Space.normal;
                 Text {
                     text: DashboardsBridge.toast;
                     color: Palette.success;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     font-weight: 500;
                     vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
                 IconButton {
-                    y: 4px;
-                    size: 26px;
+                    y: Grid.u2;
+                    size: Grid.u13;
                     icon: @image-url("icons/rail-close.svg");
                     // i18n: Dashboard library, accessible button name for hiding a notice
                     label: @tr("Dismiss message");
@@ -143,18 +145,18 @@ export component Dashboards inherits Rectangle {
 
             // Sidebar picker for all Host dashboards
             Rectangle {
-                width: 260px;
+                width: Grid.u130;
                 background: Palette.sunken;
                 VerticalLayout {
                     if DashboardsBridge.dashboards.length == 0 && !DashboardsBridge.loading: VerticalLayout {
-                        padding: 18px;
-                        spacing: 6px;
+                        padding: Space.inset;
+                        spacing: Space.small;
                         alignment: center;
                         Text {
                             // i18n: Dashboard library, empty state heading for an empty dashboard list
                             text: @tr("No dashboards");
                             color: Palette.muted;
-                            font-size: 13 * Look.unit;
+                            font-size: ChromeText.label;
                             font-weight: 600;
                             horizontal-alignment: center;
                         }
@@ -162,7 +164,7 @@ export component Dashboards inherits Rectangle {
                             // i18n: Dashboard library, empty state explaining how to request a dashboard from an agent
                             text: @tr("Ask any agent to create a native or HTML dashboard on this Host.");
                             color: Palette.faint;
-                            font-size: 11.5 * Look.unit;
+                            font-size: ChromeText.small;
                             wrap: word-wrap;
                             horizontal-alignment: center;
                         }
@@ -170,15 +172,15 @@ export component Dashboards inherits Rectangle {
                     if DashboardsBridge.dashboards.length > 0: ListView {
                         vertical-stretch: 1;
                         for dash in DashboardsBridge.dashboards: Rectangle {
-                            height: 64px;
+                            height: Grid.u32;
                             Rectangle {
-                                x: 8px;
-                                y: 4px;
-                                width: parent.width - 16px;
-                                height: 56px;
+                                x: Grid.u4;
+                                y: Grid.u2;
+                                width: parent.width - Grid.u8;
+                                height: Grid.u28;
                                 border-radius: Look.r-control;
                                 background: dash.selected ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
-                                border-width: dash.selected ? 1px : 0px;
+                                border-width: dash.selected ? Grid.pixel : 0px;
                                 border-color: Palette.accent.with-alpha(0.6);
                                 accessible-role: list-item;
                                 accessible-label: dash.title;
@@ -187,16 +189,16 @@ export component Dashboards inherits Rectangle {
                                     clicked => { DashboardsBridge.select(dash.id); }
                                 }
                                 VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
+                                    padding-left: Space.room;
+                                    padding-right: Space.room;
                                     alignment: center;
-                                    spacing: 3px;
+                                    spacing: Space.tight;
                                     HorizontalLayout {
-                                        spacing: 6px;
+                                        spacing: Space.small;
                                         Text {
                                             text: dash.title;
                                             color: Palette.text;
-                                            font-size: 13 * Look.unit;
+                                            font-size: ChromeText.label;
                                             font-weight: 600;
                                             overflow: elide;
                                             horizontal-stretch: 1;
@@ -209,7 +211,7 @@ export component Dashboards inherits Rectangle {
                                     if dash.subtitle != "": Text {
                                         text: dash.subtitle;
                                         color: Palette.muted;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         overflow: elide;
                                     }
                                     if dash.subtitle == "": Text {
@@ -218,7 +220,7 @@ export component Dashboards inherits Rectangle {
                                             ? (dash.refresh-label != "" ? @tr("Live · {}", dash.refresh-label) : @tr("Live command"))
                                             : dash.id;
                                         color: Palette.faint;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         overflow: elide;
                                     }
                                 }
@@ -227,7 +229,7 @@ export component Dashboards inherits Rectangle {
                     }
                 }
             }
-            Rectangle { width: 1px; background: Palette.rule; }
+            Rectangle { width: Grid.pixel; background: Palette.rule; }
 
             // Right canvas
             Rectangle {
@@ -236,23 +238,23 @@ export component Dashboards inherits Rectangle {
                 VerticalLayout {
                     // Active dashboard toolbar
                     if DashboardsBridge.selected-id != "": Rectangle {
-                        height: 50px;
+                        height: Grid.u25;
                         background: Palette.raised;
                         HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 12px;
-                            spacing: 8px;
+                            padding-left: Space.large;
+                            padding-right: Space.medium;
+                            spacing: Space.normal;
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
-                                spacing: 2px;
+                                spacing: Space.pin;
                                 HorizontalLayout {
-                                    spacing: 8px;
+                                    spacing: Space.normal;
                                     alignment: start;
                                     Text {
                                         text: DashboardsBridge.active-title;
                                         color: Palette.text;
-                                        font-size: 15 * Look.unit;
+                                        font-size: ChromeText.body;
                                         font-weight: 600;
                                         overflow: elide;
                                     }
@@ -264,18 +266,18 @@ export component Dashboards inherits Rectangle {
                                 if DashboardsBridge.active-subtitle != "": Text {
                                     text: DashboardsBridge.active-subtitle;
                                     color: Palette.muted;
-                                    font-size: 11.5 * Look.unit;
+                                    font-size: ChromeText.small;
                                     overflow: elide;
                                 }
                             }
                             if DashboardsBridge.active-refresh-label != "": Text {
                                 text: DashboardsBridge.active-refresh-label;
                                 color: Palette.faint;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 vertical-alignment: center;
                             }
                             if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: IconTextButton {
-                                y: 9px;
+                                y: Grid.optical9;
                                 icon: @image-url("icons/external-link.svg");
                                 // i18n: Dashboard library, button opening a dashboard in an external browser
                                 text: @tr("Open in browser");
@@ -283,7 +285,7 @@ export component Dashboards inherits Rectangle {
                                 clicked => { DashboardsBridge.open-html-browser(); }
                             }
                             if !DashboardsBridge.confirm-delete: IconButton {
-                                y: 11px;
+                                y: Grid.optical11;
                                 icon: @image-url("icons/delete.svg");
                                 tint: Palette.danger;
                                 // i18n: Dashboard library, accessible name for the delete button
@@ -291,17 +293,17 @@ export component Dashboards inherits Rectangle {
                                 clicked => { DashboardsBridge.request-delete(); }
                             }
                             if DashboardsBridge.confirm-delete: HorizontalLayout {
-                                y: 9px;
-                                spacing: 6px;
+                                y: Grid.optical9;
+                                spacing: Space.small;
                                 TextButton {
-                                    height: 30px;
+                                    height: Grid.u15;
                                     danger: true;
                                     // i18n: Dashboard library, button confirming the pending dashboard deletion
                                     text: @tr("Confirm delete");
                                     clicked => { DashboardsBridge.confirm-delete-active(); }
                                 }
                                 TextButton {
-                                    height: 30px;
+                                    height: Grid.u15;
                                     // i18n: Dashboard library, button abandoning the pending deletion
                                     text: @tr("Cancel");
                                     clicked => { DashboardsBridge.cancel-delete(); }
@@ -309,20 +311,20 @@ export component Dashboards inherits Rectangle {
                             }
                         }
                     }
-                    if DashboardsBridge.selected-id != "": Rectangle { height: 1px; background: Palette.rule; }
+                    if DashboardsBridge.selected-id != "": Rectangle { height: Grid.pixel; background: Palette.rule; }
 
                     // Per-dashboard Host command/render warning
                     if DashboardsBridge.active-error != "": Rectangle {
-                        min-height: 36px;
+                        min-height: Grid.u18;
                         background: Palette.warning.with-alpha(0.14);
                         HorizontalLayout {
-                            padding: 10px;
-                            padding-left: 16px;
-                            padding-right: 16px;
+                            padding: Space.room;
+                            padding-left: Space.large;
+                            padding-right: Space.large;
                             Text {
                                 text: DashboardsBridge.active-error;
                                 color: Palette.warning;
-                                font-size: 12 * Look.unit;
+                                font-size: ChromeText.detail;
                                 wrap: word-wrap;
                                 horizontal-stretch: 1;
                             }
@@ -333,26 +335,26 @@ export component Dashboards inherits Rectangle {
                     ScrollView {
                         vertical-stretch: 1;
                         VerticalLayout {
-                            padding: 18px;
-                            spacing: 14px;
+                            padding: Space.inset;
+                            spacing: Space.gutter;
                             alignment: start;
 
                             // Empty hub state
                             if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading: Rectangle {
-                                min-height: 180px;
+                                min-height: Grid.u90;
                                 background: Palette.raised;
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 border-radius: Look.r-card;
                                 VerticalLayout {
-                                    padding: 28px;
-                                    spacing: 10px;
+                                    padding: Space.stack;
+                                    spacing: Space.room;
                                     alignment: center;
                                     Text {
                                         // i18n: Dashboard library, empty detail heading when a Host has no custom dashboards
                                         text: @tr("No custom dashboards on this Host yet");
                                         color: Palette.text;
-                                        font-size: 16 * Look.unit;
+                                        font-size: ChromeText.heading;
                                         font-weight: 600;
                                         horizontal-alignment: center;
                                     }
@@ -360,7 +362,7 @@ export component Dashboards inherits Rectangle {
                                         // i18n: Dashboard library, empty detail instructions for adding files on the Host
                                         text: @tr("Drop JSON specs or HTML dashboards into your Host's dashboards directory, or ask any Pod agent to build a live dashboard for you.");
                                         color: Palette.muted;
-                                        font-size: 13 * Look.unit;
+                                        font-size: ChromeText.label;
                                         wrap: word-wrap;
                                         horizontal-alignment: center;
                                     }
@@ -368,7 +370,7 @@ export component Dashboards inherits Rectangle {
                                         text: DashboardsBridge.dir-hint;
                                         color: Palette.faint;
                                         font-family: Palette.code-family;
-                                        font-size: 11.5 * Look.unit;
+                                        font-size: ChromeText.small;
                                         horizontal-alignment: center;
                                     }
                                 }
@@ -376,14 +378,14 @@ export component Dashboards inherits Rectangle {
 
                             // Loading placeholder
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0 && !DashboardsBridge.html-has-content: Rectangle {
-                                height: 120px;
+                                height: Grid.u60;
                                 VerticalLayout {
                                     alignment: center;
                                     Text {
                                         // i18n: Dashboard library, loading message while waiting for data from a command
                                         text: @tr("Loading live dashboard data…");
                                         color: Palette.muted;
-                                        font-size: 13 * Look.unit;
+                                        font-size: ChromeText.label;
                                         horizontal-alignment: center;
                                     }
                                 }
@@ -392,20 +394,20 @@ export component Dashboards inherits Rectangle {
                             // HTML dashboard viewer card
                             if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: Rectangle {
                                 background: Palette.raised;
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 border-radius: Look.r-card;
                                 VerticalLayout {
-                                    padding: 18px;
-                                    spacing: 12px;
+                                    padding: Space.inset;
+                                    spacing: Space.medium;
                                     HorizontalLayout {
-                                        spacing: 10px;
+                                        spacing: Space.room;
                                         // i18n: Dashboard library, format badge identifying an interactive HTML view
                                         DashToneBadge { label: @tr("Interactive HTML"); tone: "accent"; }
                                         if DashboardsBridge.html-length-label != "": Text {
                                             text: DashboardsBridge.html-length-label;
                                             color: Palette.faint;
-                                            font-size: 11.5 * Look.unit;
+                                            font-size: ChromeText.small;
                                             vertical-alignment: center;
                                         }
                                         Rectangle { horizontal-stretch: 1; }
@@ -421,29 +423,29 @@ export component Dashboards inherits Rectangle {
                                         // i18n: Dashboard library, explanation of the commands available in the interactive view
                                         text: @tr("Opens with the live Pod dashboard bridge (actions, refresh, agent chat links) in a dedicated browser window.");
                                         color: Palette.muted;
-                                        font-size: 12.5 * Look.unit;
+                                        font-size: ChromeText.hint;
                                         wrap: word-wrap;
                                     }
                                     if DashboardsBridge.html-preview != "": Rectangle {
                                         background: Palette.window;
-                                        border-width: 1px;
+                                        border-width: Grid.pixel;
                                         border-color: Palette.rule;
                                         border-radius: Look.r-control;
                                         VerticalLayout {
-                                            padding: 12px;
-                                            spacing: 6px;
+                                            padding: Space.medium;
+                                            spacing: Space.small;
                                             Text {
                                                 // i18n: Dashboard library, uppercase section heading for the live preview
                                                 text: @tr("LIVE CONTENT PREVIEW");
                                                 color: Palette.muted;
-                                                font-size: 10.5 * Look.unit;
+                                                font-size: ChromeText.caption;
                                                 font-weight: 600;
-                                                letter-spacing: 0.9px;
+                                                letter-spacing: Grid.optical0_9;
                                             }
                                             Text {
                                                 text: DashboardsBridge.html-preview;
                                                 color: Palette.chrome-text;
-                                                font-size: 12.5 * Look.unit;
+                                                font-size: ChromeText.hint;
                                                 wrap: word-wrap;
                                             }
                                         }
@@ -453,50 +455,50 @@ export component Dashboards inherits Rectangle {
 
                             // Native dashboard rendered blocks
                             for block in DashboardsBridge.blocks: VerticalLayout {
-                                spacing: 8px;
+                                spacing: Space.normal;
 
                                 // Section heading
                                 if block.kind == "section-header": VerticalLayout {
-                                    padding-top: 6px;
-                                    spacing: 2px;
+                                    padding-top: Space.small;
+                                    spacing: Space.pin;
                                     if block.title != "": Text {
                                         text: block.title;
                                         color: Palette.muted;
-                                        font-size: 11.5 * Look.unit;
+                                        font-size: ChromeText.small;
                                         font-weight: 700;
-                                        letter-spacing: 1px;
+                                        letter-spacing: Grid.pixel;
                                     }
                                     if block.subtitle != "": Text {
                                         text: block.subtitle;
                                         color: Palette.faint;
-                                        font-size: 12 * Look.unit;
+                                        font-size: ChromeText.detail;
                                         wrap: word-wrap;
                                     }
                                 }
 
                                 // KPI Metrics row
                                 if block.kind == "metrics": HorizontalLayout {
-                                    spacing: 10px;
+                                    spacing: Space.room;
                                     for tile in block.metrics: MetricCard { tile: tile; }
                                 }
 
                                 // Progress bars card
                                 if block.kind == "progress": Rectangle {
                                     background: Palette.raised;
-                                    border-width: 1px;
+                                    border-width: Grid.pixel;
                                     border-color: Palette.rule;
                                     border-radius: Look.r-card;
                                     VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 12px;
+                                        padding: Space.gutter;
+                                        spacing: Space.medium;
                                         for p in block.progress: VerticalLayout {
-                                            spacing: 5px;
+                                            spacing: Space.small;
                                             HorizontalLayout {
-                                                spacing: 8px;
+                                                spacing: Space.normal;
                                                 Text {
                                                     text: p.label;
                                                     color: Palette.text;
-                                                    font-size: 13 * Look.unit;
+                                                    font-size: ChromeText.label;
                                                     font-weight: 600;
                                                     horizontal-stretch: 1;
                                                     overflow: elide;
@@ -504,25 +506,25 @@ export component Dashboards inherits Rectangle {
                                                 if p.detail != "": Text {
                                                     text: p.detail;
                                                     color: Palette.muted;
-                                                    font-size: 12 * Look.unit;
+                                                    font-size: ChromeText.detail;
                                                 }
                                                 Text {
                                                     text: p.percent-label;
                                                     color: Palette.chrome-text;
-                                                    font-size: 12 * Look.unit;
+                                                    font-size: ChromeText.detail;
                                                     font-weight: 600;
                                                 }
                                             }
                                             Rectangle {
-                                                height: 8px;
-                                                border-radius: 4px;
+                                                height: Grid.u4;
+                                                border-radius: Design.chip;
                                                 background: Palette.sunken;
                                                 Rectangle {
                                                     x: 0;
                                                     y: 0;
                                                     width: parent.width * Math.clamp(p.ratio, 0, 1);
                                                     height: parent.height;
-                                                    border-radius: 4px;
+                                                    border-radius: Design.chip;
                                                     background: p.tone == "good" ? Palette.success
                                                         : p.tone == "warn" ? Palette.warning
                                                         : p.tone == "bad" ? Palette.danger
@@ -536,40 +538,40 @@ export component Dashboards inherits Rectangle {
                                 // Bar chart card
                                 if block.kind == "chart": Rectangle {
                                     background: Palette.raised;
-                                    border-width: 1px;
+                                    border-width: Grid.pixel;
                                     border-color: Palette.rule;
                                     border-radius: Look.r-card;
                                     VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 10px;
+                                        padding: Space.gutter;
+                                        spacing: Space.room;
                                         if block.title != "": Text {
                                             text: block.title;
                                             color: Palette.text;
-                                            font-size: 13.5 * Look.unit;
+                                            font-size: ChromeText.key;
                                             font-weight: 600;
                                         }
                                         for bar in block.bars: HorizontalLayout {
-                                            spacing: 10px;
+                                            spacing: Space.room;
                                             Text {
                                                 text: bar.label;
                                                 color: Palette.muted;
-                                                font-size: 12 * Look.unit;
-                                                width: 110px;
+                                                font-size: ChromeText.detail;
+                                                width: Grid.u55;
                                                 overflow: elide;
                                                 vertical-alignment: center;
                                             }
                                             Rectangle {
                                                 horizontal-stretch: 1;
-                                                height: 12px;
-                                                y: 3px;
-                                                border-radius: 4px;
+                                                height: Grid.u6;
+                                                y: Grid.optical3;
+                                                border-radius: Design.chip;
                                                 background: Palette.sunken;
                                                 Rectangle {
                                                     x: 0;
                                                     y: 0;
-                                                    width: Math.max(4px, parent.width * Math.clamp(bar.ratio, 0, 1));
+                                                    width: Math.max(Grid.u2, parent.width * Math.clamp(bar.ratio, 0, 1));
                                                     height: parent.height;
-                                                    border-radius: 4px;
+                                                    border-radius: Design.chip;
                                                     background: bar.tone == "good" ? Palette.success
                                                         : bar.tone == "warn" ? Palette.warning
                                                         : bar.tone == "bad" ? Palette.danger
@@ -580,9 +582,9 @@ export component Dashboards inherits Rectangle {
                                                 text: bar.value-label;
                                                 color: Palette.text;
                                                 font-family: Palette.code-family;
-                                                font-size: 11.5 * Look.unit;
+                                                font-size: ChromeText.small;
                                                 font-weight: 600;
-                                                width: 64px;
+                                                width: Grid.u32;
                                                 horizontal-alignment: right;
                                                 vertical-alignment: center;
                                             }
@@ -593,14 +595,14 @@ export component Dashboards inherits Rectangle {
                                 // Key/value & List rows card
                                 if block.kind == "list": Rectangle {
                                     background: Palette.raised;
-                                    border-width: 1px;
+                                    border-width: Grid.pixel;
                                     border-color: Palette.rule;
                                     border-radius: Look.r-card;
                                     VerticalLayout {
-                                        padding: 6px;
-                                        spacing: 2px;
+                                        padding: Space.small;
+                                        spacing: Space.pin;
                                         for row in block.rows: Rectangle {
-                                            min-height: 44px;
+                                            min-height: Grid.u22;
                                             border-radius: Look.r-control;
                                             background: r-touch.has-hover && row.action-index >= 0 ? Palette.hover : transparent;
                                             r-touch := TouchArea {
@@ -609,26 +611,26 @@ export component Dashboards inherits Rectangle {
                                                 clicked => { DashboardsBridge.run-action(row.action-index); }
                                             }
                                             HorizontalLayout {
-                                                padding-left: 10px;
-                                                padding-right: 10px;
-                                                padding-top: 8px;
-                                                padding-bottom: 8px;
-                                                spacing: 10px;
+                                                padding-left: Space.room;
+                                                padding-right: Space.room;
+                                                padding-top: Space.normal;
+                                                padding-bottom: Space.normal;
+                                                spacing: Space.room;
                                                 VerticalLayout {
                                                     horizontal-stretch: 1;
                                                     alignment: center;
-                                                    spacing: 2px;
+                                                    spacing: Space.pin;
                                                     Text {
                                                         text: row.title;
                                                         color: Palette.text;
-                                                        font-size: 13 * Look.unit;
+                                                        font-size: ChromeText.label;
                                                         font-weight: 600;
                                                         wrap: word-wrap;
                                                     }
                                                     if row.subtitle != "": Text {
                                                         text: row.subtitle;
                                                         color: Palette.muted;
-                                                        font-size: 11.5 * Look.unit;
+                                                        font-size: ChromeText.small;
                                                         wrap: word-wrap;
                                                     }
                                                 }
@@ -636,11 +638,11 @@ export component Dashboards inherits Rectangle {
                                                     text: row.value;
                                                     color: Palette.chrome-text;
                                                     font-family: Palette.code-family;
-                                                    font-size: 12 * Look.unit;
+                                                    font-size: ChromeText.detail;
                                                     vertical-alignment: center;
                                                 }
                                                 if row.badge != "": DashToneBadge {
-                                                    y: 3px;
+                                                    y: Grid.optical3;
                                                     label: row.badge;
                                                     tone: row.tone;
                                                 }
@@ -651,7 +653,7 @@ export component Dashboards inherits Rectangle {
 
                                 // Status pills strip
                                 if block.kind == "pills": HorizontalLayout {
-                                    spacing: 8px;
+                                    spacing: Space.normal;
                                     alignment: start;
                                     for pill in block.pills: DashToneBadge {
                                         label: pill.label;
@@ -661,7 +663,7 @@ export component Dashboards inherits Rectangle {
 
                                 // Interactive action buttons
                                 if block.kind == "actions": HorizontalLayout {
-                                    spacing: 8px;
+                                    spacing: Space.normal;
                                     alignment: start;
                                     for btn in block.actions: TextButton {
                                         text: btn.label;
@@ -675,31 +677,31 @@ export component Dashboards inherits Rectangle {
                                 // Table card
                                 if block.kind == "table": Rectangle {
                                     background: Palette.raised;
-                                    border-width: 1px;
+                                    border-width: Grid.pixel;
                                     border-color: Palette.rule;
                                     border-radius: Look.r-card;
                                     VerticalLayout {
-                                        padding: 12px;
-                                        spacing: 6px;
+                                        padding: Space.medium;
+                                        spacing: Space.small;
                                         if block.table-headers.length > 0: HorizontalLayout {
-                                            spacing: 12px;
+                                            spacing: Space.medium;
                                             for head in block.table-headers: Text {
                                                 text: head;
                                                 color: Palette.muted;
-                                                font-size: 11.5 * Look.unit;
+                                                font-size: ChromeText.small;
                                                 font-weight: 700;
                                                 horizontal-stretch: 1;
                                                 overflow: elide;
                                             }
                                         }
-                                        if block.table-headers.length > 0: Rectangle { height: 1px; background: Palette.border; }
+                                        if block.table-headers.length > 0: Rectangle { height: Grid.pixel; background: Palette.border; }
                                         for trow in block.table-rows: HorizontalLayout {
-                                            spacing: 12px;
+                                            spacing: Space.medium;
                                             for cell in trow.cells: Text {
                                                 text: cell;
                                                 color: Palette.text;
                                                 font-family: Palette.code-family;
-                                                font-size: 12 * Look.unit;
+                                                font-size: ChromeText.detail;
                                                 horizontal-stretch: 1;
                                                 overflow: elide;
                                             }
@@ -710,7 +712,7 @@ export component Dashboards inherits Rectangle {
                                 // Card / markdown / text block
                                 if block.kind == "card": Rectangle {
                                     background: Palette.raised;
-                                    border-width: 1px;
+                                    border-width: Grid.pixel;
                                     border-color: block.tone == "good" ? Palette.success.with-alpha(0.4)
                                         : block.tone == "warn" ? Palette.warning.with-alpha(0.4)
                                         : block.tone == "bad" ? Palette.danger.with-alpha(0.4)
@@ -718,19 +720,19 @@ export component Dashboards inherits Rectangle {
                                         : Palette.rule;
                                     border-radius: Look.r-card;
                                     VerticalLayout {
-                                        padding: 14px;
-                                        spacing: 6px;
+                                        padding: Space.gutter;
+                                        spacing: Space.small;
                                         if block.title != "": Text {
                                             text: block.title;
                                             color: Palette.text;
-                                            font-size: 14 * Look.unit;
+                                            font-size: ChromeText.control;
                                             font-weight: 600;
                                             wrap: word-wrap;
                                         }
                                         if block.body != "": Text {
                                             text: block.body;
                                             color: Palette.chrome-text;
-                                            font-size: 13 * Look.unit;
+                                            font-size: ChromeText.label;
                                             wrap: word-wrap;
                                         }
                                     }
@@ -738,7 +740,7 @@ export component Dashboards inherits Rectangle {
 
                                 // Divider
                                 if block.kind == "divider": Rectangle {
-                                    height: 1px;
+                                    height: Grid.pixel;
                                     background: Palette.rule;
                                 }
                             }
@@ -746,24 +748,24 @@ export component Dashboards inherits Rectangle {
                             // Native dashboard with empty spec
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {
                                 background: Palette.raised;
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 border-radius: Look.r-card;
                                 VerticalLayout {
-                                    padding: 18px;
-                                    spacing: 6px;
+                                    padding: Space.inset;
+                                    spacing: Space.small;
                                     Text {
                                         // i18n: Dashboard library, empty state for a native dashboard without content blocks
                                         text: @tr("This native dashboard has no blocks yet.");
                                         color: Palette.text;
-                                        font-size: 14 * Look.unit;
+                                        font-size: ChromeText.control;
                                         font-weight: 600;
                                     }
                                     Text {
                                         // i18n: Dashboard library, suggestion for asking an agent to add content or a live data source
                                         text: @tr("Ask any Pod agent to populate its spec or wire a live data generator command.");
                                         color: Palette.muted;
-                                        font-size: 12.5 * Look.unit;
+                                        font-size: ChromeText.hint;
                                         wrap: word-wrap;
                                     }
                                 }

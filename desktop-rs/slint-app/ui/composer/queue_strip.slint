@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, Look, Motion } from "../theme.slint";
 import { WaitingTurn } from "models.slint";
 
@@ -11,8 +14,8 @@ component ChipAction inherits Rectangle {
     in property <bool> spinning;
     callback clicked();
     width: action-row.preferred-width;
-    height: 20px;
-    border-radius: 10px;
+    height: Grid.u10;
+    border-radius: Design.card;
     background: touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
@@ -21,13 +24,13 @@ component ChipAction inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     opacity: root.spinning ? 0.7 : 1;
     action-row := HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 10px;
-        spacing: 5px;
+        padding-left: Space.normal;
+        padding-right: Space.room;
+        spacing: Space.small;
         Image {
             source: root.icon;
-            width: 12px;
-            height: 12px;
+            width: Grid.u6;
+            height: Grid.u6;
             y: (parent.height - self.height) / 2;
             colorize: Palette.accent-text;
             transform-rotation: root.spinning ? mod(Motion.spin / 1s, 1) * 360deg : 0deg;
@@ -35,7 +38,7 @@ component ChipAction inherits Rectangle {
         Text {
             text: root.text;
             color: Palette.accent-text;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -68,26 +71,26 @@ export component QueueStrip inherits Rectangle {
     callback act(string, string);
     callback manage();
     background: Look.keyboard-focus ? Palette.window : transparent;
-    property <length> lane-width: Look.measure > 0px ? Math.min(root.width - 24px, Look.measure + 32px) : Math.min(root.width - 24px, 820px);
-    property <length> lane-pad: Math.max(12px, (root.width - root.lane-width) / 2 + 6px);
+    property <length> lane-width: Look.measure > 0px ? Math.min(root.width - Grid.u12, Look.measure + Grid.u16) : Math.min(root.width - Grid.u12, Grid.u410);
+    property <length> lane-pad: Math.max(Grid.u6, (root.width - root.lane-width) / 2 + Grid.u3);
     accessible-role: list;
     accessible-id: "queue-strip:" + root.pane-id;
     // i18n: chat, accessibility label of the strip above the composer listing the user's messages that wait behind the running turn; {n} is how many
     accessible-label: @tr("{n} message waiting" | "{n} messages waiting" % root.count);
     VerticalLayout {
-        padding-left: Look.keyboard-focus ? 14px : root.lane-pad;
-        padding-right: Look.keyboard-focus ? 10px : root.lane-pad;
-        padding-top: 3px;
-        padding-bottom: 3px;
-        spacing: 2px;
+        padding-left: Look.keyboard-focus ? Space.gutter : root.lane-pad;
+        padding-right: Look.keyboard-focus ? Space.room : root.lane-pad;
+        padding-top: Space.tight;
+        padding-bottom: Space.tight;
+        spacing: Space.pin;
         HorizontalLayout {
-            height: 24px;
-            spacing: 8px;
+            height: Grid.u12;
+            spacing: Space.normal;
             if root.count > 0: Rectangle {
                 width: chip-row.preferred-width;
-                border-radius: 12px;
+                border-radius: Design.card;
                 background: Palette.raised;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.border;
                 accessible-role: groupbox;
                 accessible-id: "steer-chip:" + root.pane-id;
@@ -95,13 +98,13 @@ export component QueueStrip inherits Rectangle {
                 accessible-label: @tr("{n} message waiting" | "{n} messages waiting" % root.count);
                 accessible-description: root.chip-label + (root.reason != "" ? " · " + root.reason : "");
                 chip-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 2px;
-                    spacing: 5px;
+                    padding-left: Space.normal;
+                    padding-right: Space.pin;
+                    spacing: Space.small;
                     Image {
                         source: @image-url("../icons/clock.svg");
-                        width: 12px;
-                        height: 12px;
+                        width: Grid.u6;
+                        height: Grid.u6;
                         y: (parent.height - self.height) / 2;
                         colorize: Palette.muted;
                     }
@@ -109,14 +112,14 @@ export component QueueStrip inherits Rectangle {
                         // i18n: chat, waiting-messages capsule above the composer, short count of the user's messages waiting behind the running turn; {n} is how many
                         text: @tr("{n} waiting" | "{n} waiting" % root.count);
                         color: Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         vertical-alignment: center;
                         accessible-role: none;
                     }
                     if root.chip-kind != "": Text {
                         text: "·";
                         color: Palette.faint;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         vertical-alignment: center;
                         accessible-role: none;
                     }
@@ -124,14 +127,14 @@ export component QueueStrip inherits Rectangle {
                     if root.reason != "": Text {
                         text: root.reason;
                         color: Palette.faint;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         overflow: elide;
-                        max-width: 260px;
+                        max-width: Grid.u130;
                         vertical-alignment: center;
                         accessible-role: none;
                     }
                     if root.chip-kind != "": ChipAction {
-                        y: 1px;
+                        y: Grid.pixel;
                         icon: root.acting ? @image-url("../icons/refresh.svg")
                             : root.chip-kind == "steer" ? @image-url("../icons/steer.svg")
                             : root.chip-kind == "send" ? @image-url("../icons/send.svg")
@@ -154,7 +157,7 @@ export component QueueStrip inherits Rectangle {
             if root.count == 0 && root.reason != "": Text {
                 text: root.reason;
                 color: Palette.faint;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 overflow: elide;
                 vertical-alignment: center;
                 accessible-role: text;
@@ -165,7 +168,7 @@ export component QueueStrip inherits Rectangle {
                 // i18n: chat, dim note beside the waiting-messages capsule when the queue is paused (the waiting messages are not sent by themselves)
                 text: @tr("queue paused");
                 color: Palette.muted;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; }
@@ -180,7 +183,7 @@ export component QueueStrip inherits Rectangle {
                     // i18n: chat, link beside the waiting-messages capsule (verb: opens the list to edit or send the waiting messages)
                     text: @tr("Manage");
                     color: manage-touch.has-hover ? Palette.accent : Palette.link;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 manage-touch := TouchArea { mouse-cursor: pointer; clicked => { root.manage(); } }
@@ -189,7 +192,7 @@ export component QueueStrip inherits Rectangle {
         if root.refused != "": Text {
             text: root.refused;
             color: Palette.warning;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             wrap: word-wrap;
             accessible-role: text;
             accessible-id: "queue-refused:" + root.pane-id;

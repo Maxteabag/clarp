@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 // Floating quick-summon overlay (invoked via `--quick-summon` or Alt/Opt+Space):
 // centered spotlight prompt pill with instant auto-focus, target agent selector,
 // active-window context chip, one-click active-window screenshot capture, and
@@ -46,7 +49,7 @@ export global QuickSummonBridge {
 }
 
 export component QuickSummonOverlay inherits Rectangle {
-    background: #00000066;
+    background: Defaults.media-black.with-alpha(0.400);
     accessible-role: groupbox;
     accessible-id: "quick-summon";
     // i18n: quick-summon floating spotlight overlay, accessibility label
@@ -82,17 +85,17 @@ export component QuickSummonOverlay inherits Rectangle {
     }
 
     panel := Rectangle {
-        width: Math.min(680px, root.width - 32px);
-        height: Math.min(content.preferred-height, root.height - 64px);
+        width: Math.min(Grid.u340, root.width - Grid.u16);
+        height: Math.min(content.preferred-height, root.height - Grid.u32);
         x: (root.width - self.width) / 2;
-        y: Math.min(120px, Math.max(24px, root.height * 0.14));
-        border-radius: Look.keyboard-focus ? 4px : 16px;
+        y: Math.min(Grid.u60, Math.max(Grid.u12, root.height * 0.14));
+        border-radius: Look.keyboard-focus ? Design.chip : Design.card;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : 32px;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 12px;
-        drop-shadow-color: #00000050;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u16;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u6;
+        drop-shadow-color: Palette.shadow.with-alpha(0.314);
         clip: true;
 
         // Absorb clicks inside the pill.
@@ -129,21 +132,21 @@ export component QuickSummonOverlay inherits Rectangle {
             }
 
             content := VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
+                padding: Space.gutter;
+                spacing: Space.room;
 
                 // Top bar: target agent pill, Open-in-Pod toggle, close button.
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: stretch;
 
                     // Target agent pill (click opens picker; Tab cycles).
                     Rectangle {
-                        height: 28px;
-                        width: Math.min(target-pill-row.preferred-width + 20px, Math.max(120px, panel.width - 190px));
-                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        height: Grid.u14;
+                        width: Math.min(target-pill-row.preferred-width + Grid.u10, Math.max(Grid.u60, panel.width - Grid.u95));
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: target-touch.pressed ? Palette.control.darker(0.12) : QuickSummonBridge.picker-open ? Palette.accent.with-alpha(0.18) : target-touch.has-hover ? Palette.hover : Palette.control;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: QuickSummonBridge.picker-open ? Palette.accent : Palette.rule;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -156,15 +159,15 @@ export component QuickSummonOverlay inherits Rectangle {
                         }
 
                         target-pill-row := HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 6px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            spacing: Space.small;
                             alignment: start;
 
                             Image {
                                 source: QuickSummonBridge.target-is-new ? @image-url("icons/plus.svg") : @image-url("icons/agent.svg");
-                                width: 13px;
-                                height: 13px;
+                                width: Grid.optical13;
+                                height: Grid.optical13;
                                 y: (parent.height - self.height) / 2;
                                 colorize: QuickSummonBridge.target-is-new ? Palette.accent : Palette.chrome-text;
                             }
@@ -172,7 +175,7 @@ export component QuickSummonOverlay inherits Rectangle {
                             Text {
                                 text: QuickSummonBridge.target-name;
                                 color: Palette.chrome-text;
-                                font-size: 12 * Look.unit;
+                                font-size: ChromeText.detail;
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -181,8 +184,8 @@ export component QuickSummonOverlay inherits Rectangle {
 
                             Image {
                                 source: QuickSummonBridge.picker-open ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
-                                width: 11px;
-                                height: 11px;
+                                width: Grid.optical11;
+                                height: Grid.optical11;
                                 y: (parent.height - self.height) / 2;
                                 colorize: Palette.muted;
                             }
@@ -197,15 +200,15 @@ export component QuickSummonOverlay inherits Rectangle {
                         }
                     }
 
-                    Rectangle { horizontal-stretch: 1; min-width: 4px; }
+                    Rectangle { horizontal-stretch: 1; min-width: Grid.u2; }
 
                     // Toggle: keep in background with toast vs open chat in main window.
                     Rectangle {
-                        height: 28px;
-                        width: open-main-row.preferred-width + 18px;
-                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        height: Grid.u14;
+                        width: open-main-row.preferred-width + Grid.u9;
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: open-main-touch.pressed ? Palette.control : QuickSummonBridge.open-in-main ? Palette.accent.with-alpha(0.18) : open-main-touch.has-hover ? Palette.hover : transparent;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.rule;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -220,15 +223,15 @@ export component QuickSummonOverlay inherits Rectangle {
                         }
 
                         open-main-row := HorizontalLayout {
-                            padding-left: 9px;
-                            padding-right: 9px;
-                            spacing: 5px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            spacing: Space.small;
                             alignment: center;
 
                             Image {
                                 source: @image-url("icons/external-link.svg");
-                                width: 12px;
-                                height: 12px;
+                                width: Grid.u6;
+                                height: Grid.u6;
                                 y: (parent.height - self.height) / 2;
                                 colorize: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
                             }
@@ -237,7 +240,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                 // i18n: quick-summon toggle chip: open the chat in the main window after sending
                                 text: @tr("Open in Pod");
                                 color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
-                                font-size: 11.5 * Look.unit;
+                                font-size: ChromeText.small;
                                 font-weight: QuickSummonBridge.open-in-main ? 600 : 400;
                                 vertical-alignment: center;
                             }
@@ -254,9 +257,9 @@ export component QuickSummonOverlay inherits Rectangle {
 
                     // Dismiss button.
                     Rectangle {
-                        width: 28px;
-                        height: 28px;
-                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        width: Grid.u14;
+                        height: Grid.u14;
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: close-touch.pressed ? Palette.control : close-touch.has-hover ? Palette.hover : transparent;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
@@ -267,8 +270,8 @@ export component QuickSummonOverlay inherits Rectangle {
 
                         Image {
                             source: @image-url("icons/close.svg");
-                            width: 13px;
-                            height: 13px;
+                            width: Grid.optical13;
+                            height: Grid.optical13;
                             colorize: close-touch.has-hover ? Palette.text : Palette.muted;
                         }
 
@@ -281,10 +284,10 @@ export component QuickSummonOverlay inherits Rectangle {
 
                 // Inline recent-agent picker when expanded.
                 if QuickSummonBridge.picker-open && QuickSummonBridge.targets.length > 0: Rectangle {
-                    height: Math.min(204px, picker-list.preferred-height + 8px);
+                    height: Math.min(Grid.u102, picker-list.preferred-height + Grid.u4);
                     border-radius: Look.r-card;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     clip: true;
 
@@ -292,14 +295,14 @@ export component QuickSummonOverlay inherits Rectangle {
                         width: parent.width;
                         height: parent.height;
                         content-width: self.width;
-                        content-height: picker-list.preferred-height + 8px;
+                        content-height: picker-list.preferred-height + Grid.u4;
 
                         picker-list := VerticalLayout {
-                            padding: 6px;
-                            spacing: 2px;
+                            padding: Space.small;
+                            spacing: Space.pin;
 
                             for target[index] in QuickSummonBridge.targets: Rectangle {
-                                height: 34px;
+                                height: Grid.u17;
                                 border-radius: Look.r-chip;
                                 background: row-touch.pressed ? Palette.control.darker(0.10) : index == QuickSummonBridge.target-index ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
                                 animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -312,14 +315,14 @@ export component QuickSummonOverlay inherits Rectangle {
                                 }
 
                                 HorizontalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    spacing: 8px;
+                                    padding-left: Space.room;
+                                    padding-right: Space.room;
+                                    spacing: Space.normal;
 
                                     Image {
                                         source: target.is-new ? @image-url("icons/plus.svg") : @image-url("icons/agent.svg");
-                                        width: 13px;
-                                        height: 13px;
+                                        width: Grid.optical13;
+                                        height: Grid.optical13;
                                         y: (parent.height - self.height) / 2;
                                         colorize: target.is-new ? Palette.accent : target.busy ? Palette.warning : Palette.success;
                                     }
@@ -327,7 +330,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                     Text {
                                         text: target.name;
                                         color: Palette.text;
-                                        font-size: 12.5 * Look.unit;
+                                        font-size: ChromeText.hint;
                                         font-weight: index == QuickSummonBridge.target-index ? 600 : 400;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -337,7 +340,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                     if target.detail != "": Text {
                                         text: target.detail;
                                         color: Palette.faint;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
@@ -357,13 +360,13 @@ export component QuickSummonOverlay inherits Rectangle {
 
                 // Primary spotlight prompt field + Send action button.
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: stretch;
 
                     prompt-input := Field {
-                        height: 44px;
+                        height: Grid.u22;
                         horizontal-stretch: 1;
-                        font-size: 15 * Look.unit;
+                        font-size: ChromeText.body;
                         text <=> QuickSummonBridge.prompt;
                         // i18n: quick-summon prompt input placeholder
                         placeholder-text: @tr("Ask an agent anything…");
@@ -373,9 +376,9 @@ export component QuickSummonOverlay inherits Rectangle {
                     }
 
                     send-btn := Rectangle {
-                        width: 44px;
-                        height: 44px;
-                        border-radius: Look.keyboard-focus ? 4px : 10px;
+                        width: Grid.u22;
+                        height: Grid.u22;
+                        border-radius: Look.keyboard-focus ? Design.chip : Design.card;
                         property <bool> ready: QuickSummonBridge.can-send && (QuickSummonBridge.prompt != "" || QuickSummonBridge.has-screenshot);
                         background: self.ready ? (send-touch.pressed ? Palette.accent.darker(0.14) : send-touch.has-hover ? Palette.accent.brighter(8%) : Palette.accent) : Palette.control;
                         opacity: self.ready ? 1.0 : 0.55;
@@ -393,8 +396,8 @@ export component QuickSummonOverlay inherits Rectangle {
 
                         Image {
                             source: @image-url("icons/send.svg");
-                            width: 17px;
-                            height: 17px;
+                            width: Grid.optical17;
+                            height: Grid.optical17;
                             colorize: send-btn.ready ? Palette.accent-text : Palette.muted;
                         }
 
@@ -408,15 +411,15 @@ export component QuickSummonOverlay inherits Rectangle {
 
                 // Active window context & screenshot capture chip strip.
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: start;
 
                     if QuickSummonBridge.active-window-label != "": Rectangle {
-                        height: 28px;
-                        width: Math.min(ctx-row.preferred-width + 8px, Math.max(120px, panel.width - 230px));
-                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        height: Grid.u14;
+                        width: Math.min(ctx-row.preferred-width + Grid.u4, Math.max(Grid.u60, panel.width - Grid.u115));
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: ctx-touch.pressed ? Palette.control : QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.14) : ctx-touch.has-hover ? Palette.hover : Palette.sunken;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.55) : Palette.rule;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -431,17 +434,17 @@ export component QuickSummonOverlay inherits Rectangle {
                         }
 
                         ctx-row := HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 6px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            spacing: Space.small;
                             alignment: start;
 
                             VerticalLayout {
                                 alignment: center;
                                 Rectangle {
-                                    width: 7px;
-                                    height: 7px;
-                                    border-radius: 3.5px;
+                                    width: Grid.optical7;
+                                    height: Grid.optical7;
+                                    border-radius: Design.chip;
                                     background: QuickSummonBridge.include-window-context ? Palette.accent : Palette.faint;
                                 }
                             }
@@ -449,7 +452,7 @@ export component QuickSummonOverlay inherits Rectangle {
                             Text {
                                 text: QuickSummonBridge.active-window-label;
                                 color: QuickSummonBridge.include-window-context ? Palette.chrome-text : Palette.muted;
-                                font-size: 11.5 * Look.unit;
+                                font-size: ChromeText.small;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -467,11 +470,11 @@ export component QuickSummonOverlay inherits Rectangle {
 
                     // 1-click active window screenshot capture / attached pill.
                     if !QuickSummonBridge.has-screenshot: Rectangle {
-                        height: 28px;
-                        width: shot-row.preferred-width + 20px;
-                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        height: Grid.u14;
+                        width: shot-row.preferred-width + Grid.u10;
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: shot-touch.pressed ? Palette.control.darker(0.12) : shot-touch.has-hover ? Palette.hover : Palette.control;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: Palette.rule;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
@@ -486,15 +489,15 @@ export component QuickSummonOverlay inherits Rectangle {
                         }
 
                         shot-row := HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 6px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            spacing: Space.small;
                             alignment: center;
 
                             Image {
                                 source: @image-url("icons/attach.svg");
-                                width: 12px;
-                                height: 12px;
+                                width: Grid.u6;
+                                height: Grid.u6;
                                 y: (parent.height - self.height) / 2;
                                 colorize: Palette.muted;
                             }
@@ -503,7 +506,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                 // i18n: quick-summon screenshot capture chip label (while capturing vs idle)
                                 text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…") : @tr("Attach window screenshot");
                                 color: QuickSummonBridge.capturing-screenshot ? Palette.accent : Palette.chrome-text;
-                                font-size: 11.5 * Look.unit;
+                                font-size: ChromeText.small;
                                 vertical-alignment: center;
                             }
                         }
@@ -519,23 +522,23 @@ export component QuickSummonOverlay inherits Rectangle {
                     }
 
                     if QuickSummonBridge.has-screenshot: Rectangle {
-                        height: 28px;
-                        width: Math.min(attached-row.preferred-width + 18px, panel.width - 36px);
-                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        height: Grid.u14;
+                        width: Math.min(attached-row.preferred-width + Grid.u9, panel.width - Grid.u18);
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
                         background: Palette.success.with-alpha(0.14);
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: Palette.success.with-alpha(0.65);
 
                         attached-row := HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 6px;
-                            spacing: 6px;
+                            padding-left: Space.room;
+                            padding-right: Space.small;
+                            spacing: Space.small;
                             alignment: start;
 
                             Image {
                                 source: @image-url("icons/check.svg");
-                                width: 12px;
-                                height: 12px;
+                                width: Grid.u6;
+                                height: Grid.u6;
                                 y: (parent.height - self.height) / 2;
                                 colorize: Palette.success;
                             }
@@ -543,7 +546,7 @@ export component QuickSummonOverlay inherits Rectangle {
                             Text {
                                 text: QuickSummonBridge.screenshot-label;
                                 color: Palette.chrome-text;
-                                font-size: 11.5 * Look.unit;
+                                font-size: ChromeText.small;
                                 font-weight: 500;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -551,10 +554,10 @@ export component QuickSummonOverlay inherits Rectangle {
                             }
 
                             Rectangle {
-                                width: 20px;
-                                height: 20px;
+                                width: Grid.u10;
+                                height: Grid.u10;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 10px;
+                                border-radius: Design.card;
                                 background: rm-shot-touch.has-hover ? Palette.hover : transparent;
                                 accessible-role: button;
                                 accessible-id: "quick-summon-remove-screenshot";
@@ -567,8 +570,8 @@ export component QuickSummonOverlay inherits Rectangle {
 
                                 Image {
                                     source: @image-url("icons/close.svg");
-                                    width: 10px;
-                                    height: 10px;
+                                    width: Grid.u5;
+                                    height: Grid.u5;
                                     colorize: Palette.muted;
                                 }
 
@@ -587,7 +590,7 @@ export component QuickSummonOverlay inherits Rectangle {
                 if QuickSummonBridge.status-note != "": Text {
                     text: QuickSummonBridge.status-note;
                     color: Palette.warning;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     wrap: word-wrap;
                 }
 
@@ -596,7 +599,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     // i18n: quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
                     text: @tr("Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close");
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -606,28 +609,28 @@ export component QuickSummonOverlay inherits Rectangle {
 }
 
 export component QuickSummonToast inherits Rectangle {
-    height: 32px;
-    width: toast-row.preferred-width + 24px;
-    border-radius: Look.keyboard-focus ? 4px : 16px;
+    height: Grid.u16;
+    width: toast-row.preferred-width + Grid.u12;
+    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.success;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : 10px;
-    drop-shadow-color: #00000044;
+    drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u5;
+    drop-shadow-color: Palette.shadow.with-alpha(0.267);
     accessible-role: text;
     accessible-id: "quick-summon-toast";
     accessible-label: QuickSummonBridge.toast;
 
     toast-row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 6px;
+        padding-left: Space.medium;
+        padding-right: Space.medium;
+        spacing: Space.small;
         alignment: center;
 
         Image {
             source: @image-url("icons/check.svg");
-            width: 14px;
-            height: 14px;
+            width: Grid.u7;
+            height: Grid.u7;
             y: (parent.height - self.height) / 2;
             colorize: Palette.success;
         }
@@ -635,7 +638,7 @@ export component QuickSummonToast inherits Rectangle {
         Text {
             text: QuickSummonBridge.toast;
             color: Palette.chrome-text;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             font-weight: 600;
             vertical-alignment: center;
         }

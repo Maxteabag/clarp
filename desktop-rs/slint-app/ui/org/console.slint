@@ -1,3 +1,5 @@
+import { Space } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { OrgBridge } from "models.slint";
 import { Look, Palette } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -54,24 +56,24 @@ export global OrgConsole {
 
 export component ConsoleText inherits Text {
     color: Palette.text;
-    font-size: 12.5 * Look.unit;
+    font-size: ChromeText.hint;
     wrap: word-wrap;
     min-width: 0px;
     vertical-alignment: center;
 }
 
 export component ConsoleBar inherits VerticalLayout {
-    spacing: 6px;
+    spacing: Space.small;
     if OrgConsole.question != "": Rectangle {
         background: Palette.danger-surface;
         border-radius: Look.r-control;
         VerticalLayout {
-            padding: 8px;
-            spacing: 6px;
+            padding: Space.normal;
+            spacing: Space.small;
             ConsoleText { text: OrgConsole.question; }
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Space.normal;
                 TextButton {
                     // i18n: Organization confirmation button, abandon the pending change
                     text: @tr("Cancel");
@@ -89,7 +91,7 @@ export component ConsoleBar inherits VerticalLayout {
     }
     if OrgConsole.question == "" && (OrgConsole.loading || OrgConsole.error != "" || OrgConsole.notice != ""):
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         ConsoleText {
             horizontal-stretch: 1;
             color: OrgConsole.error != "" ? Palette.danger : Palette.muted;

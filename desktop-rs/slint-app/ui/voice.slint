@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look } from "theme.slint";
 import { ListView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
@@ -28,24 +31,24 @@ export global VoiceBridge {
 // VoiceDialog.qml: the voices an agent can take, each with a preview (the
 // Host speaks a greeting in it) and Use for a free one.
 export component VoiceDialog inherits Modal {
-    card-width: 560px;
-    card-height: 680px;
+    card-width: Grid.u280;
+    card-height: Grid.u340;
     dismissed => { VoiceBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
     init => { holder.focus(); }
     // The panel's own surface (Theme.raised), under the card's contents.
     Rectangle {
-        x: 1px;
-        y: 1px;
-        width: Math.min(root.card-width, root.width - 40px) - 2px;
-        height: Math.min(root.card-height, root.height - 40px) - 2px;
-        border-radius: 3px;
+        x: Grid.pixel;
+        y: Grid.pixel;
+        width: Math.min(root.card-width, root.width - Grid.u20) - Grid.u1;
+        height: Math.min(root.card-height, root.height - Grid.u20) - Grid.u1;
+        border-radius: Design.fine;
         background: Palette.raised;
     }
     VerticalLayout {
-        padding: 24px;
-        spacing: 14px;
+        padding: Space.panel;
+        spacing: Space.gutter;
         HorizontalLayout {
             Text {
                 text: VoiceBridge.agent-name != ""
@@ -54,7 +57,7 @@ export component VoiceDialog inherits Modal {
                     // i18n: voice picker dialog, title when the agent has no name
                     : @tr("Agent’s voice");
                 color: Palette.text;
-                font-size: 17 * Look.unit;
+                font-size: ChromeText.subhead;
                 font-weight: 600;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
@@ -62,30 +65,30 @@ export component VoiceDialog inherits Modal {
             // i18n: voice picker dialog, tooltip of the close button (verb)
             IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); clicked => { VoiceBridge.close(); } }
         }
-        if VoiceBridge.bio != "": Text { text: VoiceBridge.bio; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
-        if VoiceBridge.loading: Busy { height: 18px; reduced-motion: VoiceBridge.reduced-motion; }
+        if VoiceBridge.bio != "": Text { text: VoiceBridge.bio; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
+        if VoiceBridge.loading: Busy { height: Grid.u9; reduced-motion: VoiceBridge.reduced-motion; }
         ListView {
             vertical-stretch: 1;
             for voice in VoiceBridge.voices: VerticalLayout {
-                padding-bottom: 7px;
+                padding-bottom: Space.normal;
                 Rectangle {
-                    height: 54px;
-                    border-radius: 2px;
+                    height: Grid.u27;
+                    border-radius: Design.fine;
                     background: voice.current ? Palette.control : Palette.raised;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: voice.current ? Palette.accent : Palette.border;
                     accessible-role: list-item;
                     accessible-label: voice.label;
                     HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 9px;
-                        spacing: 8px;
+                        padding-left: Space.gutter;
+                        padding-right: Space.room;
+                        spacing: Space.normal;
                         VerticalLayout {
                             alignment: center;
-                            spacing: 1px;
+                            spacing: Space.pin;
                             horizontal-stretch: 1;
-                            Text { text: voice.label; color: Palette.text; font-size: 13 * Look.unit; font-weight: 500; }
-                            Text { text: voice.status; color: voice.taken ? Palette.chrome-text : Palette.faint; font-size: 10 * Look.unit; }
+                            Text { text: voice.label; color: Palette.text; font-size: ChromeText.label; font-weight: 500; }
+                            Text { text: voice.status; color: voice.taken ? Palette.chrome-text : Palette.faint; font-size: ChromeText.micro; }
                         }
                         IconButton {
                             y: (parent.height - self.height) / 2;

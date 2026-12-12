@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
 import { MentionBridge } from "models.slint";
 
@@ -10,20 +12,20 @@ export component ComposerPlusMenuBody inherits Rectangle {
 
     background: Palette.raised;
     border-radius: Look.r-card;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
-    drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
-    drop-shadow-color: #00000038;
+    drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
+    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u3;
+    drop-shadow-color: Palette.shadow.with-alpha(0.220);
     accessible-role: list;
     // i18n: composer, accessibility label of the universal "+" context menu
     accessible-label: @tr("Add context or mode");
     VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
+        padding: Space.small;
+        spacing: Space.pin;
         // Upload / Attach file
         Rectangle {
-            height: 32px;
+            height: Grid.u16;
             border-radius: Look.r-chip;
             background: pm-file.pressed ? Palette.control : pm-file.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -32,18 +34,18 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for choosing a file to include
             accessible-label: @tr("Attach file");
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 9px;
-                Image { source: @image-url("../icons/attach.svg"); width: 14px; height: 14px; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.room;
+                Image { source: @image-url("../icons/attach.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: upload or attach a file
-                Text { text: @tr("Upload / Attach file"); color: Palette.text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: @tr("Upload / Attach file"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
             pm-file := TouchArea { mouse-cursor: pointer; clicked => { root.attach-file(); } }
         }
         // Attach folder / workspace path
         Rectangle {
-            height: 32px;
+            height: Grid.u16;
             border-radius: Look.r-chip;
             background: pm-folder.pressed ? Palette.control : pm-folder.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -52,18 +54,18 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for adding a folder or workspace location
             accessible-label: @tr("Attach folder or workspace path");
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 9px;
-                Image { source: @image-url("../icons/folder.svg"); width: 14px; height: 14px; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.room;
+                Image { source: @image-url("../icons/folder.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: attach a folder or workspace path
-                Text { text: @tr("Attach folder / workspace"); color: Palette.text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: @tr("Attach folder / workspace"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
             pm-folder := TouchArea { mouse-cursor: pointer; clicked => { root.attach-folder(); } }
         }
         // Paste image / Capture screenshot
         Rectangle {
-            height: 32px;
+            height: Grid.u16;
             border-radius: Look.r-chip;
             background: pm-img.pressed ? Palette.control : pm-img.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -72,18 +74,18 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for inserting a clipboard image or screenshot
             accessible-label: @tr("Paste image or capture screenshot");
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 9px;
-                Image { source: @image-url("../icons/copy.svg"); width: 14px; height: 14px; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.room;
+                Image { source: @image-url("../icons/copy.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: paste an image from clipboard or capture a screenshot
-                Text { text: @tr("Paste image / Screenshot"); color: Palette.text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: @tr("Paste image / Screenshot"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
             pm-img := TouchArea { mouse-cursor: pointer; clicked => { root.capture-or-paste(); } }
         }
         // Browse "/" Skills
         Rectangle {
-            height: 32px;
+            height: Grid.u16;
             border-radius: Look.r-chip;
             background: pm-skills.pressed ? Palette.control : pm-skills.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -92,27 +94,27 @@ export component ComposerPlusMenuBody inherits Rectangle {
             // i18n: Message composer menu, accessibility label for adding a saved skill to the prompt
             accessible-label: @tr("Insert skill");
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 9px;
-                Image { source: @image-url("../icons/work.svg"); width: 14px; height: 14px; y: (parent.height - self.height) / 2; colorize: Palette.accent; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.room;
+                Image { source: @image-url("../icons/work.svg"); width: Grid.u7; height: Grid.u7; y: (parent.height - self.height) / 2; colorize: Palette.accent; }
                 // i18n: composer "+" menu item: open "/" skills picker
-                Text { text: @tr("Insert / Skill"); color: Palette.text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: "/"; color: Palette.faint; font-family: Palette.code-family; font-size: 11 * Look.unit; vertical-alignment: center; }
+                Text { text: @tr("Insert / Skill"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: "/"; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.note; vertical-alignment: center; }
             }
             pm-skills := TouchArea { mouse-cursor: pointer; clicked => { root.trigger-skills(); } }
         }
-        Rectangle { height: 1px; background: Palette.rule; }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
         HorizontalLayout {
-            padding-left: 10px;
-            padding-top: 4px;
-            padding-bottom: 2px;
+            padding-left: Space.room;
+            padding-top: Space.tight;
+            padding-bottom: Space.pin;
             // i18n: composer "+" menu section caption for mode toggle chips
-            Text { text: @tr("MODES"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
+            Text { text: @tr("MODES"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
         }
         // Plan mode toggle
         Rectangle {
-            height: 30px;
+            height: Grid.u15;
             border-radius: Look.r-chip;
             background: pm-plan.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-plan ? Palette.accent.with-alpha(0.14) : pm-plan.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -122,21 +124,21 @@ export component ComposerPlusMenuBody inherits Rectangle {
             accessible-label: @tr("Plan mode");
             accessible-checked: MentionBridge.mode-plan;
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 8px;
-                Text { text: "✦"; color: MentionBridge.mode-plan ? Palette.accent : Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.normal;
+                Text { text: "✦"; color: MentionBridge.mode-plan ? Palette.accent : Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
                 // i18n: composer mode chip: Plan mode
-                Text { text: @tr("Plan"); color: Palette.text; font-size: 12 * Look.unit; font-weight: MentionBridge.mode-plan ? 600 : 400; vertical-alignment: center; }
+                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-plan ? 600 : 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Plan mode
-                Text { text: @tr("Scope steps first"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                if MentionBridge.mode-plan: Text { text: "✓"; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; vertical-alignment: center; }
+                Text { text: @tr("Scope steps first"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if MentionBridge.mode-plan: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
             }
             pm-plan := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = !MentionBridge.mode-plan; } }
         }
         // Canvas mode toggle
         Rectangle {
-            height: 30px;
+            height: Grid.u15;
             border-radius: Look.r-chip;
             background: pm-canvas.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-canvas ? Palette.accent.with-alpha(0.14) : pm-canvas.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -146,21 +148,21 @@ export component ComposerPlusMenuBody inherits Rectangle {
             accessible-label: @tr("Canvas mode");
             accessible-checked: MentionBridge.mode-canvas;
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 8px;
-                Text { text: "◫"; color: MentionBridge.mode-canvas ? Palette.accent : Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.normal;
+                Text { text: "◫"; color: MentionBridge.mode-canvas ? Palette.accent : Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
                 // i18n: composer mode chip: Canvas mode
-                Text { text: @tr("Canvas"); color: Palette.text; font-size: 12 * Look.unit; font-weight: MentionBridge.mode-canvas ? 600 : 400; vertical-alignment: center; }
+                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-canvas ? 600 : 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Canvas mode
-                Text { text: @tr("Draft in side panel"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                if MentionBridge.mode-canvas: Text { text: "✓"; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; vertical-alignment: center; }
+                Text { text: @tr("Draft in side panel"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if MentionBridge.mode-canvas: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
             }
             pm-canvas := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = !MentionBridge.mode-canvas; } }
         }
         // Deep Research mode toggle
         Rectangle {
-            height: 30px;
+            height: Grid.u15;
             border-radius: Look.r-chip;
             background: pm-research.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-research ? Palette.accent.with-alpha(0.14) : pm-research.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -170,15 +172,15 @@ export component ComposerPlusMenuBody inherits Rectangle {
             accessible-label: @tr("Deep Research mode");
             accessible-checked: MentionBridge.mode-research;
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 8px;
-                Text { text: "◎"; color: MentionBridge.mode-research ? Palette.accent : Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.normal;
+                Text { text: "◎"; color: MentionBridge.mode-research ? Palette.accent : Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
                 // i18n: composer mode chip: Deep Research mode
-                Text { text: @tr("Deep Research"); color: Palette.text; font-size: 12 * Look.unit; font-weight: MentionBridge.mode-research ? 600 : 400; vertical-alignment: center; }
+                Text { text: @tr("Deep Research"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-research ? 600 : 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Deep Research mode
-                Text { text: @tr("Multi-source"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                if MentionBridge.mode-research: Text { text: "✓"; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; vertical-alignment: center; }
+                Text { text: @tr("Multi-source"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if MentionBridge.mode-research: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
             }
             pm-research := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = !MentionBridge.mode-research; } }
         }
@@ -191,30 +193,30 @@ export component ComposerModelMenuBody inherits Rectangle {
 
     background: Palette.raised;
     border-radius: Look.r-card;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
-    drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
-    drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
-    drop-shadow-color: #00000038;
+    drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
+    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u3;
+    drop-shadow-color: Palette.shadow.with-alpha(0.220);
     accessible-role: list;
     // i18n: composer, accessibility label of the inline model & effort picker popover
     accessible-label: MentionBridge.managed-mode ? @tr("Tier") : @tr("Switch model and effort");
     VerticalLayout {
-        padding: 6px;
-        spacing: 6px;
+        padding: Space.small;
+        spacing: Space.small;
         if MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
-            spacing: 4px;
+            spacing: Space.tight;
             // i18n: composer model popover caption: AI harness / provider
-            Text { text: @tr("HARNESS"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
+            Text { text: @tr("HARNESS"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Space.tight;
                 for b-label[bi] in MentionBridge.backend-labels: Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    height: 26px;
+                    height: Grid.u13;
                     border-radius: Look.r-chip;
                     background: b-touch.pressed ? Palette.control.darker(0.12) : bi == MentionBridge.backend-index ? Palette.accent.with-alpha(0.18) : b-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: bi == MentionBridge.backend-index ? Palette.accent : Palette.rule;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -223,7 +225,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                     Text {
                         text: b-label;
                         color: bi == MentionBridge.backend-index ? Palette.text : Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         font-weight: bi == MentionBridge.backend-index ? 600 : 500;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -234,11 +236,11 @@ export component ComposerModelMenuBody inherits Rectangle {
             }
         }
         if MentionBridge.model-labels.length > 0: VerticalLayout {
-            spacing: 2px;
+            spacing: Space.pin;
             // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
-            Text { text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
+            Text { text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
             for m-label[mi] in MentionBridge.model-labels: Rectangle {
-                height: 28px;
+                height: Grid.u14;
                 border-radius: Look.r-chip;
                 background: m-touch.pressed ? Palette.control : mi == MentionBridge.model-index ? Palette.accent.with-alpha(0.15) : m-touch.has-hover ? Palette.hover : transparent;
                 animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -250,21 +252,21 @@ export component ComposerModelMenuBody inherits Rectangle {
                     root.close-requested();
                 }
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 6px;
+                    padding-left: Space.normal;
+                    padding-right: Space.normal;
+                    spacing: Space.small;
                     Text {
                         text: mi == MentionBridge.model-index ? "✓" : " ";
-                        width: 12px;
+                        width: Grid.u6;
                         color: Palette.accent;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         font-weight: 700;
                         vertical-alignment: center;
                     }
                     Text {
                         text: m-label;
                         color: Palette.text;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         font-weight: mi == MentionBridge.model-index ? 600 : 400;
                         vertical-alignment: center;
                         overflow: elide;
@@ -281,18 +283,18 @@ export component ComposerModelMenuBody inherits Rectangle {
             }
         }
         if MentionBridge.effort-labels.length > 0: VerticalLayout {
-            spacing: 4px;
+            spacing: Space.tight;
             // i18n: composer model popover caption: reasoning effort
-            Text { text: @tr("EFFORT"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
+            Text { text: @tr("EFFORT"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Space.tight;
                 for e-label[ei] in MentionBridge.effort-labels: Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    height: 26px;
+                    height: Grid.u13;
                     border-radius: Look.r-chip;
                     background: e-touch.pressed ? Palette.control.darker(0.12) : ei == MentionBridge.effort-index ? Palette.accent.with-alpha(0.18) : e-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: ei == MentionBridge.effort-index ? Palette.accent : Palette.rule;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -303,7 +305,7 @@ export component ComposerModelMenuBody inherits Rectangle {
                     Text {
                         text: e-label;
                         color: ei == MentionBridge.effort-index ? Palette.text : Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         font-weight: ei == MentionBridge.effort-index ? 600 : 500;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -322,11 +324,11 @@ export component ComposerModelMenuBody inherits Rectangle {
             // i18n: composer model popover empty notice when catalog has not loaded
             text: MentionBridge.managed-mode ? @tr("No tiers available") : @tr("Using server default model");
             color: Palette.muted;
-            font-size: 11.5 * Look.unit;
+            font-size: ChromeText.small;
         }
-        Rectangle { height: 1px; background: Palette.rule; }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
         Rectangle {
-            height: 26px;
+            height: Grid.u13;
             border-radius: Look.r-chip;
             background: prof-touch.pressed ? Palette.control : prof-touch.has-hover ? Palette.hover : transparent;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -334,11 +336,11 @@ export component ComposerModelMenuBody inherits Rectangle {
             // i18n: composer model popover footer link to full Agent Profile
             accessible-label: @tr("Agent profile…");
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
+                padding-left: Space.normal;
+                padding-right: Space.normal;
                 // i18n: Message composer menu, menu action opening the selected agent's profile
-                Text { text: @tr("Agent profile…"); color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: "›"; color: Palette.faint; font-size: 12 * Look.unit; vertical-alignment: center; }
+                Text { text: @tr("Agent profile…"); color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: "›"; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
             }
             prof-touch := TouchArea {
                 mouse-cursor: pointer;

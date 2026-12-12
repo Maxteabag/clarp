@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
 
 // Pure-props button primitives. Only theme tokens are read here; no bridge globals.
@@ -9,8 +11,8 @@ export component IconButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> danger;
-    in property <length> size: 30px;
-    in property <length> icon-size: 16px;
+    in property <length> size: Grid.u15;
+    in property <length> icon-size: Grid.u8;
     in property <color> tint: Palette.chrome-text;
     in property <bool> align-tip-end: false;
     callback clicked();
@@ -46,20 +48,20 @@ export component IconButton inherits Rectangle {
 
     if touch.has-hover && root.tooltip-text != "": Rectangle {
         x: root.align-tip-end ? (parent.width - self.width) : (parent.width - self.width) / 2;
-        y: parent.height + 6px;
-        width: icon-tip.preferred-width + 14px;
-        height: 24px;
+        y: parent.height + Grid.u3;
+        width: icon-tip.preferred-width + Grid.u7;
+        height: Grid.u12;
         border-radius: Look.r-chip;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: 10px;
-        drop-shadow-color: #00000038;
+        drop-shadow-blur: Grid.u5;
+        drop-shadow-color: Palette.shadow.with-alpha(0.220);
         z: 100;
         icon-tip := Text {
             text: root.tooltip-text;
             color: Palette.text;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -76,10 +78,10 @@ export component IconTextButton inherits Rectangle {
     in property <bool> danger;
     callback clicked();
 
-    height: 32px;
+    height: Grid.u16;
     min-width: row.preferred-width;
     border-radius: Look.r-control;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.primary ? Palette.accent
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
@@ -96,14 +98,14 @@ export component IconTextButton inherits Rectangle {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     row := HorizontalLayout {
-        padding-left: 11px;
-        padding-right: 13px;
-        spacing: 6px;
+        padding-left: Space.medium;
+        padding-right: Space.gutter;
+        spacing: Space.small;
         alignment: center;
         if root.icon.width > 0: Image {
             source: root.icon;
-            width: 14px;
-            height: 14px;
+            width: Grid.u7;
+            height: Grid.u7;
             y: (parent.height - self.height) / 2;
             colorize: !root.enabled ? Palette.faint
                 : root.primary ? Palette.accent-text
@@ -116,7 +118,7 @@ export component IconTextButton inherits Rectangle {
                 : root.primary ? Palette.accent-text
                 : root.danger ? Palette.danger
                 : Palette.chrome-text;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             font-weight: root.primary ? 600 : 500;
             vertical-alignment: center;
         }
@@ -137,10 +139,10 @@ export component TextButton inherits Rectangle {
     in property <bool> danger;
     callback clicked();
 
-    height: 32px;
-    min-width: label.preferred-width + 24px;
+    height: Grid.u16;
+    min-width: label.preferred-width + Grid.u12;
     border-radius: Look.r-control;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.primary ? (root.enabled ? Palette.accent : Palette.border)
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
@@ -162,7 +164,7 @@ export component TextButton inherits Rectangle {
             : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger
             : Palette.chrome-text;
-        font-size: 12 * Look.unit;
+        font-size: ChromeText.detail;
         font-weight: root.primary ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;

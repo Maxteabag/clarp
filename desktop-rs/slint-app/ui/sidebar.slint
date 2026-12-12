@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Surface, Panel, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "primitives.slint";
 import { ListView } from "std-widgets.slint";
@@ -129,7 +130,7 @@ export component Sidebar inherits Surface {
         triggered => {
             root.reveal-ticks += 1;
             if (root.cursor-placed == root.cursor) {
-                if (root.cursor-y + flick.content-y >= -0.5px && root.cursor-y + root.cursor-h + flick.content-y <= flick.visible-height + 0.5px) {
+                if (root.cursor-y + flick.content-y >= -Grid.optical0_5 && root.cursor-y + root.cursor-h + flick.content-y <= flick.visible-height + Grid.optical0_5) {
                     root.cursor-drawn = root.cursor;
                 } else if (root.cursor-y + flick.content-y < 0px) {
                     flick.content-y = -root.cursor-y;
@@ -169,7 +170,7 @@ export component Sidebar inherits Surface {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        padding-top: Look.keyboard-focus ? (2px + Frame.top) : 0px;
+        padding-top: Look.keyboard-focus ? (Space.pin + Frame.top) : 0px;
         padding-left: 0px;
         padding-right: 0px;
         padding-bottom: 0px;
@@ -182,14 +183,14 @@ export component Sidebar inherits Surface {
             vertical-stretch: 0;
             HorizontalLayout {
                 min-width: 0px;
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 6px;
+                padding-left: Space.normal;
+                padding-right: Space.normal;
+                spacing: Space.small;
                 alignment: stretch;
                 Button {
                     y: (parent.height - self.height) / 2;
                     min-width: 0px;
-                    height: Math.min(Design.target, Look.header-height - 4px);
+                    height: Math.min(Design.target, Look.header-height - Grid.u2);
                     horizontal-stretch: 1;
                     tinted: true;
                     down: new-touch.pressed;
@@ -199,18 +200,18 @@ export component Sidebar inherits Surface {
                     accessible-label: @tr("New chat");
                     accessible-action-default => { root.new-agent(); }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 7px;
-                        alignment: root.width < 135px ? center : start;
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        spacing: Space.normal;
+                        alignment: root.width < Grid.optical135 ? center : start;
                         Image {
                             source: @image-url("icons/plus.svg");
-                            width: 14px;
-                            height: 14px;
+                            width: Grid.u7;
+                            height: Grid.u7;
                             y: (parent.height - self.height) / 2;
                             colorize: Palette.accent;
                         }
-                        if root.width >= 135px: SectionHeader {
+                        if root.width >= Grid.optical135: SectionHeader {
                             // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
                             text: @tr("New chat");
                             color: Palette.text;
@@ -221,7 +222,7 @@ export component Sidebar inherits Surface {
                 if root.minimal || root.compact: Button {
                     y: (parent.height - self.height) / 2;
                     width: self.height;
-                    height: Math.min(Design.target, Look.header-height - 4px);
+                    height: Math.min(Design.target, Look.header-height - Grid.u2);
                     down: filter-touch.pressed;
                     hovered: filter-touch.has-hover;
                     selected: root.searching || search.text != "";
@@ -239,8 +240,8 @@ export component Sidebar inherits Surface {
                     }
                     Image {
                         source: @image-url("icons/rail-search.svg");
-                        width: 15px;
-                        height: 15px;
+                        width: Grid.optical15;
+                        height: Grid.optical15;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         colorize: root.searching || search.text != "" ? Palette.accent : Palette.muted;
@@ -269,15 +270,15 @@ export component Sidebar inherits Surface {
         VerticalLayout {
             min-width: 0px;
             vertical-stretch: 1;
-            padding-top: Look.keyboard-focus ? 0px : 8px;
-            padding-left: 8px;
-            padding-right: 8px;
-            padding-bottom: Look.keyboard-focus ? (8px + Frame.bottom) : 8px;
+            padding-top: Look.keyboard-focus ? 0px : Space.normal;
+            padding-left: Space.normal;
+            padding-right: Space.normal;
+            padding-bottom: Look.keyboard-focus ? (Space.normal + Frame.bottom) : Space.normal;
             spacing: Design.gap;
         if Look.keyboard-focus && !root.minimal: HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 6px;
+            padding-left: Space.tight;
+            padding-right: Space.tight;
+            spacing: Space.small;
             vertical-stretch: 0;
             Button {
                 height: Design.target;
@@ -290,18 +291,18 @@ export component Sidebar inherits Surface {
                 accessible-label: @tr("New chat");
                 accessible-action-default => { root.new-agent(); }
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 7px;
-                    alignment: root.width < 135px ? center : start;
+                    padding-left: Space.room;
+                    padding-right: Space.room;
+                    spacing: Space.normal;
+                    alignment: root.width < Grid.optical135 ? center : start;
                     Image {
                         source: @image-url("icons/plus.svg");
-                        width: 14px;
-                        height: 14px;
+                        width: Grid.u7;
+                        height: Grid.u7;
                         y: (parent.height - self.height) / 2;
                         colorize: Palette.accent;
                     }
-                    if root.width >= 135px: SectionHeader {
+                    if root.width >= Grid.optical135: SectionHeader {
                         // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
                         text: @tr("New chat");
                         color: Palette.text;
@@ -311,14 +312,14 @@ export component Sidebar inherits Surface {
             }
         }
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? 10px : 4px;
-            padding-right: Look.keyboard-focus ? 10px : 4px;
+            padding-left: Look.keyboard-focus ? Space.room : Space.tight;
+            padding-right: Look.keyboard-focus ? Space.room : Space.tight;
             vertical-stretch: 0;
-            spacing: 6px;
+            spacing: Space.small;
             visible: (!Look.keyboard-focus && !root.minimal && !root.compact) || root.searching || search.text != "";
-            height: self.visible ? 34px : 0px;
+            height: self.visible ? Grid.u17 : 0px;
             Rectangle {
-                height: 34px;
+                height: Grid.u17;
                 horizontal-stretch: 1;
                 opacity: !Look.keyboard-focus || root.explorer-active ? 1 : 0.45;
                 min-width: 0px;
@@ -347,18 +348,18 @@ export component Sidebar inherits Surface {
         // conversations (Rooms) and Archived chats in 1 click without cluttering
         // the default minimal view.
         if root.minimal && (root.searching || search.text != "" || root.showing-pairs || root.showing-archive): HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 4px;
+            padding-left: Space.tight;
+            padding-right: Space.tight;
+            spacing: Space.tight;
             vertical-stretch: 0;
-            height: 26px;
+            height: Grid.u13;
             Chip {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
                 active: !root.showing-pairs && !root.showing-archive;
                 solid: true;
-                label-size: 12 * Look.unit;
-                pad-x: 7px;
+                label-size: ChromeText.detail;
+                pad-x: Space.normal;
                 clicked => { root.show-archive(false); }
             }
             Chip {
@@ -367,8 +368,8 @@ export component Sidebar inherits Surface {
                 count: root.rooms.length;
                 active: root.showing-pairs;
                 solid: true;
-                label-size: 12 * Look.unit;
-                pad-x: 7px;
+                label-size: ChromeText.detail;
+                pad-x: Space.normal;
                 clicked => { root.show-pairs(true); }
             }
             Chip {
@@ -376,8 +377,8 @@ export component Sidebar inherits Surface {
                 label: @tr("Archived");
                 active: root.showing-archive;
                 solid: true;
-                label-size: 12 * Look.unit;
-                pad-x: 7px;
+                label-size: ChromeText.detail;
+                pad-x: Space.normal;
                 clicked => { root.show-archive(true); }
             }
         }
@@ -387,14 +388,14 @@ export component Sidebar inherits Surface {
         // Needs you / Snoozed) uses one target plus the two edges.
         if !root.minimal: VerticalLayout {
             vertical-stretch: 0;
-            padding-left: Look.keyboard-focus ? 10px : 4px;
-            padding-right: Look.keyboard-focus ? 10px : 4px;
-            spacing: 4px;
+            padding-left: Look.keyboard-focus ? Space.room : Space.tight;
+            padding-right: Look.keyboard-focus ? Space.room : Space.tight;
+            spacing: Space.tight;
             scopes := Rectangle {
                 min-width: 0px;
                 clip: true;
-                height: Design.target + 4px;
-                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + 2px;
+                height: Design.target + Grid.u2;
+                border-radius: Look.keyboard-focus ? Look.r-control : Design.inner + Design.fine;
                 background: Palette.sunken;
                 border-width: Design.stroke;
                 border-color: Palette.rule;
@@ -402,48 +403,48 @@ export component Sidebar inherits Surface {
                 accessible-id: "explorer-scopes";
                 HorizontalLayout {
                     min-width: 0px;
-                    padding: 2px;
-                    spacing: 2px;
+                    padding: Space.pin;
+                    spacing: Space.pin;
                     // i18n: chat list, filter pill above the chats: shows every chat
                     ScopePill { label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
                     ScopePill { label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    ScopePill { label: root.width < 248px ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    ScopePill { label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
                     ScopePill { label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
             if root.scope == "unread" || root.scope == "done": HorizontalLayout {
                 alignment: start;
-                spacing: 6px;
+                spacing: Space.small;
                 Rectangle {
-                    height: 22px;
+                    height: Grid.u11;
                     width: extra-scope-row.preferred-width;
-                    border-radius: 11px;
+                    border-radius: Design.card;
                     background: Palette.accent.with-alpha(0.16);
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.accent.with-alpha(0.4);
                     accessible-role: button;
                     accessible-id: root.scope == "unread" ? "scope-unread" : "scope-done";
                     // i18n: Sidebar, accessible name identifying the unread or completed chat list
                     accessible-label: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
                     extra-scope-row := HorizontalLayout {
-                        padding-left: 9px;
-                        padding-right: 8px;
-                        spacing: 6px;
+                        padding-left: Space.room;
+                        padding-right: Space.normal;
+                        spacing: Space.small;
                         Text {
                             // i18n: Sidebar, heading above unread or completed chats
                             text: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
                             color: Palette.chrome-text;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             font-weight: 600;
                             vertical-alignment: center;
                         }
                         Text {
                             text: "×";
                             color: Palette.muted;
-                            font-size: 12 * Look.unit;
+                            font-size: ChromeText.detail;
                             vertical-alignment: center;
                         }
                     }
@@ -479,13 +480,13 @@ export component Sidebar inherits Surface {
             clicked => { root.showing-pairs = false; }
         }
         if root.roster-note != "": HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
+            padding-left: Space.room;
+            padding-right: Space.room;
             vertical-stretch: 0;
             Text {
                 text: root.roster-note;
                 color: Palette.faint;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 overflow: elide;
                 accessible-role: text;
                 accessible-id: "roster-note";
@@ -532,7 +533,7 @@ export component Sidebar inherits Surface {
                     } else if (y + h + flick.content-y > flick.visible-height) {
                         flick.content-y = flick.visible-height - y - h;
                     }
-                    if (y + flick.content-y >= -0.5px && y + h + flick.content-y <= flick.visible-height + 0.5px) {
+                    if (y + flick.content-y >= -Grid.optical0_5 && y + h + flick.content-y <= flick.visible-height + Grid.optical0_5) {
                         root.cursor-drawn = root.cursor;
                     }
                 }
@@ -554,7 +555,7 @@ export component Sidebar inherits Surface {
           }
           // A triage view with nothing in it says so.
           if !root.showing-pairs && !root.showing-archive && root.rows.length == 0 && (root.scope == "working" || root.scope == "needs-you" || root.scope == "done" || root.scope == "snoozed"): Text {
-              y: 8px;
+              y: Grid.u4;
               width: parent.width;
               text: root.scope == "needs-you"
                   // i18n: chat list, empty state under the "Needs you" filter: no chat waits for the user
@@ -568,7 +569,7 @@ export component Sidebar inherits Surface {
                   // i18n: chat list, empty state under the "Done" filter: no agent has finished yet
                   : @tr("None done");
               color: Palette.muted;
-              font-size: 12 * Look.unit;
+              font-size: ChromeText.detail;
               horizontal-alignment: center;
               accessible-id: "scope-empty";
           }
@@ -578,7 +579,7 @@ export component Sidebar inherits Surface {
               // i18n: agent conversations list, empty state when agents have not talked to each other yet
               text: @tr("No agent conversations");
               color: Palette.muted;
-              font-size: 12 * Look.unit;
+              font-size: ChromeText.detail;
               horizontal-alignment: center;
           }
         }
@@ -623,10 +624,10 @@ export component Sidebar inherits Surface {
     }
     // Keep the keyboard frame level with the pane frames.
     if Look.keyboard-focus: PaneFrame {
-        x: 4px;
-        y: 2px;
-        width: parent.width - 8px;
-        height: parent.height - 4px;
+        x: Grid.u2;
+        y: Grid.u1;
+        width: parent.width - Grid.u4;
+        height: parent.height - Grid.u2;
         key: Focus.mode == "composer" ? "ctrl+e" : "e";
         // i18n: sidebar, title on the frame around the chat list (noun: the panel that lists the agents' chats); the key shown beside it stays as is
         label: @tr("Explorer");
@@ -664,10 +665,10 @@ export component Sidebar inherits Surface {
             }
         }
         row-menu := Panel {
-            width: Math.min(230px, parent.width - 16px);
+            width: Math.min(Grid.u115, parent.width - Grid.u8);
             height: row-menu-list.preferred-height;
-            x: Math.max(8px, Math.min(RowMenu.x, parent.width - self.width - 8px));
-            y: Math.max(8px, Math.min(RowMenu.y, parent.height - self.height - 8px));
+            x: Math.max(Grid.u4, Math.min(RowMenu.x, parent.width - self.width - Grid.u4));
+            y: Math.max(Grid.u4, Math.min(RowMenu.y, parent.height - self.height - Grid.u4));
             opaque: true;
             accessible-role: AccessibleRole.list;
             accessible-id: "row-menu";
@@ -675,15 +676,15 @@ export component Sidebar inherits Surface {
             // Clicks inside stay inside.
             TouchArea { }
             property <length> edge: Math.max(Design.stroke, Design.inset);
-            property <length> title-height: Math.max(22px, 13 * Look.unit * Design.ui-leading);
+            property <length> title-height: Math.max(Grid.u11, ChromeText.label * Design.ui-leading);
             property <length> choice-height: Math.clamp(
-                (root.height - 16px - 2 * self.edge - self.title-height) / Math.max(1, RowMenu.choices.length),
-                28px, Design.target);
+                (root.height - Grid.u8 - 2 * self.edge - self.title-height) / Math.max(1, RowMenu.choices.length),
+                Grid.u14, Design.target);
             row-menu-list := VerticalLayout {
                 padding: row-menu.edge;
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
+                    padding-left: Space.room;
+                    padding-right: Space.room;
                     height: row-menu.title-height;
                     SectionHeader {
                         text: RowMenu.title;
@@ -697,7 +698,7 @@ export component Sidebar inherits Surface {
                     accessible-id: "row-menu:" + choice.value;
                     accessible-label: choice.label;
                     accessible-action-default => { RowMenu.pick(RowMenu.session, choice.value); }
-                    ChromeLabel { x: 10px; width: parent.width - 20px; text: choice.label; color: Palette.text; font-size: 12 * Look.unit; height: parent.height; }
+                    ChromeLabel { x: Grid.u5; width: parent.width - Grid.u10; text: choice.label; color: Palette.text; font-size: ChromeText.detail; height: parent.height; }
                     item-touch := TouchArea { mouse-cursor: pointer; clicked => { RowMenu.pick(RowMenu.session, choice.value); } }
                 }
             }

@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView, Spinner } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
@@ -57,21 +59,21 @@ export component Teams inherits Rectangle {
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
-    property <length> max-content-width: 1320px;
+    property <length> max-content-width: Grid.u660;
     property <length> content-width: Math.min(root.width, root.max-content-width);
     property <length> content-x: (root.width - root.content-width) / 2;
     keys := FocusScope { }
     if root.width > root.max-content-width: Rectangle {
-        x: root.content-x - 1px;
+        x: root.content-x - Grid.pixel;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: root.height;
         background: Palette.rule;
     }
     if root.width > root.max-content-width: Rectangle {
         x: root.content-x + root.content-width;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: root.height;
         background: Palette.rule;
     }
@@ -85,22 +87,22 @@ export component Teams inherits Rectangle {
             height: Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                spacing: 9px;
+                padding-left: Space.large;
+                padding-right: Space.large;
+                spacing: Space.room;
                 Text {
                     // i18n: Teams page, title at the top (noun)
                     text: Look.keyboard-focus ? @tr("TEAMS") : @tr("Teams");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                     vertical-alignment: center;
                 }
                 // i18n: Teams page, count beside the title; {n} is how many teams there are
-                Text { text: @tr("{n} team" | "{n} teams" % root.teams.length); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+                Text { text: @tr("{n} team" | "{n} teams" % root.teams.length); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                if root.visible && root.loading: Spinner { width: 16px; height: 16px; y: (parent.height - self.height) / 2; indeterminate: true; }
+                if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; y: (parent.height - self.height) / 2; indeterminate: true; }
                 TextButton {
                     text: root.grouped
                         // i18n: Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat
@@ -110,12 +112,12 @@ export component Teams inherits Rectangle {
                     // i18n: Teams page, accessibility label of the Grouped/Flat button (an action: switch between nested and flat team list)
                     accessible-label: @tr("Switch team grouping");
                     y: (parent.height - self.height) / 2;
-                    height: Look.keyboard-focus ? 24px : 30px;
+                    height: Look.keyboard-focus ? Grid.u12 : Grid.u15;
                     clicked => { root.toggle-grouping(); }
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/plus.svg");
                     // i18n: Teams page, header icon button tooltip and accessibility label: creates a new team
                     label: @tr("New team");
@@ -123,7 +125,7 @@ export component Teams inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/refresh.svg");
                     // i18n: Teams page, header icon button tooltip and accessibility label: reloads the team list (an action)
                     label: @tr("Refresh teams");
@@ -131,7 +133,7 @@ export component Teams inherits Rectangle {
                 }
                 IconButton {
                     y: (parent.height - self.height) / 2;
-                    size: Look.keyboard-focus ? 26px : 30px;
+                    size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                     icon: @image-url("icons/close.svg");
                     // i18n: Teams page, close button that returns to chats
                     label: @tr("Back to chats");
@@ -139,21 +141,21 @@ export component Teams inherits Rectangle {
                 }
             }
             Rectangle {
-                y: parent.height - 1px;
+                y: parent.height - Grid.pixel;
                 width: parent.width;
-                height: 1px;
+                height: Grid.pixel;
                 background: Palette.rule;
             }
         }
         if root.error != "": Rectangle {
-            height: 34px;
+            height: Grid.u17;
             background: Palette.danger-surface;
             Text {
-                x: 8px;
-                width: parent.width - 16px;
+                x: Grid.u4;
+                width: parent.width - Grid.u8;
                 text: root.error;
                 color: Palette.danger;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -161,81 +163,81 @@ export component Teams inherits Rectangle {
         HorizontalLayout {
             vertical-stretch: 1;
             ListView {
-                width: 280px;
+                width: Grid.u140;
                 for team in root.teams: Rectangle {
-                    height: 66px;
+                    height: Grid.u33;
                     Rectangle {
-                        x: 8px;
-                        y: 4px;
-                        width: parent.width - 16px;
-                        height: 62px;
+                        x: Grid.u4;
+                        y: Grid.u2;
+                        width: parent.width - Grid.u8;
+                        height: Grid.u31;
                         border-radius: Look.r-control;
                         background: team.selected ? Palette.border : touch.has-hover ? Palette.control : transparent;
-                        border-width: team.selected ? 1px : 0px;
+                        border-width: team.selected ? Grid.pixel : 0px;
                         border-color: Palette.muted;
                         accessible-role: list-item;
                         accessible-label: team.name;
                         touch := TouchArea { mouse-cursor: pointer; clicked => { root.select(team.id); } }
                         HorizontalLayout {
-                            padding-left: 8px + Math.min(team.depth, 5) * 14px;
-                            padding-right: 8px;
-                            spacing: 9px;
+                            padding-left: Space.normal + Math.min(team.depth, 5) * Space.gutter;
+                            padding-right: Space.normal;
+                            spacing: Space.room;
                             Rectangle {
-                                width: 34px;
-                                height: 34px;
-                                y: 14px;
+                                width: Grid.u17;
+                                height: Grid.u17;
+                                y: Grid.u7;
                                 border-radius: Look.r-control;
                                 background: team.colour;
-                                Text { text: team.initial; color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; }
+                                Text { text: team.initial; color: Palette.text; font-size: ChromeText.body; font-weight: 600; }
                             }
                             VerticalLayout {
                                 alignment: center;
-                                spacing: 2px;
+                                spacing: Space.pin;
                                 HorizontalLayout {
-                                    spacing: 6px;
-                                    Text { text: team.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+                                    spacing: Space.small;
+                                    Text { text: team.name; color: Palette.text; font-size: ChromeText.label; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
                                     if team.unread > 0: Rectangle {
-                                        width: 18px;
-                                        height: 16px;
+                                        width: Grid.u9;
+                                        height: Grid.u8;
                                         border-radius: Look.r-chip;
                                         background: Palette.chrome-text;
-                                        Text { text: team.unread; color: Palette.window; font-size: 11 * Look.unit; }
+                                        Text { text: team.unread; color: Palette.window; font-size: ChromeText.note; }
                                     }
                                 }
-                                Text { text: team.subtitle; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                                Text { text: team.subtitle; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                             }
                         }
                     }
                 }
             }
-            Rectangle { width: 1px; background: Palette.rule; }
+            Rectangle { width: Grid.pixel; background: Palette.rule; }
             Rectangle {
                 horizontal-stretch: 1;
                 background: Palette.raised;
                 VerticalLayout {
                     Rectangle {
-                        height: 54px;
+                        height: Grid.u27;
                         background: Palette.control;
                         HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 10px;
-                            spacing: 6px;
+                            padding-left: Space.gutter;
+                            padding-right: Space.room;
+                            spacing: Space.small;
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
-                                spacing: 2px;
-                                Text { text: root.title; color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; overflow: elide; }
-                                if root.subtitle != "": Text { text: root.subtitle; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                                spacing: Space.pin;
+                                Text { text: root.title; color: Palette.text; font-size: ChromeText.control; font-weight: 600; overflow: elide; }
+                                if root.subtitle != "": Text { text: root.subtitle; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                             }
                             if root.selected != "": IconButton {
-                                y: 13px;
+                                y: Grid.optical13;
                                 icon: @image-url("icons/edit.svg");
                                 // i18n: Teams page, selected team's header, icon button tooltip and accessibility label: opens the edit dialog (an action)
                                 label: @tr("Edit team");
                                 clicked => { root.edit(); }
                             }
                             if root.selected != "": IconButton {
-                                y: 13px;
+                                y: Grid.optical13;
                                 icon: root.nudging ? @image-url("icons/nudge.svg") : @image-url("icons/nudge-off.svg");
                                 tint: root.nudging ? Palette.accent : Palette.muted;
                                 label: root.nudging
@@ -246,7 +248,7 @@ export component Teams inherits Rectangle {
                                 clicked => { root.toggle-nudging(); }
                             }
                             if root.selected != "": IconButton {
-                                y: 13px;
+                                y: Grid.optical13;
                                 icon: @image-url("icons/delete.svg");
                                 tint: Palette.danger;
                                 // i18n: Teams page, selected team's header, icon button tooltip (an action): opens a confirmation to delete the team
@@ -256,28 +258,28 @@ export component Teams inherits Rectangle {
                         }
                     }
                     if root.selected != "": Rectangle {
-                        height: 42px;
+                        height: Grid.u21;
                         background: Palette.raised;
-                        border-width: 1px;
+                        border-width: Grid.pixel;
                         border-color: Palette.border;
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 10px;
-                            spacing: 6px;
+                            padding-left: Space.medium;
+                            padding-right: Space.room;
+                            spacing: Space.small;
                             alignment: start;
                             for member in root.members: Rectangle {
-                                y: 6px;
-                                height: 28px;
+                                y: Grid.u3;
+                                height: Grid.u14;
                                 border-radius: Look.r-chip;
                                 background: Palette.border;
                                 HorizontalLayout {
-                                    padding-left: 9px;
-                                    padding-right: 2px;
-                                    spacing: 2px;
-                                    Text { text: member.name; color: Palette.text; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+                                    padding-left: Space.room;
+                                    padding-right: Space.pin;
+                                    spacing: Space.pin;
+                                    Text { text: member.name; color: Palette.text; font-size: ChromeText.small; vertical-alignment: center; }
                                     IconButton {
-                                        y: 2px;
-                                        size: 24px;
+                                        y: Grid.u1;
+                                        size: Grid.u12;
                                         icon: @image-url("icons/rail-close.svg");
                                         // i18n: Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
                                         label: @tr("Remove member {}", member.name);
@@ -286,18 +288,18 @@ export component Teams inherits Rectangle {
                                 }
                             }
                             Rectangle {
-                                y: 6px;
-                                height: 28px;
-                                width: add.preferred-width + 16px;
+                                y: Grid.u3;
+                                height: Grid.u14;
+                                width: add.preferred-width + Grid.u8;
                                 border-radius: Look.r-chip;
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.border;
                                 background: add-touch.has-hover ? Palette.hover : transparent;
                                 accessible-role: button;
                                 // i18n: Teams page, accessibility label of the "+ member" button after the member chips (an action: add an agent to the team)
                                 accessible-label: @tr("Add team member");
                                 // i18n: Teams page, small button after the member chips: adds an agent to the team; keep it short, the + means add
-                                add := Text { text: @tr("+ member"); color: Palette.chrome-text; font-size: 11 * Look.unit; }
+                                add := Text { text: @tr("+ member"); color: Palette.chrome-text; font-size: ChromeText.note; }
                                 add-touch := TouchArea { mouse-cursor: pointer; clicked => { root.add-member(); } }
                             }
                         }
@@ -305,21 +307,21 @@ export component Teams inherits Rectangle {
                     ListView {
                         vertical-stretch: 1;
                         for message in root.messages: VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            padding-top: 7px;
+                            padding-left: Space.gutter;
+                            padding-right: Space.gutter;
+                            padding-top: Space.normal;
                             Rectangle {
                                 background: Palette.control;
-                                border-radius: 3px;
+                                border-radius: Design.fine;
                                 VerticalLayout {
-                                    padding: 9px;
-                                    spacing: 5px;
+                                    padding: Space.room;
+                                    spacing: Space.small;
                                     HorizontalLayout {
-                                        Text { text: message.source; color: Palette.chrome-text; font-size: 12 * Look.unit; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+                                        Text { text: message.source; color: Palette.chrome-text; font-size: ChromeText.detail; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
                                         // i18n: Teams page, button on a team message (verb): opens the chat with the agent that sent it
                                         if message.session != "": TextButton { text: @tr("Open chat"); clicked => { root.open-chat(message.session); } }
                                     }
-                                    Text { text: message.text; color: Palette.chrome-text; font-size: 13 * Look.unit; wrap: word-wrap; }
+                                    Text { text: message.text; color: Palette.chrome-text; font-size: ChromeText.label; wrap: word-wrap; }
                                 }
                             }
                         }
@@ -334,7 +336,7 @@ export component Teams inherits Rectangle {
                         // i18n: Teams page, empty state when no team is selected: asks the user to pick one from the list
                         : @tr("Choose a team");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                 }
             }
         }
@@ -347,16 +349,16 @@ export component TeamCreateDialog inherits Modal {
     callback create(string);
     callback done();
     public function open() { name.text = ""; name.focus(); }
-    card-width: 380px;
-    card-height: 190px;
+    card-width: Grid.u190;
+    card-height: Grid.u95;
     dismissed => { root.done(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
+        padding: Space.section;
+        spacing: Space.room;
         // i18n: Create team dialog, title
-        Text { text: @tr("Create team"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text { text: @tr("Create team"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
         // i18n: Create team dialog, label above the name field (noun)
-        Text { text: @tr("Team name"); color: Palette.muted; font-size: 12 * Look.unit; }
+        Text { text: @tr("Team name"); color: Palette.muted; font-size: ChromeText.detail; }
         name := Field {
             // i18n: Create team dialog, placeholder in the name field: an example team name
             placeholder-text: @tr("e.g. Release crew");
@@ -365,7 +367,7 @@ export component TeamCreateDialog inherits Modal {
             accepted => { root.create(self.text); }
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: Team dialog, cancel button (verb): closes the dialog without changes
             TextButton { text: @tr("Cancel"); clicked => { root.done(); } }
@@ -387,24 +389,24 @@ export component TeamEditDialog inherits Modal {
         colour.text = team-colour;
         name.focus();
     }
-    card-width: 400px;
-    card-height: 330px;
+    card-width: Grid.u200;
+    card-height: Grid.u165;
     dismissed => { root.done(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 8px;
+        padding: Space.section;
+        spacing: Space.normal;
         // i18n: Edit team dialog, title
-        Text { text: @tr("Edit team"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text { text: @tr("Edit team"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
         // i18n: Edit team dialog, label above the team name field (noun)
-        Text { text: @tr("Name"); color: Palette.muted; font-size: 12 * Look.unit; }
+        Text { text: @tr("Name"); color: Palette.muted; font-size: ChromeText.detail; }
         // i18n: Edit team dialog, accessibility label of the team name field (noun)
         name := Field { accessible-label: @tr("Name"); accepted => { root.save(name.text, colour.text, root.leader-index); } }
         // i18n: Edit team dialog, label above the team colour field (noun); the colour is typed as a hex code like #8f96bc
-        Text { text: @tr("Color"); color: Palette.muted; font-size: 12 * Look.unit; }
+        Text { text: @tr("Color"); color: Palette.muted; font-size: ChromeText.detail; }
         // i18n: Edit team dialog, accessibility label of the team colour field (noun)
-        colour := Field { placeholder-text: "#8f96bc"; accessible-label: @tr("Color"); accepted => { root.save(name.text, colour.text, root.leader-index); } }
+        colour := Field { placeholder-text: "#RRGGBB"; accessible-label: @tr("Color"); accepted => { root.save(name.text, colour.text, root.leader-index); } }
         // i18n: Edit team dialog, label above the picker of the team's leader (noun: the member agent who leads the team)
-        Text { text: @tr("team" => "Leader"); color: Palette.muted; font-size: 12 * Look.unit; }
+        Text { text: @tr("team" => "Leader"); color: Palette.muted; font-size: ChromeText.detail; }
         SelectBox {
             model: root.leaders;
             current-index <=> root.leader-index;
@@ -413,7 +415,7 @@ export component TeamEditDialog inherits Modal {
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: Team dialog, cancel button (verb): closes the dialog without changes
             TextButton { text: @tr("Cancel"); clicked => { root.done(); } }
@@ -430,20 +432,20 @@ export component TeamMemberDialog inherits Modal {
     in-out property <int> agent-index;
     callback add(int);
     callback done();
-    card-width: 380px;
-    card-height: 190px;
+    card-width: Grid.u190;
+    card-height: Grid.u95;
     dismissed => { root.done(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
+        padding: Space.section;
+        spacing: Space.room;
         // i18n: Add team member dialog, title
-        Text { text: @tr("Add team member"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text { text: @tr("Add team member"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
         // i18n: Add team member dialog, label above the picker of agents (noun)
-        Text { text: @tr("Agent"); color: Palette.muted; font-size: 12 * Look.unit; }
+        Text { text: @tr("Agent"); color: Palette.muted; font-size: ChromeText.detail; }
         // i18n: Add team member dialog, accessibility label of the agent picker (noun)
         SelectBox { model: root.agents; current-index <=> root.agent-index; accessible-label: @tr("Agent"); }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: Team dialog, cancel button (verb): closes the dialog without changes
             TextButton { text: @tr("Cancel"); clicked => { root.done(); } }
@@ -459,19 +461,19 @@ export component TeamDeleteDialog inherits Modal {
     in property <string> team;
     callback confirm();
     callback done();
-    card-width: 380px;
-    card-height: 160px;
+    card-width: Grid.u190;
+    card-height: Grid.u80;
     dismissed => { root.done(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
+        padding: Space.section;
+        spacing: Space.room;
         // i18n: Delete team dialog, title: asks to confirm deleting the team
-        Text { text: @tr("Delete team?"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text { text: @tr("Delete team?"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
         // i18n: Delete team dialog, explanation under the title
-        Text { text: @tr("This removes the team and its history."); color: Palette.chrome-text; font-size: 13 * Look.unit; wrap: word-wrap; }
+        Text { text: @tr("This removes the team and its history."); color: Palette.chrome-text; font-size: ChromeText.label; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: Team dialog, cancel button (verb): closes the dialog without changes
             TextButton { text: @tr("Cancel"); primary: true; clicked => { root.done(); } }

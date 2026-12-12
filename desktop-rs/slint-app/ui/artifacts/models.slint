@@ -305,32 +305,18 @@ export global ArtifactLook {
     // iOS app's: blue, green, orange, purple, red, teal, yellow, pink,
     // indigo, brown, mint, cyan.
     public pure function chart-color(index: int) -> color {
-        if (Palette.light) {
-            if (index == 0) { return #007aff; }
-            if (index == 1) { return #248a3d; }
-            if (index == 2) { return #c93400; }
-            if (index == 3) { return #8944ab; }
-            if (index == 4) { return #d70015; }
-            if (index == 5) { return #0071a4; }
-            if (index == 6) { return #b25000; }
-            if (index == 7) { return #d30f45; }
-            if (index == 8) { return #3634a3; }
-            if (index == 9) { return #7f6545; }
-            if (index == 10) { return #0c817b; }
-            return #0066a1;
-        }
-        if (index == 0) { return #0a84ff; }
-        if (index == 1) { return #30d158; }
-        if (index == 2) { return #ff9f0a; }
-        if (index == 3) { return #bf5af2; }
-        if (index == 4) { return #ff453a; }
-        if (index == 5) { return #40c8e0; }
-        if (index == 6) { return #ffd60a; }
-        if (index == 7) { return #ff375f; }
-        if (index == 8) { return #5e5ce6; }
-        if (index == 9) { return #ac8e68; }
-        if (index == 10) { return #66d4cf; }
-        return #64d2ff;
+        if (index == 0) { return Palette.link; }
+        if (index == 1) { return Palette.success; }
+        if (index == 2) { return Palette.warning; }
+        if (index == 3) { return Palette.accent; }
+        if (index == 4) { return Palette.danger; }
+        if (index == 5) { return Palette.focus; }
+        if (index == 6) { return Palette.link.mix(Palette.success, 0.5); }
+        if (index == 7) { return Palette.danger.mix(Palette.accent, 0.5); }
+        if (index == 8) { return Palette.link.mix(Palette.accent, 0.5); }
+        if (index == 9) { return Palette.warning.mix(Palette.danger, 0.5); }
+        if (index == 10) { return Palette.success.mix(Palette.warning, 0.5); }
+        return Palette.muted;
     }
     public pure function tint(kind: string, failed: bool) -> color {
         if (failed) { return Palette.danger; }

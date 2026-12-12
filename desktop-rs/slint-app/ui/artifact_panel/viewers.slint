@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText } from "../theme.slint";
 import { ArtifactPanelBridge } from "models.slint";
@@ -6,10 +9,10 @@ import { PanelTableCell, CanvasActionPill } from "pills.slint";
 export component ArtifactPanelTableView inherits Rectangle {
     vertical-stretch: 1;
     property <length> char: ChatText.body * 0.62 * ArtifactPanelBridge.zoom;
-    property <length> pad: 18px;
+    property <length> pad: Space.inset;
     property <int> count: ArtifactPanelBridge.code-block.columns.length;
     property <length> natural: ArtifactPanelBridge.code-block.table-chars * self.char + self.count * self.pad;
-    property <float> grow: Math.max(1, (self.width - 28px) / Math.max(1px, self.natural));
+    property <float> grow: Math.max(1, (self.width - Grid.u14) / Math.max(Grid.pixel, self.natural));
     pure function column-width(column: int) -> length {
         ((column < ArtifactPanelBridge.code-block.columns.length ? ArtifactPanelBridge.code-block.columns[column] : 4) * root.char + root.pad) * root.grow
     }
@@ -18,9 +21,9 @@ export component ArtifactPanelTableView inherits Rectangle {
     accessible-label: @tr("{n} column" | "{n} columns" % self.count);
     clip: true;
     head := Rectangle {
-        x: 12px;
-        y: 12px;
-        width: parent.width - 24px;
+        x: Grid.u6;
+        y: Grid.u6;
+        width: parent.width - Grid.u12;
         height: head-row.preferred-height;
         clip: true;
         head-row := HorizontalLayout {
@@ -36,10 +39,10 @@ export component ArtifactPanelTableView inherits Rectangle {
         }
     }
     rows-view := ScrollView {
-        x: 12px;
-        y: 12px + head.height;
-        width: parent.width - 24px;
-        height: parent.height - head.height - 24px;
+        x: Grid.u6;
+        y: Grid.u6 + head.height;
+        width: parent.width - Grid.u12;
+        height: parent.height - head.height - Grid.u12;
         content-width: Math.max(self.visible-width, root.natural * root.grow);
         content-height: body-grid.preferred-height;
         body-grid := VerticalLayout {
@@ -59,18 +62,18 @@ export component ArtifactPanelTableView inherits Rectangle {
 
 export component ArtifactPanelImageView inherits VerticalLayout {
     vertical-stretch: 1;
-    padding: 16px;
-    spacing: 10px;
+    padding: Space.large;
+    spacing: Space.room;
     if ArtifactPanelBridge.images.length > 0 && ArtifactPanelBridge.image-index >= 0 && ArtifactPanelBridge.image-index < ArtifactPanelBridge.images.length: Rectangle {
         vertical-stretch: 1;
         background: Palette.window;
-        border-radius: 6px;
+        border-radius: Design.chip;
         clip: true;
         image-scroll := ScrollView {
             width: parent.width;
             height: parent.height;
-            property <length> draw-w: Math.max(64px, self.visible-width * ArtifactPanelBridge.zoom);
-            property <length> draw-h: Math.max(64px, self.visible-height * ArtifactPanelBridge.zoom);
+            property <length> draw-w: Math.max(Grid.u32, self.visible-width * ArtifactPanelBridge.zoom);
+            property <length> draw-h: Math.max(Grid.u32, self.visible-height * ArtifactPanelBridge.zoom);
             content-width: Math.max(self.visible-width, self.draw-w);
             content-height: Math.max(self.visible-height, self.draw-h);
             Image {
@@ -86,7 +89,7 @@ export component ArtifactPanelImageView inherits VerticalLayout {
     if ArtifactPanelBridge.images.length > 0 && ArtifactPanelBridge.image-index >= 0 && ArtifactPanelBridge.image-index < ArtifactPanelBridge.images.length && ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].alt != "": Text {
         text: ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].alt;
         color: Palette.muted;
-        font-size: 12 * Look.unit;
+        font-size: ChromeText.detail;
         wrap: word-wrap;
         horizontal-alignment: center;
     }
@@ -96,15 +99,15 @@ export component ArtifactPanelSteerBar inherits Rectangle {
     vertical-stretch: 0;
     background: Palette.raised;
     height: steer-col.preferred-height;
-    Rectangle { y: 0; height: 1px; width: parent.width; background: Palette.border; }
+    Rectangle { y: 0; height: Grid.pixel; width: parent.width; background: Palette.border; }
     steer-col := VerticalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 6px;
+        padding-left: Space.room;
+        padding-right: Space.room;
+        padding-top: Space.normal;
+        padding-bottom: Space.normal;
+        spacing: Space.small;
         HorizontalLayout {
-            spacing: 5px;
+            spacing: Space.small;
             alignment: start;
             CanvasActionPill {
                 // i18n: living canvas highlight-to-rewrite button inserting quoted selection into chat
@@ -141,24 +144,24 @@ export component ArtifactPanelSteerBar inherits Rectangle {
             }
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Space.small;
             Rectangle {
                 horizontal-stretch: 1;
-                height: 28px;
-                border-radius: 7px;
+                height: Grid.u14;
+                border-radius: Design.control;
                 background: Palette.sunken;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: steer-input.has-focus ? Palette.accent : Palette.border;
                 clip: true;
                 steer-input := TextInput {
-                    x: 8px;
+                    x: Grid.u4;
                     y: 0px;
-                    width: Math.max(40px, parent.width - 16px);
+                    width: Math.max(Grid.u20, parent.width - Grid.u8);
                     height: parent.height;
                     vertical-alignment: center;
                     single-line: true;
                     text <=> ArtifactPanelBridge.steer-instruction;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     color: Palette.text;
                     selection-background-color: Palette.selection;
                     selection-foreground-color: Palette.selected-text;
@@ -170,14 +173,14 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     }
                 }
                 if ArtifactPanelBridge.steer-instruction == "": Text {
-                    x: 8px;
-                    width: parent.width - 16px;
+                    x: Grid.u4;
+                    width: parent.width - Grid.u8;
                     height: parent.height;
                     vertical-alignment: center;
                     // i18n: living canvas steering input placeholder
                     text: @tr("Ask agent to revise selection or artifact…");
                     color: Palette.faint;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     overflow: elide;
                 }
             }

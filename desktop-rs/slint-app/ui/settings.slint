@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { AboutSlint, ListView } from "std-widgets.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
@@ -36,10 +38,10 @@ component CategoryPill inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     callback clicked();
-    height: 28px;
-    width: pill-lbl.preferred-width + 20px;
+    height: Grid.u14;
+    width: pill-lbl.preferred-width + Grid.u10;
     border-radius: Look.r-chip;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.selected ? Palette.accent : Palette.border;
     background: root.selected ? Palette.accent.with-alpha(0.16)
         : pill-touch.pressed ? Palette.control.darker(0.12)
@@ -53,7 +55,7 @@ component CategoryPill inherits Rectangle {
     pill-lbl := Text {
         text: root.label;
         color: root.selected ? Palette.accent : Palette.chrome-text;
-        font-size: 12 * Look.unit;
+        font-size: ChromeText.detail;
         font-weight: root.selected ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -92,7 +94,7 @@ export component Settings inherits Rectangle {
     out property <bool> list-focused: keys.has-focus;
     out property <bool> search-focused: search.has-focus;
     // A row with a description: its label and key, and the description.
-    property <length> row-height: 54px;
+    property <length> row-height: Grid.u27;
     background: Palette.window;
 
     function actionable(index: int) -> bool {
@@ -155,20 +157,20 @@ export component Settings inherits Rectangle {
                 height: Look.header-height;
                 vertical-stretch: 0;
                 HorizontalLayout {
-                    width: Math.min(parent.width, 1040px);
+                    width: Math.min(parent.width, Grid.u520);
                     height: parent.height;
                     x: (parent.width - self.width) / 2;
-                    padding-left: 24px;
-                    padding-right: 24px;
-                    spacing: 14px;
+                    padding-left: Space.panel;
+                    padding-right: Space.panel;
+                    spacing: Space.gutter;
                     // i18n: Settings page, title at the top (noun)
                     Text {
                         // i18n: Settings, page title in uppercase and regular styles
                         text: Look.keyboard-focus ? @tr("SETTINGS") : @tr("Settings");
                         color: Palette.text;
-                        font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                        font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
                         font-weight: 600;
-                        letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                        letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                         vertical-alignment: center;
                     }
                     if Look.keyboard-focus: Text {
@@ -178,7 +180,7 @@ export component Settings inherits Rectangle {
                             // i18n: Settings page, key help beside the title; 1/2, the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (switch scope, move, change, adjust, reset, reset the section, search, go back)
                             : @tr("1/2 scope · ↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back");
                         color: Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         vertical-alignment: center;
                         overflow: elide;
                         horizontal-stretch: 1;
@@ -186,7 +188,7 @@ export component Settings inherits Rectangle {
                     if !Look.keyboard-focus: Rectangle { horizontal-stretch: 1; }
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        size: Look.keyboard-focus ? 26px : 30px;
+                        size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                         icon: @image-url("icons/close.svg");
                         // i18n: Settings page, close button that returns to chats
                         tip: @tr("Back to chats");
@@ -194,44 +196,44 @@ export component Settings inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    y: parent.height - 1px;
+                    y: parent.height - Grid.pixel;
                     width: parent.width;
-                    height: 1px;
+                    height: Grid.pixel;
                     background: Palette.rule;
                 }
             }
             Rectangle {
                 vertical-stretch: 1;
                 VerticalLayout {
-                    width: Math.min(parent.width, 1040px);
+                    width: Math.min(parent.width, Grid.u520);
                     height: parent.height;
                     x: (parent.width - self.width) / 2;
-                    padding-left: 24px;
-                    padding-right: 24px;
-                    padding-top: 14px;
-                    padding-bottom: 16px;
-                    spacing: 10px;
+                    padding-left: Space.panel;
+                    padding-right: Space.panel;
+                    padding-top: Space.gutter;
+                    padding-bottom: Space.large;
+                    spacing: Space.room;
             // Segmented 2-tab scope switcher: This Computer (client) vs Connected Host (server).
             HorizontalLayout {
-                spacing: 12px;
+                spacing: Space.medium;
                 alignment: start;
                 Rectangle {
-                    height: Look.keyboard-focus ? 30px : 36px;
+                    height: Look.keyboard-focus ? Grid.u15 : Grid.u18;
                     width: scope-track.preferred-width;
-                    border-radius: Look.keyboard-focus ? 4px : 9px;
-                    border-width: 1px;
+                    border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+                    border-width: Grid.pixel;
                     border-color: Palette.border;
                     background: Palette.sunken;
                     scope-track := HorizontalLayout {
-                        padding: 3px;
-                        spacing: 3px;
+                        padding: Space.tight;
+                        spacing: Space.tight;
                         // Tab 1: This Computer (client-local settings.json)
                         client-tab := Rectangle {
                             property <bool> selected: root.scope != "host";
-                            height: parent.height - 6px;
-                            width: client-seg.preferred-width + 20px;
-                            border-radius: Look.keyboard-focus ? 3px : 6px;
-                            border-width: 1px;
+                            height: parent.height - Grid.u3;
+                            width: client-seg.preferred-width + Grid.u10;
+                            border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
+                            border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
                             background: self.selected ? Palette.accent.with-alpha(0.16)
                                 : client-touch.pressed ? Palette.control.darker(0.12)
@@ -244,12 +246,12 @@ export component Settings inherits Rectangle {
                             accessible-item-selected: self.selected;
                             accessible-action-default => { root.scope-chosen("client"); keys.focus(); }
                             client-seg := HorizontalLayout {
-                                spacing: 6px;
+                                spacing: Space.small;
                                 alignment: center;
                                 if Look.keyboard-focus: Text {
                                     text: "1";
                                     color: client-tab.selected ? Palette.accent : Palette.faint;
-                                    font-size: 10.5 * Look.unit;
+                                    font-size: ChromeText.caption;
                                     font-family: Palette.code-family;
                                     font-weight: 600;
                                     vertical-alignment: center;
@@ -258,7 +260,7 @@ export component Settings inherits Rectangle {
                                     // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
                                     text: @tr("This Computer");
                                     color: client-tab.selected ? Palette.accent : Palette.chrome-text;
-                                    font-size: 12.5 * Look.unit;
+                                    font-size: ChromeText.hint;
                                     font-weight: client-tab.selected ? 600 : 500;
                                     vertical-alignment: center;
                                 }
@@ -271,10 +273,10 @@ export component Settings inherits Rectangle {
                         // Tab 2: Connected Host (server-wide settings & status)
                         host-tab := Rectangle {
                             property <bool> selected: root.scope == "host";
-                            height: parent.height - 6px;
-                            width: Math.min(host-seg.preferred-width + 20px, 320px);
-                            border-radius: Look.keyboard-focus ? 3px : 6px;
-                            border-width: 1px;
+                            height: parent.height - Grid.u3;
+                            width: Math.min(host-seg.preferred-width + Grid.u10, Grid.u160);
+                            border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
+                            border-width: Grid.pixel;
                             border-color: self.selected ? Palette.accent : transparent;
                             background: self.selected ? Palette.accent.with-alpha(0.16)
                                 : host-touch.pressed ? Palette.control.darker(0.12)
@@ -287,35 +289,35 @@ export component Settings inherits Rectangle {
                             accessible-item-selected: self.selected;
                             accessible-action-default => { root.scope-chosen("host"); keys.focus(); }
                             host-seg := HorizontalLayout {
-                                spacing: 6px;
+                                spacing: Space.small;
                                 alignment: center;
                                 if Look.keyboard-focus: Text {
                                     text: "2";
                                     color: host-tab.selected ? Palette.accent : Palette.faint;
-                                    font-size: 10.5 * Look.unit;
+                                    font-size: ChromeText.caption;
                                     font-family: Palette.code-family;
                                     font-weight: 600;
                                     vertical-alignment: center;
                                 }
                                 Rectangle {
-                                    width: 6px;
-                                    height: 6px;
+                                    width: Grid.u3;
+                                    height: Grid.u3;
                                     y: (parent.height - self.height) / 2;
-                                    border-radius: 3px;
+                                    border-radius: Design.fine;
                                     background: root.host-connected ? Palette.success : Palette.muted;
                                 }
                                 Text {
                                     // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
                                     text: @tr("Connected Host");
                                     color: host-tab.selected ? Palette.accent : Palette.chrome-text;
-                                    font-size: 12.5 * Look.unit;
+                                    font-size: ChromeText.hint;
                                     font-weight: host-tab.selected ? 600 : 500;
                                     vertical-alignment: center;
                                 }
                                 if root.host-label != "": Text {
                                     text: "· " + root.host-label;
                                     color: host-tab.selected ? Palette.accent.with-alpha(0.8) : Palette.muted;
-                                    font-size: 11.5 * Look.unit;
+                                    font-size: ChromeText.small;
                                     font-weight: 500;
                                     vertical-alignment: center;
                                     overflow: elide;
@@ -339,17 +341,17 @@ export component Settings inherits Rectangle {
                             // i18n: Settings page, subtitle beside the scope tabs when viewing This Computer settings
                             : @tr("Saved locally on this computer");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     overflow: elide;
                 }
             }
             search := Field {
-                height: 36px;
+                height: Grid.u18;
                 search-icon: true;
                 clearable: true;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 // i18n: Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
                 placeholder-text: Look.keyboard-focus
                     // i18n: Settings, search hint with the keyboard shortcut and examples of settings
@@ -361,7 +363,7 @@ export component Settings inherits Rectangle {
                 edited(text) => { root.searched(text); }
             }
             if !Look.keyboard-focus && root.query == "" && root.scope != "host": HorizontalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 alignment: start;
                 for cat in [
                     // i18n: Settings page, category tab showing every setting in the active scope
@@ -385,7 +387,7 @@ export component Settings inherits Rectangle {
                 }
             }
             if !Look.keyboard-focus && root.query == "" && root.scope == "host": HorizontalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 alignment: start;
                 for cat in [
                     // i18n: Settings page, category tab showing every setting in the active scope
@@ -408,13 +410,13 @@ export component Settings inherits Rectangle {
                 // i18n: Settings page, empty state when no setting matches the search
                 text: @tr("No setting matches");
                 color: Palette.faint;
-                font-size: 12.5 * Look.unit;
+                font-size: ChromeText.hint;
             }
             list := ListView {
                 vertical-stretch: 1;
                 for row[index] in root.rows: Rectangle {
                     // A setting with a description takes a second line.
-                    height: (row.kind == "section" ? 42px : row.description != "" ? 58px : 40px) + 2 * Look.density-pad;
+                    height: (row.kind == "section" ? Grid.u21 : row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
                     // The keyboard landed here: bring it into view.
                     property <bool> is-current: index == root.current;
                     changed is-current => {
@@ -438,28 +440,28 @@ export component Settings inherits Rectangle {
                         }
                     }
                     if row.kind == "section": VerticalLayout {
-                        padding-top: 14px;
-                        padding-left: 4px;
-                        padding-right: 4px;
-                        padding-bottom: 4px;
-                        spacing: 6px;
+                        padding-top: Space.gutter;
+                        padding-left: Space.tight;
+                        padding-right: Space.tight;
+                        padding-bottom: Space.tight;
+                        spacing: Space.small;
                         alignment: end;
                         Text {
                             text: row.label;
                             color: Look.keyboard-focus ? Palette.accent : Palette.muted;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             font-weight: 600;
-                            letter-spacing: 0.8px;
+                            letter-spacing: Grid.optical0_8;
                         }
                         if !Look.keyboard-focus: Rectangle {
-                            height: 1px;
+                            height: Grid.pixel;
                             background: Palette.rule;
                         }
                     }
                     if row.kind != "section": HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 14px;
+                        padding-left: Space.medium;
+                        padding-right: Space.medium;
+                        spacing: Space.gutter;
                         if row.sample.present: ThemeSwatch {
                             y: (parent.height - self.height) / 2;
                             sample: row.sample;
@@ -467,22 +469,22 @@ export component Settings inherits Rectangle {
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
-                            spacing: 2px;
+                            spacing: Space.pin;
                             HorizontalLayout {
-                                spacing: 8px;
-                                Text { font-size: 13.5 * Look.unit; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; }
+                                spacing: Space.normal;
+                                Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; }
                                 if root.query != "" && row.scope-label != "": Rectangle {
                                     y: (parent.height - self.height) / 2;
-                                    height: 18px;
-                                    width: scope-tag-lbl.preferred-width + 12px;
+                                    height: Grid.u9;
+                                    width: scope-tag-lbl.preferred-width + Grid.u6;
                                     border-radius: Look.r-chip;
-                                    border-width: 1px;
+                                    border-width: Grid.pixel;
                                     border-color: row.scope == "host" ? Palette.accent.with-alpha(0.4) : Palette.border;
                                     background: row.scope == "host" ? Palette.accent.with-alpha(0.12) : Palette.control;
                                     scope-tag-lbl := Text {
                                         text: row.scope-label;
                                         color: row.scope == "host" ? Palette.accent : Palette.muted;
-                                        font-size: 10.5 * Look.unit;
+                                        font-size: ChromeText.caption;
                                         font-weight: row.scope == "host" ? 600 : 500;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -491,7 +493,7 @@ export component Settings inherits Rectangle {
                                 if Look.keyboard-focus && row.key != "": Text {
                                     text: row.key;
                                     color: Palette.faint;
-                                    font-size: 11 * Look.unit;
+                                    font-size: ChromeText.note;
                                     font-family: Palette.code-family;
                                     vertical-alignment: center;
                                 }
@@ -499,46 +501,46 @@ export component Settings inherits Rectangle {
                             if row.description != "": Text {
                                 text: row.warning != "" ? "⚠ " + row.warning : row.sample.tagline != "" ? row.sample.tagline : row.description;
                                 color: row.warning != "" ? Palette.warning : Palette.muted;
-                                font-size: 12 * Look.unit;
+                                font-size: ChromeText.detail;
                                 overflow: elide;
                             }
                         }
                         // Changed from its default: a dot (Backspace resets it).
                         if row.changed: Rectangle {
-                            width: 6px;
-                            height: 6px;
+                            width: Grid.u3;
+                            height: Grid.u3;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 3px;
+                            border-radius: Design.fine;
                             background: Palette.accent;
                             accessible-role: text;
                             // i18n: Settings page, accessibility label of the dot beside a setting that differs from its default (adjective)
                             accessible-label: @tr("Changed");
                         }
                         if row.kind == "color": Rectangle {
-                            width: 22px;
-                            height: 22px;
+                            width: Grid.u11;
+                            height: Grid.u11;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 6px;
+                            border-radius: Design.chip;
                             background: row.swatch;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.border;
                         }
                         if row.kind == "choice" || row.kind == "number": Rectangle {
                             y: (parent.height - self.height) / 2;
-                            height: 30px;
-                            width: row.sample.present ? Math.min(stepper-row.preferred-width, Math.max(136px, root.width * 0.36))
+                            height: Grid.u15;
+                            width: row.sample.present ? Math.min(stepper-row.preferred-width, Math.max(Grid.u68, root.width * 0.36))
                                 : stepper-row.preferred-width;
-                            border-radius: Look.keyboard-focus ? 3px : 8px;
+                            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                             background: Palette.control;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.border;
                             stepper-row := HorizontalLayout {
-                                padding-left: 2px;
-                                padding-right: 2px;
-                                spacing: 2px;
+                                padding-left: Space.pin;
+                                padding-right: Space.pin;
+                                spacing: Space.pin;
                                 Rectangle {
-                                    width: 28px;
-                                    height: 26px;
+                                    width: Grid.u14;
+                                    height: Grid.u13;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.r-chip;
                                     background: prev-touch.pressed ? Palette.control.darker(0.12) : prev-touch.has-hover ? Palette.hover : transparent;
@@ -547,15 +549,15 @@ export component Settings inherits Rectangle {
                                     // i18n: Settings stepper, accessibility label for stepping backward; {} is the setting label
                                     accessible-label: @tr("Previous {}", row.label);
                                     accessible-action-default => { root.moved(index); root.adjusted(row.id, -1); }
-                                    Text { text: "‹"; color: prev-touch.has-hover ? Palette.text : Palette.muted; font-size: 15 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "‹"; color: prev-touch.has-hover ? Palette.text : Palette.muted; font-size: ChromeText.body; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     prev-touch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.moved(index); root.adjusted(row.id, -1); }
                                     }
                                 }
                                 Text {
-                                    min-width: 56px;
-                                    font-size: 12.5 * Look.unit;
+                                    min-width: Grid.u28;
+                                    font-size: ChromeText.hint;
                                     font-weight: 500;
                                     text: row.sample.present ? row.detail + " ▾" : row.detail;
                                     overflow: elide;
@@ -564,8 +566,8 @@ export component Settings inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                                 Rectangle {
-                                    width: 28px;
-                                    height: 26px;
+                                    width: Grid.u14;
+                                    height: Grid.u13;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.r-chip;
                                     background: next-touch.pressed ? Palette.control.darker(0.12) : next-touch.has-hover ? Palette.hover : transparent;
@@ -574,7 +576,7 @@ export component Settings inherits Rectangle {
                                     // i18n: Settings stepper, accessibility label for stepping forward; {} is the setting label
                                     accessible-label: @tr("Next {}", row.label);
                                     accessible-action-default => { root.moved(index); root.adjusted(row.id, 1); }
-                                    Text { text: "›"; color: next-touch.has-hover ? Palette.text : Palette.muted; font-size: 15 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "›"; color: next-touch.has-hover ? Palette.text : Palette.muted; font-size: ChromeText.body; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     next-touch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.moved(index); root.adjusted(row.id, 1); }
@@ -584,14 +586,14 @@ export component Settings inherits Rectangle {
                         }
                         if row.kind == "color" || row.kind == "text": Rectangle {
                             y: (parent.height - self.height) / 2;
-                            height: 28px;
-                            width: Math.max(80px, val-text.preferred-width + 20px);
-                            border-radius: Look.keyboard-focus ? 3px : 7px;
+                            height: Grid.u14;
+                            width: Math.max(Grid.u40, val-text.preferred-width + Grid.u10);
+                            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                             background: Palette.control;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.border;
                             val-text := Text {
-                                font-size: 12 * Look.unit;
+                                font-size: ChromeText.detail;
                                 text: row.detail != "" ? row.detail : "—";
                                 color: row.detail != "" ? Palette.text : Palette.faint;
                                 font-family: row.kind == "color" ? Palette.code-family : Palette.body-family;
@@ -602,49 +604,49 @@ export component Settings inherits Rectangle {
                         if row.kind == "info": Text {
                             text: row.detail;
                             color: Palette.muted;
-                            font-size: 12.5 * Look.unit;
+                            font-size: ChromeText.hint;
                             vertical-alignment: center;
                             overflow: elide;
                         }
                         if row.kind == "disclosure": HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             if row.detail != "": Text {
                                 text: row.detail;
                                 color: Palette.muted;
-                                font-size: 12 * Look.unit;
+                                font-size: ChromeText.detail;
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
                             Text {
                                 text: row.on ? "▾" : "▸";
                                 color: Palette.accent;
-                                font-size: 14 * Look.unit;
+                                font-size: ChromeText.control;
                                 vertical-alignment: center;
                             }
                         }
                         if row.kind == "action": HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Space.small;
                             if row.detail != "": Text {
                                 text: row.detail;
                                 color: Palette.chrome-text;
-                                font-size: 12.5 * Look.unit;
+                                font-size: ChromeText.hint;
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
                             Text {
                                 text: "›";
                                 color: Palette.muted;
-                                font-size: 16 * Look.unit;
+                                font-size: ChromeText.heading;
                                 vertical-alignment: center;
                             }
                         }
                         if row.kind == "toggle": Rectangle {
-                            width: 36px;
-                            height: 20px;
+                            width: Grid.u18;
+                            height: Grid.u10;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 10px;
+                            border-radius: Design.card;
                             background: row.on ? Palette.accent : Palette.control;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: row.on ? Palette.accent : Palette.border;
                             animate background { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             animate border-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -652,11 +654,11 @@ export component Settings inherits Rectangle {
                             accessible-checked: row.on;
                             accessible-label: row.label;
                             Rectangle {
-                                width: 14px;
-                                height: 14px;
+                                width: Grid.u7;
+                                height: Grid.u7;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 7px;
-                                x: row.on ? parent.width - self.width - 3px : 3px;
+                                border-radius: Design.control;
+                                x: row.on ? parent.width - self.width - Grid.optical3 : Grid.optical3;
                                 background: row.on ? Palette.accent-text : Palette.muted;
                                 animate x { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             }
@@ -665,41 +667,41 @@ export component Settings inherits Rectangle {
                 }
             }
             if root.scope != "host" && root.query == "" && (root.category == "client" || Look.keyboard-focus): Rectangle {
-                height: 76px;
-                border-radius: Look.keyboard-focus ? 3px : 8px;
-                border-width: 1px;
+                height: Grid.u38;
+                border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+                border-width: Grid.pixel;
                 border-color: Palette.border;
                 background: Palette.control;
                 accessible-role: text;
                 // i18n: Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
                 accessible-label: @tr("About Slint");
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
-                    spacing: 12px;
+                    padding-left: Space.gutter;
+                    padding-right: Space.gutter;
+                    padding-top: Space.normal;
+                    padding-bottom: Space.normal;
+                    spacing: Space.medium;
                     alignment: space-between;
                     VerticalLayout {
                         alignment: center;
-                        spacing: 2px;
+                        spacing: Space.pin;
                         Text {
                             // i18n: Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
                             text: @tr("UI Toolkit Attribution");
                             color: Palette.text;
-                            font-size: 12.5 * Look.unit;
+                            font-size: ChromeText.hint;
                             font-weight: 600;
                         }
                         Text {
                             // i18n: Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
                             text: @tr("Pod Desktop uses Slint under the Royalty-Free 2.0 license.");
                             color: Palette.muted;
-                            font-size: 11.5 * Look.unit;
+                            font-size: ChromeText.small;
                         }
                     }
                     AboutSlint {
-                        preferred-height: 56px;
-                        max-height: 60px;
+                        preferred-height: Grid.u28;
+                        max-height: Grid.u30;
                     }
                 }
             }

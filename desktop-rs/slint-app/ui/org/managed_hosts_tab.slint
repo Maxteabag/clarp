@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -14,9 +16,9 @@ export component OrgManagedHostsTab inherits VerticalLayout {
         vertical-stretch: 1;
         min-width: 0px;
         VerticalLayout {
-            spacing: 14px;
-            padding-right: 8px;
-            padding-bottom: 20px;
+            spacing: Space.gutter;
+            padding-right: Space.normal;
+            padding-bottom: Space.section;
 
             // Registered Managed Hosts List
             OrgCard {
@@ -39,23 +41,23 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                     // i18n: Organization Managed Hosts tab empty state
                     text: @tr("No managed hosts registered yet.");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                 }
 
                 for mh in OrgGovBridge.managed-hosts: Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 4px;
+                        padding: Space.room;
+                        spacing: Space.tight;
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             Text {
                                 text: mh.host-name;
                                 color: Palette.text;
-                                font-size: 13 * Look.unit;
+                                font-size: ChromeText.label;
                                 font-weight: 600;
                                 horizontal-stretch: 1;
                                 vertical-alignment: center;
@@ -74,7 +76,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                             text: mh.host-url + (mh.updated-label != "" ? " · " + mh.updated-label : "");
                             color: Palette.muted;
                             font-family: Palette.code-family;
-                            font-size: 11.5 * Look.unit;
+                            font-size: ChromeText.small;
                             overflow: elide;
                         }
                     }
@@ -89,7 +91,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                 subtitle: @tr("Leave User ID and Group slug blank to set the organization default managed host.");
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field {
                         text <=> OrgGovBridge.mh-name;
                         // i18n: Organization Managed Hosts form placeholder for display name
@@ -102,7 +104,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field {
                         text <=> OrgGovBridge.mh-user-id;
                         // i18n: Organization Managed Hosts form placeholder for optional User ID assignment

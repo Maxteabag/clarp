@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look } from "theme.slint";
 
 // The find bar (find_view.rs): words found in one open chat. It shows in
@@ -71,9 +74,9 @@ component FindButton inherits Rectangle {
     in property <string> label;
     in property <string> id;
     callback clicked();
-    width: 24px;
-    height: 24px;
-    border-radius: Look.keyboard-focus ? 4px : 6px;
+    width: Grid.u12;
+    height: Grid.u12;
+    border-radius: Look.keyboard-focus ? Design.chip : Design.chip;
     background: touch.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: button;
     accessible-id: root.id;
@@ -82,8 +85,8 @@ component FindButton inherits Rectangle {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     Image {
         source: root.icon;
-        width: 14px;
-        height: 14px;
+        width: Grid.u7;
+        height: Grid.u7;
         colorize: root.enabled ? Palette.text : Palette.faint.with-alpha(0.5);
     }
     touch := TouchArea {
@@ -108,27 +111,27 @@ export component FindBar inherits Rectangle {
     }
     property <bool> typing: field.has-focus;
     changed typing => { FindBridge.focus-changed(self.typing); }
-    width: 344px;
-    height: FindText.note != "" ? 58px : 38px;
+    width: Grid.u172;
+    height: FindText.note != "" ? Grid.u29 : Grid.u19;
     background: Palette.raised;
-    border-radius: Look.keyboard-focus ? 6px : 10px;
-    border-width: 1px;
+    border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+    border-width: Grid.pixel;
     border-color: root.typing ? Palette.accent : Palette.border;
-    drop-shadow-blur: Look.keyboard-focus ? 8px : 18px;
-    drop-shadow-offset-y: Look.keyboard-focus ? 0px : 4px;
-    drop-shadow-color: #00000030;
+    drop-shadow-blur: Look.keyboard-focus ? Grid.u4 : Grid.u9;
+    drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u2;
+    drop-shadow-color: Palette.shadow.with-alpha(0.188);
     accessible-role: groupbox;
     accessible-id: "find-bar";
     accessible-label: FindText.title;
     VerticalLayout {
-        padding-top: 6px;
-        padding-bottom: 6px;
-        padding-left: 12px;
-        padding-right: 8px;
-        spacing: 3px;
+        padding-top: Space.small;
+        padding-bottom: Space.small;
+        padding-left: Space.medium;
+        padding-right: Space.normal;
+        spacing: Space.tight;
         HorizontalLayout {
-            spacing: 4px;
-            height: 26px;
+            spacing: Space.tight;
+            height: Grid.u13;
             Rectangle {
                 horizontal-stretch: 1;
                 clip: true;
@@ -146,8 +149,8 @@ export component FindBar inherits Rectangle {
                     height: parent.height;
                     vertical-alignment: center;
                     color: Palette.text;
-                    selection-background-color: Palette.accent.with-alpha(0.35);
-                    font-size: 13 * Look.unit;
+                    selection-background-color: Palette.selection;
+                    font-size: ChromeText.label;
                     single-line: true;
                     accessible-role: text-input;
                     accessible-id: "find-field";
@@ -158,10 +161,10 @@ export component FindBar inherits Rectangle {
             Text {
                 text: FindText.count;
                 color: Palette.muted;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 vertical-alignment: center;
                 horizontal-alignment: right;
-                min-width: 34px;
+                min-width: Grid.u17;
                 accessible-role: text;
                 accessible-id: "find-count";
                 accessible-label: self.text;
@@ -190,7 +193,7 @@ export component FindBar inherits Rectangle {
         if FindText.note != "": Text {
             text: FindText.note;
             color: Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             overflow: elide;
             accessible-role: text;
             accessible-id: "find-note";

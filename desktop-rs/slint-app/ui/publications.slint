@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
@@ -92,38 +94,38 @@ export component PublicationsPanel inherits Rectangle {
     }
     function reveal() {
         if (root.selected < 0) { return; }
-        if (root.selected * root.row-h < -list.viewport-y) {
-            list.viewport-y = -(root.selected * root.row-h);
-        } else if ((root.selected + 1) * root.row-h > -list.viewport-y + list.visible-height) {
-            list.viewport-y = -((root.selected + 1) * root.row-h - list.visible-height);
+        if (root.selected * root.row-h < -list.content-y) {
+            list.content-y = -(root.selected * root.row-h);
+        } else if ((root.selected + 1) * root.row-h > -list.content-y + list.visible-height) {
+            list.content-y = -((root.selected + 1) * root.row-h - list.visible-height);
         }
     }
     Modal {
         width: parent.width;
         height: parent.height;
-        card-width: 820px;
-        card-height: 760px;
+        card-width: Grid.u410;
+        card-height: Grid.u380;
         dismissed => { PublicationsBridge.close(); }
         Rectangle {
-            x: 1px;
-            y: 1px;
-            width: Math.min(820px, root.width - 40px) - 2px;
-            height: Math.min(760px, root.height - 40px) - 2px;
-            border-radius: 3px;
+            x: Grid.pixel;
+            y: Grid.pixel;
+            width: Math.min(Grid.u410, root.width - Grid.u20) - Grid.u1;
+            height: Math.min(Grid.u380, root.height - Grid.u20) - Grid.u1;
+            border-radius: Design.fine;
             background: Palette.raised;
         }
         VerticalLayout {
             HorizontalLayout {
-                height: 52px;
-                padding-left: 16px;
-                padding-right: 10px;
-                spacing: 10px;
+                height: Grid.u26;
+                padding-left: Space.large;
+                padding-right: Space.room;
+                spacing: Space.room;
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     // i18n: publications panel (everything an agent has published: reports, files, media), title (noun, plural)
-                    Text { text: @tr("Publications"); color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; }
-                    Text { text: PublicationsBridge.agent; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                    Text { text: @tr("Publications"); color: Palette.text; font-size: ChromeText.body; font-weight: 600; }
+                    Text { text: PublicationsBridge.agent; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                 }
                 if PublicationsBridge.loading: Busy { reduced-motion: PublicationsBridge.reduced-motion; }
                 IconButton {
@@ -143,10 +145,10 @@ export component PublicationsPanel inherits Rectangle {
             }
             // The kinds: 0 is everything.
             HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                padding-bottom: 8px;
-                spacing: 6px;
+                padding-left: Space.gutter;
+                padding-right: Space.gutter;
+                padding-bottom: Space.normal;
+                spacing: Space.small;
                 alignment: start;
                 for filter[index] in PublicationsBridge.filters: Chip {
                     label: filter.label;
@@ -156,15 +158,15 @@ export component PublicationsPanel inherits Rectangle {
                     clicked => { PublicationsBridge.choose-filter(index); }
                 }
             }
-            Rectangle { height: 1px; background: Palette.border; }
+            Rectangle { height: Grid.pixel; background: Palette.border; }
             if PublicationsBridge.error != "": HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                padding-top: 6px;
+                padding-left: Space.large;
+                padding-right: Space.large;
+                padding-top: Space.small;
                 Text {
                     text: PublicationsBridge.error;
                     color: Palette.danger;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     wrap: word-wrap;
                 }
             }
@@ -191,17 +193,17 @@ export component PublicationsPanel inherits Rectangle {
                         }
                     }
                     HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        padding-top: 6px;
-                        padding-bottom: 6px;
-                        spacing: 10px;
+                        padding-left: Space.gutter;
+                        padding-right: Space.gutter;
+                        padding-top: Space.small;
+                        padding-bottom: Space.small;
+                        spacing: Space.room;
                         Rectangle {
                             width: self.height;
-                            border-radius: 3px;
+                            border-radius: Design.fine;
                             clip: true;
                             background: Palette.window;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.border;
                             if row.has-thumb: Image {
                                 width: parent.width;
@@ -213,7 +215,7 @@ export component PublicationsPanel inherits Rectangle {
                                 text: row.badge;
                                 color: Palette.accent;
                                 font-family: "JetBrains Mono";
-                                font-size: 10 * Look.unit;
+                                font-size: ChromeText.micro;
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -222,15 +224,15 @@ export component PublicationsPanel inherits Rectangle {
                         }
                         VerticalLayout {
                             alignment: center;
-                            spacing: 2px;
+                            spacing: Space.pin;
                             horizontal-stretch: 1;
-                            Text { text: row.title; color: Palette.text; font-size: 12 * Look.unit; font-weight: 600; overflow: elide; }
-                            Text { text: row.detail; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                            Text { text: row.title; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; overflow: elide; }
+                            Text { text: row.detail; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                         }
                         if row.status != "": Text {
                             text: row.status;
                             color: Palette.muted;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             vertical-alignment: center;
                         }
                         if row.deletable && !row.confirm-delete: IconButton {
@@ -239,11 +241,11 @@ export component PublicationsPanel inherits Rectangle {
                             // i18n: publications panel, trash button on a row (verb phrase)
                             tip: @tr("Delete artifact");
                             danger: true;
-                            size: 26px;
+                            size: Grid.u13;
                             clicked => { PublicationsBridge.delete(index); }
                         }
                         if row.deletable && row.confirm-delete: HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Space.small;
                             alignment: center;
                             TextButton {
                                 y: (parent.height - self.height) / 2;
@@ -266,13 +268,13 @@ export component PublicationsPanel inherits Rectangle {
                     width: parent.width;
                     height: 40 * Look.unit;
                     HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 8px;
+                        padding-left: Space.large;
+                        padding-right: Space.large;
+                        spacing: Space.normal;
                         Text {
                             text: PublicationsBridge.footer;
                             color: Palette.muted;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
@@ -287,12 +289,12 @@ export component PublicationsPanel inherits Rectangle {
                     }
                 }
             }
-            Rectangle { height: 1px; background: Palette.border; }
+            Rectangle { height: Grid.pixel; background: Palette.border; }
             HorizontalLayout {
-                height: 30px;
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 6px;
+                height: Grid.u15;
+                padding-left: Space.medium;
+                padding-right: Space.medium;
+                spacing: Space.small;
                 alignment: start;
                 // i18n: publications panel, key hint beside J/K at the bottom (verb): move the selection up and down the list
                 KeyHint { y: (parent.height - self.height) / 2; key: "J/K"; label: @tr("verb" => "Move"); }
@@ -312,20 +314,20 @@ export component PublicationsPanel inherits Rectangle {
     // The in-app player over the list (in fullscreen the window's own
     // layer shows it instead).
     if PublicationsBridge.playing && PlaybackBridge.kind != "" && !PlaybackBridge.fullscreen: Rectangle {
-        background: #000000d0;
+        background: Defaults.media-black.with-alpha(0.816);
         TouchArea { }
         VerticalLayout {
-            padding: 24px;
-            spacing: 10px;
+            padding: Space.panel;
+            spacing: Space.room;
             MediaPlayer {
                 vertical-stretch: 1;
                 reduced-motion: PublicationsBridge.reduced-motion;
             }
             HorizontalLayout {
                 alignment: center;
-                spacing: 14px;
-                height: 22px;
-                Text { text: PlaybackBridge.title; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; overflow: elide; }
+                spacing: Space.gutter;
+                height: Grid.u11;
+                Text { text: PlaybackBridge.title; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; }
                 // i18n: publications panel, media player, key hint beside Space (verbs): play or pause the clip
                 KeyHint { key: "Space"; label: @tr("Play/pause"); emphasised: true; clicked => { PlaybackBridge.toggle(); } }
                 // i18n: publications panel, media player, key hint beside ←/→ (verb): jump backward or forward in the clip

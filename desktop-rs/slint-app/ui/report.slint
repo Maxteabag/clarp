@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { Modal } from "dialogs.slint";
@@ -49,26 +52,26 @@ export component ReportView inherits Modal {
         root.pin-ticks = 0;
         body.content-y = Math.max(Math.min(0px, body.visible-height - body.content-height), Math.min(0px, body.content-y - delta));
     }
-    card-width: 980px;
-    card-height: 2000px;
+    card-width: Grid.u490;
+    card-height: Grid.u1000;
     dismissed => { root.done(); }
     Rectangle {
         background: Palette.sunken;
-        border-radius: 3px;
+        border-radius: Design.fine;
         VerticalLayout {
-            padding: 22px;
-            spacing: 12px;
+            padding: Space.wide;
+            spacing: Space.medium;
             HorizontalLayout {
-                spacing: 10px;
+                spacing: Space.room;
                 vertical-stretch: 0;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    spacing: 2px;
+                    spacing: Space.pin;
                     // i18n: report viewer, title when the report has none (noun: a written report an agent published)
-                    Text { text: root.title == "" ? @tr("Report") : root.title; color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; overflow: elide; }
-                    if root.summary != "": Text { text: root.summary; color: Palette.muted; font-size: 12 * Look.unit; overflow: elide; }
+                    Text { text: root.title == "" ? @tr("Report") : root.title; color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; overflow: elide; }
+                    if root.summary != "": Text { text: root.summary; color: Palette.muted; font-size: ChromeText.detail; overflow: elide; }
                 }
-                Text { text: root.kind != "" ? root.kind : root.html ? "HTML" : "MARKDOWN"; color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; }
+                Text { text: root.kind != "" ? root.kind : root.html ? "HTML" : "MARKDOWN"; color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 // i18n: report viewer, key hint at the top beside ↑/↓ (verb): scroll the report
                 KeyHint { key: "↑/↓"; label: @tr("Scroll"); emphasised: true; }
                 // i18n: report viewer, key hint beside the number keys (verb phrase): open one of the report's links by its number; the count is how many links it has
@@ -78,19 +81,19 @@ export component ReportView inherits Modal {
                 // i18n: report viewer, key hint beside Esc (verb): close the report
                 KeyHint { key: "Esc"; label: @tr("Close"); emphasised: true; clicked => { root.done(); } }
             }
-            Rectangle { height: 1px; background: Palette.border; }
+            Rectangle { height: Grid.pixel; background: Palette.border; }
             if root.blocks.length == 0: Text {
                 // i18n: report viewer, empty state when the report has no content
                 text: @tr("Nothing to show");
                 color: Palette.muted;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
             }
             keys := FocusScope {
                 width: 0px;
                 height: 0px;
                 key-pressed(event) => {
-                    if (event.text == Key.UpArrow) { root.scroll(-40px); return accept; }
-                    if (event.text == Key.DownArrow) { root.scroll(40px); return accept; }
+                    if (event.text == Key.UpArrow) { root.scroll(-Grid.u20); return accept; }
+                    if (event.text == Key.DownArrow) { root.scroll(Grid.u20); return accept; }
                     if (event.text == Key.PageUp) { root.scroll(-body.visible-height * 0.9); return accept; }
                     if (event.text == Key.PageDown || event.text == " ") { root.scroll(body.visible-height * 0.9); return accept; }
                     if (event.text == Key.Home) { root.pin(false); return accept; }
@@ -106,11 +109,11 @@ export component ReportView inherits Modal {
             body := ListView {
                 vertical-stretch: 1;
                 for block in root.blocks: VerticalLayout {
-                    padding-bottom: 10px;
-                    padding-right: 12px;
+                    padding-bottom: Space.room;
+                    padding-right: Space.medium;
                     Block {
                         block: block;
-                        body-size: 15px;
+                        body-size: Grid.optical15;
                         body-color: Palette.text;
                         viewer: false;
                         link-clicked(url) => { root.link-clicked(url); }

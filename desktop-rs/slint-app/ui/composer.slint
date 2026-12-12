@@ -1,3 +1,5 @@
+import { ChromeText } from "theme.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Panel, Row, Chip, Button, Badge, Composer as ComposerSurface, SectionHeader, ChromeLabel } from "primitives.slint";
 import { PlainEditor } from "fields.slint";
@@ -160,9 +162,9 @@ export component Composer inherits FocusScope {
 
     // Universal "+" context & mode menu popover above the left "+" button.
     plus-menu := PopupWindow {
-        x: 4px;
-        y: -self.height - 6px;
-        width: 256px;
+        x: Grid.u2;
+        y: -self.height - Grid.u3;
+        width: Grid.u128;
         close-policy: close-on-click-outside;
         ComposerPlusMenuBody {
             pane-id: root.pane-id;
@@ -175,9 +177,9 @@ export component Composer inherits FocusScope {
 
     // Inline Model & Effort popover directly above the quiet inline model selector.
     model-menu := PopupWindow {
-        x: Math.max(4px, root.width - 292px);
-        y: -self.height - 6px;
-        width: Math.min(280px, root.width - 8px);
+        x: Math.max(Grid.u2, root.width - Grid.u146);
+        y: -self.height - Grid.u3;
+        width: Math.min(Grid.u140, root.width - Grid.u4);
         close-policy: close-on-click-outside;
         ComposerModelMenuBody {
             pane-id: root.pane-id;
@@ -186,9 +188,9 @@ export component Composer inherits FocusScope {
     }
 
     send-choices := PopupWindow {
-        x: root.width - 300px;
-        y: -self.height - 4px;
-        width: 300px;
+        x: root.width - Grid.u150;
+        y: -self.height - Grid.u2;
+        width: Grid.u150;
         close-policy: close-on-click-outside;
         Panel {
             opaque: true;
@@ -205,10 +207,10 @@ export component Composer inherits FocusScope {
                     reject
                 }
                 VerticalLayout {
-                    padding: Look.keyboard-focus ? 3px : Math.max(Design.stroke, Design.inset);
-                    spacing: Look.keyboard-focus ? 0px : 2px;
+                    padding: Look.keyboard-focus ? Space.tight : Math.max(Design.stroke, Design.inset);
+                    spacing: Look.keyboard-focus ? 0px : Space.pin;
                     for option[index] in SendChoice.options: Row {
-                        height: Math.max(40px, Design.row-height);
+                        height: Math.max(Grid.u20, Design.row-height);
                         down: option-touch.pressed;
                         hovered: option-touch.has-hover;
                         current: index == root.choice;
@@ -218,11 +220,11 @@ export component Composer inherits FocusScope {
                         accessible-description: option.about;
                         accessible-action-default => { root.send-as(option.value); }
                         VerticalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
                             alignment: center;
                             SectionHeader { text: option.label; color: Palette.text; }
-                            ChromeLabel { text: option.about; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                            ChromeLabel { text: option.about; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
                         }
                         option-touch := TouchArea { mouse-cursor: pointer; clicked => { root.send-as(option.value); } }
                     }
@@ -231,12 +233,12 @@ export component Composer inherits FocusScope {
         }
     }
     // Leave space for the editor in narrow splits with several actions visible.
-    property <length> action-size: Math.clamp(root.width / 8, 32px, Design.target);
+    property <length> action-size: Math.clamp(root.width / 8, Grid.u16, Design.target);
     // Empty drafts show context and model controls. Typing frees the space for text.
     // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
     VerticalLayout {
         min-width: 0px;
-        spacing: Look.keyboard-focus ? 5px : Design.gap;
+        spacing: Look.keyboard-focus ? Space.small : Design.gap;
         if root.has-notices: ComposerNotices {
             starting: root.starting;
             recording: root.recording;
@@ -261,7 +263,7 @@ export component Composer inherits FocusScope {
           accessible-label: root.mentions.length > 0 && root.mentions[0].prefix == "/" ? @tr("Skills") : @tr("Agents to mention");
           VerticalLayout {
             padding: Look.keyboard-focus ? 0px : Math.max(Design.stroke, Design.inset);
-            spacing: 2px;
+            spacing: Space.pin;
             for row[index] in root.mentions: Row {
                 height: Design.target;
                 down: touch.pressed;
@@ -272,32 +274,32 @@ export component Composer inherits FocusScope {
                 accessible-label: row.name;
                 touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.accept(root.pane-id, index); } }
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 8px;
+                    padding-left: Space.normal;
+                    padding-right: Space.normal;
+                    spacing: Space.normal;
                     ChromeLabel {
                         text: (row.prefix != "" ? row.prefix : "@") + row.name;
                         color: row.prefix == "/" ? Palette.accent : Palette.text;
                         font-weight: row.prefix == "/" ? Design.weight : 400;
-                        font-size: 13 * Look.unit;
+                        font-size: ChromeText.label;
                         vertical-alignment: center;
                     }
-                    ChromeLabel { text: row.detail; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    ChromeLabel { text: row.detail; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     if row.badge != "": Badge {
-                        height: 18px;
-                        width: badge-text.preferred-width + 10px;
+                        height: Grid.u9;
+                        width: badge-text.preferred-width + Grid.u5;
                         y: (parent.height - self.height) / 2;
                         tone: row.badge == "Org" ? Palette.accent : Palette.muted;
                         badge-text := ChromeLabel {
                             text: row.badge;
                             color: row.badge == "Org" ? Palette.accent : Palette.muted;
-                            font-size: 10 * Look.unit;
+                            font-size: ChromeText.micro;
                             font-weight: Design.weight;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
                     }
-                    if index == root.mention-current: Text { text: "Tab"; color: Palette.accent; font-size: 11 * Look.unit; vertical-alignment: center; }
+                    if index == root.mention-current: Text { text: "Tab"; color: Palette.accent; font-size: ChromeText.note; vertical-alignment: center; }
                 }
             }
           }
@@ -307,17 +309,17 @@ export component Composer inherits FocusScope {
             min-width: 0px;
             editing: editor.has-focus;
             VerticalLayout {
-                padding-left: Look.keyboard-focus ? 4px : Design.inset;
-                padding-right: Look.keyboard-focus ? 4px : Design.inset;
-                padding-top: Look.keyboard-focus ? 2px : Design.inset;
-                padding-bottom: Look.keyboard-focus ? 2px : Design.inset;
+                padding-left: Look.keyboard-focus ? Space.tight : Design.inset;
+                padding-right: Look.keyboard-focus ? Space.tight : Design.inset;
+                padding-top: Look.keyboard-focus ? Space.pin : Design.inset;
+                padding-bottom: Look.keyboard-focus ? Space.pin : Design.inset;
                 spacing: Design.gap;
                 if root.attachments.length > 0: HorizontalLayout {
-                    padding-left: Look.keyboard-focus ? 0px : 6px;
-                    padding-right: Look.keyboard-focus ? 0px : 6px;
-                    padding-top: Look.keyboard-focus ? 0px : 4px;
-                    padding-bottom: Look.keyboard-focus ? 0px : 2px;
-                    spacing: 8px;
+                    padding-left: Look.keyboard-focus ? 0px : Space.small;
+                    padding-right: Look.keyboard-focus ? 0px : Space.small;
+                    padding-top: Look.keyboard-focus ? 0px : Space.tight;
+                    padding-bottom: Look.keyboard-focus ? 0px : Space.pin;
+                    spacing: Space.normal;
                     alignment: start;
                     for item in root.attachments: AttachmentChip {
                         item: item;
@@ -325,7 +327,7 @@ export component Composer inherits FocusScope {
                     }
                 }
                 HorizontalLayout {
-                    spacing: Look.keyboard-focus ? 4px : Design.gap;
+                    spacing: Look.keyboard-focus ? Space.tight : Design.gap;
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: end;
@@ -333,7 +335,7 @@ export component Composer inherits FocusScope {
                             width: root.action-size;
                             height: root.action-size;
                             corner-radius: Design.inner;
-                            icon-size: 16px;
+                            icon-size: Grid.u8;
                             tip-start: true;
                             icon: @image-url("icons/plus.svg");
                             // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
@@ -348,7 +350,7 @@ export component Composer inherits FocusScope {
                     editor := PlainEditor {
                         horizontal-stretch: 1;
                         center-single-line: !Look.keyboard-focus;
-                        vertical-pad: Look.keyboard-focus ? 0px : 6px;
+                        vertical-pad: Look.keyboard-focus ? 0px : Grid.u3;
                         text <=> root.draft;
                         placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
                             // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
@@ -363,9 +365,9 @@ export component Composer inherits FocusScope {
                         font-family: Palette.body-family;
                         // Keep a single line level with the adjacent controls.
                         height: clamp(
-                            self.text-height + (Look.keyboard-focus ? 0px : 12px),
-                            Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + 6px),
-                            Look.keyboard-focus ? 240px : 180px
+                            self.text-height + (Look.keyboard-focus ? 0px : Grid.u6),
+                            Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + Grid.u3),
+                            Look.keyboard-focus ? Grid.u120 : Grid.u90
                         );
                         // i18n: composer, accessibility label of the message editor; {} is the agent's name
                         accessible-label: @tr("Message to {}", root.agent-name);
@@ -384,29 +386,29 @@ export component Composer inherits FocusScope {
                         horizontal-stretch: 0;
                         alignment: end;
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: Space.tight;
                             height: root.action-size;
-                            if !root.typing && root.meter != "" && root.width > 520px: HorizontalLayout {
+                            if !root.typing && root.meter != "" && root.width > Grid.u260: HorizontalLayout {
                                 horizontal-stretch: 0;
-                                spacing: 5px;
-                                padding-right: 4px;
+                                spacing: Space.small;
+                                padding-right: Space.tight;
                                 alignment: end;
                                 if root.meter-warn: Rectangle {
-                                    width: 5px;
-                                    height: 5px;
+                                    width: Grid.optical5;
+                                    height: Grid.optical5;
                                     y: (parent.height - self.height) / 2;
-                                    border-radius: 2.5px;
+                                    border-radius: Design.fine;
                                     background: Palette.warning;
                                 }
                                 Rectangle {
-                                    height: 32px;
-                                    width: Math.min(meter-lbl.preferred-width, Math.max(96px, root.width * 0.34));
+                                    height: Grid.u16;
+                                    width: Math.min(meter-lbl.preferred-width, Math.max(Grid.u48, root.width * 0.34));
                                     meter-lbl := Text {
                                         width: parent.width;
                                         height: parent.height;
                                         text: root.meter;
                                         color: root.meter-warn ? Palette.warning : Palette.faint;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         font-weight: root.meter-warn ? 500 : 400;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -416,11 +418,11 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                             }
-                            if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= 390px): Chip {
+                            if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= Grid.u195): Chip {
                                 horizontal-stretch: 0;
                                 height: root.action-size;
                                 y: (parent.height - self.height) / 2;
-                                width: Math.min(model-pill-row.preferred-width, Math.max(72px, root.width * 0.28));
+                                width: Math.min(model-pill-row.preferred-width, Math.max(Grid.u36, root.width * 0.28));
                                 down: model-pill-touch.pressed;
                                 hovered: model-pill-touch.has-hover;
                                 accessible-role: button;
@@ -429,14 +431,14 @@ export component Composer inherits FocusScope {
                                 accessible-label: root.tiered ? root.effective-model-pill : @tr("Model: {}", root.effective-model-pill);
                                 accessible-action-default => { MentionBridge.open-model-popover(root.pane-id); model-menu.show(); }
                                 model-pill-row := HorizontalLayout {
-                                    padding-left: 7px;
-                                    padding-right: 7px;
-                                    spacing: 4px;
+                                    padding-left: Space.normal;
+                                    padding-right: Space.normal;
+                                    spacing: Space.tight;
                                     ChromeLabel {
                                         text: root.effective-model-pill;
                                         color: model-pill-touch.has-hover ? Palette.chrome-text : Palette.faint;
                                         animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         font-weight: 500;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -456,11 +458,11 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                             }
-                            if !root.typing && (!root.busy || root.width >= 320px): TipButton {
+                            if !root.typing && (!root.busy || root.width >= Grid.u160): TipButton {
                                 width: root.action-size;
                                 height: root.action-size;
                                 corner-radius: Design.inner;
-                                icon-size: 16px;
+                                icon-size: Grid.u8;
                                 icon: @image-url("icons/voice.svg");
                                 // i18n: composer, accessibility label and tooltip of the voice dictation button
                                 label: root.recording ? @tr("Stop recording") : @tr("Voice input");
@@ -482,8 +484,8 @@ export component Composer inherits FocusScope {
                                 accessible-action-default => { root.stop(); }
                                 Image {
                                     source: @image-url("icons/stop.svg");
-                                    width: 13px;
-                                    height: 13px;
+                                    width: Grid.optical13;
+                                    height: Grid.optical13;
                                     x: (parent.width - self.width) / 2;
                                     y: (parent.height - self.height) / 2;
                                     colorize: stop-touch.pressed ? Palette.accent-text : Palette.danger;
@@ -494,17 +496,17 @@ export component Composer inherits FocusScope {
                                     clicked => { root.stop(); }
                                 }
                                 if stop-touch.has-hover: Panel {
-                                    width: stop-tip.preferred-width + 14px;
-                                    height: 24px;
+                                    width: stop-tip.preferred-width + Grid.u7;
+                                    height: Grid.u12;
                                     x: parent.width - self.width;
-                                    y: -self.height - 6px;
+                                    y: -self.height - Grid.u3;
                                     opaque: true;
                                     border-radius: Design.inner;
                                     stop-tip := Text {
                                         // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
                                         text: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
                                         color: Palette.text;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                     }
@@ -522,8 +524,8 @@ export component Composer inherits FocusScope {
                                 accessible-action-default => { if (root.sendable) { root.submit(false); } }
                                 Image {
                                     source: @image-url("icons/send.svg");
-                                    width: 16px;
-                                    height: 16px;
+                                    width: Grid.u8;
+                                    height: Grid.u8;
                                     x: (parent.width - self.width) / 2;
                                     y: (parent.height - self.height) / 2;
                                     colorize: Palette.accent-text;
@@ -536,17 +538,17 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                                 if send-touch.has-hover: Panel {
-                                    width: send-tip.preferred-width + 14px;
-                                    height: 24px;
+                                    width: send-tip.preferred-width + Grid.u7;
+                                    height: Grid.u12;
                                     x: parent.width - self.width;
-                                    y: -self.height - 6px;
+                                    y: -self.height - Grid.u3;
                                     opaque: true;
                                     border-radius: Design.inner;
                                     send-tip := Text {
                                         // i18n: composer, hover tooltip on the Standard-mode Send button
                                         text: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
                                         color: Palette.text;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                     }

@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Motion } from "theme.slint";
 
 // The avatar sizes (Settings: Agent picture size) and the soft rings
@@ -5,9 +8,9 @@ import { Palette, Look, Motion } from "theme.slint";
 // device size it is drawn at (`avatar_view.rs`): the software renderer
 // draws a round border or clip with hard edges.
 export global AvatarArt {
-    in property <length> row: 44px;
-    in property <length> compact: 32px;
-    in property <length> card: 40px;
+    in property <length> row: Grid.u22;
+    in property <length> compact: Grid.u16;
+    in property <length> card: Grid.u20;
     // Bumped when the scale changes: the rings are made again.
     in property <int> revision;
     // A white ring `stroke` wide just inside a `size` square, antialiased,
@@ -25,7 +28,7 @@ export component AgentAvatar inherits Rectangle {
     in property <image> portrait;
     in property <string> name;
     in property <string> symbol;
-    in property <length> size: 40px;
+    in property <length> size: Grid.u20;
     // The first letter, upper-cased (set from Rust: Slint has no slicing).
     in property <string> initial;
     // The initial's smallest size (a chat row's avatar follows its text).
@@ -43,7 +46,7 @@ export component AgentAvatar inherits Rectangle {
     if !root.has-portrait: Image {
         width: root.size;
         height: root.size;
-        source: AvatarArt.ring(root.size, 1px, AvatarArt.revision);
+        source: AvatarArt.ring(root.size, Design.stroke, AvatarArt.revision);
         colorize: Palette.border;
     }
     if !root.has-portrait: Text {
@@ -61,11 +64,11 @@ export component AgentAvatar inherits Rectangle {
     }
     // One clear pixel between the portrait and the ring.
     if root.ringed: Image {
-        x: -3px;
-        y: -3px;
-        width: root.size + 6px;
-        height: root.size + 6px;
-        source: AvatarArt.ring(root.size + 6px, 2px, AvatarArt.revision);
+        x: -Grid.optical3;
+        y: -Grid.optical3;
+        width: root.size + Grid.u3;
+        height: root.size + Grid.u3;
+        source: AvatarArt.ring(root.size + Grid.u3, Grid.u1, AvatarArt.revision);
         colorize: root.ring-color.with-alpha(root.ring-opacity);
     }
 }
@@ -77,7 +80,7 @@ export component AvatarActivity inherits Rectangle {
     in property <string> name;
     in property <string> initial;
     in property <string> symbol;
-    in property <length> size: 40px;
+    in property <length> size: Grid.u20;
     in property <bool> working;
     in property <bool> reduced-motion;
     in property <bool> story-unseen;
@@ -147,30 +150,30 @@ export component StatusPill inherits Rectangle {
         : Palette.faint;
     visible: !root.quiet;
     width: root.quiet ? 0px : pill-row.preferred-width;
-    height: root.quiet ? 0px : 22px;
-    border-radius: 11px;
+    height: root.quiet ? 0px : Grid.u11;
+    border-radius: Design.card;
     background: root.quiet ? transparent : root.tone.with-alpha(root.is-interrupted ? 0.10 : 0.12);
-    border-width: root.quiet ? 0px : 1px;
+    border-width: root.quiet ? 0px : Grid.pixel;
     border-color: root.tone.with-alpha(root.is-interrupted ? 0.24 : 0.28);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     pill-row := HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 5px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.small;
         alignment: center;
         if !root.quiet: Rectangle {
-            width: root.is-interrupted ? 5.5px : 6px;
-            height: root.is-interrupted ? 5.5px : 6px;
+            width: root.is-interrupted ? Grid.optical5_5 : Grid.u3;
+            height: root.is-interrupted ? Grid.optical5_5 : Grid.u3;
             y: (parent.height - self.height) / 2;
-            border-radius: root.is-interrupted ? 1.5px : 3px;
+            border-radius: root.is-interrupted ? Design.fine : Design.fine;
             background: root.tone;
         }
         if !root.quiet: Text {
             text: Look.keyboard-focus ? root.label.to-uppercase() : root.label;
             color: root.tone;
             font-family: Look.keyboard-focus ? "JetBrains Mono" : Palette.chrome-family;
-            font-size: 10.5 * Look.unit;
+            font-size: ChromeText.caption;
             font-weight: 600;
             vertical-alignment: center;
         }

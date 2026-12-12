@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { OrgConsole } from "console.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
@@ -13,9 +15,9 @@ export component OrgConnectTab inherits VerticalLayout {
     vertical-stretch: 1;
     min-width: 0px;
     VerticalLayout {
-        spacing: 14px;
-        padding-right: 8px;
-        padding-bottom: 20px;
+        spacing: Space.gutter;
+        padding-right: Space.normal;
+        padding-bottom: Space.section;
 
         // Server URL & Health
         OrgCard {
@@ -24,7 +26,7 @@ export component OrgConnectTab inherits VerticalLayout {
             // i18n: Organization connection, help for entering the organization's server address
             subtitle: @tr("Connect to your organization server.");
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 Field {
                     text <=> OrgBridge.server-url;
                     edited(value) => { OrgConsole.address-edited(); }
@@ -52,15 +54,15 @@ export component OrgConnectTab inherits VerticalLayout {
             if OrgBridge.server-healthy: Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.sunken;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 VerticalLayout {
-                    padding: 10px;
-                    spacing: 4px;
+                    padding: Space.room;
+                    spacing: Space.tight;
                     Text {
                         text: OrgBridge.org-name;
                         color: Palette.text;
-                        font-size: 13 * Look.unit;
+                        font-size: ChromeText.label;
                         font-weight: 600;
                         wrap: word-wrap;
                     }
@@ -68,7 +70,7 @@ export component OrgConnectTab inherits VerticalLayout {
                         // i18n: Organization overview, account name, email and localized role
                         text: @tr("Signed in as {0} ({1}) · {2}", OrgBridge.user-display-name, OrgBridge.user-email, OrgConsole.role-label);
                         color: Palette.muted;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         wrap: word-wrap;
                     }
                 }
@@ -82,7 +84,7 @@ export component OrgConnectTab inherits VerticalLayout {
             // i18n: Organization Overview tab card subtitle explaining discovery and provisioning
             subtitle: @tr("Enter your organization domain or URL to discover sign-in and connect your managed Pod Host.");
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 Field {
                     text <=> OrgGovBridge.managed-domain;
                     // i18n: Organization Add Managed Host placeholder for org domain or URL
@@ -112,14 +114,14 @@ export component OrgConnectTab inherits VerticalLayout {
             if OrgGovBridge.discovered-org-name != "": Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.sunken;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 VerticalLayout {
-                    padding: 10px;
-                    spacing: 4px;
+                    padding: Space.room;
+                    spacing: Space.tight;
                     HorizontalLayout {
-                        spacing: 6px;
-                        Text { text: OrgGovBridge.discovered-org-name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                        spacing: Space.small;
+                        Text { text: OrgGovBridge.discovered-org-name; color: Palette.text; font-size: ChromeText.label; font-weight: 600; vertical-alignment: center; }
                         if OrgGovBridge.discovered-managed-mode: Badge {
                             // i18n: Organization discovery result badge showing managed mode is enabled
                             label: @tr("Managed");
@@ -130,7 +132,7 @@ export component OrgConnectTab inherits VerticalLayout {
                     if OrgGovBridge.discovered-profiles-summary != "": Text {
                         text: OrgGovBridge.discovered-profiles-summary;
                         color: Palette.muted;
-                        font-size: 11.5 * Look.unit;
+                        font-size: ChromeText.small;
                         wrap: word-wrap;
                     }
                 }
@@ -138,14 +140,14 @@ export component OrgConnectTab inherits VerticalLayout {
             if OrgGovBridge.managed-host-status != "": Text {
                 text: OrgGovBridge.managed-host-status;
                 color: Palette.chrome-text;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 wrap: word-wrap;
             }
         }
 
         // Tier 1: Bootstrap Owner + Join with Invite side by side
         HorizontalLayout {
-            spacing: 14px;
+            spacing: Space.gutter;
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -203,17 +205,17 @@ export component OrgConnectTab inherits VerticalLayout {
                     }
                 }
 
-                Rectangle { height: 1px; background: Palette.rule; }
+                Rectangle { height: Grid.pixel; background: Palette.rule; }
 
                 Text {
                     // i18n: Personal Host enrollment, heading for authorizing a computer by device code
                     text: @tr("Device Code Approval (Personal Pod Host)");
                     color: Palette.text;
-                    font-size: 13 * Look.unit;
+                    font-size: ChromeText.label;
                     font-weight: 600;
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Field { text <=> OrgBridge.device-user-code; placeholder-text: "XXXX-XXXX"; }
                     TextButton {
                         // i18n: Personal Host enrollment, button confirming the code from the other computer
@@ -224,7 +226,7 @@ export component OrgConnectTab inherits VerticalLayout {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     // i18n: Personal Host enrollment, hint for the name of the computer requesting a code
                     Field { text <=> OrgBridge.device-host-name; placeholder-text: @tr("Host name to start code"); }
                     TextButton {
@@ -237,7 +239,7 @@ export component OrgConnectTab inherits VerticalLayout {
                     text: OrgBridge.device-flow-result;
                     color: Palette.accent;
                     font-family: Palette.code-family;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     wrap: word-wrap;
                 }
             }
@@ -245,7 +247,7 @@ export component OrgConnectTab inherits VerticalLayout {
 
         // Runner enrollment
         HorizontalLayout {
-            spacing: 14px;
+            spacing: Space.gutter;
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -272,11 +274,11 @@ export component OrgConnectTab inherits VerticalLayout {
                 if OrgBridge.created-runner-info != "": Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     VerticalLayout {
-                        padding: 10px;
-                        Text { text: OrgBridge.created-runner-info; color: Palette.accent; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
+                        padding: Space.room;
+                        Text { text: OrgBridge.created-runner-info; color: Palette.accent; font-family: Palette.code-family; font-size: ChromeText.small; wrap: word-wrap; }
                     }
                 }
             }
@@ -289,8 +291,8 @@ export component OrgConnectTab inherits VerticalLayout {
             // i18n: Organization single sign-on, description of login settings and matching group memberships to roles
             subtitle: @tr("Configure OIDC sign-in and group-to-role mapping.");
             HorizontalLayout {
-                spacing: 8px;
-                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                spacing: Space.normal;
+                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                     // i18n: Organization single sign-on, toggle showing whether OpenID Connect login is enabled
                     label: OrgBridge.oidc-enabled ? @tr("OIDC Enabled") : @tr("OIDC Disabled");
                     active: OrgBridge.oidc-enabled;
@@ -302,21 +304,21 @@ export component OrgConnectTab inherits VerticalLayout {
                 TextButton { text: @tr("Save OIDC Config"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.save-oidc(); } }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: Organization single sign-on, example HTTPS issuer address in the provider setup field
                 Field { text <=> OrgBridge.oidc-issuer-url; placeholder-text: @tr("Issuer URL (https://login.example.com)"); }
                 // i18n: Organization single sign-on, hint for the application's identifier from the provider
                 Field { text <=> OrgBridge.oidc-client-id; placeholder-text: @tr("Client ID"); }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: Organization single sign-on, hint for the public signing key set address
                 Field { text <=> OrgBridge.oidc-jwks-uri; placeholder-text: @tr("JWKS URI"); }
                 // i18n: Organization single sign-on, hint for the provider URL that opens the browser sign-in
                 Field { text <=> OrgBridge.oidc-auth-endpoint; placeholder-text: @tr("Authorization Endpoint"); }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: Organization single sign-on, hint for the provider's token exchange URL
                 Field { text <=> OrgBridge.oidc-token-endpoint; placeholder-text: @tr("Token Endpoint"); }
                 // i18n: Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
@@ -332,7 +334,7 @@ export component OrgConnectTab inherits VerticalLayout {
             // i18n: Organization directory sync, description of account creation and revocation through the directory
             subtitle: @tr("Provision users and revoke access automatically on deactivation.");
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: Organization directory sync, secret field hint for the directory synchronization credential
                 Field { text <=> OrgBridge.scim-token; input-type: password; placeholder-text: @tr("SCIM Bearer Token"); }
                 // i18n: Organization directory sync, button issuing a new directory integration credential
@@ -341,7 +343,7 @@ export component OrgConnectTab inherits VerticalLayout {
                 TextButton { text: @tr("List Users"); primary: true; clicked => { OrgBridge.refresh-scim-users(); } }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 Field { text <=> OrgBridge.scim-new-email; placeholder-text: "user@company.com"; }
                 // i18n: Organization directory sync, hint for the person's full display name
                 Field { text <=> OrgBridge.scim-new-name; placeholder-text: @tr("Full Name"); }
@@ -352,16 +354,16 @@ export component OrgConnectTab inherits VerticalLayout {
             for user in OrgBridge.scim-users: Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.sunken;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 HorizontalLayout {
-                    padding: 10px;
-                    spacing: 10px;
+                    padding: Space.room;
+                    spacing: Space.room;
                     VerticalLayout {
                         horizontal-stretch: 1;
-                        spacing: 2px;
-                        Text { text: user.display-name + " (" + user.email + ")"; color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; overflow: elide; }
-                        Text { text: "ID: " + user.id; color: Palette.muted; font-family: Palette.code-family; font-size: 11 * Look.unit; overflow: elide; }
+                        spacing: Space.pin;
+                        Text { text: user.display-name + " (" + user.email + ")"; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; overflow: elide; }
+                        Text { text: "ID: " + user.id; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.note; overflow: elide; }
                     }
                     Badge {
                         y: (parent.height - self.height) / 2;

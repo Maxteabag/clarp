@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { SelectBox } from "../agent_controls.slint";
@@ -31,7 +32,7 @@ component BudgetEditor inherits OrgCard {
         color: Palette.muted;
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         ConsoleText {
             // i18n: Usage and budgets, monthly spending limit in US dollars
             text: @tr("Limit (USD)");
@@ -58,7 +59,7 @@ component BudgetEditor inherits OrgCard {
     }
     HorizontalLayout {
         alignment: end;
-        spacing: 8px;
+        spacing: Space.normal;
         TextButton {
             // i18n: Usage and budgets, reload the last 30 days and monthly limits
             text: @tr("Refresh");
@@ -79,10 +80,10 @@ component BudgetEditor inherits OrgCard {
 component BudgetRow inherits VerticalLayout {
     in property <CapRow> cap;
     callback edit(int);
-    spacing: 4px;
+    spacing: Space.tight;
     ConsoleText { text: root.cap.target; font-weight: 600; }
     HorizontalLayout {
-        spacing: 6px;
+        spacing: Space.small;
         ConsoleText { text: root.cap.spend; horizontal-stretch: 1; }
         Badge {
             horizontal-stretch: 0;
@@ -103,27 +104,27 @@ component BudgetRow inherits VerticalLayout {
             clicked => { root.edit(root.cap.index); }
         }
     }
-    Rectangle { height: 1px; background: Palette.rule; }
+    Rectangle { height: Grid.pixel; background: Palette.rule; }
 }
 
 component ServiceRow inherits VerticalLayout {
     in property <UsageRow> entry;
-    spacing: 4px;
+    spacing: Space.tight;
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         ConsoleText { text: root.entry.user; font-weight: 600; horizontal-stretch: 1; }
         Badge { horizontal-stretch: 0; label: root.entry.service; tone: "accent"; }
     }
     ConsoleText { text: root.entry.group; color: Palette.muted; }
     ConsoleText { text: root.entry.units; }
     ConsoleText { text: root.entry.cost; font-weight: 600; }
-    Rectangle { height: 1px; background: Palette.rule; }
+    Rectangle { height: Grid.pixel; background: Palette.rule; }
 }
 
 export component BudgetsTab inherits VerticalLayout {
     min-width: 0px;
     min-height: 0px;
-    spacing: 8px;
+    spacing: Space.normal;
     ConsoleBar {}
     scroll := ScrollView {
         min-width: 0px;
@@ -133,8 +134,8 @@ export component BudgetsTab inherits VerticalLayout {
         content-height: column.preferred-height;
         column := VerticalLayout {
             width: parent.width;
-            spacing: 10px;
-            padding-right: 8px;
+            spacing: Space.room;
+            padding-right: Space.normal;
             BudgetEditor {}
             OrgCard {
                 // i18n: Usage and budgets, list of per-member and group spending caps

@@ -1,3 +1,18 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+// What the chats show and animate, set from Rust: the live status line
+// (Settings, off by default), Reduce Motion, and whether the window is on
+// screen at all (covered or minimised: nothing animates).
+export global ChatLook {
+    in property <bool> live-status-line;
+    in property <bool> reduced-motion;
+    in property <bool> window-shown: true;
+    // Settings → Send animation (on by default): a sent message flies from
+    // the composer to its place in the chat.
+    in property <bool> send-animation: true;
+    // Settings → Plan approval buttons (off by default): Edit steps / Approve & Run / Request Changes under plan cards.
+    in property <bool> plan-preflight-controls: false;
+}
+
 // The grammar is independent of the palette so theme.slint can consume it too.
 // Rust sets the lengths in logical pixels and the duration in milliseconds.
 export global Design {
@@ -7,36 +22,41 @@ export global Design {
     in property <string> chrome: "sans";
     in property <int> weight: 600;
     in property <length> tracking: 0px;
-    in property <length> stroke: 1px;
-    in property <length> inset: 6px;
-    in property <length> inner: 8px;
-    in property <length> radius: self.inner + self.inset;
-    in property <duration> duration: 160ms;
+    in property <length> stroke: Grid.pixel;
+    in property <length> inset: Space.small;
+    in property <length> inner: Grid.u4;
+    out property <length> radius: self.inner + self.inset;
+    in property <duration> duration-ms: 160ms;
+    out property <duration> duration: ChatLook.reduced-motion ? 0ms : self.duration-ms;
+    out property <length> fine: Math.min(self.inner, Grid.u1);
+    out property <length> chip: Math.min(self.inner, Grid.u3);
+    out property <length> control: self.inner;
+    out property <length> card: self.radius;
     in property <float> damping: 1;
     in property <float> ratio: 1.2;
     in property <float> leading: 1.45;
     in property <float> ui-leading: 1.3;
-    in property <length> target: 32px;
+    in property <length> target: Grid.u16;
 
     out property <bool> lifted: self.material == "lifted";
     out property <bool> recessed: self.material == "recessed";
     out property <bool> glass: self.material == "glass";
-    out property <length> elevation: self.lifted ? 4px : self.glass ? 2px : 0px;
+    out property <length> elevation: self.lifted ? Grid.u2 : self.glass ? Grid.u1 : 0px;
     out property <length> blur: self.elevation * 4;
-    out property <length> gap: self.rhythm == "compact" ? 4px : self.rhythm == "airy" ? 12px : 8px;
+    out property <length> gap: self.rhythm == "compact" ? Space.tight : self.rhythm == "airy" ? Space.medium : Space.normal;
     out property <float> density: self.rhythm == "compact" ? 0.75 : self.rhythm == "airy" ? 1.35 : 1;
-    out property <length> row-height: Math.max(self.target, 24px * self.ui-leading + self.gap);
+    out property <length> row-height: Math.max(self.target, Grid.u12 * self.ui-leading + self.gap);
     out property <duration> feedback: self.duration * 0.7 * self.damping;
     out property <bool> log: self.stream == "log";
     out property <bool> bubbles: self.stream == "bubble";
     out property <float> stream-spacing: self.density * (self.log ? 0.5 : self.bubbles ? 0.85 : 1.15);
     // Before scaling by the reader's chat zoom. The copy that flies from
     // the editor uses these same insets at its destination.
-    out property <length> message-y: self.log ? 2px : 4px + self.gap / 2 + self.inset / 2;
-    out property <length> message-x: self.log ? 8px : self.message-y + 4px;
+    out property <length> message-y: self.log ? Grid.u1 : Grid.u2 + self.gap / 2 + self.inset / 2;
+    out property <length> message-x: self.log ? Grid.u4 : self.message-y + Grid.u2;
     // ScrollBook caches the height of each message. Invalidate it even when a
     // studio edit leaves font size, window width and user preferences intact.
     out property <string> layout-key: self.stream + "/" + self.rhythm + "/" + self.leading
         + "/" + self.ui-leading + "/" + self.ratio + "/" + self.chrome + "/" + self.weight
-        + "/" + (self.tracking / 1px) + "/" + (self.inset / 1px) + "/" + (self.target / 1px);
+        + "/" + (self.tracking / Grid.pixel) + "/" + (self.inset / Grid.pixel) + "/" + (self.target / Grid.pixel);
 }

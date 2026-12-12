@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
@@ -57,20 +60,20 @@ component ProvenanceBadge inherits Rectangle {
     in property <string> tone: "muted";
     property <color> tone-color:
         root.tone == "accent" ? Palette.accent
-        : root.tone == "indigo" ? #6366f1
-        : root.tone == "emerald" ? #10b981
-        : root.tone == "amber" ? #d97706
+        : root.tone == "indigo" ? Palette.accent
+        : root.tone == "emerald" ? Palette.success
+        : root.tone == "amber" ? Palette.warning
         : Palette.muted;
-    height: 20px;
-    width: lbl.preferred-width + 14px;
-    border-radius: 10px;
+    height: Grid.u10;
+    width: lbl.preferred-width + Grid.u7;
+    border-radius: Design.card;
     background: self.tone-color.with-alpha(0.16);
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: self.tone-color.with-alpha(0.45);
     lbl := Text {
         text: root.label;
         color: root.tone-color;
-        font-size: 10.5 * Look.unit;
+        font-size: ChromeText.caption;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -79,28 +82,28 @@ component ProvenanceBadge inherits Rectangle {
 
 export component SkillsInspector inherits Modal {
     public function focus-search() { search.focus(); }
-    card-width: 720px;
-    card-height: 620px;
+    card-width: Grid.u360;
+    card-height: Grid.u310;
     dismissed => { SkillsInspectorBridge.close(); }
 
     VerticalLayout {
-        padding: 22px;
-        spacing: 12px;
+        padding: Space.wide;
+        spacing: Space.medium;
 
         // Header
         HorizontalLayout {
-            spacing: 10px;
+            spacing: Space.room;
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                spacing: Space.pin;
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: start;
                     Text {
                         // i18n: Loaded Skills & Tools inspector modal title (noun phrase)
                         text: @tr("Loaded skills & tools");
                         color: Palette.text;
-                        font-size: 16 * Look.unit;
+                        font-size: ChromeText.heading;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
@@ -116,7 +119,7 @@ export component SkillsInspector inherits Modal {
                         ? SkillsInspectorBridge.host-label + " · " + SkillsInspectorBridge.session-label
                         : SkillsInspectorBridge.host-label;
                     color: Palette.muted;
-                    font-size: 11.5 * Look.unit;
+                    font-size: ChromeText.small;
                     overflow: elide;
                 }
             }
@@ -129,7 +132,7 @@ export component SkillsInspector inherits Modal {
             }
             IconButton {
                 y: (parent.height - self.height) / 2;
-                size: 28px;
+                size: Grid.u14;
                 icon: @image-url("icons/close.svg");
                 // i18n: Loaded Skills & Tools inspector, close button (verb)
                 tip: @tr("Close");
@@ -155,63 +158,63 @@ export component SkillsInspector inherits Modal {
 
         // Filter chips: All, Organization, Group, Managed, Personal, MCP Tools
         if !SkillsInspectorBridge.has-selection: HorizontalLayout {
-            spacing: 6px;
+            spacing: Space.small;
             alignment: start;
             Chip {
-                chip-height: 28px;
+                chip-height: Grid.u14;
                 chip-radius: Look.r-chip;
-                label-size: 11.5 * Look.unit;
-                pad-x: 9px;
+                label-size: ChromeText.small;
+                pad-x: Space.room;
                 // i18n: Loaded Skills & Tools inspector filter chip showing all skills and MCP tools; {} is the count
                 label: @tr("All ({})", SkillsInspectorBridge.all-count);
                 active: SkillsInspectorBridge.filter == "all";
                 clicked => { SkillsInspectorBridge.set-filter("all"); }
             }
             Chip {
-                chip-height: 28px;
+                chip-height: Grid.u14;
                 chip-radius: Look.r-chip;
-                label-size: 11.5 * Look.unit;
-                pad-x: 9px;
+                label-size: ChromeText.small;
+                pad-x: Space.room;
                 // i18n: Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
                 label: @tr("Organization ({})", SkillsInspectorBridge.org-count);
                 active: SkillsInspectorBridge.filter == "org";
                 clicked => { SkillsInspectorBridge.set-filter("org"); }
             }
             Chip {
-                chip-height: 28px;
+                chip-height: Grid.u14;
                 chip-radius: Look.r-chip;
-                label-size: 11.5 * Look.unit;
-                pad-x: 9px;
+                label-size: ChromeText.small;
+                pad-x: Space.room;
                 // i18n: Loaded Skills & Tools inspector filter chip for Group-scoped skills; {} is the count
                 label: @tr("Group ({})", SkillsInspectorBridge.group-count);
                 active: SkillsInspectorBridge.filter == "group";
                 clicked => { SkillsInspectorBridge.set-filter("group"); }
             }
             Chip {
-                chip-height: 28px;
+                chip-height: Grid.u14;
                 chip-radius: Look.r-chip;
-                label-size: 11.5 * Look.unit;
-                pad-x: 9px;
+                label-size: ChromeText.small;
+                pad-x: Space.room;
                 // i18n: Loaded Skills & Tools inspector filter chip for Pod-managed built-in skills; {} is the count
                 label: @tr("Managed ({})", SkillsInspectorBridge.managed-count);
                 active: SkillsInspectorBridge.filter == "managed";
                 clicked => { SkillsInspectorBridge.set-filter("managed"); }
             }
             Chip {
-                chip-height: 28px;
+                chip-height: Grid.u14;
                 chip-radius: Look.r-chip;
-                label-size: 11.5 * Look.unit;
-                pad-x: 9px;
+                label-size: ChromeText.small;
+                pad-x: Space.room;
                 // i18n: Loaded Skills & Tools inspector filter chip for Personal and Workspace skills; {} is the count
                 label: @tr("Personal ({})", SkillsInspectorBridge.personal-count);
                 active: SkillsInspectorBridge.filter == "personal";
                 clicked => { SkillsInspectorBridge.set-filter("personal"); }
             }
             Chip {
-                chip-height: 28px;
+                chip-height: Grid.u14;
                 chip-radius: Look.r-chip;
-                label-size: 11.5 * Look.unit;
-                pad-x: 9px;
+                label-size: ChromeText.small;
+                pad-x: Space.room;
                 // i18n: Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
                 label: @tr("MCP Tools ({})", SkillsInspectorBridge.mcp-count);
                 active: SkillsInspectorBridge.filter == "mcp";
@@ -222,14 +225,14 @@ export component SkillsInspector inherits Modal {
         if SkillsInspectorBridge.error != "": Rectangle {
             border-radius: Look.r-control;
             background: Palette.danger-surface;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.danger.with-alpha(0.45);
             HorizontalLayout {
-                padding: 10px;
+                padding: Space.room;
                 Text {
                     text: SkillsInspectorBridge.error;
                     color: Palette.danger;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     wrap: word-wrap;
                 }
             }
@@ -238,23 +241,23 @@ export component SkillsInspector inherits Modal {
         if !SkillsInspectorBridge.supported: Rectangle {
             border-radius: Look.r-control;
             background: Palette.sunken;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.rule;
             VerticalLayout {
-                padding: 14px;
-                spacing: 4px;
+                padding: Space.gutter;
+                spacing: Space.tight;
                 Text {
                     // i18n: Loaded Skills & Tools inspector notice when talking to an older Host without /skills/loaded
                     text: @tr("This Host does not report loaded skills yet.");
                     color: Palette.text;
-                    font-size: 13 * Look.unit;
+                    font-size: ChromeText.label;
                     font-weight: 600;
                 }
                 Text {
                     // i18n: Loaded Skills & Tools inspector explanation under the unsupported-Host notice
                     text: @tr("Upgrade the connected Pod Host to inspect active skills and MCP tools.");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     wrap: word-wrap;
                 }
             }
@@ -264,12 +267,12 @@ export component SkillsInspector inherits Modal {
         if SkillsInspectorBridge.has-selection: ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 12px;
-                padding-right: 6px;
-                padding-bottom: 8px;
+                spacing: Space.medium;
+                padding-right: Space.small;
+                padding-bottom: Space.normal;
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     TextButton {
                         // i18n: Loaded Skills & Tools detail view, button returning to the full list of skills
                         text: @tr("← Back to list");
@@ -286,26 +289,26 @@ export component SkillsInspector inherits Modal {
                 Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: SkillsInspectorBridge.selected-row.locked
                         ? Palette.accent.with-alpha(0.4)
                         : Palette.rule;
                     VerticalLayout {
-                        padding: 16px;
-                        spacing: 12px;
+                        padding: Space.large;
+                        spacing: Space.medium;
 
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             HorizontalLayout {
                                 horizontal-stretch: 1;
-                                spacing: 8px;
+                                spacing: Space.normal;
                                 alignment: start;
                                 Text {
                                     text: SkillsInspectorBridge.selected-row.kind == "mcp"
                                         ? "⚡ " + SkillsInspectorBridge.selected-row.name
                                         : SkillsInspectorBridge.selected-row.name;
                                     color: Palette.text;
-                                    font-size: 15 * Look.unit;
+                                    font-size: ChromeText.body;
                                     font-weight: 600;
                                     wrap: word-wrap;
                                     vertical-alignment: center;
@@ -314,28 +317,28 @@ export component SkillsInspector inherits Modal {
                                     text: "v" + SkillsInspectorBridge.selected-row.version;
                                     color: Palette.faint;
                                     font-family: Palette.code-family;
-                                    font-size: 11.5 * Look.unit;
+                                    font-size: ChromeText.small;
                                     vertical-alignment: center;
                                 }
                             }
                             if SkillsInspectorBridge.selected-row.locked: Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: 20px;
-                                width: det-req-row.preferred-width + 12px;
-                                border-radius: 10px;
+                                height: Grid.u10;
+                                width: det-req-row.preferred-width + Grid.u6;
+                                border-radius: Design.card;
                                 background: Palette.accent.with-alpha(0.14);
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.accent.with-alpha(0.45);
                                 det-req-row := HorizontalLayout {
-                                    padding-left: 6px;
-                                    padding-right: 6px;
-                                    spacing: 4px;
-                                    Text { text: "🔒"; font-size: 10 * Look.unit; vertical-alignment: center; }
+                                    padding-left: Space.small;
+                                    padding-right: Space.small;
+                                    spacing: Space.tight;
+                                    Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
                                     Text {
                                         // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
                                         text: @tr("Required");
                                         color: Palette.accent;
-                                        font-size: 10.5 * Look.unit;
+                                        font-size: ChromeText.caption;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                     }
@@ -351,58 +354,58 @@ export component SkillsInspector inherits Modal {
                         if SkillsInspectorBridge.selected-row.description != "": Text {
                             text: SkillsInspectorBridge.selected-row.description;
                             color: Palette.chrome-text;
-                            font-size: 13 * Look.unit;
+                            font-size: ChromeText.label;
                             wrap: word-wrap;
                         }
 
-                        Rectangle { height: 1px; background: Palette.rule; }
+                        Rectangle { height: Grid.pixel; background: Palette.rule; }
 
                         VerticalLayout {
-                            spacing: 6px;
+                            spacing: Space.small;
                             HorizontalLayout {
-                                spacing: 10px;
+                                spacing: Space.room;
                                 Text {
-                                    width: 110px;
+                                    width: Grid.u55;
                                     // i18n: Loaded Skills & Tools detail view metadata label for item type (Skill vs MCP Server)
                                     text: @tr("Type");
                                     color: Palette.muted;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                 }
                                 Text {
                                     horizontal-stretch: 1;
                                     // i18n: Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
                                     text: SkillsInspectorBridge.selected-row.kind == "mcp" ? @tr("MCP Server") : @tr("Skill");
                                     color: Palette.text;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                     wrap: word-wrap;
                                 }
                             }
                             HorizontalLayout {
-                                spacing: 10px;
+                                spacing: Space.room;
                                 Text {
-                                    width: 110px;
+                                    width: Grid.u55;
                                     // i18n: Loaded Skills & Tools detail view metadata label for canonical identifier
                                     text: @tr("Identifier");
                                     color: Palette.muted;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                 }
                                 Text {
                                     horizontal-stretch: 1;
                                     text: SkillsInspectorBridge.selected-row.id;
                                     color: Palette.text;
                                     font-family: Palette.code-family;
-                                    font-size: 11.5 * Look.unit;
+                                    font-size: ChromeText.small;
                                     wrap: word-wrap;
                                 }
                             }
                             HorizontalLayout {
-                                spacing: 10px;
+                                spacing: Space.room;
                                 Text {
-                                    width: 110px;
+                                    width: Grid.u55;
                                     // i18n: Loaded Skills & Tools detail view metadata label for where the skill is loaded from
                                     text: @tr("Source");
                                     color: Palette.muted;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                 }
                                 Text {
                                     horizontal-stretch: 1;
@@ -410,43 +413,43 @@ export component SkillsInspector inherits Modal {
                                         ? SkillsInspectorBridge.selected-row.scope-label
                                         : SkillsInspectorBridge.selected-row.badge-label;
                                     color: Palette.text;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                     wrap: word-wrap;
                                 }
                             }
                             if SkillsInspectorBridge.selected-row.policy != "" || SkillsInspectorBridge.selected-row.locked: HorizontalLayout {
-                                spacing: 10px;
+                                spacing: Space.room;
                                 Text {
-                                    width: 110px;
+                                    width: Grid.u55;
                                     // i18n: Loaded Skills & Tools detail view metadata label for governance policy
                                     text: @tr("Policy");
                                     color: Palette.muted;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                 }
                                 Text {
                                     horizontal-stretch: 1;
                                     // i18n: Loaded Skills & Tools detail view policy fallback when an item is locked/required
                                     text: SkillsInspectorBridge.selected-row.policy != "" ? SkillsInspectorBridge.selected-row.policy : @tr("Required");
                                     color: Palette.text;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                     wrap: word-wrap;
                                 }
                             }
                             if SkillsInspectorBridge.selected-row.meta != "": HorizontalLayout {
-                                spacing: 10px;
+                                spacing: Space.room;
                                 Text {
-                                    width: 110px;
+                                    width: Grid.u55;
                                     // i18n: Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
                                     text: @tr("Connection");
                                     color: Palette.muted;
-                                    font-size: 12 * Look.unit;
+                                    font-size: ChromeText.detail;
                                 }
                                 Text {
                                     horizontal-stretch: 1;
                                     text: SkillsInspectorBridge.selected-row.meta;
                                     color: Palette.text;
                                     font-family: Palette.code-family;
-                                    font-size: 11.5 * Look.unit;
+                                    font-size: ChromeText.small;
                                     wrap: word-wrap;
                                 }
                             }
@@ -460,22 +463,22 @@ export component SkillsInspector inherits Modal {
         if !SkillsInspectorBridge.has-selection: ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 8px;
-                padding-right: 6px;
-                padding-bottom: 8px;
+                spacing: Space.normal;
+                padding-right: Space.small;
+                padding-bottom: Space.normal;
 
                 if SkillsInspectorBridge.supported && !SkillsInspectorBridge.loading && SkillsInspectorBridge.rows.length == 0: Rectangle {
                     border-radius: Look.r-control;
                     background: Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.rule;
                     VerticalLayout {
-                        padding: 18px;
+                        padding: Space.inset;
                         Text {
                             // i18n: Loaded Skills & Tools inspector empty state when no skills or MCP tools match the filter/search
                             text: @tr("No matching skills or MCP tools.");
                             color: Palette.muted;
-                            font-size: 12.5 * Look.unit;
+                            font-size: ChromeText.hint;
                             horizontal-alignment: center;
                         }
                     }
@@ -484,7 +487,7 @@ export component SkillsInspector inherits Modal {
                 for item in SkillsInspectorBridge.rows: Rectangle {
                     border-radius: Look.r-control;
                     background: row-touch.pressed ? Palette.control : row-touch.has-hover ? Palette.hover : Palette.sunken;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: row-touch.has-hover
                         ? Palette.accent.with-alpha(0.45)
                         : item.locked ? Palette.accent.with-alpha(0.35) : Palette.rule;
@@ -494,18 +497,18 @@ export component SkillsInspector inherits Modal {
                         clicked => { SkillsInspectorBridge.select-row(item.kind, item.id); }
                     }
                     VerticalLayout {
-                        padding: 11px;
-                        spacing: 4px;
+                        padding: Space.medium;
+                        spacing: Space.tight;
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             HorizontalLayout {
                                 horizontal-stretch: 1;
-                                spacing: 6px;
+                                spacing: Space.small;
                                 alignment: start;
                                 Text {
                                     text: item.kind == "mcp" ? "⚡ " + item.name : item.name;
                                     color: Palette.text;
-                                    font-size: 13 * Look.unit;
+                                    font-size: ChromeText.label;
                                     font-weight: 600;
                                     overflow: elide;
                                     vertical-alignment: center;
@@ -514,28 +517,28 @@ export component SkillsInspector inherits Modal {
                                     text: "v" + item.version;
                                     color: Palette.faint;
                                     font-family: Palette.code-family;
-                                    font-size: 11 * Look.unit;
+                                    font-size: ChromeText.note;
                                     vertical-alignment: center;
                                 }
                             }
                             if item.locked: Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                height: 20px;
-                                width: req-row.preferred-width + 12px;
-                                border-radius: 10px;
+                                height: Grid.u10;
+                                width: req-row.preferred-width + Grid.u6;
+                                border-radius: Design.card;
                                 background: Palette.accent.with-alpha(0.14);
-                                border-width: 1px;
+                                border-width: Grid.pixel;
                                 border-color: Palette.accent.with-alpha(0.45);
                                 req-row := HorizontalLayout {
-                                    padding-left: 6px;
-                                    padding-right: 6px;
-                                    spacing: 4px;
-                                    Text { text: "🔒"; font-size: 10 * Look.unit; vertical-alignment: center; }
+                                    padding-left: Space.small;
+                                    padding-right: Space.small;
+                                    spacing: Space.tight;
+                                    Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
                                     Text {
                                         // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
                                         text: @tr("Required");
                                         color: Palette.accent;
-                                        font-size: 10.5 * Look.unit;
+                                        font-size: ChromeText.caption;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                     }
@@ -549,21 +552,21 @@ export component SkillsInspector inherits Modal {
                             Text {
                                 text: "›";
                                 color: row-touch.has-hover ? Palette.text : Palette.faint;
-                                font-size: 15 * Look.unit;
+                                font-size: ChromeText.body;
                                 vertical-alignment: center;
                             }
                         }
                         if item.description != "": Text {
                             text: item.description;
                             color: Palette.chrome-text;
-                            font-size: 12 * Look.unit;
+                            font-size: ChromeText.detail;
                             overflow: elide;
                         }
                         if item.meta != "": Text {
                             text: item.meta;
                             color: Palette.muted;
                             font-family: Palette.code-family;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             overflow: elide;
                         }
                     }

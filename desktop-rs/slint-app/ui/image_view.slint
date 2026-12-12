@@ -1,3 +1,4 @@
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { KeyHint } from "kit/chips.slint";
 import { MessageImage } from "transcript.slint";
@@ -11,7 +12,7 @@ export component ImageView inherits Rectangle {
     callback moved(int);
     callback done();
     public function focus-keys() { keys.focus(); }
-    background: #000000d0;
+    background: Defaults.media-black.with-alpha(0.816);
     TouchArea { clicked => { root.done(); } }
     property <MessageImage> shown: root.images[root.index];
     keys := FocusScope {
@@ -22,8 +23,8 @@ export component ImageView inherits Rectangle {
         }
     }
     VerticalLayout {
-        padding: 24px;
-        spacing: 10px;
+        padding: Space.panel;
+        spacing: Space.room;
         Rectangle {
             vertical-stretch: 1;
             if root.shown.loaded: Image {
@@ -50,12 +51,12 @@ export component ImageView inherits Rectangle {
         }
         HorizontalLayout {
             alignment: center;
-            spacing: 14px;
-            height: 22px;
+            spacing: Space.gutter;
+            height: Grid.u11;
             Text {
                 text: root.shown.alt + (root.images.length > 1 ? "  ·  " + (root.index + 1) + " / " + root.images.length : "");
                 color: Palette.text;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 vertical-alignment: center;
             }
             // i18n: full-size image viewer, key hint at the bottom beside ←/→ (verb): go to the previous or next image (left and right, one image at a time)

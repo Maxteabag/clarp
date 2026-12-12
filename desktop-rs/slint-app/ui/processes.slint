@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChatLook, Motion } from "theme.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { AvatarArt } from "avatar.slint";
@@ -28,7 +31,7 @@ export struct ProcessHelper {
 // turns only while `running` (its holder is shown and on screen), the window
 // shows and motion is not reduced; otherwise it is the same arc, still.
 export component ProcessSpinner inherits Rectangle {
-    in property <length> size: 14px;
+    in property <length> size: Grid.u7;
     in property <color> tone: Palette.link;
     in property <bool> running: true;
     out property <bool> turning: root.running && !ChatLook.reduced-motion && ChatLook.window-shown;
@@ -52,7 +55,7 @@ export component ProcessSpinner inherits Rectangle {
 export component ProcessGlyph inherits Rectangle {
     // "agent" or "process".
     in property <string> kind: "process";
-    in property <length> glyph-size: 14px;
+    in property <length> glyph-size: Grid.u7;
     // The holder is shown and on screen: the spinner may turn.
     in property <bool> running: true;
     width: root.glyph-size;
@@ -75,7 +78,7 @@ export component ProcessIndicator inherits Rectangle {
     in property <int> jobs;
     in property <int> sub-agents;
     in property <int> children;
-    in property <length> glyph-size: 14px;
+    in property <length> glyph-size: Grid.u7;
     // "jobs" or "agents" shows only that kind (the explorer gives each its
     // own icon); empty shows both as one glyph.
     in property <string> only;
@@ -94,8 +97,8 @@ export component ProcessIndicator inherits Rectangle {
         ? @tr("{0}, {1}", root.jobs-text, root.agents-text)
         : root.plain > 0 ? root.jobs-text : root.agents > 0 ? root.agents-text : "";
     visible: root.total > 0;
-    width: root.total > 0 ? root.glyph-size + (root.total > 1 ? 10px : 0px) + 2px : 0px;
-    height: root.glyph-size + 2px;
+    width: root.total > 0 ? root.glyph-size + (root.total > 1 ? Grid.u5 : 0px) + Grid.u1 : 0px;
+    height: root.glyph-size + Grid.u1;
     accessible-role: button;
     accessible-label: root.summary != ""
         // i18n: background-work indicator, accessibility label of the button that opens the process list; {} is what runs, e.g. "2 background jobs, 1 sub-agent"
@@ -112,25 +115,25 @@ export component ProcessIndicator inherits Rectangle {
     }
     if root.total > 1: Rectangle {
         x: root.glyph-size * 0.8;
-        y: -3px;
-        width: Math.max(11px, badge.preferred-width + 5px);
-        height: 11px;
-        border-radius: 5.5px;
+        y: -Grid.optical3;
+        width: Math.max(Grid.optical11, badge.preferred-width + Grid.optical5);
+        height: Grid.optical11;
+        border-radius: Design.chip;
         background: root.agents > 0 ? Palette.link : Palette.muted;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.window;
         badge := Text {
             text: root.total > 9 ? "9+" : root.total;
             color: Palette.window;
-            font-size: 10 * Look.unit;
+            font-size: ChromeText.micro;
             font-weight: 700;
         }
     }
     TouchArea {
-        x: -4px;
-        y: -4px;
-        width: parent.width + 8px;
-        height: parent.height + 8px;
+        x: -Grid.u2;
+        y: -Grid.u2;
+        width: parent.width + Grid.u4;
+        height: parent.height + Grid.u4;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -146,7 +149,7 @@ export component CompactWork inherits Rectangle {
     in property <bool> running: true;
     callback clicked();
     width: layout.preferred-width;
-    height: 14px;
+    height: Grid.u7;
     accessible-role: button;
     accessible-id: root.kind == "agent" ? "compact-helpers" : "compact-processes";
     accessible-label: root.kind == "agent"
@@ -157,21 +160,21 @@ export component CompactWork inherits Rectangle {
     accessible-value: root.count;
     accessible-action-default => { root.clicked(); }
     layout := HorizontalLayout {
-        spacing: 1px;
-        ProcessGlyph { y: 1px; glyph-size: 12px; kind: root.kind; running: root.running; }
+        spacing: Space.pin;
+        ProcessGlyph { y: Grid.pixel; glyph-size: Grid.u6; kind: root.kind; running: root.running; }
         Text {
             text: root.count > 9 ? "9+" : root.count;
             color: Palette.chrome-text;
-            font-size: 10 * Look.unit;
+            font-size: ChromeText.micro;
             font-weight: 700;
             vertical-alignment: center;
         }
     }
     TouchArea {
-        x: -2px;
-        y: -4px;
-        width: parent.width + 4px;
-        height: parent.height + 8px;
+        x: -Grid.u1;
+        y: -Grid.u2;
+        width: parent.width + Grid.u2;
+        height: parent.height + Grid.u4;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -223,17 +226,17 @@ export component ProcessPopover inherits Rectangle {
     keys := FocusScope { }
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
-        width: root.mode == "output" ? Math.min(640px, root.width - 32px) : Math.min(420px, root.width - 32px);
+        width: root.mode == "output" ? Math.min(Grid.u320, root.width - Grid.u16) : Math.min(Grid.u210, root.width - Grid.u16);
         height: body.preferred-height;
-        x: root.centered ? (root.width - self.width) / 2 : Math.max(8px, Math.min(root.anchor-x - self.width, root.width - self.width - 8px));
-        y: root.centered ? Math.max(8px, (root.height - self.height) / 3) : Math.max(8px, Math.min(root.anchor-y + 4px, root.height - self.height - 8px));
+        x: root.centered ? (root.width - self.width) / 2 : Math.max(Grid.u4, Math.min(root.anchor-x - self.width, root.width - self.width - Grid.u4));
+        y: root.centered ? Math.max(Grid.u4, (root.height - self.height) / 3) : Math.max(Grid.u4, Math.min(root.anchor-y + Grid.u2, root.height - self.height - Grid.u4));
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        border-radius: Look.keyboard-focus ? 3px : 12px;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : 24px;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 8px;
-        drop-shadow-color: #00000038;
+        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u12;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u4;
+        drop-shadow-color: Palette.shadow.with-alpha(0.220);
         clip: true;
         accessible-role: list;
         accessible-id: "processes-panel";
@@ -244,31 +247,31 @@ export component ProcessPopover inherits Rectangle {
         TouchArea { }
         body := VerticalLayout {
             HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 10px;
-                padding-top: 10px;
-                padding-bottom: 10px;
-                spacing: 8px;
+                padding-left: Space.gutter;
+                padding-right: Space.room;
+                padding-top: Space.room;
+                padding-bottom: Space.room;
+                spacing: Space.normal;
                 Text {
                     text: root.mode == "output" ? root.output-title : root.name;
                     color: Palette.text;
-                    font-size: 13.5 * Look.unit;
+                    font-size: ChromeText.key;
                     font-weight: 600;
                     overflow: elide;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
-                Text { text: root.mode == "output" ? root.output-owner : root.count; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+                Text { text: root.mode == "output" ? root.output-owner : root.count; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
                 IconButton {
-                    size: 26px;
-                    icon-size: 14px;
+                    size: Grid.u13;
+                    icon-size: Grid.u7;
                     icon: @image-url("icons/close.svg");
                     // i18n: process list popover, close button
                     tip: @tr("Close");
                     clicked => { root.dismissed(); }
                 }
             }
-            Rectangle { height: 1px; background: Palette.rule; }
+            Rectangle { height: Grid.pixel; background: Palette.rule; }
             if root.mode == "list": VerticalLayout {
                 for job[i] in root.jobs: Rectangle {
                     background: i == root.cursor ? Palette.control : job-touch.has-hover ? Palette.hover : transparent;
@@ -278,35 +281,35 @@ export component ProcessPopover inherits Rectangle {
                     accessible-action-default => { root.job-opened(job.id); }
                     job-touch := TouchArea { mouse-cursor: pointer; clicked => { root.job-opened(job.id); } }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 6px;
-                        padding-top: 6px;
-                        padding-bottom: 6px;
-                        spacing: 8px;
-                        ProcessGlyph { y: 1px; glyph-size: 13px; kind: job.sub-agent ? "agent" : "process"; running: root.visible && job.can-stop; }
+                        padding-left: Space.room;
+                        padding-right: Space.small;
+                        padding-top: Space.small;
+                        padding-bottom: Space.small;
+                        spacing: Space.normal;
+                        ProcessGlyph { y: Grid.pixel; glyph-size: Grid.optical13; kind: job.sub-agent ? "agent" : "process"; running: root.visible && job.can-stop; }
                         VerticalLayout {
                             horizontal-stretch: 1;
-                            spacing: 1px;
-                            Text { text: job.title; color: Palette.text; font-size: 12 * Look.unit; overflow: elide; }
-                            if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
-                            if job.outcome != "": Text { text: job.outcome; color: Palette.chrome-text; font-size: 10 * Look.unit; overflow: elide; }
+                            spacing: Space.pin;
+                            Text { text: job.title; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
+                            if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
+                            if job.outcome != "": Text { text: job.outcome; color: Palette.chrome-text; font-size: ChromeText.micro; overflow: elide; }
                         }
                         VerticalLayout {
                             alignment: start;
-                            spacing: 1px;
-                            Text { text: job.elapsed; color: Palette.chrome-text; font-size: 11 * Look.unit; horizontal-alignment: right; }
-                            if job.heartbeat != "": Text { text: "♥ " + job.heartbeat; color: Palette.faint; font-size: 10 * Look.unit; horizontal-alignment: right; }
+                            spacing: Space.pin;
+                            Text { text: job.elapsed; color: Palette.chrome-text; font-size: ChromeText.note; horizontal-alignment: right; }
+                            if job.heartbeat != "": Text { text: "♥ " + job.heartbeat; color: Palette.faint; font-size: ChromeText.micro; horizontal-alignment: right; }
                         }
                         if job.can-stop: Rectangle {
-                            width: 22px;
-                            height: 22px;
-                            border-radius: 3px;
+                            width: Grid.u11;
+                            height: Grid.u11;
+                            border-radius: Design.fine;
                             background: stop-touch.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: process list popover, accessibility label of a job's stop button (an action: asks to stop it); {} is the job's title
                             accessible-label: @tr("Stop {}", job.title);
                             accessible-action-default => { root.stop-asked("job", job.id); }
-                            Image { width: 12px; height: 12px; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
+                            Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
                             stop-touch := TouchArea { mouse-cursor: pointer; clicked => { root.stop-asked("job", job.id); } }
                         }
                     }
@@ -319,73 +322,73 @@ export component ProcessPopover inherits Rectangle {
                     accessible-label: @tr("Open {}", helper.name);
                     helper-touch := TouchArea { mouse-cursor: pointer; clicked => { root.helper-opened(helper.session); } }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 6px;
-                        padding-top: 6px;
-                        padding-bottom: 6px;
-                        spacing: 8px;
-                        ProcessGlyph { glyph-size: 13px; kind: "agent"; y: 1px; }
+                        padding-left: Space.room;
+                        padding-right: Space.small;
+                        padding-top: Space.small;
+                        padding-bottom: Space.small;
+                        spacing: Space.normal;
+                        ProcessGlyph { glyph-size: Grid.optical13; kind: "agent"; y: Grid.pixel; }
                         VerticalLayout {
                             horizontal-stretch: 1;
-                            spacing: 1px;
-                            Text { text: helper.name; color: Palette.text; font-size: 12 * Look.unit; overflow: elide; }
-                            Text { text: helper.detail; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
+                            spacing: Space.pin;
+                            Text { text: helper.name; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
+                            Text { text: helper.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
                         }
                         Rectangle {
-                            width: 22px;
-                            height: 22px;
-                            border-radius: 3px;
+                            width: Grid.u11;
+                            height: Grid.u11;
+                            border-radius: Design.fine;
                             background: helper-stop.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: process list popover, accessibility label of a sub-agent's stop button (an action: asks to stop it); {} is the sub-agent's name
                             accessible-label: @tr("Stop {}", helper.name);
                             accessible-action-default => { root.stop-asked("helper", helper.session); }
-                            Image { width: 12px; height: 12px; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
+                            Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
                             helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.stop-asked("helper", helper.session); } }
                         }
-                        Text { text: "›"; color: Palette.chrome-text; font-size: 14 * Look.unit; vertical-alignment: center; }
+                        Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; vertical-alignment: center; }
                     }
                 }
                 if root.note != "": HorizontalLayout {
-                    padding: 16px;
-                    Text { text: root.note; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
+                    padding: Space.large;
+                    Text { text: root.note; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
                 }
             }
             if root.mode == "output": VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
+                padding: Space.room;
+                spacing: Space.small;
                 Text {
                     text: root.output-status;
                     color: Palette.chrome-text;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     accessible-role: text;
                     accessible-id: "process-output-status";
                 }
-                if root.output-progress != "": Text { text: root.output-progress; color: Palette.text; font-size: 11 * Look.unit; wrap: word-wrap; }
-                for event in root.output-events: Text { text: event; color: Palette.muted; font-size: 10 * Look.unit; font-family: Palette.code-family; overflow: elide; }
-                if root.output-outcome != "": Text { text: root.output-outcome; color: Palette.chrome-text; font-size: 11 * Look.unit; }
+                if root.output-progress != "": Text { text: root.output-progress; color: Palette.text; font-size: ChromeText.note; wrap: word-wrap; }
+                for event in root.output-events: Text { text: event; color: Palette.muted; font-size: ChromeText.micro; font-family: Palette.code-family; overflow: elide; }
+                if root.output-outcome != "": Text { text: root.output-outcome; color: Palette.chrome-text; font-size: ChromeText.note; }
                 Rectangle {
                     background: Palette.window;
-                    border-radius: 3px;
-                    min-height: 60px;
+                    border-radius: Design.fine;
+                    min-height: Grid.u30;
                     accessible-role: text;
                     accessible-id: "process-output-log";
                     // i18n: process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
                     accessible-label: @tr("Log");
                     accessible-value: root.output-lines.length > 0 ? root.output-lines[root.output-lines.length - 1] : root.output-note;
                     VerticalLayout {
-                        padding: 8px;
+                        padding: Space.normal;
                         spacing: 0px;
                         for line in root.output-lines: Text {
                             text: line;
                             color: Palette.text;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             font-family: Palette.code-family;
                             overflow: elide;
                         }
-                        if root.output-note != "": Text { text: root.output-note; color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
+                        if root.output-note != "": Text { text: root.output-note; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
                         // i18n: process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-                        if root.output-back > 0: Text { text: @tr("↑ {n} line back · End for the latest" | "↑ {n} lines back · End for the latest" % root.output-back); color: Palette.faint; font-size: 10 * Look.unit; }
+                        if root.output-back > 0: Text { text: @tr("↑ {n} line back · End for the latest" | "↑ {n} lines back · End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
                     }
                 }
             }
@@ -395,25 +398,25 @@ export component ProcessPopover inherits Rectangle {
                 accessible-id: "process-confirm";
                 accessible-label: root.confirm;
                 HorizontalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-                    Text { text: root.confirm; color: Palette.text; font-size: 12.5 * Look.unit; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                    padding: Space.medium;
+                    spacing: Space.normal;
+                    Text { text: root.confirm; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
                     // i18n: process list popover, button in the stop confirmation (an action): cancels the stop and lets the job or sub-agent go on
                     TextButton { text: @tr("Keep running"); clicked => { root.answered(false); } }
                     // i18n: process list popover, button in the stop confirmation (verb): stops the job or sub-agent
                     TextButton { text: @tr("Stop"); danger: true; clicked => { root.answered(true); } }
                 }
             }
-            if Look.keyboard-focus: Rectangle { height: 1px; background: Palette.rule; }
+            if Look.keyboard-focus: Rectangle { height: Grid.pixel; background: Palette.rule; }
             if Look.keyboard-focus: HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: 6px;
-                padding-bottom: 7px;
+                padding-left: Space.medium;
+                padding-right: Space.medium;
+                padding-top: Space.small;
+                padding-bottom: Space.normal;
                 Text {
                     text: root.hint;
                     color: Palette.faint;
-                    font-size: 10 * Look.unit;
+                    font-size: ChromeText.micro;
                     overflow: elide;
                     accessible-role: text;
                     accessible-id: "process-hint";

@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { Palette, Focus, ChatLook, Look, ChatText, RevealText, Motion } from "../theme.slint";
 import { ArtifactBridge } from "../artifacts.slint";
 import { KeyHint } from "../kit/chips.slint";
@@ -12,15 +14,15 @@ export component ToolCard inherits Rectangle {
     in property <ToolRow> tool;
     property <bool> open;
     background: Palette.raised;
-    border-radius: 2px;
+    border-radius: Design.fine;
     VerticalLayout {
-        padding: 6px * ChatText.scale;
-        spacing: 4px * ChatText.scale;
+        padding: Space.small * ChatText.scale;
+        spacing: Space.tight * ChatText.scale;
         HorizontalLayout {
-            spacing: 8px * ChatText.scale;
+            spacing: Space.normal * ChatText.scale;
             Rectangle {
-                width: 6px * ChatText.scale;
-                height: 6px * ChatText.scale;
+                width: Grid.u3 * ChatText.scale;
+                height: Grid.u3 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 border-radius: self.width / 2;
                 background: root.tool.status == "error" ? Palette.danger : root.tool.status == "running" ? Palette.warning : Palette.success;
@@ -42,7 +44,7 @@ export component ToolCard inherits Rectangle {
                     : @tr("Explaining {}", root.tool.name);
             }
             if root.tool.detail != "": TouchArea {
-                width: 60px * ChatText.scale;
+                width: Grid.u30 * ChatText.scale;
                 mouse-cursor: pointer;
                 clicked => { root.open = !root.open; }
                 Text {
@@ -83,9 +85,9 @@ export component DecisionReceipt inherits Rectangle {
         : root.receipt.tone == "danger" ? Palette.danger
         : root.receipt.tone == "answer" ? Palette.accent : Palette.muted;
     background: touch.has-hover && root.receipt.linked ? Palette.bubble.mix(root.tone, 0.9) : Palette.bubble;
-    border-width: root.selected ? 2px : 1px;
+    border-width: root.selected ? Grid.u1 : Grid.pixel;
     border-color: root.selected ? Palette.accent : root.tone.with-alpha(0.35);
-    border-radius: 8px;
+    border-radius: Design.control;
     accessible-role: groupbox;
     accessible-id: root.measuring ? "" : "receipt";
     accessible-label: root.receipt.kind + " " + root.receipt.question;
@@ -103,20 +105,20 @@ export component DecisionReceipt inherits Rectangle {
     // A stripe in the outcome's tone down the leading edge.
     Rectangle {
         x: 0;
-        width: 3px;
+        width: Grid.optical3;
         height: parent.height;
-        border-top-left-radius: 8px;
-        border-bottom-left-radius: 8px;
+        border-top-left-radius: Design.control;
+        border-bottom-left-radius: Design.control;
         background: root.tone;
     }
     VerticalLayout {
-        padding-left: 14px * ChatText.scale;
-        padding-right: 14px * ChatText.scale;
-        padding-top: 10px * ChatText.scale;
-        padding-bottom: 10px * ChatText.scale;
-        spacing: 7px * ChatText.scale;
+        padding-left: Space.gutter * ChatText.scale;
+        padding-right: Space.gutter * ChatText.scale;
+        padding-top: Space.room * ChatText.scale;
+        padding-bottom: Space.room * ChatText.scale;
+        spacing: Space.normal * ChatText.scale;
         HorizontalLayout {
-            spacing: 6px * ChatText.scale;
+            spacing: Space.small * ChatText.scale;
             Text {
                 text: "?";
                 color: Palette.warning;
@@ -129,7 +131,7 @@ export component DecisionReceipt inherits Rectangle {
                 color: Palette.faint;
                 font-size: ChatText.caption;
                 font-weight: 600;
-                letter-spacing: 0.8px * ChatText.scale;
+                letter-spacing: Grid.optical0_8 * ChatText.scale;
                 overflow: elide;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
@@ -153,20 +155,20 @@ export component DecisionReceipt inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             Rectangle {
-                min-height: 22px * ChatText.scale;
-                border-radius: 11px * ChatText.scale;
+                min-height: Grid.u11 * ChatText.scale;
+                border-radius: Design.card * ChatText.scale;
                 background: root.tone.with-alpha(0.16);
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: root.tone.with-alpha(0.4);
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "receipt-outcome";
                 accessible-label: root.receipt.outcome;
                 HorizontalLayout {
-                    padding-left: 9px * ChatText.scale;
-                    padding-right: 10px * ChatText.scale;
-                    padding-top: 2px * ChatText.scale;
-                    padding-bottom: 2px * ChatText.scale;
-                    spacing: 6px * ChatText.scale;
+                    padding-left: Space.room * ChatText.scale;
+                    padding-right: Space.room * ChatText.scale;
+                    padding-top: Space.pin * ChatText.scale;
+                    padding-bottom: Space.pin * ChatText.scale;
+                    spacing: Space.small * ChatText.scale;
                     Text {
                         text: root.receipt.mark;
                         color: root.tone;
@@ -206,17 +208,17 @@ export component PlanPreflightControls inherits VerticalLayout {
     property <bool> editing: false;
     property <bool> hydrated: false;
     property <string> draft: "";
-    spacing: 5px * ChatText.scale;
+    spacing: Space.small * ChatText.scale;
     if root.editing: Rectangle {
-        border-radius: 6px * ChatText.scale;
+        border-radius: Design.chip * ChatText.scale;
         background: Palette.sunken;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: plan-input.has-focus ? Palette.accent : Palette.border;
-        height: Math.max(68px * ChatText.scale, plan-input.preferred-height + 12px * ChatText.scale);
+        height: Math.max(Grid.u34 * ChatText.scale, plan-input.preferred-height + Grid.u6 * ChatText.scale);
         plan-input := TextInput {
-            x: 8px * ChatText.scale;
-            y: 6px * ChatText.scale;
-            width: Math.max(80px, parent.width - 16px * ChatText.scale);
+            x: Grid.u4 * ChatText.scale;
+            y: Grid.u3 * ChatText.scale;
+            width: Math.max(Grid.u40, parent.width - Grid.u8 * ChatText.scale);
             text <=> root.draft;
             read-only: false;
             single-line: false;
@@ -232,17 +234,17 @@ export component PlanPreflightControls inherits VerticalLayout {
         }
     }
     HorizontalLayout {
-        spacing: 6px * ChatText.scale;
+        spacing: Space.small * ChatText.scale;
         alignment: start;
-        height: 24px * ChatText.scale;
+        height: Grid.u12 * ChatText.scale;
         // Edit steps toggle
         Rectangle {
-            height: 22px * ChatText.scale;
+            height: Grid.u11 * ChatText.scale;
             y: (parent.height - self.height) / 2;
-            width: edit-lbl.preferred-width + 14px * ChatText.scale;
-            border-radius: 5px * ChatText.scale;
+            width: edit-lbl.preferred-width + Grid.u7 * ChatText.scale;
+            border-radius: Design.chip * ChatText.scale;
             background: root.editing ? Palette.accent.with-alpha(0.18) : edit-touch.has-hover ? Palette.hover : Palette.control;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: root.editing ? Palette.accent.with-alpha(0.5) : Palette.border;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "plan-edit:" + root.plan-id;
@@ -277,10 +279,10 @@ export component PlanPreflightControls inherits VerticalLayout {
         }
         // Approve & Run primary button
         Rectangle {
-            height: 22px * ChatText.scale;
+            height: Grid.u11 * ChatText.scale;
             y: (parent.height - self.height) / 2;
-            width: approve-lbl.preferred-width + 16px * ChatText.scale;
-            border-radius: 5px * ChatText.scale;
+            width: approve-lbl.preferred-width + Grid.u8 * ChatText.scale;
+            border-radius: Design.chip * ChatText.scale;
             background: approve-touch.pressed ? Palette.accent.darker(0.15) : approve-touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "plan-approve:" + root.plan-id;
@@ -309,12 +311,12 @@ export component PlanPreflightControls inherits VerticalLayout {
         }
         // Request Changes button
         Rectangle {
-            height: 22px * ChatText.scale;
+            height: Grid.u11 * ChatText.scale;
             y: (parent.height - self.height) / 2;
-            width: revise-lbl.preferred-width + 14px * ChatText.scale;
-            border-radius: 5px * ChatText.scale;
+            width: revise-lbl.preferred-width + Grid.u7 * ChatText.scale;
+            border-radius: Design.chip * ChatText.scale;
             background: revise-touch.has-hover ? Palette.hover : transparent;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.border;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "plan-revise:" + root.plan-id;
@@ -379,8 +381,8 @@ export component LiveItem inherits Rectangle {
         : root.running ? Palette.accent : Palette.success;
     property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
     property <bool> calm-accordion: root.is-accordion && !Look.keyboard-focus;
-    border-radius: root.calm-accordion ? 8px * ChatText.scale : root.selected || self.boxed ? 4px : 0px;
-    border-width: root.selected ? 1px : root.calm-accordion ? 1px : 0px;
+    border-radius: root.calm-accordion ? Design.control * ChatText.scale : root.selected || self.boxed ? Design.chip : 0px;
+    border-width: root.selected ? Grid.pixel : root.calm-accordion ? Grid.pixel : 0px;
     border-color: root.selected ? Palette.accent
         : root.calm-accordion ? (root.interrupted ? Palette.warning.with-alpha(0.24) : (root.running || root.live.expanded ? Palette.accent.with-alpha(0.28) : Palette.rule))
         : Palette.accent;
@@ -402,28 +404,28 @@ export component LiveItem inherits Rectangle {
         clicked => { ArtifactBridge.open(root.live.key); }
     }
     VerticalLayout {
-        padding-left: (root.calm-accordion ? 10px : 4px) * ChatText.scale;
-        padding-right: (root.calm-accordion ? 8px : 4px) * ChatText.scale;
-        padding-top: (root.calm-accordion ? 6px : 2px) * ChatText.scale;
-        padding-bottom: (root.calm-accordion ? 6px : 2px) * ChatText.scale;
-        spacing: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
+        padding-left: (root.calm-accordion ? Space.room : Space.tight) * ChatText.scale;
+        padding-right: (root.calm-accordion ? Space.normal : Space.tight) * ChatText.scale;
+        padding-top: (root.calm-accordion ? Space.small : Space.pin) * ChatText.scale;
+        padding-bottom: (root.calm-accordion ? Space.small : Space.pin) * ChatText.scale;
+        spacing: (root.calm-accordion ? Space.tight : Space.pin) * ChatText.scale;
         HorizontalLayout {
-            spacing: 8px * ChatText.scale;
-            height: 20px * ChatText.scale;
+            spacing: Space.normal * ChatText.scale;
+            height: Grid.u10 * ChatText.scale;
             if root.calm-accordion: Image {
                 source: BackendIcons.icon(root.backend);
-                width: 12px * ChatText.scale;
-                height: 12px * ChatText.scale;
+                width: Grid.u6 * ChatText.scale;
+                height: Grid.u6 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 colorize: root.running ? Palette.accent : Palette.muted;
             }
             if !root.calm-accordion: Rectangle {
-                width: root.interrupted ? 6px * ChatText.scale : 7px * ChatText.scale;
-                height: root.interrupted ? 6px * ChatText.scale : 7px * ChatText.scale;
+                width: root.interrupted ? Grid.u3 * ChatText.scale : Grid.optical7 * ChatText.scale;
+                height: root.interrupted ? Grid.u3 * ChatText.scale : Grid.optical7 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
-                border-radius: root.interrupted || root.is-accordion ? 1.5px * ChatText.scale : self.width / 2;
+                border-radius: root.interrupted || root.is-accordion ? Design.fine * ChatText.scale : self.width / 2;
                 background: root.running || root.interrupted ? root.mark : transparent;
-                border-width: root.interrupted ? 0px : 1px;
+                border-width: root.interrupted ? 0px : Grid.pixel;
                 border-color: root.is-accordion ? Palette.faint : root.mark;
             }
             // A working row's label takes its tone, and a glow travels
@@ -496,8 +498,8 @@ export component LiveItem inherits Rectangle {
             }
             if root.live.expandable: Image {
                 source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                width: 12px * ChatText.scale;
-                height: 12px * ChatText.scale;
+                width: Grid.u6 * ChatText.scale;
+                height: Grid.u6 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 colorize: Palette.faint;
             }
@@ -516,10 +518,10 @@ export component LiveItem inherits Rectangle {
         }
         // Under the label, indented past the mark (omitted when empty so collapsed pills stay vertically symmetric).
         if root.live.secondary != "" || root.live.reserve || root.live.lines.length > 0: VerticalLayout {
-            padding-left: (root.calm-accordion ? 20px : 15px) * ChatText.scale;
-            spacing: 2px * ChatText.scale;
+            padding-left: (root.calm-accordion ? Space.section : Space.large) * ChatText.scale;
+            spacing: Space.pin * ChatText.scale;
             if root.live.secondary != "" || root.live.reserve: Text {
-                height: 17px * ChatText.scale;
+                height: Grid.optical17 * ChatText.scale;
                 text: root.live.secondary != "" ? root.live.secondary : root.live.explaining
                     // i18n: chat, running step row, faint line under the step while its plain-language explanation is being written
                     ? @tr("Explaining…")
@@ -531,10 +533,10 @@ export component LiveItem inherits Rectangle {
             }
             if root.live.lines.length > 0: Rectangle {
                 background: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? transparent : Palette.sunken;
-                border-radius: 2px;
+                border-radius: Design.fine;
                 VerticalLayout {
-                    padding: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? 0px : 6px * ChatText.scale;
-                    spacing: root.live.kind == "thinking_group" ? 2px * ChatText.scale : 0px;
+                    padding: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? 0px : Space.small * ChatText.scale;
+                    spacing: root.live.kind == "thinking_group" ? Space.pin * ChatText.scale : 0px;
                     // Each line is as tall as it wraps at the width it is
                     // drawn at (laid out, it was measured at its one-line
                     // width: see Block's code and quote).
@@ -580,9 +582,9 @@ export component PromptLine inherits Rectangle {
     in property <length> view-bottom;
     in property <bool> measuring;
     property <bool> selected: ArtifactBridge.cursor == root.prompt.key;
-    height: 22px * ChatText.scale;
-    border-radius: root.selected ? 3px : 0px;
-    border-width: root.selected ? 1px : 0px;
+    height: Grid.u11 * ChatText.scale;
+    border-radius: root.selected ? Design.fine : 0px;
+    border-width: root.selected ? Grid.pixel : 0px;
     border-color: Palette.accent;
     accessible-role: button;
     accessible-label: root.prompt.expanded || root.prompt.line == ""
@@ -601,13 +603,13 @@ export component PromptLine inherits Rectangle {
         clicked => { ArtifactBridge.open(root.prompt.key); }
     }
     HorizontalLayout {
-        padding-left: 2px * ChatText.scale;
-        padding-right: 2px * ChatText.scale;
-        spacing: 6px * ChatText.scale;
+        padding-left: Space.pin * ChatText.scale;
+        padding-right: Space.pin * ChatText.scale;
+        spacing: Space.small * ChatText.scale;
         AgentAvatar {
             y: (parent.height - self.height) / 2;
-            size: 18px * ChatText.scale;
-            min-letter: 9px * ChatText.scale;
+            size: Grid.u9 * ChatText.scale;
+            min-letter: Grid.optical9 * ChatText.scale;
             name: root.prompt.sender;
             initial: root.prompt.initial;
         }
@@ -635,8 +637,8 @@ export component PromptLine inherits Rectangle {
         }
         Image {
             source: root.prompt.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-            width: 12px * ChatText.scale;
-            height: 12px * ChatText.scale;
+            width: Grid.u6 * ChatText.scale;
+            height: Grid.u6 * ChatText.scale;
             y: (parent.height - self.height) / 2;
             colorize: Palette.faint;
         }
@@ -669,21 +671,21 @@ export component TurnErrorCard inherits Rectangle {
     // the light theme), nearly opaque.
     property <color> primary-fill: root.card.severity == "info" ? Palette.text : root.tone;
     property <float> primary-alpha: root.card.severity == "info" ? 0.9 : 0.7;
-    border-radius: 6px * ChatText.scale;
-    border-width: 1px;
+    border-radius: Design.chip * ChatText.scale;
+    border-width: Grid.pixel;
     border-color: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.45);
     background: root.card.severity == "info" ? Palette.raised.with-alpha(0.5) : root.tone.with-alpha(0.08);
     accessible-role: groupbox;
     accessible-id: root.measuring ? "" : "error-card:" + root.card.id;
     accessible-label: root.card.sentence;
     VerticalLayout {
-        padding: 12px * ChatText.scale;
-        spacing: 8px * ChatText.scale;
+        padding: Space.medium * ChatText.scale;
+        spacing: Space.normal * ChatText.scale;
         HorizontalLayout {
-            spacing: 8px * ChatText.scale;
+            spacing: Space.normal * ChatText.scale;
             Rectangle {
-                width: 18px * ChatText.scale;
-                height: 18px * ChatText.scale;
+                width: Grid.u9 * ChatText.scale;
+                height: Grid.u9 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 border-radius: self.width / 2;
                 background: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.9);
@@ -710,8 +712,8 @@ export component TurnErrorCard inherits Rectangle {
                 accessible-label: self.text;
             }
             if root.card.count > 1: Rectangle {
-                width: count-text.preferred-width + 10px * ChatText.scale;
-                height: 18px * ChatText.scale;
+                width: count-text.preferred-width + Grid.u5 * ChatText.scale;
+                height: Grid.u9 * ChatText.scale;
                 border-radius: self.height / 2;
                 background: root.tone.with-alpha(0.2);
                 accessible-role: text;
@@ -728,14 +730,14 @@ export component TurnErrorCard inherits Rectangle {
             }
         }
         if root.card.actions.length > 0: HorizontalLayout {
-            spacing: 6px * ChatText.scale;
+            spacing: Space.small * ChatText.scale;
             alignment: start;
             for action in root.card.actions: Rectangle {
                 property <bool> enabled: !action.busy && !action.done;
-                height: 26px * ChatText.scale;
+                height: Grid.u13 * ChatText.scale;
                 min-width: action-row.preferred-width;
-                border-radius: 4px * ChatText.scale;
-                border-width: 1px;
+                border-radius: Design.chip * ChatText.scale;
+                border-width: Grid.pixel;
                 border-color: action.primary ? root.primary-fill : Palette.border;
                 background: action.primary ? (action-touch.has-hover && self.enabled ? root.primary-fill.with-alpha(Math.min(1, root.primary-alpha + 0.15)) : root.primary-fill.with-alpha(action.done ? 0.35 : root.primary-alpha))
                     : action-touch.has-hover && self.enabled ? Palette.hover : Palette.control;
@@ -745,14 +747,14 @@ export component TurnErrorCard inherits Rectangle {
                 accessible-enabled: self.enabled;
                 accessible-action-default => { if (self.enabled) { ArtifactBridge.open(action.key); } }
                 action-row := HorizontalLayout {
-                    padding-left: 10px * ChatText.scale;
-                    padding-right: 10px * ChatText.scale;
-                    spacing: 5px * ChatText.scale;
+                    padding-left: Space.room * ChatText.scale;
+                    padding-right: Space.room * ChatText.scale;
+                    spacing: Space.small * ChatText.scale;
                     if action.done: Image {
                         y: (parent.height - self.height) / 2;
                         source: @image-url("../icons/check.svg");
-                        width: 12px * ChatText.scale;
-                        height: 12px * ChatText.scale;
+                        width: Grid.u6 * ChatText.scale;
+                        height: Grid.u6 * ChatText.scale;
                         colorize: action.primary ? Palette.window : Palette.success;
                     }
                     if action.busy: Text {
@@ -796,11 +798,11 @@ export component TurnErrorCard inherits Rectangle {
             accessible-action-default => { ArtifactBridge.open(root.card.details-key); }
             details-row := HorizontalLayout {
                 alignment: start;
-                spacing: 4px * ChatText.scale;
+                spacing: Space.tight * ChatText.scale;
                 Image {
                     source: root.card.details-open ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                    width: 11px * ChatText.scale;
-                    height: 11px * ChatText.scale;
+                    width: Grid.optical11 * ChatText.scale;
+                    height: Grid.optical11 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
                     colorize: Palette.faint;
                 }
@@ -814,11 +816,11 @@ export component TurnErrorCard inherits Rectangle {
             }
         }
         if root.card.details-open: Rectangle {
-            border-radius: 4px * ChatText.scale;
+            border-radius: Design.chip * ChatText.scale;
             background: Palette.sunken.with-alpha(0.6);
             VerticalLayout {
-                padding: 8px * ChatText.scale;
-                spacing: 6px * ChatText.scale;
+                padding: Space.normal * ChatText.scale;
+                spacing: Space.small * ChatText.scale;
                 if root.card.detail != "": TextInput {
                     text: root.card.detail;
                     read-only: true;

@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { SelectBox } from "../agent_controls.slint";
@@ -11,7 +12,7 @@ component InviteForm inherits OrgCard {
     // i18n: Members, heading of the form to issue a one-time invitation
     title: @tr("Invite a member");
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         Field {
             input-id: "invite-email";
             text <=> OrgBridge.invite-email;
@@ -28,7 +29,7 @@ component InviteForm inherits OrgCard {
         }
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         SelectBox {
             accessible-id: "invite-role";
             // i18n: Members, accessibility label for the invitee's access level
@@ -45,7 +46,7 @@ component InviteForm inherits OrgCard {
         }
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         Field {
             text <=> OrgBridge.invite-rooms;
             enabled: OrgConsole.editable;
@@ -69,7 +70,7 @@ component InvitationReceipt inherits OrgCard {
     // i18n: Members, warning that the code cannot be retrieved again
     subtitle: @tr("Copy this now. The code will not appear in the list.");
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         Field { read-only: true; text: OrgBridge.created-invite-code; }
         TextButton {
             // i18n: Members, button copies only the single-use invitation code
@@ -78,7 +79,7 @@ component InvitationReceipt inherits OrgCard {
         }
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.normal;
         Field { read-only: true; text: OrgBridge.created-invite-url; }
         TextButton {
             accessible-id: "invite-copy";
@@ -100,12 +101,12 @@ component PersonCard inherits Rectangle {
     border-radius: Look.r-card;
     background: Palette.raised;
     border-color: Palette.rule;
-    border-width: 1px;
+    border-width: Grid.pixel;
     VerticalLayout {
-        padding: 12px;
-        spacing: 6px;
+        padding: Space.medium;
+        spacing: Space.small;
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Space.small;
             ConsoleText {
                 text: root.person.name;
                 font-weight: 600;
@@ -119,7 +120,7 @@ component PersonCard inherits Rectangle {
         ConsoleText { text: root.person.email; }
         ConsoleText { text: root.person.detail; color: Palette.muted; }
         if root.person.manageable: HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             picker := SelectBox {
                 // i18n: Members, accessibility label for choosing a new role
                 accessible-label: @tr("Member role");
@@ -165,7 +166,7 @@ component PersonCard inherits Rectangle {
 export component MembersTab inherits VerticalLayout {
     min-width: 0px;
     min-height: 0px;
-    spacing: 8px;
+    spacing: Space.normal;
     ConsoleBar {}
     ScrollView {
         min-width: 0px;
@@ -175,12 +176,12 @@ export component MembersTab inherits VerticalLayout {
         content-height: column.preferred-height;
         column := VerticalLayout {
             width: parent.width;
-            spacing: 10px;
-            padding-right: 8px;
+            spacing: Space.room;
+            padding-right: Space.normal;
             if OrgBridge.created-invite-code == "": InviteForm {}
             if OrgBridge.created-invite-code != "": InvitationReceipt {}
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 Field {
                     input-id: "members-search";
                     text <=> OrgConsole.query;

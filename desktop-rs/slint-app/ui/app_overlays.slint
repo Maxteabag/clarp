@@ -1,3 +1,4 @@
+import { Grid } from "@beauty/tokens.slint";
 import { MessageBlock, TableRow } from "transcript.slint";
 import { KeymapEditor, ConnectionPage, SelectTextPage } from "dialogs.slint";
 import { PreviewPanel } from "preview.slint";
@@ -83,16 +84,16 @@ export component AppOverlays inherits Rectangle {
     }
     HostDownToast {
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - 24px;
+        y: parent.height - root.footer-inset - self.height - Grid.u12;
         shown: HostDownBridge.copied;
     }
     if QuickSummonBridge.toast != "": QuickSummonToast {
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - 24px;
+        y: parent.height - root.footer-inset - self.height - Grid.u12;
     }
     if ArtifactPanelBridge.save-toast != "": SaveToast {
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.footer-inset - self.height - 24px;
+        y: parent.height - root.footer-inset - self.height - Grid.u12;
         message: ArtifactPanelBridge.save-toast;
     }
     connection-page := ConnectionPage {

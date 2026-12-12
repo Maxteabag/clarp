@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, Look, ChatLook } from "../theme.slint";
 
 export struct Attachment {
@@ -105,19 +108,19 @@ export component TipButton inherits Rectangle {
     // Align tooltip's left edge with the button (for left-edge buttons).
     in property <bool> tip-start: false;
     // Override icon glyph size (e.g. 16px inside the compact composer pill).
-    in property <length> icon-size: 18px;
+    in property <length> icon-size: Grid.u9;
     // A word drawn after the icon ("Stop"), for a button whose icon alone
     // does not say what it does; `captioned-width` is the room both take.
     in property <string> caption;
-    out property <length> captioned-width: root.caption == "" ? 32px : 6px + 14px + 4px + word.preferred-width + 7px;
+    out property <length> captioned-width: root.caption == "" ? Grid.u16 : Grid.u3 + Grid.u7 + Grid.u2 + word.preferred-width + Grid.optical7;
     callback clicked();
     // A right-click (Send's menu during a turn).
     callback context();
     // Override corner radius when hovered/pressed (kept 0px while transparent).
     in property <length> corner-radius: Look.r-chip;
     property <bool> lit: root.enabled && (touch.pressed || touch.has-hover);
-    width: 32px;
-    height: 32px;
+    width: Grid.u16;
+    height: Grid.u16;
     border-radius: self.lit ? root.corner-radius : 0px;
     background: touch.pressed && root.enabled ? Palette.control.darker(0.10) : touch.has-hover && root.enabled ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -126,20 +129,20 @@ export component TipButton inherits Rectangle {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     Image {
         source: root.icon;
-        x: root.caption == "" ? (root.width - self.width) / 2 : 6px;
+        x: root.caption == "" ? (root.width - self.width) / 2 : Grid.u3;
         y: (root.height - self.height) / 2;
-        width: root.caption == "" ? root.icon-size : 14px;
-        height: root.caption == "" ? root.icon-size : 14px;
+        width: root.caption == "" ? root.icon-size : Grid.u7;
+        height: root.caption == "" ? root.icon-size : Grid.u7;
         colorize: root.enabled ? (touch.has-hover && root.tint == Palette.muted ? Palette.chrome-text : root.tint) : Palette.faint;
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     word := Text {
         visible: root.caption != "";
-        x: 6px + 14px + 4px;
+        x: Grid.u3 + Grid.u7 + Grid.u2;
         height: root.height;
         text: root.caption;
         color: root.enabled ? root.tint : Palette.faint;
-        font-size: 12 * Look.unit;
+        font-size: ChromeText.detail;
         font-weight: 600;
         vertical-alignment: center;
         accessible-role: none;
@@ -153,17 +156,17 @@ export component TipButton inherits Rectangle {
         }
     }
     if touch.has-hover && root.tip != "": Rectangle {
-        width: tip-text.preferred-width + 12px;
-        height: 22px;
+        width: tip-text.preferred-width + Grid.u6;
+        height: Grid.u11;
         x: root.tip-start ? 0px : root.width - self.width;
-        y: root.tip-below ? root.height + 6px : -self.height - 4px;
-        border-radius: 4px;
+        y: root.tip-below ? root.height + Grid.u3 : -self.height - Grid.u2;
+        border-radius: Design.chip;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: 6px;
-        drop-shadow-color: #00000030;
-        tip-text := Text { text: root.tip; color: Palette.text; font-size: 11 * Look.unit; }
+        drop-shadow-blur: Grid.u3;
+        drop-shadow-color: Palette.shadow.with-alpha(0.188);
+        tip-text := Text { text: root.tip; color: Palette.text; font-size: ChromeText.note; }
     }
 }
 
@@ -173,12 +176,12 @@ export component AttachmentChip inherits Rectangle {
     property <bool> is-image: root.item.thumbnail.width > 0;
     property <bool> failed: root.item.status == "failed";
     property <bool> pending: root.item.status != "ready" && !self.failed;
-    width: self.is-image ? 56px : file-row.preferred-width;
-    height: self.is-image ? 56px : 32px;
-    border-radius: 10px;
+    width: self.is-image ? Grid.u28 : file-row.preferred-width;
+    height: self.is-image ? Grid.u28 : Grid.u16;
+    border-radius: Design.card;
     clip: true;
     background: self.is-image ? Palette.window : Palette.control;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: self.failed ? Palette.danger : Palette.border;
     // Image attachment: clean rounded thumbnail tile with corner close badge (no raw UUID text).
     if self.is-image: Image {
@@ -190,14 +193,14 @@ export component AttachmentChip inherits Rectangle {
     }
     if self.is-image && root.item.status != "ready": Rectangle {
         x: 0px;
-        y: parent.height - 16px;
+        y: parent.height - Grid.u8;
         width: parent.width;
-        height: 16px;
+        height: Grid.u8;
         background: root.failed ? Palette.danger.with-alpha(0.88) : Palette.window.with-alpha(0.78);
         Text {
             text: root.item.status;
             color: root.failed ? Palette.accent-text : Palette.text;
-            font-size: 10 * Look.unit;
+            font-size: ChromeText.micro;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -205,14 +208,14 @@ export component AttachmentChip inherits Rectangle {
         }
     }
     if self.is-image: Rectangle {
-        x: parent.width - 21px;
-        y: 3px;
-        width: 18px;
-        height: 18px;
-        border-radius: 9px;
+        x: parent.width - Grid.optical21;
+        y: Grid.optical3;
+        width: Grid.u9;
+        height: Grid.u9;
+        border-radius: Design.control;
         background: img-close-touch.pressed ? Palette.danger.darker(0.12) : img-close-touch.has-hover ? Palette.control : Palette.window.with-alpha(0.82);
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
         accessible-role: button;
         // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
@@ -220,8 +223,8 @@ export component AttachmentChip inherits Rectangle {
         accessible-action-default => { root.remove(); }
         Image {
             source: @image-url("../icons/rail-close.svg");
-            width: 10px;
-            height: 10px;
+            width: Grid.u5;
+            height: Grid.u5;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             colorize: img-close-touch.has-hover ? Palette.text : Palette.muted;
@@ -234,30 +237,30 @@ export component AttachmentChip inherits Rectangle {
     // Non-image file attachment: compact file pill with icon, filename, and circular dismiss button.
     file-row := HorizontalLayout {
         visible: !root.is-image;
-        padding-left: 9px;
-        padding-right: 4px;
-        spacing: 6px;
+        padding-left: Space.room;
+        padding-right: Space.tight;
+        spacing: Space.small;
         Image {
             source: @image-url("../icons/attach.svg");
-            width: 13px;
-            height: 13px;
+            width: Grid.optical13;
+            height: Grid.optical13;
             y: (parent.height - self.height) / 2;
             colorize: root.failed ? Palette.danger : Palette.muted;
         }
         Text {
             text: root.item.name + (root.item.status == "ready" ? "" : " · " + root.item.status);
             color: root.failed ? Palette.danger : Palette.text;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             vertical-alignment: center;
             overflow: elide;
-            max-width: 180px;
+            max-width: Grid.u90;
         }
         TipButton {
-            width: 22px;
-            height: 22px;
-            y: 5px;
-            corner-radius: 11px;
-            icon-size: 12px;
+            width: Grid.u11;
+            height: Grid.u11;
+            y: Grid.optical5;
+            corner-radius: Design.card;
+            icon-size: Grid.u6;
             icon: @image-url("../icons/rail-close.svg");
             // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
             label: @tr("Remove {}", root.item.name);

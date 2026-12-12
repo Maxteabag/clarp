@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { MessageBubble, Badge, Chip, Panel } from "../primitives.slint";
 import { Palette, Focus, ChatLook, Look, VimBridge, ChatText, SendFlight, RevealText, Motion } from "../theme.slint";
@@ -68,26 +69,26 @@ export component TranscriptRow inherits HorizontalLayout {
     // next row was drawn over it.
     // The measure (Settings → Line length) narrows and centers every row's lane,
     // aligning transcript prose, bubbles, and disclosures with the centered composer.
-    property <length> lane: Look.measure > 0px ? Math.min(root.list-width, Look.measure * Look.zoom + 32px) : root.list-width;
-    property <length> gutter: Math.max(16px, (root.list-width - root.lane) / 2 + 16px);
+    property <length> lane: Look.measure > 0px ? Math.min(root.list-width, Look.measure * Look.zoom + Grid.u16) : root.list-width;
+    property <length> gutter: Math.max(Grid.u8, (root.list-width - root.lane) / 2 + Grid.u8);
     property <bool> outgoing: root.message.author == "user" && root.message.receipt.key == "";
     property <bool> reply-body: root.message.author == "assistant" && root.message.receipt.key == ""
         && root.message.blocks.length > 0 && root.message.work-box == "";
     // A log aligns prompts at the start, leaving room for their copy action.
-    property <length> action-gutter: root.outgoing && Design.log ? 28px * ChatText.scale : 0px;
-    property <length> available: Math.max(1px, root.lane - 32px - root.action-gutter);
+    property <length> action-gutter: root.outgoing && Design.log ? Grid.u14 * ChatText.scale : 0px;
+    property <length> available: Math.max(Grid.pixel, root.lane - Grid.u16 - root.action-gutter);
     property <length> envelope: root.outgoing && !Design.log ? root.available * Look.bubble-share : root.available;
-    property <length> content-width: Math.max(1px, root.envelope - 2 * root.side-pad - root.icon-room);
+    property <length> content-width: Math.max(Grid.pixel, root.envelope - 2 * root.side-pad - root.icon-room);
     // Hover actions appear in a sleek floating pill when hovered;
     // exclude activity, system, live, error, receipt, and pure tool-call fold rows.
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "system" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "" && root.message.blocks.length > 0;
     property <bool> editorial-system: !Look.keyboard-focus && root.message.author == "system" && root.message.blocks.length == 1 && root.message.blocks[0].kind == "prose" && root.message.artifacts.length == 0 && root.message.receipt.key == "" && root.message.prompt.key == "";
-    property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 28px * ChatText.scale : 0px;
+    property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? Grid.u14 * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
     property <bool> padded: root.outgoing || (root.reply-body && Design.bubbles);
     property <length> inset: (root.message.receipt.key != "" ? 0px
-        : root.message.prompt.key != "" && !root.message.prompt.expanded ? 5px
-        : root.padded ? Design.message-y : 2px) * ChatText.scale;
+        : root.message.prompt.key != "" && !root.message.prompt.expanded ? Grid.optical5
+        : root.padded ? Design.message-y : Grid.u1) * ChatText.scale;
     property <length> side-pad: root.padded ? Design.message-x * ChatText.scale : root.inset;
     property <length> half-gap: Look.message-spacing * Look.zoom * Design.stream-spacing / 2;
     padding-left: root.gutter + root.action-gutter;
@@ -115,19 +116,19 @@ export component TranscriptRow inherits HorizontalLayout {
             property <length> gap: root.half-gap;
             property <bool> is-top: root.message.work-box == "top" || root.message.work-box == "only";
             property <bool> is-bottom: root.message.work-box == "bottom" || root.message.work-box == "only";
-            x: -8px;
+            x: -Grid.u4;
             y: self.is-top ? -self.gap / 2 : -self.gap;
-            width: parent.width + 16px;
+            width: parent.width + Grid.u8;
             height: parent.height + (self.is-top ? self.gap / 2 : self.gap) + (self.is-bottom ? self.gap / 2 : self.gap);
             accessible-role: groupbox;
             accessible-id: root.measuring ? "" : "work-box:" + root.message.id;
             // i18n: chat, accessibility label of the box around a turn's work (tool calls, steps) shown under its reply (noun)
             accessible-label: @tr("Work");
             background: Palette.raised.with-alpha(0.35);
-            Rectangle { x: 0; y: 0; width: 1px; height: parent.height; background: Palette.border; }
-            Rectangle { x: parent.width - 1px; y: 0; width: 1px; height: parent.height; background: Palette.border; }
-            if band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Palette.border; }
-            if band.is-bottom: Rectangle { x: 0; y: parent.height - 1px; width: parent.width; height: 1px; background: Palette.border; }
+            Rectangle { x: 0; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
+            Rectangle { x: parent.width - Grid.pixel; y: 0; width: Grid.pixel; height: parent.height; background: Palette.border; }
+            if band.is-top: Rectangle { x: 0; y: 0; width: parent.width; height: Grid.pixel; background: Palette.border; }
+            if band.is-bottom: Rectangle { x: 0; y: parent.height - Grid.pixel; width: parent.width; height: Grid.pixel; background: Palette.border; }
         }
         hover := TouchArea {
             pointer-event(event) => {
@@ -138,20 +139,20 @@ export component TranscriptRow inherits HorizontalLayout {
         }
         // Vim mode's cursor: the row its jumps, search, y and zo act on.
         if root.vim-selected: Rectangle {
-            x: -10px;
-            y: 2px;
-            width: 3px;
-            height: parent.height - 4px;
-            border-radius: 1.5px;
+            x: -Grid.u5;
+            y: Grid.u1;
+            width: Grid.optical3;
+            height: parent.height - Grid.u2;
+            border-radius: Design.fine;
             background: Focus.mode == "pane" ? Palette.accent : Palette.faint;
         }
         // Conversation view (#702): Show work on a finished turn's reply;
         // always mounted for accessibility, icon drawn when open or hovered.
         if root.message.work-key != "": Rectangle {
-            x: root.icons-left ? -28px * ChatText.scale : parent.width - 26px * ChatText.scale;
+            x: root.icons-left ? -Grid.u14 * ChatText.scale : parent.width - Grid.u13 * ChatText.scale;
             y: 0px;
-            width: 24px * ChatText.scale;
-            height: 24px * ChatText.scale;
+            width: Grid.u12 * ChatText.scale;
+            height: Grid.u12 * ChatText.scale;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "work:" + root.message.id;
             accessible-label: root.message.work-open
@@ -162,8 +163,8 @@ export component TranscriptRow inherits HorizontalLayout {
             accessible-action-default => { ArtifactBridge.open(root.message.work-key); }
             if root.message.work-open || hover.has-hover || work-touch.has-hover: Image {
                 source: @image-url("../icons/work.svg");
-                width: 14px * ChatText.scale;
-                height: 14px * ChatText.scale;
+                width: Grid.u7 * ChatText.scale;
+                height: Grid.u7 * ChatText.scale;
                 colorize: root.message.work-open ? Palette.accent : work-touch.has-hover ? Palette.muted : Palette.faint;
             }
             work-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.open(root.message.work-key); } }
@@ -173,11 +174,11 @@ export component TranscriptRow inherits HorizontalLayout {
         if root.message.author == "user" && root.has-icons && !root.measuring && root.message.stamp == "": user-copy := Rectangle {
             property <bool> bright: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
             property <bool> active: self.bright;
-            x: -26px * ChatText.scale;
+            x: -Grid.u13 * ChatText.scale;
             y: (parent.height - self.height) / 2;
-            width: 22px * ChatText.scale;
-            height: 22px * ChatText.scale;
-            border-radius: user-copy-touch.has-hover ? 6px : 0px;
+            width: Grid.u11 * ChatText.scale;
+            height: Grid.u11 * ChatText.scale;
+            border-radius: user-copy-touch.has-hover ? Design.chip : 0px;
             opacity: self.active ? 1 : 0;
             background: user-copy-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
@@ -190,8 +191,8 @@ export component TranscriptRow inherits HorizontalLayout {
             }
             Image {
                 source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                width: 13px * ChatText.scale;
-                height: 13px * ChatText.scale;
+                width: Grid.optical13 * ChatText.scale;
+                height: Grid.optical13 * ChatText.scale;
                 colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
             }
             user-copy-touch := TouchArea {
@@ -212,7 +213,7 @@ export component TranscriptRow inherits HorizontalLayout {
             spacing: Look.paragraph-spacing * Look.zoom * Design.leading / 1.45 * Design.density;
             if root.message.receipt.key != "": DecisionReceipt {
                 receipt: root.message.receipt;
-                preferred-width: 420px * Look.zoom;
+                preferred-width: Grid.u210 * Look.zoom;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
@@ -225,12 +226,12 @@ export component TranscriptRow inherits HorizontalLayout {
             }
             if root.message.author == "error": HorizontalLayout {
                 // Measured at the width the card is drawn at.
-                preferred-width: Math.min(640px * Look.zoom, content-width);
+                preferred-width: Math.min(Grid.u320 * Look.zoom, content-width);
                 alignment: start;
                 TurnErrorCard {
                     card: root.message.error;
-                    preferred-width: Math.min(640px * Look.zoom, content-width);
-                    max-width: 640px * Look.zoom;
+                    preferred-width: Math.min(Grid.u320 * Look.zoom, content-width);
+                    max-width: Grid.u320 * Look.zoom;
                     measuring: root.measuring;
                 }
             }
@@ -264,7 +265,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 measuring: root.measuring;
                 selectable: root.inline-select;
                 editorial-system: root.editorial-system;
-                max-pill-width: Math.max(80px, content-width - 48px * ChatText.scale);
+                max-pill-width: Math.max(Grid.u40, content-width - Grid.u24 * ChatText.scale);
                 body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;
                 body-color: root.message.author == "activity" || root.message.author == "system" ? Palette.muted : Palette.text;
                 link-clicked(url) => { root.link-clicked(url); }
@@ -275,20 +276,20 @@ export component TranscriptRow inherits HorizontalLayout {
             // A stopped/interrupted answer carries an understated editorial pill underneath.
             if root.message.live.kind == "message" && root.message.live.meta != "": HorizontalLayout {
                 alignment: start;
-                padding-top: 2px * ChatText.scale;
+                padding-top: Space.pin * ChatText.scale;
                 Badge {
-                    height: 20px * ChatText.scale;
+                    height: Grid.u10 * ChatText.scale;
                     width: stopped-meta-row.preferred-width;
                     tone: Palette.warning;
                     stopped-meta-row := HorizontalLayout {
-                        padding-left: 8px * ChatText.scale;
-                        padding-right: 9px * ChatText.scale;
-                        spacing: 5px * ChatText.scale;
+                        padding-left: Space.normal * ChatText.scale;
+                        padding-right: Space.room * ChatText.scale;
+                        spacing: Space.small * ChatText.scale;
                         Rectangle {
-                            width: 5px * ChatText.scale;
-                            height: 5px * ChatText.scale;
+                            width: Grid.optical5 * ChatText.scale;
+                            height: Grid.optical5 * ChatText.scale;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 1.5px * ChatText.scale;
+                            border-radius: Design.fine * ChatText.scale;
                             background: Palette.warning.with-alpha(0.85);
                         }
                         Text {
@@ -303,20 +304,20 @@ export component TranscriptRow inherits HorizontalLayout {
                 }
             }
             if root.message.activity-label != "": Chip {
-                height: Math.max(Design.target, 30px * ChatText.scale);
+                height: Math.max(Design.target, Grid.u15 * ChatText.scale);
                 down: act-touch.pressed;
                 hovered: act-touch.has-hover;
                 chosen: root.message.expanded;
                 border-width: Look.keyboard-focus ? 0px : Design.stroke;
                 border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
                 HorizontalLayout {
-                    padding-left: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
-                    padding-right: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
-                    spacing: 8px * ChatText.scale;
+                    padding-left: (!Look.keyboard-focus ? Space.room : 0px) * ChatText.scale;
+                    padding-right: (!Look.keyboard-focus ? Space.room : 0px) * ChatText.scale;
+                    spacing: Space.normal * ChatText.scale;
                     if !Look.keyboard-focus: Image {
                         source: BackendIcons.icon(root.backend);
-                        width: 12px * ChatText.scale;
-                        height: 12px * ChatText.scale;
+                        width: Grid.u6 * ChatText.scale;
+                        height: Grid.u6 * ChatText.scale;
                         y: (parent.height - self.height) / 2;
                         colorize: root.message.expanded ? Palette.accent : Palette.faint;
                     }
@@ -333,8 +334,8 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                     Image {
                         source: root.message.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                        width: 12px * ChatText.scale;
-                        height: 12px * ChatText.scale;
+                        width: Grid.u6 * ChatText.scale;
+                        height: Grid.u6 * ChatText.scale;
                         y: (parent.height - self.height) / 2;
                         colorize: Palette.faint;
                     }
@@ -348,18 +349,18 @@ export component TranscriptRow inherits HorizontalLayout {
             // reads in too (history_fold::text_before_tools).
             if root.message.expanded: VerticalLayout {
                 preferred-width: content-width;
-                spacing: 1px;
+                spacing: Space.pin;
                 for cell in root.message.cells: DisplayCellCard { cell: cell; }
                 for tool in root.message.tools: ToolCard { tool: tool; }
             }
             for artifact in root.message.artifacts: VerticalLayout {
                 // Compact file cards stay sleek; richer data/form/diff cards get the full width.
-                property <length> card-cap: artifact.kind == "file" ? 420px * Look.zoom
-                    : (artifact.kind == "report" || artifact.kind == "document" || artifact.kind == "plan" || artifact.kind == "research") ? 560px * Look.zoom
-                    : 640px * Look.zoom;
+                property <length> card-cap: artifact.kind == "file" ? Grid.u210 * Look.zoom
+                    : (artifact.kind == "report" || artifact.kind == "document" || artifact.kind == "plan" || artifact.kind == "research") ? Grid.u280 * Look.zoom
+                    : Grid.u320 * Look.zoom;
                 // Measured at the width the card is drawn at.
                 preferred-width: Math.min(self.card-cap, content-width);
-                spacing: 4px * ChatText.scale;
+                spacing: Space.tight * ChatText.scale;
                 HorizontalLayout {
                     preferred-width: Math.min(parent.card-cap, content-width);
                     alignment: start;
@@ -419,7 +420,7 @@ export component TranscriptRow inherits HorizontalLayout {
                 accessible-label: self.text;
             }
             if !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && root.message.stamp != "" && (root.message.prompt.key == "" || root.message.prompt.expanded): HorizontalLayout {
-                spacing: 4px;
+                spacing: Space.tight;
                 alignment: root.message.author == "user" ? end : start;
                 Text {
                     text: root.message.stamp;
@@ -433,10 +434,10 @@ export component TranscriptRow inherits HorizontalLayout {
                 if root.message.author == "user" && root.has-icons && !root.measuring: action-strip := HorizontalLayout {
                     property <bool> bright: hover.has-hover || copy-touch.has-hover || root.copied || root.vim-selected;
                     opacity: self.bright ? 1 : 0;
-                    spacing: 4px;
+                    spacing: Space.tight;
                     Rectangle {
-                        width: 24px * ChatText.scale;
-                        height: 24px * ChatText.scale;
+                        width: Grid.u12 * ChatText.scale;
+                        height: Grid.u12 * ChatText.scale;
                         border-radius: copy-touch.pressed || copy-touch.has-hover ? Look.r-chip : 0px;
                         background: copy-touch.pressed ? Palette.control : copy-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
@@ -449,8 +450,8 @@ export component TranscriptRow inherits HorizontalLayout {
                         }
                         Image {
                             source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                            width: 13px * ChatText.scale;
-                            height: 13px * ChatText.scale;
+                            width: Grid.optical13 * ChatText.scale;
+                            height: Grid.optical13 * ChatText.scale;
                             colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.muted;
                         }
                         copy-touch := TouchArea {
@@ -473,23 +474,23 @@ export component TranscriptRow inherits HorizontalLayout {
             property <bool> panel-hover: false;
             property <bool> save-hover: false;
             property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
-            x: parent.width - self.width - root.icon-room - 2px;
+            x: parent.width - self.width - root.icon-room - Grid.u1;
             y: 0px;
             width: float-row.preferred-width;
-            height: 26px * ChatText.scale;
+            height: Grid.u13 * ChatText.scale;
             opaque: true;
             border-radius: Design.inner;
             visible: self.active;
             float-row := HorizontalLayout {
-                padding-left: 3px;
-                padding-right: 3px;
-                spacing: 2px;
+                padding-left: Space.tight;
+                padding-right: Space.tight;
+                spacing: Space.pin;
                 // Copy full message text with 1.5s checkmark feedback.
                 Rectangle {
-                    width: 24px * ChatText.scale;
-                    height: 24px * ChatText.scale;
+                    width: Grid.u12 * ChatText.scale;
+                    height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: float-copy-touch.pressed || float-copy-touch.has-hover ? 6px : 0px;
+                    border-radius: float-copy-touch.pressed || float-copy-touch.has-hover ? Design.chip : 0px;
                     background: float-copy-touch.pressed ? Palette.control : float-copy-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
@@ -502,8 +503,8 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                     Image {
                         source: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
-                        width: 13px * ChatText.scale;
-                        height: 13px * ChatText.scale;
+                        width: Grid.optical13 * ChatText.scale;
+                        height: Grid.optical13 * ChatText.scale;
                         colorize: root.copied ? Palette.success : float-copy-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-copy-touch := TouchArea {
@@ -517,10 +518,10 @@ export component TranscriptRow inherits HorizontalLayout {
                 }
                 // Open long / code / artifact messages in the right-hand side panel.
                 if floating-actions.has-panel-actions: Rectangle {
-                    width: 24px * ChatText.scale;
-                    height: 24px * ChatText.scale;
+                    width: Grid.u12 * ChatText.scale;
+                    height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: float-panel-touch.pressed || float-panel-touch.has-hover ? 6px : 0px;
+                    border-radius: float-panel-touch.pressed || float-panel-touch.has-hover ? Design.chip : 0px;
                     background: float-panel-touch.pressed ? Palette.control : float-panel-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
@@ -530,8 +531,8 @@ export component TranscriptRow inherits HorizontalLayout {
                     accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
                     Image {
                         source: @image-url("../icons/expand.svg");
-                        width: 13px * ChatText.scale;
-                        height: 13px * ChatText.scale;
+                        width: Grid.optical13 * ChatText.scale;
+                        height: Grid.optical13 * ChatText.scale;
                         colorize: float-panel-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-panel-touch := TouchArea {
@@ -543,10 +544,10 @@ export component TranscriptRow inherits HorizontalLayout {
                 }
                 // Quick "Save as artifact" action only on substantive assistant answers.
                 if floating-actions.has-panel-actions: Rectangle {
-                    width: 24px * ChatText.scale;
-                    height: 24px * ChatText.scale;
+                    width: Grid.u12 * ChatText.scale;
+                    height: Grid.u12 * ChatText.scale;
                     y: (parent.height - self.height) / 2;
-                    border-radius: float-save-touch.pressed || float-save-touch.has-hover ? 6px : 0px;
+                    border-radius: float-save-touch.pressed || float-save-touch.has-hover ? Design.chip : 0px;
                     background: float-save-touch.pressed ? Palette.control : float-save-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
@@ -559,8 +560,8 @@ export component TranscriptRow inherits HorizontalLayout {
                     }
                     Image {
                         source: root.saved-artifact ? @image-url("../icons/check.svg") : @image-url("../icons/artifacts.svg");
-                        width: 13px * ChatText.scale;
-                        height: 13px * ChatText.scale;
+                        width: Grid.optical13 * ChatText.scale;
+                        height: Grid.optical13 * ChatText.scale;
                         colorize: root.saved-artifact ? Palette.success : float-save-touch.has-hover ? Palette.accent : Palette.muted;
                     }
                     float-save-touch := TouchArea {

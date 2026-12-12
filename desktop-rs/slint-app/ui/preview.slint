@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Button } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
@@ -21,8 +23,8 @@ export component PreviewPanel inherits Modal {
     callback choose(string);
     callback done();
     public function open() { keys.focus(); }
-    card-width: 620px;
-    card-height: 520px;
+    card-width: Grid.u310;
+    card-height: Grid.u260;
     dismissed => { root.done(); }
     keys := FocusScope {
         key-pressed(event) => {
@@ -35,10 +37,10 @@ export component PreviewPanel inherits Modal {
             reject
         }
         VerticalLayout {
-            padding: 22px;
-            spacing: 12px;
+            padding: Space.wide;
+            spacing: Space.medium;
             // i18n: preview versions window (pick which preview build of the app to run), title
-            Text { text: @tr("Preview versions"); color: Palette.text; font-size: 17 * Look.unit; }
+            Text { text: @tr("Preview versions"); color: Palette.text; font-size: ChromeText.subhead; }
             if !root.can-restart: Text {
                 font-size: ChromeText.body;
                 // i18n: preview versions window, warning when agents are still working and the app cannot restart yet
@@ -50,14 +52,14 @@ export component PreviewPanel inherits Modal {
             if root.pinned: Text { font-size: ChromeText.body; text: @tr("Pinned · updates paused"); color: Palette.warning; }
             VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 4px;
+                spacing: Space.tight;
                 alignment: start;
                 for version[index] in root.versions: Rectangle {
-                    height: 34px;
-                    border-radius: 3px;
+                    height: Grid.u17;
+                    border-radius: Design.fine;
                     background: index == root.current && keys.has-focus ? Focus.cursor : Palette.border;
                     opacity: root.busy || !root.can-restart ? 0.5 : 1;
-                    Text { font-size: ChromeText.body; x: 10px; text: version.label; color: Palette.text; vertical-alignment: center; }
+                    Text { font-size: ChromeText.body; x: Grid.u5; text: version.label; color: Palette.text; vertical-alignment: center; }
                     TouchArea {
                         enabled: !root.busy && root.can-restart;
                         mouse-cursor: !root.busy && root.can-restart ? pointer : default;
@@ -68,7 +70,7 @@ export component PreviewPanel inherits Modal {
             if root.error != "": Text { font-size: ChromeText.body; text: root.error; color: Palette.danger; wrap: word-wrap; }
             if root.notice != "": Text { font-size: ChromeText.body; text: root.notice; color: Palette.success; wrap: word-wrap; }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 Button {
                     // i18n: preview versions window, button: switch to the newest version and turn automatic updates back on
                     text: @tr("Latest · resume updates");
@@ -92,11 +94,11 @@ export component PreviewBanner inherits Rectangle {
     in property <bool> can-update;
     callback update();
     callback versions();
-    height: 36px;
+    height: Grid.u18;
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        spacing: 8px;
+        padding-left: Space.gutter;
+        padding-right: Space.gutter;
+        spacing: Space.normal;
         Text {
             font-size: ChromeText.body;
             text: root.error != "" ? root.error
@@ -132,8 +134,8 @@ export component PreviewWindow inherits Window {
     callback done();
     // i18n: preview versions window, the window's title in the window manager; Clarp is the product name
     title: @tr("Pod preview versions");
-    preferred-width: 660px;
-    preferred-height: 560px;
+    preferred-width: Grid.u330;
+    preferred-height: Grid.u280;
     background: Palette.raised;
     default-font-family: "JetBrains Mono";
     panel := PreviewPanel {

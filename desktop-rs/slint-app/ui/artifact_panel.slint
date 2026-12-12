@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText, ChromeText, ChatLook } from "theme.slint";
 import { Block, MessageBlock, TableRow, MessageImage } from "transcript.slint";
@@ -22,14 +24,14 @@ export {
 // live chat workspace with a smooth width animation and draggable left resize
 // sash, or expands to fullscreen when toggled.
 export component ArtifactSidePanel inherits Rectangle {
-    in property <length> workspace-width: 1100px;
+    in property <length> workspace-width: Grid.u550;
     in property <bool> docked: true;
     // True when mounted as a first-class Pane entity inside Workspace.
     in property <bool> pane-mode: false;
     callback pane-activated();
 
-    property <length> min-panel: 300px;
-    property <length> max-panel: Math.max(320px, root.workspace-width * 0.72);
+    property <length> min-panel: Grid.u150;
+    property <length> max-panel: Math.max(Grid.u160, root.workspace-width * 0.72);
     property <bool> resizing;
     property <bool> export-menu-open: false;
     property <bool> version-menu-open: false;
@@ -38,18 +40,18 @@ export component ArtifactSidePanel inherits Rectangle {
         : 0px;
     // True once the slide-open animation has settled (or when fullscreen / pane-mode / dragging
     // the resize sash), so an embedded WebView never spawns mid-slide at a narrow width.
-    property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
+    property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < Grid.u1;
 
     width: root.pane-mode ? root.workspace-width : (root.visible ? root.target-width : 0px);
     horizontal-stretch: 0;
-    animate width { duration: ChatLook.reduced-motion || root.resizing || root.pane-mode || !root.docked ? 0ms : 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate width { duration: ChatLook.reduced-motion || root.resizing || root.pane-mode || !root.docked ? 0ms : Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     function emit-panel-bounds() {
-        if (root.visible && root.width > 16px && root.height > 16px) {
+        if (root.visible && root.width > Grid.u8 && root.height > Grid.u8) {
             ArtifactPanelBridge.panel-bounds-changed(
-                root.absolute-position.x / 1px,
-                root.absolute-position.y / 1px,
-                root.width / 1px,
-                root.height / 1px,
+                root.absolute-position.x / Grid.pixel,
+                root.absolute-position.y / Grid.pixel,
+                root.width / Grid.pixel,
+                root.height / Grid.pixel,
             );
         }
     }
@@ -84,7 +86,7 @@ export component ArtifactSidePanel inherits Rectangle {
     property <int> focus-req: ArtifactPanelBridge.focus-request;
     property <int> handled-focus-req: 0;
     function claim-focus-if-requested() {
-        if (root.visible && root.width > 16px && ArtifactPanelBridge.open && root.handled-focus-req != ArtifactPanelBridge.focus-request) {
+        if (root.visible && root.width > Grid.u8 && ArtifactPanelBridge.open && root.handled-focus-req != ArtifactPanelBridge.focus-request) {
             root.handled-focus-req = ArtifactPanelBridge.focus-request;
             keys.focus();
         }
@@ -126,12 +128,12 @@ export component ArtifactSidePanel inherits Rectangle {
         if (ArtifactPanelBridge.aux-tab != "canvas" || ArtifactPanelBridge.mode != "list" || ArtifactPanelBridge.items.length <= 0 || root.selected-list-index < 0) {
             return;
         }
-        if (root.selected-list-index * 72px < -list-view.content-y) {
-            list-view.content-y = Math.min(0px, -(root.selected-list-index * 72px));
-        } else if ((root.selected-list-index + 1) * 72px > -list-view.content-y + list-view.visible-height) {
+        if (root.selected-list-index * Grid.u36 < -list-view.content-y) {
+            list-view.content-y = Math.min(0px, -(root.selected-list-index * Grid.u36));
+        } else if ((root.selected-list-index + 1) * Grid.u36 > -list-view.content-y + list-view.visible-height) {
             list-view.content-y = Math.max(
                 Math.min(0px, list-view.visible-height - list-view.content-height),
-                -((root.selected-list-index + 1) * 72px - list-view.visible-height)
+                -((root.selected-list-index + 1) * Grid.u36 - list-view.visible-height)
             );
         }
     }
@@ -141,7 +143,7 @@ export component ArtifactSidePanel inherits Rectangle {
 
     // Active body content is instantiated only on the visible panel instance
     // (docked or fullscreen, never both at once, and never while closed).
-    property <bool> active-body: root.visible && root.width > 16px;
+    property <bool> active-body: root.visible && root.width > Grid.u8;
     property <bool> on-canvas: ArtifactPanelBridge.aux-tab == "canvas";
     property <[PanelArtifactItem]> empty-items;
     property <[MessageBlock]> empty-blocks;
@@ -191,8 +193,8 @@ export component ArtifactSidePanel inherits Rectangle {
             || ArtifactPanelBridge.version-count > 1
             || (!ArtifactPanelBridge.read-only && ArtifactPanelBridge.mode == "code"));
     property <bool> show-switcher: ArtifactPanelBridge.total-count > 1 && ArtifactPanelBridge.current-index >= 0;
-    property <length> body-width: root.pane-mode ? root.width : (root.docked ? Math.max(0px, root.width - 4px) : Math.min(root.width, 1320px));
-    property <length> body-x: root.pane-mode ? 0px : (root.docked ? 4px : (root.width - root.body-width) / 2);
+    property <length> body-width: root.pane-mode ? root.width : (root.docked ? Math.max(0px, root.width - Grid.u2) : Math.min(root.width, Grid.u660));
+    property <length> body-x: root.pane-mode ? 0px : (root.docked ? Grid.u2 : (root.width - root.body-width) / 2);
 
     // Click anywhere on the artifact pane background to activate it in Workspace.
     if root.pane-mode: TouchArea {
@@ -253,16 +255,16 @@ export component ArtifactSidePanel inherits Rectangle {
                 }
             }
             if (ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view) {
-                if (event.text == Key.UpArrow) { root.scroll-report(-40px); return accept; }
-                if (event.text == Key.DownArrow) { root.scroll-report(40px); return accept; }
+                if (event.text == Key.UpArrow) { root.scroll-report(-Grid.u20); return accept; }
+                if (event.text == Key.DownArrow) { root.scroll-report(Grid.u20); return accept; }
                 if (event.text == Key.PageUp) { root.scroll-report(-report-body.visible-height * 0.9); return accept; }
                 if (event.text == Key.PageDown || event.text == " ") { root.scroll-report(report-body.visible-height * 0.9); return accept; }
                 if (event.text == Key.Home) { root.pin(false); return accept; }
                 if (event.text == Key.End) { root.pin(true); return accept; }
             }
             if (ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view) {
-                if (event.text == Key.UpArrow) { root.scroll-pdf(-60px); return accept; }
-                if (event.text == Key.DownArrow) { root.scroll-pdf(60px); return accept; }
+                if (event.text == Key.UpArrow) { root.scroll-pdf(-Grid.u30); return accept; }
+                if (event.text == Key.DownArrow) { root.scroll-pdf(Grid.u30); return accept; }
                 if (event.text == Key.PageUp) { pdf-container.page(-0.9); return accept; }
                 if (event.text == Key.PageDown || event.text == " ") { pdf-container.page(0.9); return accept; }
                 if (event.text == Key.Home) { pdf-container.scroll-top(); return accept; }
@@ -296,14 +298,14 @@ export component ArtifactSidePanel inherits Rectangle {
     if root.docked && !root.pane-mode && ArtifactPanelBridge.open: Rectangle {
         x: 0;
         y: 0;
-        width: 4px;
+        width: Grid.u2;
         height: parent.height;
         background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent.with-alpha(0.55) : transparent;
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         Rectangle {
             x: 0;
             y: 0;
-            width: 1px;
+            width: Grid.pixel;
             height: parent.height;
             background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent : Palette.rule;
             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -330,22 +332,22 @@ export component ArtifactSidePanel inherits Rectangle {
 
     // Panel body layout (visible while open or animating closed with width > 16px).
     // When expanded to fullscreen (!docked && !pane-mode), center inside a max-width 1320px canvas.
-    if !root.docked && !root.pane-mode && root.width > 1320px: Rectangle {
-        x: root.body-x - 1px;
+    if !root.docked && !root.pane-mode && root.width > Grid.u660: Rectangle {
+        x: root.body-x - Grid.pixel;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: parent.height;
         background: Palette.rule;
     }
-    if !root.docked && !root.pane-mode && root.width > 1320px: Rectangle {
+    if !root.docked && !root.pane-mode && root.width > Grid.u660: Rectangle {
         x: root.body-x + root.body-width;
         y: 0;
-        width: 1px;
+        width: Grid.pixel;
         height: parent.height;
         background: Palette.rule;
     }
     VerticalLayout {
-        visible: root.width > 16px;
+        visible: root.width > Grid.u8;
         x: root.body-x;
         y: 0;
         width: root.body-width;
@@ -367,7 +369,7 @@ export component ArtifactSidePanel inherits Rectangle {
             show-toolbar: root.show-toolbar;
             show-switcher: root.show-switcher;
         }
-        if root.on-canvas: Rectangle { height: 1px; background: Palette.rule; }
+        if root.on-canvas: Rectangle { height: Grid.pixel; background: Palette.rule; }
 
         // =====================================================================
         // TAB 1: CANVAS BODY
@@ -378,24 +380,24 @@ export component ArtifactSidePanel inherits Rectangle {
             visible: root.on-canvas && ArtifactPanelBridge.mode == "list";
             vertical-stretch: self.visible ? 1 : 0;
             min-height: 0px;
-            max-height: self.visible ? 100000px : 0px;
+            max-height: self.visible ? Grid.unbounded : 0px;
             clip: true;
             if ArtifactPanelBridge.items.length == 0: VerticalLayout {
                 alignment: center;
-                padding: 24px;
-                spacing: 8px;
+                padding: Space.panel;
+                spacing: Space.normal;
                 Text {
                     // i18n: artifact side panel, empty state when the active chat has no artifacts
                     text: @tr("No artifacts in this chat yet");
                     color: Palette.muted;
-                    font-size: 13 * Look.unit;
+                    font-size: ChromeText.label;
                     horizontal-alignment: center;
                 }
                 Text {
                     // i18n: artifact side panel, hint under the empty state
                     text: @tr("Reports, code blocks, tables, and plans open here.");
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -405,14 +407,14 @@ export component ArtifactSidePanel inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 for item[index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "list" ? ArtifactPanelBridge.items : root.empty-items: VerticalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    padding-top: 6px;
-                    padding-bottom: 2px;
+                    padding-left: Space.medium;
+                    padding-right: Space.medium;
+                    padding-top: Space.small;
+                    padding-bottom: Space.pin;
                     Rectangle {
                         property <bool> is-selected: index == ArtifactPanelBridge.selected-index;
                         border-radius: Look.r-control;
-                        border-width: (item.active || self.is-selected) ? 2px : 1px;
+                        border-width: (item.active || self.is-selected) ? Grid.u1 : Grid.pixel;
                         border-color: (item.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.rule;
                         background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -436,19 +438,19 @@ export component ArtifactSidePanel inherits Rectangle {
                             }
                         }
                         VerticalLayout {
-                            padding: 10px;
-                            spacing: 4px;
+                            padding: Space.room;
+                            spacing: Space.tight;
                             HorizontalLayout {
-                                spacing: 8px;
+                                spacing: Space.normal;
                                 Rectangle {
-                                    height: 18px;
-                                    width: kind-lbl.preferred-width + 10px;
-                                    border-radius: 3px;
+                                    height: Grid.u9;
+                                    width: kind-lbl.preferred-width + Grid.u5;
+                                    border-radius: Design.fine;
                                     background: Palette.accent.with-alpha(0.14);
                                     kind-lbl := Text {
                                         text: item.kind;
                                         color: Palette.accent;
-                                        font-size: 10 * Look.unit;
+                                        font-size: ChromeText.micro;
                                         font-weight: 700;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -457,7 +459,7 @@ export component ArtifactSidePanel inherits Rectangle {
                                 Text {
                                     text: item.title;
                                     color: Palette.chrome-text;
-                                    font-size: 13 * Look.unit;
+                                    font-size: ChromeText.label;
                                     font-weight: 600;
                                     overflow: elide;
                                     horizontal-stretch: 1;
@@ -466,17 +468,17 @@ export component ArtifactSidePanel inherits Rectangle {
                                 if item.stamp != "": Text {
                                     text: item.stamp;
                                     color: Palette.faint;
-                                    font-size: 10 * Look.unit;
+                                    font-size: ChromeText.micro;
                                     vertical-alignment: center;
                                 }
                             }
                             if item.summary != "": Text {
                                 text: item.summary;
                                 color: Palette.muted;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 wrap: word-wrap;
                                 overflow: elide;
-                                max-height: 36px;
+                                max-height: Grid.u18;
                             }
                         }
                     }
@@ -487,16 +489,16 @@ export component ArtifactSidePanel inherits Rectangle {
         // 1b. Source / Code / Inline Editor view
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && root.show-source-view: source-scroll := ScrollView {
             vertical-stretch: 1;
-            content-width: ArtifactPanelBridge.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + 24px);
-            content-height: Math.max(self.visible-height, code-input.preferred-height + 24px);
+            content-width: ArtifactPanelBridge.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + Grid.u12);
+            content-height: Math.max(self.visible-height, code-input.preferred-height + Grid.u12);
             code-input := TextInput {
-                x: 12px;
-                y: 12px;
-                width: ArtifactPanelBridge.wrap ? Math.max(100px, source-scroll.visible-width - 24px) : Math.max(source-scroll.visible-width - 24px, self.preferred-width);
+                x: Grid.u6;
+                y: Grid.u6;
+                width: ArtifactPanelBridge.wrap ? Math.max(Grid.u50, source-scroll.visible-width - Grid.u12) : Math.max(source-scroll.visible-width - Grid.u12, self.preferred-width);
                 accessible-id: "block-view-code";
                 text <=> ArtifactPanelBridge.edit-text;
                 read-only: !ArtifactPanelBridge.editing;
-                text-cursor-width: ArtifactPanelBridge.editing ? 1.5px : 0px;
+                text-cursor-width: ArtifactPanelBridge.editing ? Grid.optical1_5 : 0px;
                 single-line: false;
                 wrap: ArtifactPanelBridge.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
                 font-family: Palette.code-family;
@@ -519,35 +521,35 @@ export component ArtifactSidePanel inherits Rectangle {
             spacing: 0px;
             Rectangle {
                 vertical-stretch: 0;
-                height: 28px;
+                height: Grid.u14;
                 background: Palette.raised;
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
+                    padding-left: Space.medium;
+                    padding-right: Space.medium;
+                    spacing: Space.normal;
                     Text {
                         text: ArtifactPanelBridge.version-diff-stats == ""
                             // i18n: version diff banner when there are no differences
                             ? @tr("No differences from previous revision")
                             : ArtifactPanelBridge.version-diff-stats;
                         color: Palette.muted;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         font-family: Palette.code-family;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
                 }
             }
-            Rectangle { height: 1px; background: Palette.border; }
+            Rectangle { height: Grid.pixel; background: Palette.border; }
             if ArtifactPanelBridge.version-diff-lines.length == 0: VerticalLayout {
                 vertical-stretch: 1;
                 alignment: center;
-                padding: 24px;
+                padding: Space.panel;
                 Text {
                     // i18n: empty state of version diff view
                     text: @tr("Edit and save or receive a new revision to compare changes here.");
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -555,7 +557,7 @@ export component ArtifactSidePanel inherits Rectangle {
             if ArtifactPanelBridge.version-diff-lines.length > 0: ListView {
                 vertical-stretch: 1;
                 for line in root.active-body && root.show-diff-view ? ArtifactPanelBridge.version-diff-lines : root.empty-diff-lines: Rectangle {
-                    height: Math.max(20px, diff-line-text.preferred-height + 4px);
+                    height: Math.max(Grid.u10, diff-line-text.preferred-height + Grid.u2);
                     background: line.kind == "add"
                         ? Palette.success.with-alpha(0.14)
                         : line.kind == "del"
@@ -564,11 +566,11 @@ export component ArtifactSidePanel inherits Rectangle {
                                 ? Palette.accent.with-alpha(0.10)
                                 : transparent;
                     HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 8px;
+                        padding-left: Space.normal;
+                        padding-right: Space.normal;
+                        spacing: Space.normal;
                         Text {
-                            width: 44px;
+                            width: Grid.u22;
                             text: line.line-no;
                             color: Palette.faint;
                             font-family: Palette.code-family;
@@ -600,14 +602,14 @@ export component ArtifactSidePanel inherits Rectangle {
             visible: root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view;
             vertical-stretch: self.visible ? 1 : 0;
             min-height: 0px;
-            max-height: self.visible ? 100000px : 0px;
+            max-height: self.visible ? Grid.unbounded : 0px;
             function emit-bounds() {
-                if (root.visible && self.visible && root.width > 16px && self.width > 16px && self.height > 16px && root.panel-settled) {
+                if (root.visible && self.visible && root.width > Grid.u8 && self.width > Grid.u8 && self.height > Grid.u8 && root.panel-settled) {
                     ArtifactPanelBridge.bounds-changed(
-                        self.absolute-position.x / 1px,
-                        self.absolute-position.y / 1px,
-                        self.width / 1px,
-                        self.height / 1px,
+                        self.absolute-position.x / Grid.pixel,
+                        self.absolute-position.y / Grid.pixel,
+                        self.width / Grid.pixel,
+                        self.height / Grid.pixel,
                     );
                 }
             }
@@ -626,29 +628,29 @@ export component ArtifactSidePanel inherits Rectangle {
                     vertical-stretch: 0;
                     height: hint-row.preferred-height;
                     background: Palette.raised;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.border;
                     hint-row := HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 12px;
-                        padding-top: 8px;
-                        padding-bottom: 8px;
-                        spacing: 10px;
+                        padding-left: Space.gutter;
+                        padding-right: Space.medium;
+                        padding-top: Space.normal;
+                        padding-bottom: Space.normal;
+                        spacing: Space.room;
                         alignment: space-between;
                         Text {
                             horizontal-stretch: 1;
                             text: ArtifactPanelBridge.webview-hint;
                             color: Palette.muted;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
                         if ArtifactPanelBridge.browser: Rectangle {
-                            height: 24px;
-                            width: open-br-lbl.preferred-width + 16px;
-                            border-radius: 5px;
+                            height: Grid.u12;
+                            width: open-br-lbl.preferred-width + Grid.u8;
+                            border-radius: Design.chip;
                             background: open-br-touch.pressed ? Palette.control.darker(0.12) : open-br-touch.has-hover ? Palette.hover : Palette.control;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.border;
                             animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             accessible-role: button;
@@ -659,7 +661,7 @@ export component ArtifactSidePanel inherits Rectangle {
                                 // i18n: Artifact viewer, button opening the displayed content in an external browser
                                 text: @tr("Open in browser");
                                 color: Palette.chrome-text;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -674,22 +676,22 @@ export component ArtifactSidePanel inherits Rectangle {
                 Rectangle {
                     vertical-stretch: 1;
                     if ArtifactPanelBridge.blocks.length == 0 && report-container.visible: Text {
-                        x: 16px;
-                        y: 16px;
+                        x: Grid.u8;
+                        y: Grid.u8;
                         // i18n: artifact side panel, empty report state
                         text: @tr("Nothing to show");
                         color: Palette.muted;
-                        font-size: 13 * Look.unit;
+                        font-size: ChromeText.label;
                     }
                     report-body := ListView {
                         visible: report-container.visible && !ArtifactPanelBridge.webview-active;
                         width: parent.width;
                         height: parent.height;
                         for block in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
+                            padding-left: Space.large;
+                            padding-right: Space.large;
+                            padding-top: Space.small;
+                            padding-bottom: Space.small;
                             Block {
                                 block: block;
                                 body-size: ChatText.body * ArtifactPanelBridge.zoom;

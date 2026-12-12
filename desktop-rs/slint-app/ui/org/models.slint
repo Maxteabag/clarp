@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
 
 export struct OrgScimUserItem {
@@ -333,24 +335,24 @@ export component OrgCard inherits Rectangle {
     in property <string> subtitle;
     border-radius: Look.r-card;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.rule;
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: Space.large;
+        spacing: Space.room;
         if root.title != "": VerticalLayout {
-            spacing: 2px;
+            spacing: Space.pin;
             Text {
                 text: root.title;
                 color: Palette.text;
-                font-size: 14.5 * Look.unit;
+                font-size: ChromeText.copy;
                 font-weight: 600;
                 wrap: word-wrap;
             }
             if root.subtitle != "": Text {
                 text: root.subtitle;
                 color: Palette.muted;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 wrap: word-wrap;
             }
         }
@@ -360,7 +362,7 @@ export component OrgCard inherits Rectangle {
 
 export component FormLabel inherits Text {
     color: Palette.muted;
-    font-size: 11.5 * Look.unit;
+    font-size: ChromeText.small;
     font-weight: 600;
 }
 
@@ -369,8 +371,8 @@ export component TabButton inherits Rectangle {
     in property <string> tab-id;
     in property <bool> active;
     callback picked(string);
-    height: 32px;
-    min-width: tab-lbl.preferred-width + 22px;
+    height: Grid.u16;
+    min-width: tab-lbl.preferred-width + Grid.u11;
     border-radius: Look.r-control;
     background: root.active ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
@@ -379,7 +381,7 @@ export component TabButton inherits Rectangle {
     tab-lbl := Text {
         text: root.label;
         color: root.active ? Palette.accent-text : Palette.chrome-text;
-        font-size: 12.5 * Look.unit;
+        font-size: ChromeText.hint;
         font-weight: root.active ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;

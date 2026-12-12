@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, ChatText, ChromeText } from "theme.slint";
 import { MessageBlock, TableRow, BlockIcon, CopyIcon } from "transcript.slint";
@@ -7,11 +8,11 @@ component ViewerCell inherits Rectangle {
     in property <styled-text> text;
     in property <bool> header;
     callback link-clicked(string);
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.rule;
     background: root.header ? Palette.raised : transparent;
     VerticalLayout {
-        padding: 8px;
+        padding: Space.normal;
         StyledText {
             text: root.text;
             default-color: root.header ? Palette.chrome-text : Palette.text;
@@ -47,15 +48,15 @@ export component BlockView inherits Rectangle {
     TouchArea { }
     keys := FocusScope { }
     VerticalLayout {
-        width: Math.min(parent.width, 1320px);
+        width: Math.min(parent.width, Grid.u660);
         height: parent.height;
         x: (parent.width - self.width) / 2;
         y: 0;
-        padding: 16px;
-        spacing: 10px;
+        padding: Space.large;
+        spacing: Space.room;
         HorizontalLayout {
-            spacing: 4px;
-            height: 26px;
+            spacing: Space.tight;
+            height: Grid.u13;
             Text {
                 text: root.code ? root.block.language : "";
                 color: Palette.muted;
@@ -67,7 +68,7 @@ export component BlockView inherits Rectangle {
             }
             if root.code: BlockIcon {
                 accessible-id: "block-view-wrap";
-                size: 18px;
+                size: Grid.u9;
                 icon: @image-url("icons/wrap.svg");
                 // i18n: code viewer, accessibility label of the toggle icon button that wraps long lines (an action)
                 label: @tr("Wrap lines");
@@ -78,25 +79,25 @@ export component BlockView inherits Rectangle {
             }
             CopyIcon {
                 key: "block-view-copy";
-                size: 18px;
+                size: Grid.u9;
                 text: root.code ? root.block.text : root.block.source;
                 // i18n: full-screen viewer, accessibility label of the copy icon button (actions): copy the code, or copy the table as Markdown text
                 label: root.code ? @tr("Copy code") : @tr("Copy table");
             }
             BlockIcon {
                 accessible-id: "block-view-close";
-                size: 18px;
+                size: Grid.u9;
                 icon: @image-url("icons/close.svg");
                 // i18n: full-screen viewer, accessibility label of the close icon button (verb: close the viewer)
                 label: @tr("Close");
                 clicked => { root.done(); }
             }
         }
-        Rectangle { height: 1px; background: Palette.rule; }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
         if root.code: code-view := ScrollView {
             vertical-stretch: 1;
-            content-width: root.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + 8px);
-            content-height: Math.max(self.visible-height, code-input.preferred-height + 8px);
+            content-width: root.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + Grid.u4);
+            content-height: Math.max(self.visible-height, code-input.preferred-height + Grid.u4);
             code-input := TextInput {
                 accessible-id: "block-view-code";
                 text: root.block.text;
@@ -112,11 +113,11 @@ export component BlockView inherits Rectangle {
         if !root.code: table := Rectangle {
             vertical-stretch: 1;
             property <length> char: ChatText.body * 0.62;
-            property <length> pad: 18px;
+            property <length> pad: Space.inset;
             property <int> count: root.block.columns.length;
             property <length> natural: root.block.table-chars * self.char + self.count * self.pad;
             // A table narrower than the window grows to its width.
-            property <float> grow: Math.max(1, (self.width - 14px) / Math.max(1px, self.natural));
+            property <float> grow: Math.max(1, (self.width - Grid.u7) / Math.max(Grid.pixel, self.natural));
             pure function column-width(column: int) -> length {
                 ((column < root.block.columns.length ? root.block.columns[column] : 4) * table.char + table.pad) * table.grow
             }

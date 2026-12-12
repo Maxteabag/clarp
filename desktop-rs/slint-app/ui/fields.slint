@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Grid } from "@beauty/tokens.slint";
 // Theme-native text inputs: match the active reading theme instead of
 // Fluent's high-contrast white LineEdit chrome, with crisp focus borders.
 import { TextEdit, Palette as WidgetPalette } from "std-widgets.slint";
@@ -12,7 +15,7 @@ export component Field inherits Rectangle {
     in property <bool> read-only <=> inner.read-only;
     in property <bool> clearable: false;
     in property <bool> search-icon: false;
-    in property <length> font-size: 13 * Look.unit;
+    in property <length> font-size: ChromeText.label;
     out property <bool> has-focus: inner.has-focus;
     callback accepted();
     callback edited(string);
@@ -24,14 +27,14 @@ export component Field inherits Rectangle {
     accessible-role: none;
     border-radius: Look.r-control;
     background: root.enabled ? Palette.control : Palette.sunken;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: inner.has-focus ? Palette.accent : Palette.border;
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
-    min-height: 34px;
-    preferred-height: 36px;
-    min-width: 80px;
-    preferred-width: 200px;
+    min-height: Grid.u17;
+    preferred-height: Grid.u18;
+    min-width: Grid.u40;
+    preferred-width: Grid.u100;
     horizontal-stretch: 1;
     vertical-stretch: 0;
     TouchArea {
@@ -40,19 +43,19 @@ export component Field inherits Rectangle {
         clicked => { inner.focus(); }
     }
     if root.search-icon: Image {
-        x: 10px;
+        x: Grid.u5;
         y: (parent.height - self.height) / 2;
-        width: 14px;
-        height: 14px;
+        width: Grid.u7;
+        height: Grid.u7;
         source: @image-url("icons/rail-search.svg");
         colorize: inner.has-focus ? Palette.accent : Palette.muted;
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: none;
     }
     Rectangle {
-        x: root.search-icon ? 30px : 11px;
+        x: root.search-icon ? Grid.u15 : Grid.optical11;
         y: 0px;
-        width: Math.max(0px, parent.width - (root.search-icon ? 41px : 22px) - (root.show-clear ? 24px : 0px));
+        width: Math.max(0px, parent.width - (root.search-icon ? Grid.optical41 : Grid.u11) - (root.show-clear ? Grid.u12 : 0px));
         height: parent.height;
         clip: true;
         if root.text == "" && inner.preedit-text == "": Text {
@@ -76,8 +79,8 @@ export component Field inherits Rectangle {
             vertical-alignment: center;
             font-size: root.font-size;
             color: root.enabled ? Palette.text : Palette.faint;
-            selection-background-color: Palette.accent.with-alpha(0.35);
-            selection-foreground-color: Palette.text;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
             accessible-role: text-input;
             accessible-id: root.input-id;
             accessible-label: root.accessible-label;
@@ -87,11 +90,11 @@ export component Field inherits Rectangle {
         }
     }
     if root.show-clear: Rectangle {
-        x: parent.width - self.width - 7px;
+        x: parent.width - self.width - Grid.optical7;
         y: (parent.height - self.height) / 2;
-        width: 20px;
-        height: 20px;
-        border-radius: 10px;
+        width: Grid.u10;
+        height: Grid.u10;
+        border-radius: Design.card;
         background: clear-touch.pressed ? Palette.control.darker(0.10) : clear-touch.has-hover ? Palette.hover : transparent;
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: button;
@@ -104,8 +107,8 @@ export component Field inherits Rectangle {
         }
         Image {
             source: @image-url("icons/close.svg");
-            width: 12px;
-            height: 12px;
+            width: Grid.u6;
+            height: Grid.u6;
             colorize: clear-touch.has-hover ? Palette.text : Palette.muted;
         }
         clear-touch := TouchArea {
@@ -130,20 +133,20 @@ export component Editor inherits Rectangle {
     callback edited <=> inner.edited;
     forward-focus: inner;
     accessible-role: none;
-    border-radius: Look.keyboard-focus ? 4px : 8px;
-    border-width: 1px;
+    border-radius: Look.keyboard-focus ? Design.chip : Design.control;
+    border-width: Grid.pixel;
     border-color: inner.has-focus ? Palette.accent : Palette.border;
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+    animate border-color { duration: Design.feedback; easing: ease-out; }
     clip: true;
-    min-height: inner.min-height - 2px;
-    preferred-height: inner.preferred-height - 2px;
+    min-height: inner.min-height - Grid.u1;
+    preferred-height: inner.preferred-height - Grid.u1;
     min-width: inner.min-width;
     preferred-width: inner.preferred-width;
     inner := TextEdit {
         x: 0;
         y: 0;
         width: parent.width;
-        height: parent.height + 2px;
+        height: parent.height + Grid.u1;
         accessible-label: root.accessible-label;
     }
 }
@@ -189,8 +192,8 @@ export component PlainEditor inherits Rectangle {
             single-line: false;
             wrap: word-wrap;
             color: Palette.text;
-            selection-background-color: Palette.accent.with-alpha(0.35);
-            selection-foreground-color: Palette.text;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
             page-height: scroll.height;
             accessible-role: none;
             edited => { root.edited(self.text); }
@@ -198,8 +201,8 @@ export component PlainEditor inherits Rectangle {
                 root.cursor-moved(self.cursor-position-byte-offset);
                 if (cpos.y + scroll.content-y < 0px) {
                     scroll.content-y = min(0px, -cpos.y);
-                } else if (cpos.y + scroll.content-y > scroll.height - 20px) {
-                    scroll.content-y = min(0px, max(scroll.height - self.height, scroll.height - cpos.y - 20px));
+                } else if (cpos.y + scroll.content-y > scroll.height - Grid.u10) {
+                    scroll.content-y = min(0px, max(scroll.height - self.height, scroll.height - cpos.y - Grid.u10));
                 }
             }
         }

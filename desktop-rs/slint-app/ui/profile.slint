@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Focus, FocusRing, ChatLook } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
@@ -18,11 +21,11 @@ export { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedIt
 component Spot inherits Rectangle {
     in property <string> spot;
     property <bool> on: Focus.mode == "profile" && ProfileBridge.cursor == root.spot;
-    border-radius: Look.keyboard-focus ? 2px : 6px;
+    border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
     background: root.on && Look.keyboard-focus ? Palette.hover : transparent;
-    border-width: root.on && Look.keyboard-focus ? 1px : 0px;
+    border-width: root.on && Look.keyboard-focus ? Grid.pixel : 0px;
     border-color: Palette.focus;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    animate background { duration: Design.feedback; easing: ease-out; }
     changed on => {
         if (root.on) {
             ProfileBridge.reveal-y = root.absolute-position.y;
@@ -40,17 +43,17 @@ component Spot inherits Rectangle {
 component KeyBadge inherits Rectangle {
     in property <string> text;
     visible: Look.keyboard-focus && Focus.mode == "profile";
-    width: self.visible ? label.preferred-width + 8px : 0px;
-    height: 13 * Look.unit;
-    border-radius: 3px;
-    border-width: 1px;
+    width: self.visible ? label.preferred-width + Grid.u4 : 0px;
+    height: ChromeText.label;
+    border-radius: Design.fine;
+    border-width: Grid.pixel;
     border-color: Palette.border;
     accessible-role: none;
     label := Text {
         text: root.text;
         color: Palette.muted;
         font-family: "JetBrains Mono";
-        font-size: 10 * Look.unit;
+        font-size: ChromeText.micro;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -60,8 +63,8 @@ component KeyBadge inherits Rectangle {
 // change it.
 export component AgentProfile inherits Modal {
     property <ProfileInfo> info: ProfileBridge.info;
-    card-width: 740px;
-    card-height: 780px;
+    card-width: Grid.u370;
+    card-height: Grid.u390;
     dismissed => { ProfileBridge.close(); }
     changed info => {
         model-box.current-index = root.info.model-index;
@@ -82,17 +85,17 @@ export component AgentProfile inherits Modal {
         let top = ProfileBridge.reveal-y - profile-scroll.absolute-position.y;
         let bottom = top + ProfileBridge.reveal-height;
         if (top < 0) {
-            profile-scroll.content-y = Math.min(0px, profile-scroll.content-y - top + 8px);
+            profile-scroll.content-y = Math.min(0px, profile-scroll.content-y - top + Grid.u4);
         } else if (bottom > profile-scroll.visible-height) {
-            profile-scroll.content-y = Math.max(profile-scroll.visible-height - profile-scroll.content-height, profile-scroll.content-y - (bottom - profile-scroll.visible-height) - 8px);
+            profile-scroll.content-y = Math.max(profile-scroll.visible-height - profile-scroll.content-height, profile-scroll.content-y - (bottom - profile-scroll.visible-height) - Grid.u4);
         }
     }
     VerticalLayout {
         HorizontalLayout {
-            height: 68px;
-            padding-left: 20px;
-            padding-right: 14px;
-            spacing: 12px;
+            height: Grid.u34;
+            padding-left: Space.section;
+            padding-right: Space.gutter;
+            spacing: Space.medium;
             AgentAvatar {
                 y: (parent.height - self.height) / 2;
                 portrait: root.info.portrait;
@@ -103,16 +106,16 @@ export component AgentProfile inherits Modal {
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
+                spacing: Space.pin;
                 horizontal-stretch: 1;
-                Text { text: root.info.name; color: Palette.text; font-size: 16 * Look.unit; font-weight: 600; overflow: elide; }
+                Text { text: root.info.name; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; overflow: elide; }
                 // The session only where it says more than the name (the
                 // backend is under BACKEND below): "nora" under Nora repeats it.
                 if !root.info.session.to-lowercase().starts-with(root.info.name.to-lowercase()): Text {
                     text: root.info.session;
                     color: Palette.muted;
                     font-family: Palette.code-family;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     overflow: elide;
                 }
             }
@@ -128,7 +131,7 @@ export component AgentProfile inherits Modal {
                 clicked => { ProfileBridge.close(); }
             }
         }
-        Rectangle { height: 1px; background: Palette.rule; }
+        Rectangle { height: Grid.pixel; background: Palette.rule; }
         // The chat's ⋯ menu opens the profile at its artifacts (#653).
         property <int> artifacts-request: ProfileBridge.artifacts-request;
         changed artifacts-request => { profile-scroll.viewport-y = -artifacts-card.y; }
@@ -138,27 +141,27 @@ export component AgentProfile inherits Modal {
             content-height: content.preferred-height;
             content := VerticalLayout {
                 width: parent.width;
-                padding-left: 18px;
-                padding-right: 18px;
-                padding-top: 14px;
-                padding-bottom: 18px;
-                spacing: 12px;
+                padding-left: Space.inset;
+                padding-right: Space.inset;
+                padding-top: Space.gutter;
+                padding-bottom: Space.inset;
+                spacing: Space.medium;
                 // A request that failed for real, in plain words, once,
                 // inside the panel (a Host that lacks one says nothing).
                 if root.info.error != "": Rectangle {
                     background: Palette.danger-surface;
-                    border-radius: 8px;
-                    border-width: 1px;
+                    border-radius: Design.control;
+                    border-width: Grid.pixel;
                     border-color: Palette.danger.with-alpha(0.4);
                     VerticalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        padding-top: 10px;
-                        padding-bottom: 10px;
+                        padding-left: Space.large;
+                        padding-right: Space.large;
+                        padding-top: Space.room;
+                        padding-bottom: Space.room;
                         Text {
                             text: root.info.error;
                             color: Palette.danger;
-                            font-size: 11.5 * Look.unit;
+                            font-size: ChromeText.small;
                             wrap: word-wrap;
                         }
                     }
@@ -170,7 +173,7 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, This chat section, row label (noun): the folder on the computer the agent works in; the path follows
                     InfoRow { label: @tr("Folder"); value: root.info.folder; }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Space.normal;
                         alignment: start;
                         Spot {
                             spot: "files";
@@ -206,9 +209,9 @@ export component AgentProfile inherits Modal {
                     if root.info.chat-view-shown: Spot {
                         spot: "chat-view";
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: Space.medium;
                             // i18n: agent profile, This chat section, row label (noun) beside a drop-down: how this chat is shown, as a conversation or as a session
-                            Text { text: @tr("Chat view"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                            Text { text: @tr("Chat view"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
                             SelectBox {
                                 horizontal-stretch: 1;
                                 model: ProfileBridge.chat-view-choices;
@@ -223,9 +226,9 @@ export component AgentProfile inherits Modal {
                     if root.info.agent-messages-shown: Spot {
                         spot: "agent-messages";
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: Space.medium;
                             // i18n: agent profile, This chat section, row label beside a drop-down: whether messages agents send each other show in this chat
-                            Text { text: @tr("Messages between agents"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                            Text { text: @tr("Messages between agents"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
                             SelectBox {
                                 horizontal-stretch: 1;
                                 model: ProfileBridge.agent-message-choices;
@@ -240,9 +243,9 @@ export component AgentProfile inherits Modal {
                     Spot {
                         spot: "tool-activity";
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: Space.medium;
                             // i18n: agent profile, This chat section, row label (noun) beside a drop-down: how the agent's tool steps (commands, file reads) are shown in this chat
-                            Text { text: @tr("Tool activity"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; wrap: word-wrap; vertical-alignment: center; }
+                            Text { text: @tr("Tool activity"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; wrap: word-wrap; vertical-alignment: center; }
                             SelectBox {
                                 horizontal-stretch: 1;
                                 model: ProfileBridge.tool-activity-choices;
@@ -264,12 +267,12 @@ export component AgentProfile inherits Modal {
                     Spot {
                         spot: "backend";
                         HorizontalLayout {
-                            spacing: 10px;
+                            spacing: Space.room;
                             // The card's title already says BACKEND (#724): the row is the value alone, as on iOS.
                             Text {
                                 text: root.info.backend-value;
                                 color: root.info.backend-enabled ? Palette.text : Palette.muted;
-                                font-size: 13 * Look.unit;
+                                font-size: ChromeText.label;
                                 font-weight: 500;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -290,7 +293,7 @@ export component AgentProfile inherits Modal {
                     if root.info.backend-detail != "": Text {
                         text: root.info.backend-detail;
                         color: root.info.backend-failed ? Palette.danger : Palette.muted;
-                        font-size: 11.5 * Look.unit;
+                        font-size: ChromeText.small;
                         wrap: word-wrap;
                     }
                 }
@@ -302,31 +305,31 @@ export component AgentProfile inherits Modal {
                     Spot {
                         spot: "plan";
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             Text {
                                 text: root.info.plan-title != "" ? root.info.plan-title
                                     // i18n: agent profile, Current plan section, shown in place of the plan's title while it loads
                                     : @tr("Loading plan…");
                                 color: Palette.text;
-                                font-size: 13 * Look.unit;
+                                font-size: ChromeText.label;
                                 font-weight: 600;
                                 horizontal-stretch: 1;
                             }
-                            if !root.info.plan-loading: Text { text: root.info.plan-progress; color: Palette.chrome-text; font-family: "JetBrains Mono"; font-size: 11 * Look.unit; }
+                            if !root.info.plan-loading: Text { text: root.info.plan-progress; color: Palette.chrome-text; font-family: "JetBrains Mono"; font-size: ChromeText.note; }
                             if root.info.plan-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
                         }
                     }
                     for task in ProfileBridge.plan: HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Space.normal;
                         Rectangle {
-                            width: 7px;
-                            height: 7px;
+                            width: Grid.optical7;
+                            height: Grid.optical7;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 2px;
+                            border-radius: Design.fine;
                             background: task.status == "completed" || task.status == "in_progress" ? Palette.chrome-text : Palette.faint;
                         }
-                        Text { text: task.title; color: Palette.chrome-text; font-size: 12 * Look.unit; overflow: elide; horizontal-stretch: 1; }
-                        if task.steps != "": Text { text: task.steps; color: Palette.faint; font-size: 11 * Look.unit; }
+                        Text { text: task.title; color: Palette.chrome-text; font-size: ChromeText.detail; overflow: elide; horizontal-stretch: 1; }
+                        if task.steps != "": Text { text: task.steps; color: Palette.faint; font-size: ChromeText.note; }
                     }
                 }
                 if root.info.prompts-shown: Card {
@@ -337,27 +340,27 @@ export component AgentProfile inherits Modal {
                     for prompt[index] in ProfileBridge.prompts: Spot {
                         spot: "prompt:" + index;
                         Rectangle {
-                            border-radius: Look.keyboard-focus ? 2px : 8px;
+                            border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                             background: Palette.raised;
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.rule;
                             VerticalLayout {
-                                padding: 10px;
-                                spacing: 4px;
-                                Text { text: prompt.text; color: Palette.text; font-size: 12 * Look.unit; wrap: word-wrap; }
-                                Text { text: prompt.meta; color: Palette.muted; font-family: Palette.code-family; font-size: 11 * Look.unit; overflow: elide; }
+                                padding: Space.room;
+                                spacing: Space.tight;
+                                Text { text: prompt.text; color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; }
+                                Text { text: prompt.meta; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.note; overflow: elide; }
                             }
                         }
                     }
                     Spot {
                         spot: "history";
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             if ProfileBridge.prompts.length == 0 && !root.info.prompts-loading: Text {
                                 // i18n: agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
                                 text: @tr("No prompts yet");
                                 color: Palette.muted;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 vertical-alignment: center;
                             }
                             Rectangle { horizontal-stretch: 1; }
@@ -382,9 +385,9 @@ export component AgentProfile inherits Modal {
                     Spot {
                         spot: "model";
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: Space.medium;
                             // i18n: agent profile, Model & effort section, short row label (noun) beside the drop-down of AI models
-                            Text { text: root.info.tiered ? @tr("Tier") : @tr("Model"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                            Text { text: root.info.tiered ? @tr("Tier") : @tr("Model"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
                             model-box := SelectBox {
                                 horizontal-stretch: 1;
                                 enabled: ProfileBridge.models.length > 0;
@@ -401,9 +404,9 @@ export component AgentProfile inherits Modal {
                         spot: "effort";
                         visible: !root.info.tiered || ProfileBridge.efforts.length > 0;
                         HorizontalLayout {
-                            spacing: 12px;
+                            spacing: Space.medium;
                             // i18n: agent profile, Model & effort section, short row label (noun) beside the drop-down of reasoning effort levels (low, medium, high)
-                            Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                            Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
                             effort-box := SelectBox {
                                 horizontal-stretch: 1;
                                 enabled: ProfileBridge.efforts.length > 0;
@@ -424,15 +427,15 @@ export component AgentProfile inherits Modal {
                     Spot { spot: "heartbeat"; ToggleRow { label: @tr("Heartbeat"); note: root.info.heartbeat-note; checked: root.info.heartbeat; toggled(on) => { ProfileBridge.set-heartbeat(on); } } }
                     // The heartbeat's recent checks, under its switch.
                     for line in ProfileBridge.heartbeat-history: HorizontalLayout {
-                        spacing: 8px;
-                        Rectangle { width: 6px; height: 6px; y: (parent.height - self.height) / 2; border-radius: 3px; background: Palette.chrome-text; }
-                        Text { text: line; color: Palette.text; font-size: 11 * Look.unit; overflow: elide; horizontal-stretch: 1; }
+                        spacing: Space.normal;
+                        Rectangle { width: Grid.u3; height: Grid.u3; y: (parent.height - self.height) / 2; border-radius: Design.fine; background: Palette.chrome-text; }
+                        Text { text: line; color: Palette.text; font-size: ChromeText.note; overflow: elide; horizontal-stretch: 1; }
                     }
                     // i18n: agent profile, switch label (noun): phone/desktop notifications from this agent
                     if !root.info.notify-shown: Spot { spot: "push-alerts"; ToggleRow { label: @tr("Push alerts"); checked: root.info.push-alerts; toggled(on) => { ProfileBridge.set-push-alerts(on); } } }
                     // One choice first; Customize shows each event inline beside the preset (Muted wins over them).
                     if root.info.notify-shown: HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Space.normal;
                         Spot {
                             horizontal-stretch: 1;
                             spot: "notify-preset";
@@ -441,9 +444,9 @@ export component AgentProfile inherits Modal {
                             property <int> preset: root.info.notify-preset;
                             changed preset => { preset-box.current-index = self.preset; }
                             HorizontalLayout {
-                                spacing: 12px;
+                                spacing: Space.medium;
                                 // i18n: contact profile, row label (noun) of the contact's notification preset
-                                Text { text: @tr("notify.settings.contact" => "Notifications"); color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                                Text { text: @tr("notify.settings.contact" => "Notifications"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
                                 preset-box := SelectBox {
                                     horizontal-stretch: 1;
                                     model: ProfileBridge.notify-presets;
@@ -466,12 +469,12 @@ export component AgentProfile inherits Modal {
                         }
                     }
                     if root.info.notify-shown && root.info.notify-preset != 2 && (ProfileBridge.notify-customize || root.info.notify-preset == 3): VerticalLayout {
-                        spacing: 8px;
+                        spacing: Space.normal;
                         for event[index] in ProfileBridge.notify-events: Spot {
                             spot: "notify:" + index;
                             HorizontalLayout {
-                                spacing: 12px;
-                                Text { text: event.label; color: Palette.chrome-text; font-size: 12.5 * Look.unit; width: 176 * Look.unit; vertical-alignment: center; }
+                                spacing: Space.medium;
+                                Text { text: event.label; color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
                                 SelectBox {
                                     horizontal-stretch: 1;
                                     model: event.choices;
@@ -488,9 +491,9 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, section title in capitals (noun): the agent teams this agent belongs to
                     title: @tr("TEAMS");
                     for team in ProfileBridge.teams: HorizontalLayout {
-                        spacing: 8px;
-                        Text { text: team.name; color: Palette.chrome-text; font-size: 12 * Look.unit; horizontal-stretch: 1; }
-                        Text { text: team.id; color: Palette.faint; font-family: "JetBrains Mono"; font-size: 11 * Look.unit; }
+                        spacing: Space.normal;
+                        Text { text: team.name; color: Palette.chrome-text; font-size: ChromeText.detail; horizontal-stretch: 1; }
+                        Text { text: team.id; color: Palette.faint; font-family: "JetBrains Mono"; font-size: ChromeText.note; }
                     }
                 }
                 if root.info.mcp-shown: Card {
@@ -510,19 +513,19 @@ export component AgentProfile inherits Modal {
                     title: @tr("CONTEXT");
                     // No gauge while the usage is unknown (#403).
                     if root.info.context-fraction >= 0: Rectangle {
-                        height: 6px;
-                        border-radius: 3px;
+                        height: Grid.u3;
+                        border-radius: Design.fine;
                         background: Palette.control;
                         clip: true;
                         Rectangle {
                             x: 0;
                             width: parent.width * Math.clamp(root.info.context-fraction, 0, 1);
                             height: parent.height;
-                            border-radius: 3px;
+                            border-radius: Design.fine;
                             background: root.info.context-fraction > 0.9 ? Palette.danger
                                 : root.info.context-fraction > 0.75 ? Palette.warning
                                 : Palette.accent;
-                            animate width { duration: ChatLook.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+                            animate width { duration: Design.feedback; easing: ease-out; }
                         }
                     }
                     // i18n: agent profile, Context section, row label: how much of the context window is used; the amount follows (adjective/past participle)
@@ -548,7 +551,7 @@ export component AgentProfile inherits Modal {
                     icon: @image-url("icons/artifacts.svg");
                     HorizontalLayout {
                         alignment: start;
-                        spacing: 6px;
+                        spacing: Space.small;
                         Spot {
                             spot: "publications";
                             // i18n: agent profile, Publications section, button that opens everything this agent has published
@@ -568,7 +571,7 @@ export component AgentProfile inherits Modal {
                     title: @tr("QUEUED MESSAGES");
                     Spot {
                         spot: "queue";
-                        Text { text: root.info.queue-text; color: Palette.chrome-text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: root.info.queue-text; color: Palette.chrome-text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
                         IconTextButton {
                             icon: @image-url("icons/queue.svg");
                             // i18n: agent profile, Queued messages section, button that opens the queue to edit, send or remove messages (verb)
@@ -593,7 +596,7 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
                     title: @tr("CHAT ACTIONS");
                     HorizontalLayout {
-                        spacing: 10px;
+                        spacing: Space.room;
                         Spot {
                             spot: "relaunch";
                             IconTextButton {

@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { Palette, Look } from "../theme.slint";
 import { ProfileBridge } from "../profile.slint";
 import { ChatMenu, ChatMenuItem } from "models.slint";
@@ -6,25 +8,25 @@ export component ChatMenuPopup inherits Rectangle {
     in property <string> session;
     callback open-terminal();
   height: menu-list.preferred-height;
-  border-radius: Look.keyboard-focus ? 2px : 10px;
-  border-width: 1px;
+  border-radius: Look.keyboard-focus ? Design.fine : Design.card;
+  border-width: Grid.pixel;
   border-color: Palette.border;
   background: Palette.raised;
-  drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
-  drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
-  drop-shadow-color: #00000038;
+  drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u10;
+  drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u3;
+  drop-shadow-color: Palette.shadow.with-alpha(0.220);
   // Clicks inside stay inside.
   TouchArea { }
   menu-list := VerticalLayout {
-      padding: Look.keyboard-focus ? 3px : 5px;
-      spacing: Look.keyboard-focus ? 0px : 2px;
+      padding: Look.keyboard-focus ? Space.tight : Space.small;
+      spacing: Look.keyboard-focus ? 0px : Space.pin;
       if ChatMenu.submenu != "": ChatMenuItem {
           id: "chat-menu-back";
           // i18n: chat's ⋯ submenu, back item that returns to the main chat menu
           text: "‹  " + @tr("Back");
           clicked => { ChatMenu.submenu = ""; }
       }
-      if ChatMenu.submenu != "": Rectangle { height: 1px; background: Palette.rule; }
+      if ChatMenu.submenu != "": Rectangle { height: Grid.pixel; background: Palette.rule; }
       // Words in this chat: the find bar (Ctrl+F).
       if ChatMenu.submenu == "": ChatMenuItem {
           id: "chat-menu-search";

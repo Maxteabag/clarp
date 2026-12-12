@@ -1,3 +1,6 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, ChatLook, Look } from "../theme.slint";
 import { TipButton, ComposerKeys } from "../composer.slint";
 import { TypingIndicator } from "../cells.slint";
@@ -13,18 +16,18 @@ export component PaneJumpButton inherits Rectangle {
     in property <bool> news;
     callback jump();
 
-    width: 34px;
-    height: 34px;
-    border-radius: 17px;
+    width: Grid.u17;
+    height: Grid.u17;
+    border-radius: Design.card;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
-    drop-shadow-blur: 8px;
-    drop-shadow-offset-y: 2px;
-    drop-shadow-color: #00000040;
+    drop-shadow-blur: Grid.u4;
+    drop-shadow-offset-y: Grid.u1;
+    drop-shadow-color: Palette.shadow.with-alpha(0.251);
     TipButton {
-        x: 1px;
-        y: 1px;
+        x: Grid.pixel;
+        y: Grid.pixel;
         icon: @image-url("../icons/latest.svg");
         label: root.news
             // i18n: chat, accessibility label of the round button that scrolls to the newest message, when new messages arrived below
@@ -41,13 +44,13 @@ export component PaneJumpButton inherits Rectangle {
         clicked => { root.jump(); }
     }
     if root.news: Rectangle {
-        x: parent.width - self.width + 1px;
-        y: -1px;
-        width: 11px;
-        height: 11px;
-        border-radius: 5.5px;
+        x: parent.width - self.width + Grid.pixel;
+        y: -Grid.pixel;
+        width: Grid.optical11;
+        height: Grid.optical11;
+        border-radius: Design.chip;
         background: Palette.accent;
-        border-width: 2px;
+        border-width: Grid.u1;
         border-color: Palette.raised;
         accessible-role: text;
         accessible-id: "jump-news:" + root.pane-id;
@@ -64,24 +67,24 @@ export component PaneStatusStrip inherits VerticalLayout {
 
     if root.pane.stall != "": Rectangle {
         background: Look.keyboard-focus ? Palette.window : transparent;
-        height: 26px;
+        height: Grid.u13;
         accessible-role: text;
         accessible-id: "stall:" + root.pane.id;
         accessible-label: root.pane.stall;
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-            padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-            spacing: 10px;
+            padding-left: Look.keyboard-focus ? Space.gutter : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-right: Look.keyboard-focus ? Space.room : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            spacing: Space.room;
             Text {
                 text: "! " + root.pane.stall;
                 color: Palette.warning;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 overflow: elide;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
             if root.pane.active: KeyHint {
-                y: 3px;
+                y: Grid.optical3;
                 key: root.pane.live-stop-key;
                 label: root.pane.stall-stop;
                 accessible-id: "stall-stop:" + root.pane.id;
@@ -92,41 +95,41 @@ export component PaneStatusStrip inherits VerticalLayout {
     if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: live-status-bar := Rectangle {
         property <bool> is-stopped: root.pane.live-status.starts-with("■");
         background: Look.keyboard-focus ? Palette.window : transparent;
-        height: 28px;
+        height: Grid.u14;
         accessible-role: text;
         accessible-id: "live-status:" + root.pane.id;
         accessible-label: root.pane.live-status;
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-            padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-            spacing: 10px;
+            padding-left: Look.keyboard-focus ? Space.gutter : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-right: Look.keyboard-focus ? Space.room : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            spacing: Space.room;
             if !Look.keyboard-focus && live-status-bar.is-stopped: HorizontalLayout {
                 horizontal-stretch: 1;
                 alignment: start;
                 Rectangle {
-                    height: 22px;
+                    height: Grid.u11;
                     y: (parent.height - self.height) / 2;
                     width: stop-live-row.preferred-width;
-                    border-radius: 11px;
+                    border-radius: Design.card;
                     background: Palette.warning.with-alpha(0.09);
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.warning.with-alpha(0.24);
                     stop-live-row := HorizontalLayout {
-                        padding-left: 9px;
-                        padding-right: 10px;
-                        spacing: 6px;
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        spacing: Space.small;
                         Rectangle {
-                            width: 5px;
-                            height: 5px;
+                            width: Grid.optical5;
+                            height: Grid.optical5;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 1.5px;
+                            border-radius: Design.fine;
                             background: Palette.warning.with-alpha(0.85);
                         }
                         Text {
                             // i18n: chat, quiet live status pill when the last turn was interrupted
                             text: @tr("Interrupted");
                             color: Palette.muted;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             font-weight: 500;
                             vertical-alignment: center;
                         }
@@ -136,13 +139,13 @@ export component PaneStatusStrip inherits VerticalLayout {
             if Look.keyboard-focus || !live-status-bar.is-stopped: Text {
                 text: root.pane.live-status;
                 color: root.pane.live-busy ? Palette.chrome-text : live-status-bar.is-stopped ? Palette.warning : Palette.muted;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 overflow: elide;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
             if root.pane.live-busy && root.pane.live-stop-key != "" && root.pane.active: KeyHint {
-                y: 4px;
+                y: Grid.u2;
                 key: root.pane.live-stop-key;
                 // i18n: chat, live status line under the transcript, label after the key that stops the running turn (verb)
                 label: @tr("Stop");
@@ -153,17 +156,17 @@ export component PaneStatusStrip inherits VerticalLayout {
     if root.pane.stall == "" && root.pane.working: Rectangle {
         background: Look.keyboard-focus ? Palette.window : transparent;
         HorizontalLayout {
-            padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-            padding-top: 7px;
-            padding-bottom: 7px;
+            padding-left: Look.keyboard-focus ? Space.gutter : Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
+            padding-top: Space.normal;
+            padding-bottom: Space.normal;
             alignment: start;
             TypingIndicator { reduced-motion: ProfileBridge.reduced-motion; }
         }
         if root.composer-folded && root.pane.busy && root.pane.session != "": TipButton {
-            x: parent.width - self.width - 8px;
+            x: parent.width - self.width - Grid.u4;
             y: (parent.height - self.height) / 2;
             width: self.captioned-width;
-            height: 24px;
+            height: Grid.u12;
             icon: @image-url("../icons/stop.svg");
             // i18n: chat, caption on the stop button in the working row when the composer is folded away (verb: stop the running turn)
             caption: @tr("Stop");

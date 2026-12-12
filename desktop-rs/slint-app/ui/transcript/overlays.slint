@@ -1,3 +1,6 @@
+import { Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { Palette, ChatLook, Look } from "../theme.slint";
 import { ArtifactBridge } from "../artifacts.slint";
 
@@ -19,12 +22,12 @@ export component TranscriptZoomOverlay inherits Rectangle {
     }
     if Look.zoom-note != "": Rectangle {
         x: (root.width - self.width) / 2;
-        y: 16px;
-        width: note.preferred-width + 24px;
-        height: note.preferred-height + 12px;
-        border-radius: 6px;
+        y: Grid.u8;
+        width: note.preferred-width + Grid.u12;
+        height: note.preferred-height + Grid.u6;
+        border-radius: Design.chip;
         background: Palette.raised.with-alpha(0.92);
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
         accessible-role: text;
         // i18n: chat, accessibility label of the short overlay shown while the chat text is zoomed; {} is the zoom level, e.g. 120% (noun)
@@ -32,7 +35,7 @@ export component TranscriptZoomOverlay inherits Rectangle {
         note := Text {
             text: Look.zoom-note;
             color: Palette.chrome-text;
-            font-size: 15 * Look.unit;
+            font-size: ChromeText.body;
             font-weight: 700;
         }
     }
@@ -53,19 +56,19 @@ export component TranscriptScrollbar inherits Rectangle {
     callback scroll-by(length, string);
     callback seek(length);
 
-    width: Math.max(14px, Look.scrollbar-width * 2 + 8px);
-    visible: Look.scrollbar == "always" || (Look.scrollbar != "never" && root.total > root.visible-height + 1px);
-    border-radius: bar.has-hover || root.dragging ? 7px : 0px;
+    width: Math.max(Grid.u7, Look.scrollbar-width * 2 + Grid.u4);
+    visible: Look.scrollbar == "always" || (Look.scrollbar != "never" && root.total > root.visible-height + Grid.pixel);
+    border-radius: bar.has-hover || root.dragging ? Design.control : 0px;
     background: bar.has-hover || root.dragging ? Palette.raised.with-alpha(0.9) : transparent;
-    property <length> thumb-height: Math.min(self.height, Math.max(24px, self.height * root.visible-height / Math.max(1px, root.total)));
+    property <length> thumb-height: Math.min(self.height, Math.max(Grid.u12, self.height * root.visible-height / Math.max(Grid.pixel, root.total)));
     thumb := Rectangle {
         width: bar.has-hover || root.dragging ? Look.scrollbar-width * 2 : Look.scrollbar-width;
-        x: parent.width - 4px - self.width;
+        x: parent.width - Grid.u2 - self.width;
         height: parent.thumb-height;
         y: (parent.height - self.height) * root.scroll-place;
         border-radius: self.width / 2;
         background: root.dragging ? Palette.muted : Palette.faint;
-        animate width { duration: ChatLook.reduced-motion ? 0ms : 150ms; easing: ease-out; }
+        animate width { duration: Design.duration; easing: ease-out; }
     }
     bar := TouchArea {
         pointer-event(event) => {
@@ -87,7 +90,7 @@ export component TranscriptScrollbar inherits Rectangle {
         }
         moved => {
             if (root.dragging && self.pressed) {
-                root.drag-target = Math.clamp(root.drag-above + (self.mouse-y - root.drag-from) * root.range / Math.max(1px, parent.height - parent.thumb-height), 0, root.range);
+                root.drag-target = Math.clamp(root.drag-above + (self.mouse-y - root.drag-from) * root.range / Math.max(Grid.pixel, parent.height - parent.thumb-height), 0, root.range);
                 root.reader-scrolled();
                 root.seek(root.drag-target);
             }

@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Motion, ChatLook } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -9,11 +12,11 @@ export component SelectBox inherits Rectangle {
     out property <bool> has-focus: focus-scope.has-focus;
     out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
     callback selected(string);
-    height: 32px;
-    min-width: 120px;
+    height: Grid.u16;
+    min-width: Grid.u60;
     horizontal-stretch: 1;
-    border-radius: Look.keyboard-focus ? 3px : 8px;
-    border-width: 1px;
+    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+    border-width: Grid.pixel;
     border-color: focus-scope.has-focus ? Palette.accent
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.55)
         : Palette.border;
@@ -54,21 +57,21 @@ export component SelectBox inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 11px;
-        padding-right: 10px;
-        spacing: 8px;
+        padding-left: Space.medium;
+        padding-right: Space.room;
+        spacing: Space.normal;
         Text {
             text: root.current-value;
             color: root.enabled ? Palette.text : Palette.faint;
-            font-size: 12.5 * Look.unit;
+            font-size: ChromeText.hint;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
         }
         Image {
             source: @image-url("icons/chevron-down.svg");
-            width: 12px;
-            height: 12px;
+            width: Grid.u6;
+            height: Grid.u6;
             y: (parent.height - self.height) / 2;
             colorize: root.enabled ? Palette.muted : Palette.faint;
         }
@@ -86,20 +89,20 @@ export component SelectBox inherits Rectangle {
 
     popup := PopupWindow {
         x: 0px;
-        y: root.height + 4px;
-        width: Math.max(root.width, 180px);
-        height: Math.min(root.model.length * 32px + 10px, 276px);
+        y: root.height + Grid.u2;
+        width: Math.max(root.width, Grid.u90);
+        height: Math.min(root.model.length * Grid.u16 + Grid.u5, Grid.u138);
         close-policy: close-on-click-outside;
         Rectangle {
             width: parent.width;
             height: parent.height;
             background: Palette.raised;
-            border-radius: Look.keyboard-focus ? 4px : 10px;
-            border-width: 1px;
+            border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+            border-width: Grid.pixel;
             border-color: Palette.border;
-            drop-shadow-blur: 20px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: #00000038;
+            drop-shadow-blur: Grid.u10;
+            drop-shadow-offset-y: Grid.u3;
+            drop-shadow-color: Palette.shadow.with-alpha(0.220);
             clip: true;
             ScrollView {
                 width: parent.width;
@@ -108,24 +111,24 @@ export component SelectBox inherits Rectangle {
                 content-height: list-col.preferred-height;
                 list-col := VerticalLayout {
                     width: parent.width;
-                    padding: 5px;
-                    spacing: 2px;
+                    padding: Space.small;
+                    spacing: Space.pin;
                     for item[idx] in root.model: Rectangle {
-                        height: 30px;
-                        border-radius: Look.keyboard-focus ? 2px : 6px;
+                        height: Grid.u15;
+                        border-radius: Look.keyboard-focus ? Design.fine : Design.chip;
                         background: idx == root.current-index ? Palette.accent.with-alpha(0.14)
                             : item-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: list-item;
                         accessible-label: item;
                         accessible-item-selected: idx == root.current-index;
                         HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 8px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            spacing: Space.normal;
                             Text {
                                 text: item;
                                 color: idx == root.current-index ? Palette.text : Palette.chrome-text;
-                                font-size: 12.5 * Look.unit;
+                                font-size: ChromeText.hint;
                                 font-weight: idx == root.current-index ? 600 : 400;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -133,8 +136,8 @@ export component SelectBox inherits Rectangle {
                             }
                             if idx == root.current-index: Image {
                                 source: @image-url("icons/check.svg");
-                                width: 13px;
-                                height: 13px;
+                                width: Grid.optical13;
+                                height: Grid.optical13;
                                 y: (parent.height - self.height) / 2;
                                 colorize: Palette.accent;
                             }
@@ -158,17 +161,17 @@ export component SelectBox inherits Rectangle {
 export component InfoRow inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
-    spacing: 10px;
-    min-height: 24px;
-    Text { text: root.label; color: Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+    spacing: Space.room;
+    min-height: Grid.u12;
+    Text { text: root.label; color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
     Rectangle { horizontal-stretch: 1; }
     Text {
         text: root.value;
         color: Palette.text;
         font-family: Palette.code-family;
-        font-size: 11.5 * Look.unit;
+        font-size: ChromeText.small;
         overflow: elide;
-        max-width: 480px;
+        max-width: Grid.u240;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -181,30 +184,30 @@ export component ToggleRow inherits HorizontalLayout {
     in property <string> note;
     in property <bool> checked;
     callback toggled(bool);
-    spacing: 10px;
-    min-height: 30px;
-    Text { text: root.label; color: Palette.chrome-text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
-    if root.note != "": Text { text: root.note; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+    spacing: Space.room;
+    min-height: Grid.u15;
+    Text { text: root.label; color: Palette.chrome-text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
+    if root.note != "": Text { text: root.note; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
     Rectangle {
         y: (parent.height - self.height) / 2;
-        width: 36px;
-        height: 20px;
-        border-radius: 10px;
+        width: Grid.u18;
+        height: Grid.u10;
+        border-radius: Design.card;
         background: root.checked ? Palette.accent : Palette.control;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: root.checked ? Palette.accent : Palette.border;
         accessible-role: switch;
         accessible-label: root.label;
         accessible-checked: root.checked;
         accessible-action-default => { root.toggled(!root.checked); }
         Rectangle {
-            x: root.checked ? parent.width - self.width - 3px : 3px;
+            x: root.checked ? parent.width - self.width - Grid.optical3 : Grid.optical3;
             y: (parent.height - self.height) / 2;
-            width: 14px;
-            height: 14px;
-            border-radius: 7px;
+            width: Grid.u7;
+            height: Grid.u7;
+            border-radius: Design.control;
             background: root.checked ? Palette.accent-text : Palette.muted;
-            animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+            animate x { duration: Design.feedback; easing: ease-out; }
         }
         TouchArea {
             mouse-cursor: pointer;
@@ -218,16 +221,16 @@ export component Busy inherits HorizontalLayout {
     in property <bool> running: true;
     in property <bool> reduced-motion;
     property <float> phase: root.running && !root.reduced-motion ? Math.mod(Motion.spin / 900ms, 1.0) : 0.0;
-    spacing: 3px;
+    spacing: Space.tight;
     alignment: center;
     accessible-role: progress-indicator;
     // i18n: three pulsing dots shown while something loads, accessibility label (a state: something is loading)
     accessible-label: @tr("Loading");
     for index in 3: Rectangle {
-        width: 5px;
-        height: 5px;
+        width: Grid.optical5;
+        height: Grid.optical5;
         y: (parent.height - self.height) / 2;
-        border-radius: 2.5px;
+        border-radius: Design.fine;
         background: Palette.accent.with-alpha(root.reduced-motion ? 0.7 : 0.35 + 0.65 * Math.max(0, Math.cos((root.phase - index / 3) * 360deg)));
     }
 }

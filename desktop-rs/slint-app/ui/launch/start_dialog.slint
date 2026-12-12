@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "../fields.slint";
 import { SelectBox } from "../agent_controls.slint";
@@ -14,7 +15,7 @@ import { Caption, CheckPill, LinkButton, StartAgent } from "models.slint";
 
 component Label inherits Text {
     color: Palette.muted;
-    font-size: 12 * Look.unit;
+    font-size: ChromeText.detail;
 }
 
 component ModeButton inherits LinkButton {
@@ -28,8 +29,8 @@ component ModeButton inherits LinkButton {
 // favourite suggestions, backend, effort, model, MCP servers for Claude,
 // and a fresh, resumed or forked conversation. Enter starts.
 export component StartAgentDialog inherits Modal {
-    card-width: 620px;
-    card-height: 760px;
+    card-width: Grid.u310;
+    card-height: Grid.u380;
     dismissed => { StartAgent.cancel(); }
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -40,8 +41,8 @@ export component StartAgentDialog inherits Modal {
             reject
         }
         VerticalLayout {
-            padding: 24px;
-            spacing: 10px;
+            padding: Space.panel;
+            spacing: Space.room;
             Text {
                 text: StartAgent.relaunch
                     // i18n: Start agent dialog, title when an existing agent is started again (an action: relaunch the agent)
@@ -49,7 +50,7 @@ export component StartAgentDialog inherits Modal {
                     // i18n: Start agent dialog, title (an action: start a new named agent)
                     : @tr("Start an agent");
                 color: Palette.text;
-                font-size: 17 * Look.unit;
+                font-size: ChromeText.subhead;
                 font-weight: 600;
             }
             // i18n: Start agent dialog, label above the field for the agent's name (noun)
@@ -74,7 +75,7 @@ export component StartAgentDialog inherits Modal {
                 edited(text) => { StartAgent.workspace-edited(text); }
             }
             if StartAgent.suggestions.length > 0: HorizontalLayout {
-                spacing: 5px;
+                spacing: Space.small;
                 alignment: start;
                 for path[index] in StartAgent.suggestions: LinkButton {
                     text: path;
@@ -82,7 +83,7 @@ export component StartAgentDialog inherits Modal {
                 }
             }
             if StartAgent.favorites.length > 0: HorizontalLayout {
-                spacing: 5px;
+                spacing: Space.small;
                 alignment: start;
                 for path[index] in StartAgent.favorites: LinkButton {
                     text: "★ " + path;
@@ -90,9 +91,9 @@ export component StartAgentDialog inherits Modal {
                 }
             }
             HorizontalLayout {
-                spacing: 10px;
+                spacing: Space.room;
                 if !StartAgent.tiered || StartAgent.backend-labels.length > 1: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Space.tight;
                     horizontal-stretch: 1;
                     // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
                     Label { text: @tr("Backend"); }
@@ -105,7 +106,7 @@ export component StartAgentDialog inherits Modal {
                     }
                 }
                 if StartAgent.effort-labels.length > 0: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Space.tight;
                     horizontal-stretch: 1;
                     // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
                     Label { text: @tr("Effort"); }
@@ -128,11 +129,11 @@ export component StartAgentDialog inherits Modal {
                 selected => { StartAgent.model-chosen(self.current-index); }
             }
             if StartAgent.mcp-servers.length > 0: VerticalLayout {
-                spacing: 4px;
+                spacing: Space.tight;
                 // i18n: Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
                 Label { text: @tr("MCP servers"); }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Space.small;
                     alignment: start;
                     for server[index] in StartAgent.mcp-servers: CheckPill {
                         text: server.name;
@@ -144,7 +145,7 @@ export component StartAgentDialog inherits Modal {
             // i18n: Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
             Label { text: @tr("Conversation"); }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 alignment: start;
                 // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
                 ModeButton { text: @tr("Fresh"); on: StartAgent.mode == "fresh"; clicked => { StartAgent.mode-chosen("fresh"); } }
@@ -154,29 +155,29 @@ export component StartAgentDialog inherits Modal {
                 if StartAgent.can-fork: ModeButton { text: @tr("Fork"); on: StartAgent.mode == "fork"; clicked => { StartAgent.mode-chosen("fork"); } }
             }
             if StartAgent.mode != "fresh": Rectangle {
-                height: 132px;
+                height: Grid.u66;
                 ListView {
                     for past[index] in StartAgent.past-sessions: Rectangle {
-                        height: 42px;
+                        height: Grid.u21;
                         background: index == StartAgent.past-current ? Palette.border : touch.has-hover ? Palette.hover : transparent;
                         touch := TouchArea { mouse-cursor: pointer; clicked => { StartAgent.past-chosen(index); } }
                         VerticalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
+                            padding-left: Space.normal;
+                            padding-right: Space.normal;
                             alignment: center;
-                            Text { text: past.title; color: Palette.text; font-size: 11 * Look.unit; overflow: elide; }
-                            Text { text: past.cwd; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
+                            Text { text: past.title; color: Palette.text; font-size: ChromeText.note; overflow: elide; }
+                            Text { text: past.cwd; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
                         }
                     }
                 }
                 // i18n: Start agent dialog, shown while the list of past sessions loads
                 if StartAgent.past-loading: Text { font-size: ChromeText.body; text: @tr("Loading…"); color: Palette.muted; }
             }
-            if StartAgent.error != "": Text { text: StartAgent.error; color: Palette.warning; wrap: word-wrap; font-size: 12 * Look.unit; }
+            if StartAgent.error != "": Text { text: StartAgent.error; color: Palette.warning; wrap: word-wrap; font-size: ChromeText.detail; }
             Rectangle { vertical-stretch: 1; }
-            Rectangle { height: 1px; background: Palette.border; }
+            Rectangle { height: Grid.pixel; background: Palette.border; }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 alignment: end;
                 IconButton {
                     icon: @image-url("../icons/rail-close.svg");

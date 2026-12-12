@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { AgentAvatar } from "avatar.slint";
 import { Field } from "fields.slint";
@@ -60,18 +62,18 @@ component StageIconBtn inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     callback clicked();
-    width: 32px;
-    height: 32px;
-    border-radius: 16px;
-    background: touch.has-hover ? #ffffff30 : #ffffff1a;
+    width: Grid.u16;
+    height: Grid.u16;
+    border-radius: Design.card;
+    background: touch.has-hover ? Defaults.media-white.with-alpha(0.188) : Defaults.media-white.with-alpha(0.102);
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     Image {
         source: root.icon;
-        width: 15px;
-        height: 15px;
-        colorize: #ffffff;
+        width: Grid.optical15;
+        height: Grid.optical15;
+        colorize: Defaults.media-white;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -81,7 +83,7 @@ component StageIconBtn inherits Rectangle {
 
 export component StoryViewer inherits Rectangle {
     public function focus-keys() { keys.focus(); }
-    background: #000000cc;
+    background: Defaults.media-black.with-alpha(0.800);
     // Click outside the stage card closes the Story viewer.
     TouchArea {
         mouse-cursor: default;
@@ -114,43 +116,43 @@ export component StoryViewer inherits Rectangle {
 
     // Centered Story stage card.
     Rectangle {
-        width: Math.min(parent.width - 48px, 680px);
-        height: Math.min(parent.height - 48px, 820px);
+        width: Math.min(parent.width - Grid.u24, Grid.u340);
+        height: Math.min(parent.height - Grid.u24, Grid.u410);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        border-radius: Look.keyboard-focus ? 6px : 16px;
-        background: #0e1217;
-        border-width: 1px;
+        border-radius: Look.keyboard-focus ? Design.chip : Design.card;
+        background: Defaults.media-base;
+        border-width: Grid.pixel;
         border-color: Palette.border;
         clip: true;
-        drop-shadow-blur: 28px;
-        drop-shadow-color: #00000080;
+        drop-shadow-blur: Grid.u14;
+        drop-shadow-color: Palette.shadow.with-alpha(0.502);
 
         // Swallow backdrop clicks inside the card.
         TouchArea {}
 
         VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
+            padding: Space.gutter;
+            spacing: Space.room;
 
             // Segmented progress bar strip.
             HorizontalLayout {
                 vertical-stretch: 0;
-                height: 4px;
-                spacing: 4px;
+                height: Grid.u2;
+                spacing: Space.tight;
                 for seg in StoryViewerBridge.segments: Rectangle {
                     horizontal-stretch: 1;
-                    height: 4px;
-                    border-radius: 2px;
-                    background: #ffffff38;
+                    height: Grid.u2;
+                    border-radius: Design.fine;
+                    background: Defaults.media-white.with-alpha(0.220);
                     clip: true;
                     Rectangle {
                         x: 0;
                         y: 0;
                         width: parent.width * Math.clamp(seg.fill, 0, 1);
                         height: parent.height;
-                        border-radius: 2px;
-                        background: #ffffff;
+                        border-radius: Design.fine;
+                        background: Defaults.media-white;
                     }
                 }
             }
@@ -158,83 +160,83 @@ export component StoryViewer inherits Rectangle {
             // Agent header: avatar, name, timestamp, host, slide count, controls.
             HorizontalLayout {
                 vertical-stretch: 0;
-                spacing: 10px;
+                spacing: Space.room;
                 AgentAvatar {
-                    size: 36px;
+                    size: Grid.u18;
                     y: (parent.height - self.height) / 2;
                     portrait: StoryViewerBridge.agent-portrait;
                     name: StoryViewerBridge.agent-name;
                     initial: StoryViewerBridge.agent-initial;
-                    initial-color: #ffffff;
+                    initial-color: Defaults.media-white;
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: center;
-                    spacing: 1px;
+                    spacing: Space.pin;
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Space.normal;
                         alignment: start;
                         Text {
                             text: StoryViewerBridge.agent-name;
-                            color: #ffffff;
-                            font-size: 14 * Look.unit;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.control;
                             font-weight: 600;
                             overflow: elide;
                             vertical-alignment: center;
                         }
                         if StoryViewerBridge.stamp != "": Text {
                             text: StoryViewerBridge.stamp;
-                            color: #ffffffa8;
-                            font-size: 11.5 * Look.unit;
+                            color: Defaults.media-white.with-alpha(0.659);
+                            font-size: ChromeText.small;
                             vertical-alignment: center;
                         }
                         if StoryViewerBridge.slide-count > 1: Text {
                             text: (StoryViewerBridge.slide-index + 1) + " / " + StoryViewerBridge.slide-count;
-                            color: #ffffff90;
-                            font-size: 11 * Look.unit;
+                            color: Defaults.media-white.with-alpha(0.565);
+                            font-size: ChromeText.note;
                             vertical-alignment: center;
                         }
                     }
                     if StoryViewerBridge.host-label != "" || StoryViewerBridge.part-label != "": HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Space.small;
                         alignment: start;
                         if StoryViewerBridge.host-label != "": Text {
                             text: StoryViewerBridge.host-label;
-                            color: #ffffff80;
-                            font-size: 11 * Look.unit;
+                            color: Defaults.media-white.with-alpha(0.502);
+                            font-size: ChromeText.note;
                             overflow: elide;
                         }
                         if StoryViewerBridge.part-label != "": Text {
                             text: StoryViewerBridge.part-label;
                             color: Palette.success;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             font-weight: 600;
                         }
                     }
                 }
                 if StoryViewerBridge.group-count > 1: HorizontalLayout {
-                    spacing: 4px;
-                    y: (parent.height - 32px) / 2;
+                    spacing: Space.tight;
+                    y: (parent.height - Grid.u16) / 2;
                     Rectangle {
-                        width: 28px;
-                        height: 32px;
-                        border-radius: 14px;
-                        background: pg-touch.has-hover ? #ffffff28 : #ffffff14;
+                        width: Grid.u14;
+                        height: Grid.u16;
+                        border-radius: Design.card;
+                        background: pg-touch.has-hover ? Defaults.media-white.with-alpha(0.157) : Defaults.media-white.with-alpha(0.078);
                         accessible-role: button;
                         // i18n: story viewer, button to jump to the previous agent's stories
                         accessible-label: @tr("Previous agent");
-                        Text { text: "‹"; color: #ffffff; font-size: 16 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "‹"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
                         pg-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.prev-group(); } }
                     }
                     Rectangle {
-                        width: 28px;
-                        height: 32px;
-                        border-radius: 14px;
-                        background: ng-touch.has-hover ? #ffffff28 : #ffffff14;
+                        width: Grid.u14;
+                        height: Grid.u16;
+                        border-radius: Design.card;
+                        background: ng-touch.has-hover ? Defaults.media-white.with-alpha(0.157) : Defaults.media-white.with-alpha(0.078);
                         accessible-role: button;
                         // i18n: story viewer, button to jump to the next agent's stories
                         accessible-label: @tr("Next agent");
-                        Text { text: "›"; color: #ffffff; font-size: 16 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "›"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
                         ng-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.next-group(); } }
                     }
                 }
@@ -257,8 +259,8 @@ export component StoryViewer inherits Rectangle {
             // Main visual stage with left/right tap zones.
             Rectangle {
                 vertical-stretch: 1;
-                border-radius: 12px;
-                background: #141a22;
+                border-radius: Design.card;
+                background: Defaults.media-raised;
                 clip: true;
 
                 // Loaded image, GIF frame, or video poster.
@@ -275,22 +277,22 @@ export component StoryViewer inherits Rectangle {
                 if !StoryViewerBridge.media-loaded: VerticalLayout {
                     width: parent.width;
                     height: parent.height;
-                    padding: 32px;
-                    spacing: 12px;
+                    padding: Space.page;
+                    spacing: Space.medium;
                     alignment: center;
                     if StoryViewerBridge.artifact-label != "": HorizontalLayout {
                         alignment: center;
                         Rectangle {
-                            height: 22px;
-                            width: kind-lbl.preferred-width + 16px;
-                            border-radius: 11px;
+                            height: Grid.u11;
+                            width: kind-lbl.preferred-width + Grid.u8;
+                            border-radius: Design.card;
                             background: Palette.success.with-alpha(0.2);
-                            border-width: 1px;
+                            border-width: Grid.pixel;
                             border-color: Palette.success.with-alpha(0.45);
                             kind-lbl := Text {
                                 text: StoryViewerBridge.artifact-label;
                                 color: Palette.success;
-                                font-size: 10.5 * Look.unit;
+                                font-size: ChromeText.caption;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -299,30 +301,30 @@ export component StoryViewer inherits Rectangle {
                     }
                     Text {
                         text: StoryViewerBridge.title;
-                        color: #ffffff;
-                        font-size: 20 * Look.unit;
+                        color: Defaults.media-white;
+                        font-size: ChromeText.title;
                         font-weight: 700;
                         horizontal-alignment: center;
                         wrap: word-wrap;
                     }
                     if StoryViewerBridge.caption != "": Text {
                         text: StoryViewerBridge.caption;
-                        color: #ffffffc8;
-                        font-size: 14 * Look.unit;
+                        color: Defaults.media-white.with-alpha(0.784);
+                        font-size: ChromeText.control;
                         horizontal-alignment: center;
                         wrap: word-wrap;
                     }
                     if StoryViewerBridge.media-loading: Text {
                         // i18n: story viewer, shown while story media downloads
                         text: @tr("Loading media…");
-                        color: #ffffff80;
-                        font-size: 12 * Look.unit;
+                        color: Defaults.media-white.with-alpha(0.502);
+                        font-size: ChromeText.detail;
                         horizontal-alignment: center;
                     }
                     if StoryViewerBridge.media-error != "": Text {
                         text: StoryViewerBridge.media-error;
                         color: Palette.warning;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                         horizontal-alignment: center;
                         wrap: word-wrap;
                     }
@@ -350,49 +352,49 @@ export component StoryViewer inherits Rectangle {
 
                 // Hover arrows for clear desktop click affordance.
                 if left-zone.has-hover: Rectangle {
-                    x: 12px;
+                    x: Grid.u6;
                     y: (parent.height - self.height) / 2;
-                    width: 34px;
-                    height: 34px;
-                    border-radius: 17px;
-                    background: #00000078;
-                    Text { text: "‹"; color: #ffffff; font-size: 20 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                    width: Grid.u17;
+                    height: Grid.u17;
+                    border-radius: Design.card;
+                    background: Defaults.media-black.with-alpha(0.471);
+                    Text { text: "‹"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if right-zone.has-hover: Rectangle {
-                    x: parent.width - self.width - 12px;
+                    x: parent.width - self.width - Grid.u6;
                     y: (parent.height - self.height) / 2;
-                    width: 34px;
-                    height: 34px;
-                    border-radius: 17px;
-                    background: #00000078;
-                    Text { text: "›"; color: #ffffff; font-size: 20 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                    width: Grid.u17;
+                    height: Grid.u17;
+                    border-radius: Design.card;
+                    background: Defaults.media-black.with-alpha(0.471);
+                    Text { text: "›"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
                 }
 
                 // Video play pill centered over video poster or stage.
                 if StoryViewerBridge.media-kind == "video": Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    width: play-row.preferred-width + 28px;
-                    height: 44px;
-                    border-radius: 22px;
-                    background: play-touch.has-hover ? Palette.success : #000000b8;
-                    border-width: 1px;
-                    border-color: #ffffff55;
+                    width: play-row.preferred-width + Grid.u14;
+                    height: Grid.u22;
+                    border-radius: Design.card;
+                    background: play-touch.has-hover ? Palette.success : Defaults.media-black.with-alpha(0.722);
+                    border-width: Grid.pixel;
+                    border-color: Defaults.media-white.with-alpha(0.333);
                     accessible-role: button;
                     // i18n: story viewer, button to play a video story clip
                     accessible-label: @tr("Play video");
                     accessible-action-default => { StoryViewerBridge.play-video(); }
                     play-row := HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        spacing: 8px;
+                        padding-left: Space.gutter;
+                        padding-right: Space.gutter;
+                        spacing: Space.normal;
                         alignment: center;
                         Image {
                             source: @image-url("icons/play.svg");
-                            width: 16px;
-                            height: 16px;
+                            width: Grid.u8;
+                            height: Grid.u8;
                             y: (parent.height - self.height) / 2;
-                            colorize: #ffffff;
+                            colorize: Defaults.media-white;
                         }
                         Text {
                             text: StoryViewerBridge.duration-label != ""
@@ -400,8 +402,8 @@ export component StoryViewer inherits Rectangle {
                                 ? @tr("Play video") + " · " + StoryViewerBridge.duration-label
                                 // i18n: Story viewer, button to start a video when no duration is available
                                 : @tr("Play video");
-                            color: #ffffff;
-                            font-size: 13 * Look.unit;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.label;
                             font-weight: 600;
                             vertical-alignment: center;
                         }
@@ -418,54 +420,54 @@ export component StoryViewer inherits Rectangle {
                     y: parent.height - self.height;
                     width: parent.width;
                     height: caption-col.preferred-height;
-                    background: #000000a8;
+                    background: Defaults.media-black.with-alpha(0.659);
                     caption-col := VerticalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        padding-top: 10px;
-                        padding-bottom: 12px;
-                        spacing: 4px;
+                        padding-left: Space.large;
+                        padding-right: Space.large;
+                        padding-top: Space.room;
+                        padding-bottom: Space.medium;
+                        spacing: Space.tight;
                         if StoryViewerBridge.title != "": Text {
                             text: StoryViewerBridge.title;
-                            color: #ffffff;
-                            font-size: 14 * Look.unit;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.control;
                             font-weight: 600;
                             wrap: word-wrap;
                         }
                         if StoryViewerBridge.caption != "" && StoryViewerBridge.caption != StoryViewerBridge.title: Text {
                             text: StoryViewerBridge.caption;
-                            color: #ffffffd4;
-                            font-size: 12.5 * Look.unit;
+                            color: Defaults.media-white.with-alpha(0.831);
+                            font-size: ChromeText.hint;
                             wrap: word-wrap;
                         }
                         if StoryViewerBridge.source-url != "": HorizontalLayout {
                             alignment: start;
-                            padding-top: 4px;
+                            padding-top: Space.tight;
                             Rectangle {
-                                height: 26px;
-                                width: link-row.preferred-width + 18px;
-                                border-radius: 13px;
-                                background: link-touch.has-hover ? #ffffff30 : #ffffff1c;
+                                height: Grid.u13;
+                                width: link-row.preferred-width + Grid.u9;
+                                border-radius: Design.card;
+                                background: link-touch.has-hover ? Defaults.media-white.with-alpha(0.188) : Defaults.media-white.with-alpha(0.110);
                                 accessible-role: button;
                                 // i18n: story viewer, button to open an external URL attached to a story
                                 accessible-label: @tr("Open link" | "Open links" % 1);
                                 link-row := HorizontalLayout {
-                                    padding-left: 9px;
-                                    padding-right: 9px;
-                                    spacing: 6px;
+                                    padding-left: Space.room;
+                                    padding-right: Space.room;
+                                    spacing: Space.small;
                                     alignment: center;
                                     Image {
                                         source: @image-url("icons/external-link.svg");
-                                        width: 12px;
-                                        height: 12px;
+                                        width: Grid.u6;
+                                        height: Grid.u6;
                                         y: (parent.height - self.height) / 2;
-                                        colorize: #ffffff;
+                                        colorize: Defaults.media-white;
                                     }
                                     Text {
                                         // i18n: Story viewer, action to follow the story's link
                                         text: @tr("Open link" | "Open links" % 1);
-                                        color: #ffffff;
-                                        font-size: 11.5 * Look.unit;
+                                        color: Defaults.media-white;
+                                        font-size: ChromeText.small;
                                         font-weight: 600;
                                         vertical-alignment: center;
                                     }
@@ -484,16 +486,16 @@ export component StoryViewer inherits Rectangle {
                 vertical-stretch: 0;
                 alignment: center;
                 Rectangle {
-                    height: 26px;
-                    width: toast-lbl.preferred-width + 20px;
-                    border-radius: 13px;
+                    height: Grid.u13;
+                    width: toast-lbl.preferred-width + Grid.u10;
+                    border-radius: Design.card;
                     background: Palette.success.with-alpha(0.22);
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.success;
                     toast-lbl := Text {
                         text: StoryViewerBridge.sent-toast;
-                        color: #ffffff;
-                        font-size: 11.5 * Look.unit;
+                        color: Defaults.media-white;
+                        font-size: ChromeText.small;
                         font-weight: 600;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -504,7 +506,7 @@ export component StoryViewer inherits Rectangle {
             // Bottom quick-reply + Open chat bar.
             HorizontalLayout {
                 vertical-stretch: 0;
-                spacing: 8px;
+                spacing: Space.normal;
                 reply-field := Field {
                     horizontal-stretch: 1;
                     text <=> StoryViewerBridge.reply-text;
@@ -535,9 +537,9 @@ export component StoryViewer inherits Rectangle {
             HorizontalLayout {
                 vertical-stretch: 0;
                 alignment: center;
-                spacing: 14px;
+                spacing: Space.gutter;
                 // i18n: story viewer, keyboard hint line at bottom
-                Text { text: @tr("←/→ Navigate  ·  Space Pause  ·  Esc Close"); color: #ffffff78; font-size: 11 * Look.unit; }
+                Text { text: @tr("←/→ Navigate  ·  Space Pause  ·  Esc Close"); color: Defaults.media-white.with-alpha(0.471); font-size: ChromeText.note; }
             }
         }
 

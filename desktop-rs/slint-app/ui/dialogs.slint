@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -7,23 +9,23 @@ import { HostDownBridge } from "host_down.slint";
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
 // and a card in the middle. Escape closes it through the keyboard map.
 export component Modal inherits Rectangle {
-    in property <length> card-width: 560px;
-    in property <length> card-height: 420px;
+    in property <length> card-width: Grid.u280;
+    in property <length> card-height: Grid.u210;
     callback dismissed();
-    background: #00000066;
+    background: Palette.scrim;
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
-        width: Math.min(root.card-width, root.width - 40px);
-        height: Math.min(root.card-height, root.height - 40px);
+        width: Math.min(root.card-width, root.width - Grid.u20);
+        height: Math.min(root.card-height, root.height - Grid.u20);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: Look.r-panel;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 0px : 32px;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 10px;
-        drop-shadow-color: #00000038;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : Grid.u16;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u5;
+        drop-shadow-color: Palette.shadow.with-alpha(0.220);
         animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         clip: true;
         // Clicks on the card stay on it.
@@ -68,31 +70,31 @@ export component KeymapEditor inherits Modal {
     public function open() { root.show-json = false; search-box.text = ""; list.focus(); }
     public function focus-list() { list.focus(); }
     public function focus-json() { root.show-json = true; json.focus(); }
-    card-width: 780px;
-    card-height: 660px;
+    card-width: Grid.u390;
+    card-height: Grid.u330;
     dismissed => { root.done(); }
     // Holds the keyboard while no field has it (the window reads the keys).
     list := FocusScope { width: 0; height: 0; }
     VerticalLayout {
-        padding: 22px;
-        spacing: 10px;
+        padding: Space.wide;
+        spacing: Space.room;
         HorizontalLayout {
-            spacing: 12px;
+            spacing: Space.medium;
             // i18n: Key bindings editor, title (noun, plural: which keys do what)
             Text { text: @tr("Key bindings"); color: Palette.text; font-size: ChromeText.title; font-weight: 600; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             // Clickable context stepper (‹ Everywhere ›)
             Rectangle {
-                height: 30px;
+                height: Grid.u15;
                 min-width: ctx-row.preferred-width;
                 border-radius: Look.r-control;
                 background: Palette.control;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.border;
                 ctx-row := HorizontalLayout {
                     spacing: 0px;
                     Rectangle {
-                        width: 28px;
+                        width: Grid.u14;
                         border-top-left-radius: Look.r-control;
                         border-bottom-left-radius: Look.r-control;
                         background: ctx-prev.pressed ? Palette.control.darker(0.12) : ctx-prev.has-hover ? Palette.hover : transparent;
@@ -101,15 +103,15 @@ export component KeymapEditor inherits Modal {
                         // i18n: Key bindings editor, button that steps to the previous context
                         accessible-label: @tr("Previous context");
                         accessible-action-default => { root.context-step(-1); }
-                        Text { text: "‹"; color: Palette.chrome-text; font-size: 14 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.control; horizontal-alignment: center; vertical-alignment: center; }
                         ctx-prev := TouchArea { mouse-cursor: pointer; clicked => { root.context-step(-1); } }
                     }
                     Rectangle {
-                        min-width: ctx-label.preferred-width + 16px;
+                        min-width: ctx-label.preferred-width + Grid.u8;
                         ctx-label := Text {
                             text: root.context;
                             color: Palette.accent;
-                            font-size: 13 * Look.unit;
+                            font-size: ChromeText.label;
                             font-weight: 600;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -118,7 +120,7 @@ export component KeymapEditor inherits Modal {
                         }
                     }
                     Rectangle {
-                        width: 28px;
+                        width: Grid.u14;
                         border-top-right-radius: Look.r-control;
                         border-bottom-right-radius: Look.r-control;
                         background: ctx-next.pressed ? Palette.control.darker(0.12) : ctx-next.has-hover ? Palette.hover : transparent;
@@ -127,17 +129,17 @@ export component KeymapEditor inherits Modal {
                         // i18n: Key bindings editor, button that steps to the next context
                         accessible-label: @tr("Next context");
                         accessible-action-default => { root.context-step(1); }
-                        Text { text: "›"; color: Palette.chrome-text; font-size: 14 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; horizontal-alignment: center; vertical-alignment: center; }
                         ctx-next := TouchArea { mouse-cursor: pointer; clicked => { root.context-step(1); } }
                     }
                 }
             }
         }
         HorizontalLayout {
-            spacing: 10px;
+            spacing: Space.room;
             search-box := Field {
                 horizontal-stretch: 1;
-                height: 34px;
+                height: Grid.u17;
                 search-icon: true;
                 clearable: true;
                 // i18n: Key bindings editor, search field placeholder
@@ -150,15 +152,15 @@ export component KeymapEditor inherits Modal {
             if root.count != "": Text {
                 text: root.count;
                 color: Palette.muted;
-                font-size: 11.5 * Look.unit;
+                font-size: ChromeText.small;
                 vertical-alignment: center;
             }
         }
         Rectangle {
             vertical-stretch: 1;
-            min-height: 240px;
+            min-height: Grid.u120;
             background: Palette.window;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.rule;
             border-radius: Look.r-card;
             clip: true;
@@ -166,12 +168,12 @@ export component KeymapEditor inherits Modal {
                 width: parent.width;
                 height: parent.height;
                 for row in root.rows: Rectangle {
-                    height: 36px;
+                    height: Grid.u18;
                     Rectangle {
-                        x: 6px;
-                        y: 2px;
-                        width: parent.width - 12px;
-                        height: 32px;
+                        x: Grid.u3;
+                        y: Grid.u1;
+                        width: parent.width - Grid.u6;
+                        height: Grid.u16;
                         border-radius: Look.r-chip;
                         background: area.pressed ? Palette.control : row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -183,9 +185,9 @@ export component KeymapEditor inherits Modal {
                             clicked => { root.rebind(row.action); list.focus(); }
                         }
                         HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 12px;
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            spacing: Space.medium;
                             Text {
                                 font-size: ChromeText.label;
                                 text: row.label;
@@ -199,14 +201,14 @@ export component KeymapEditor inherits Modal {
                                 // i18n: Key bindings editor, subtle hover hint on an action row
                                 text: @tr("Click to rebind");
                                 color: Palette.faint;
-                                font-size: 11 * Look.unit;
+                                font-size: ChromeText.note;
                                 vertical-alignment: center;
                             }
                             Text {
                                 text: row.keys;
                                 color: row.custom ? Palette.accent : Palette.text;
                                 font-family: "JetBrains Mono";
-                                font-size: 12 * Look.unit;
+                                font-size: ChromeText.detail;
                                 font-weight: row.custom ? 700 : 400;
                                 vertical-alignment: center;
                                 horizontal-alignment: right;
@@ -218,25 +220,25 @@ export component KeymapEditor inherits Modal {
             }
         }
         if root.status != "": Rectangle {
-            height: 32px;
+            height: Grid.u16;
             border-radius: Look.r-chip;
             background: Palette.accent.with-alpha(0.12);
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.accent.with-alpha(0.35);
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
+                padding-left: Space.room;
+                padding-right: Space.room;
                 Text { font-size: ChromeText.detail; text: root.status; color: Palette.text; vertical-alignment: center; overflow: elide; }
             }
         }
         if root.error != "": Text { font-size: ChromeText.detail; text: root.error; color: Palette.danger; wrap: word-wrap; }
         // Collapsible Profile JSON disclosure (keeps bindings list spacious by default).
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: start;
             Rectangle {
-                height: 26px;
-                width: json-toggle-row.preferred-width + 12px;
+                height: Grid.u13;
+                width: json-toggle-row.preferred-width + Grid.u6;
                 border-radius: Look.r-chip;
                 background: json-toggle.pressed ? Palette.control : json-toggle.has-hover ? Palette.hover : transparent;
                 animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -245,12 +247,12 @@ export component KeymapEditor inherits Modal {
                 accessible-label: @tr("Profile JSON");
                 accessible-action-default => { root.show-json = !root.show-json; }
                 json-toggle-row := HorizontalLayout {
-                    padding-left: 6px;
-                    padding-right: 6px;
-                    spacing: 5px;
-                    Text { text: root.show-json ? "▾" : "▸"; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+                    padding-left: Space.small;
+                    padding-right: Space.small;
+                    spacing: Space.small;
+                    Text { text: root.show-json ? "▾" : "▸"; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
                     // i18n: Key bindings editor, disclosure label over the text box holding the key profile as JSON (JSON left as is)
-                    Text { text: @tr("Profile JSON (import / export)"); color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+                    Text { text: @tr("Profile JSON (import / export)"); color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
                 }
                 json-toggle := TouchArea {
                     mouse-cursor: pointer;
@@ -260,14 +262,14 @@ export component KeymapEditor inherits Modal {
         }
         json := Editor {
             visible: root.show-json;
-            height: root.show-json ? 110px : 0px;
+            height: root.show-json ? Grid.u55 : 0px;
             text <=> root.profile;
             font-family: "JetBrains Mono";
             // i18n: Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
             accessible-label: @tr("Keymap JSON");
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             // i18n: Key bindings editor, button (verb): use the JSON in the box as the key profile
             if root.show-json: TextButton { text: @tr("Import"); clicked => { root.import-profile(root.profile); } }
             // i18n: Key bindings editor, button (verb): put the current key profile into the box as JSON
@@ -331,49 +333,49 @@ export component ConnectionPage inherits Modal {
         if (action == "pair") { code.focus(); } else { server.focus(); }
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
-    card-width: 560px;
-    card-height: (root.show-first-run ? 660px : 550px) + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
+    card-width: Grid.u280;
+    card-height: (root.show-first-run ? Grid.u330 : Grid.u275) + (root.hosts.length > 0 ? Grid.u14 + root.hosts.length * Grid.u24 : 0px);
     dismissed => { if (root.can-cancel) { root.cancel(); } }
     VerticalLayout {
-        padding: 28px;
-        spacing: 12px;
+        padding: Space.stack;
+        spacing: Space.medium;
         // i18n: Connection page, title (verb phrase); Pod is the product name
-        Text { text: @tr("Connect to Pod Host"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text { text: @tr("Connect to Pod Host"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
         if root.show-first-run: Rectangle {
-            border-radius: 8px;
-            border-width: 1px;
+            border-radius: Design.control;
+            border-width: Grid.pixel;
             border-color: Palette.border;
             background: Palette.raised;
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: Space.medium;
+                spacing: Space.normal;
                 Text {
                     // i18n: Connection page first-run card heading above one-line install command
                     text: @tr("New to Pod? Install the Host on this computer:");
                     color: Palette.chrome-text;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     font-weight: 600;
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     Rectangle {
                         horizontal-stretch: 1;
-                        border-radius: 6px;
-                        border-width: 1px;
+                        border-radius: Design.chip;
+                        border-width: Grid.pixel;
                         border-color: Palette.rule;
                         background: Palette.sunken;
                         VerticalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
+                            padding-left: Space.normal;
+                            padding-right: Space.normal;
+                            padding-top: Space.small;
+                            padding-bottom: Space.small;
                             TextInput {
                                 text: HostDownBridge.install-cmd;
                                 read-only: true;
                                 text-cursor-width: 0px;
                                 single-line: true;
                                 font-family: Palette.code-family;
-                                font-size: 10.5 * Look.unit;
+                                font-size: ChromeText.caption;
                                 color: Palette.text;
                                 accessible-id: "connection-install-cmd";
                                 // i18n: Connection page accessibility label for the copyable install command
@@ -394,32 +396,32 @@ export component ConnectionPage inherits Modal {
                     // i18n: Connection page first-run note explaining loopback auto-probe
                     text: @tr("Then click Connect to reach http://127.0.0.1:7690 automatically, or pair a remote Host below.");
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     wrap: word-wrap;
                 }
             }
         }
         // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
-        if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: 11 * Look.unit; }
+        if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: ChromeText.note; }
         // At most six (the app sends no more); Ctrl+K finds every saved Host.
         for host in root.hosts: HorizontalLayout {
             visible: root.repair-target == "" && host.url != root.switch-from;
-            height: self.visible ? 40px : 0px;
-            spacing: 8px;
+            height: self.visible ? Grid.u20 : 0px;
+            spacing: Space.normal;
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 Text {
                     text: (host.current ? "● " : "") + host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
                     color: host.current ? Palette.success : Palette.text;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     overflow: elide;
                     // i18n: Connection page, accessibility label of the Host this app is connected to now; {} is its name
                     accessible-label: host.current ? @tr("Connected Host {}", host.name)
                         // i18n: Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
                         : @tr("Saved Host {}", host.name);
                 }
-                Text { text: host.url; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
+                Text { text: host.url; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
             }
             if !host.current || root.switch-from != "": TextButton {
                 // i18n: Connection page, saved Host row, button (verb): connect to this Host
@@ -448,11 +450,11 @@ export component ConnectionPage inherits Modal {
             accessible-label: @tr("Token");
             accepted => { root.submit(false); }
         }
-        Rectangle { height: 1px; background: Palette.border; }
+        Rectangle { height: Grid.pixel; background: Palette.border; }
         // i18n: Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
-        Text { text: @tr("Pair a remote Host with a one-time code or pod://pair link"); color: Palette.muted; font-size: 11 * Look.unit; }
+        Text { text: @tr("Pair a remote Host with a one-time code or pod://pair link"); color: Palette.muted; font-size: ChromeText.note; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             code := Field {
                 placeholder-text: "clp_…";
                 input-type: password;
@@ -467,11 +469,11 @@ export component ConnectionPage inherits Modal {
                 clicked => { root.submit(true); }
             }
         }
-        if root.repair-target == "" && root.switch-from == "": Rectangle { height: 1px; background: Palette.border; }
+        if root.repair-target == "" && root.switch-from == "": Rectangle { height: Grid.pixel; background: Palette.border; }
         // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
-        if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Add Managed Host (Organization)"); color: Palette.muted; font-size: 11 * Look.unit; }
+        if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Add Managed Host (Organization)"); color: Palette.muted; font-size: ChromeText.note; }
         if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             Field {
                 text <=> root.org-domain-text;
                 // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
@@ -487,15 +489,15 @@ export component ConnectionPage inherits Modal {
                 clicked => { root.add-managed(root.org-domain-text); }
             }
         }
-        if root.error != "": Text { text: root.error; color: Palette.danger; font-size: 11 * Look.unit; wrap: word-wrap; }
+        if root.error != "": Text { text: root.error; color: Palette.danger; font-size: ChromeText.note; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             Rectangle {
-                width: pill.preferred-width + 16px;
-                height: 24px;
-                y: 4px;
-                border-radius: 12px;
+                width: pill.preferred-width + Grid.u8;
+                height: Grid.u12;
+                y: Grid.u2;
+                border-radius: Design.card;
                 background: root.state == "live" ? Palette.success.with-alpha(0.2) : Palette.warning.with-alpha(0.2);
                 // The connection state in the reader's language; an unknown
                 // state is shown as the engine names it.
@@ -513,7 +515,7 @@ export component ConnectionPage inherits Modal {
                         : root.state == "unauthorized" ? @tr("unauthorized")
                         : root.state;
                     color: root.state == "live" ? Palette.success : Palette.warning;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                 }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -567,43 +569,43 @@ export component SelectTextPage inherits Modal {
             view.set-selection-offsets(root.to, root.from);
         }
     }
-    card-width: 860px;
-    card-height: 2000px;
+    card-width: Grid.u430;
+    card-height: Grid.u1000;
     dismissed => { root.close(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
+        padding: Space.section;
+        spacing: Space.room;
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             Text {
                 text: root.title;
                 color: Palette.text;
-                font-size: 15 * Look.unit;
+                font-size: ChromeText.body;
                 font-weight: 600;
                 overflow: elide;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
             copy-button := Rectangle {
-                width: 30px;
-                height: 30px;
-                border-radius: Look.keyboard-focus ? 4px : 7px;
+                width: Grid.u15;
+                height: Grid.u15;
+                border-radius: Look.keyboard-focus ? Design.chip : Design.control;
                 background: copy-touch.has-hover ? Palette.hover : transparent;
                 accessible-role: button;
                 // i18n: Select text page (a message as plain text to select from), accessibility label of the copy button (verb phrase: copy the whole text)
                 accessible-label: @tr("Copy all");
-                Image { source: @image-url("icons/copy.svg"); width: 16px; height: 16px; colorize: Palette.muted; }
+                Image { source: @image-url("icons/copy.svg"); width: Grid.u8; height: Grid.u8; colorize: Palette.muted; }
                 copy-touch := TouchArea { mouse-cursor: pointer; clicked => { root.copy-all(); } }
             }
             close-button := Rectangle {
-                width: 30px;
-                height: 30px;
-                border-radius: Look.keyboard-focus ? 4px : 7px;
+                width: Grid.u15;
+                height: Grid.u15;
+                border-radius: Look.keyboard-focus ? Design.chip : Design.control;
                 background: close-touch.has-hover ? Palette.hover : transparent;
                 accessible-role: button;
                 // i18n: Select text page, accessibility label of the close button (verb)
                 accessible-label: @tr("Close");
-                Image { source: @image-url("icons/close.svg"); width: 16px; height: 16px; colorize: Palette.muted; }
+                Image { source: @image-url("icons/close.svg"); width: Grid.u8; height: Grid.u8; colorize: Palette.muted; }
                 close-touch := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
             }
         }
@@ -611,7 +613,7 @@ export component SelectTextPage inherits Modal {
             // i18n: Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
             text: @tr("Ctrl+A all · Ctrl+C copy · Esc close");
             color: Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
         }
         view := TextEdit {
             text: root.body;

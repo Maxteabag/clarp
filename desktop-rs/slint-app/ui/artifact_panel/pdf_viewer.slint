@@ -1,3 +1,6 @@
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Design } from "../design.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { ArtifactPanelBridge, PdfPageItem } from "models.slint";
@@ -31,48 +34,48 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
     visible: root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view;
     vertical-stretch: self.visible ? 1 : 0;
     min-height: 0px;
-    max-height: self.visible ? 100000px : 0px;
+    max-height: self.visible ? Grid.unbounded : 0px;
     background: Palette.sunken;
     clip: true;
 
     if ArtifactPanelBridge.pdf-status != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
         alignment: center;
-        padding: 24px;
-        spacing: 8px;
+        padding: Space.panel;
+        spacing: Space.normal;
         Text {
             text: ArtifactPanelBridge.pdf-status;
             color: Palette.chrome-text;
-            font-size: 13 * Look.unit;
+            font-size: ChromeText.label;
             font-weight: 600;
             horizontal-alignment: center;
         }
         if ArtifactPanelBridge.subtitle != "": Text {
             text: ArtifactPanelBridge.subtitle;
             color: Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             horizontal-alignment: center;
         }
     }
 
     if ArtifactPanelBridge.pdf-error != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
         alignment: center;
-        padding: 24px;
-        spacing: 12px;
+        padding: Space.panel;
+        spacing: Space.medium;
         Text {
             text: ArtifactPanelBridge.pdf-error;
             color: Palette.muted;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             wrap: word-wrap;
             horizontal-alignment: center;
         }
         if ArtifactPanelBridge.can-open-external: HorizontalLayout {
             alignment: center;
             Rectangle {
-                height: 28px;
-                width: ext-err-lbl.preferred-width + 20px;
-                border-radius: 6px;
+                height: Grid.u14;
+                width: ext-err-lbl.preferred-width + Grid.u10;
+                border-radius: Design.chip;
                 background: ext-err-touch.has-hover ? Palette.hover : Palette.control;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.border;
                 accessible-role: button;
                 // i18n: inline PDF viewer, button opening full PDF in external viewer
@@ -82,7 +85,7 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                     // i18n: inline PDF viewer, button opening full PDF in external viewer
                     text: @tr("Open in external app");
                     color: Palette.chrome-text;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     font-weight: 600;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -99,16 +102,16 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
         visible: ArtifactPanelBridge.pdf-pages.length > 0;
         width: parent.width;
         height: parent.height;
-        property <length> base-page-w: Math.min(Math.max(220px, self.visible-width - 32px), 1060px);
-        property <length> scaled-page-w: Math.max(160px, self.base-page-w * ArtifactPanelBridge.zoom);
-        content-width: Math.max(self.visible-width, self.scaled-page-w + 32px);
+        property <length> base-page-w: Math.min(Math.max(Grid.u110, self.visible-width - Grid.u16), Grid.u530);
+        property <length> scaled-page-w: Math.max(Grid.u80, self.base-page-w * ArtifactPanelBridge.zoom);
+        content-width: Math.max(self.visible-width, self.scaled-page-w + Grid.u16);
         VerticalLayout {
             width: pdf-scroll.content-width;
-            padding: 16px;
-            spacing: 16px;
+            padding: Space.large;
+            spacing: Space.large;
             alignment: start;
             for page in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
-                spacing: 6px;
+                spacing: Space.small;
                 alignment: center;
                 property <length> page-w: pdf-scroll.scaled-page-w;
                 property <length> page-h: self.page-w * (Math.max(1.0, page.height) / Math.max(1.0, page.width));
@@ -117,8 +120,8 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                     Rectangle {
                         width: page-w;
                         height: page-h;
-                        background: Palette.light ? #ffffff : #f2efe9;
-                        border-width: 1px;
+                        background: Palette.light ? Defaults.media-white : Defaults.document;
+                        border-width: Grid.pixel;
                         border-color: Palette.border;
                         border-radius: Look.r-chip;
                         clip: true;
@@ -134,26 +137,26 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                     // i18n: inline PDF viewer, page counter beneath each page
                     text: @tr("Page {} of {}", page.number, Math.max(page.number, ArtifactPanelBridge.pdf-page-count));
                     color: Palette.muted;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     horizontal-alignment: center;
                 }
             }
             if ArtifactPanelBridge.pdf-truncated: HorizontalLayout {
                 alignment: center;
-                spacing: 10px;
+                spacing: Space.room;
                 Text {
                     // i18n: inline PDF viewer, summary when only a prefix of pages was rasterized
                     text: @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
                     color: Palette.muted;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 Rectangle {
-                    height: 28px;
-                    width: ext-more-lbl.preferred-width + 20px;
+                    height: Grid.u14;
+                    width: ext-more-lbl.preferred-width + Grid.u10;
                     border-radius: Look.r-chip;
                     background: ext-more-touch.pressed ? Palette.border : ext-more-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.border;
                     accessible-role: button;
                     // i18n: inline PDF viewer, button opening full PDF in external viewer
@@ -163,7 +166,7 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                         // i18n: inline PDF viewer, button opening full PDF in external viewer
                         text: @tr("Open in external app");
                         color: Palette.chrome-text;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                         font-weight: 600;
                         horizontal-alignment: center;
                         vertical-alignment: center;

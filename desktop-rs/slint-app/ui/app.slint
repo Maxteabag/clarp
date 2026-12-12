@@ -1,3 +1,4 @@
+import { Grid } from "@beauty/tokens.slint";
 import { OrgConsole, MemberRow, CapRow, UsageRow } from "org/console.slint";
 export { OrgConsole, MemberRow, CapRow, UsageRow }
 import { Palette as WidgetPalette } from "std-widgets.slint";
@@ -95,8 +96,8 @@ export { AttentionView, JobView, ArtifactView, TeamView, TeamMessageView, TeamMe
 
 export component AppWindow inherits Window {
     title: root.selected-name == "" ? "Pod" : root.selected-name + " · Pod";
-    preferred-width: 1100px;
-    preferred-height: 700px;
+    preferred-width: Grid.u550;
+    preferred-height: Grid.u350;
     background: Palette.window;
     // Interface chrome uses Palette.chrome-family (proportional sans-serif in
     // Standard mode, JetBrains Mono in Keyboard focus mode); the reading theme
@@ -214,11 +215,11 @@ export component AppWindow inherits Window {
     in property <bool> minimal-ui;
     in property <bool> nav-rail-visible: true;
     in property <bool> explorer-compact;
-    in property <length> explorer-compact-width: 200px;
+    in property <length> explorer-compact-width: Grid.u100;
     // Give organization forms the available width without changing the saved sidebar preference.
     property <length> sidebar-size: root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
     property <bool> narrow-organization: root.surface == "organization"
-        && root.width - root.sidebar-size - (root.nav-rail-visible ? 56px : 0px) < 540px;
+        && root.width - root.sidebar-size - (root.nav-rail-visible ? Grid.u28 : 0px) < Grid.u270;
     property <length> target-sidebar-width: root.sidebar-visible && !root.narrow-organization ? root.sidebar-size : 0px;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
@@ -586,7 +587,7 @@ export component AppWindow inherits Window {
                 visible: !ArtifactPanelBridge.fullscreen
                     && ArtifactPanelBridge.open
                     && root.surface != "chats";
-                workspace-width: Math.max(400px, root.width - (root.nav-rail-visible ? 56px : 0px) - root.target-sidebar-width);
+                workspace-width: Math.max(Grid.u200, root.width - (root.nav-rail-visible ? Grid.u28 : 0px) - root.target-sidebar-width);
             }
         }
         footer := ShortcutBar {
@@ -602,8 +603,8 @@ export component AppWindow inherits Window {
             vim-message: root.vim-message;
         }
         if root.vim-which.length > 0: VimWhichKey {
-            x: parent.width - self.width - 16px;
-            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 10px;
+            x: parent.width - self.width - Grid.u8;
+            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - Grid.u5;
             pending: root.vim-pending;
             items: root.vim-which;
         }

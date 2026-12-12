@@ -1,3 +1,4 @@
+import { Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Surface } from "primitives.slint";
 import { Palette, Focus, ChatLook, Look, VimBridge, ChatText, SendFlight, RevealText, Motion } from "theme.slint";
@@ -56,7 +57,7 @@ export component Transcript inherits FocusScope {
     // fades in (Settings → Send animation; unless it is in flight).
     property <string> fade-id;
     property <duration> fade-start;
-    property <float> fade-reveal: root.fade-id == "" ? 1 : SendFlight.ease-out((animation-tick() - root.fade-start) / SendFlight.fade);
+    property <float> fade-reveal: root.fade-id == "" || ChatLook.reduced-motion ? 1 : SendFlight.ease-out((animation-tick() - root.fade-start) / SendFlight.fade);
     property <int> row-count: root.rows.length;
     changed row-count => {
         root.rows-counted();
@@ -76,7 +77,7 @@ export component Transcript inherits FocusScope {
         triggered => { if (animation-tick() - root.fade-start >= SendFlight.fade) { root.fade-id = ""; } }
     }
     out property <length> offset: list.content-y;
-    out property <bool> at-end: list.content-y <= list.visible-height - list.content-height + 2px;
+    out property <bool> at-end: list.content-y <= list.visible-height - list.content-height + Grid.u1;
     // The row across the top of the view.
     out property <int> top-row: root.top-index;
     callback link-clicked(string);
@@ -240,7 +241,7 @@ export component Transcript inherits FocusScope {
         visible: false;
         // Far below the viewport, so nothing that looks for what is on
         // screen (link hints, the checks) meets the copies.
-        y: root.height + 100000px;
+        y: root.height + Grid.unbounded;
         width: list.visible-width;
         height: 0;
         for m in root.measure: TranscriptRow {
@@ -252,12 +253,12 @@ export component Transcript inherits FocusScope {
             backend: root.backend;
             list-width: list.visible-width;
             property <length> natural: self.preferred-height;
-            property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / 1px) + ":" + (list.visible-width / 1px);
+            property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / Grid.pixel) + ":" + (list.visible-width / Grid.pixel);
             init => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
             changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
         }
     }
-    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
+    property <string> layout-key: (list.visible-width / Grid.pixel) + "/" + (Palette.body-size * Look.zoom / Grid.pixel) + "/" + Design.layout-key + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
 
     // The scrollbar. The chat's height is the sum of its rows' measured
@@ -275,9 +276,9 @@ export component Transcript inherits FocusScope {
     property <length> bottom-y;
     property <length> bottom-h;
     property <bool> measured: root.before.length > 1;
-    property <length> total: root.measured ? root.before[root.before.length - 1] * 1px : list.content-height;
-    property <length> above: root.measured ? root.before[Math.min(root.top-index, root.before.length - 1)] * 1px - root.top-y : -list.content-y;
-    property <length> range: Math.max(1px, root.total - list.visible-height);
+    property <length> total: root.measured ? root.before[root.before.length - 1] * Grid.pixel : list.content-height;
+    property <length> above: root.measured ? root.before[Math.min(root.top-index, root.before.length - 1)] * Grid.pixel - root.top-y : -list.content-y;
+    property <length> range: Math.max(Grid.pixel, root.total - list.visible-height);
     property <float> scroll-place: root.at-end ? 1 : list.content-y >= 0 ? 0 : Math.clamp(root.above / root.range, 0, 1);
     TranscriptZoomOverlay {
         width: root.width;
@@ -285,8 +286,8 @@ export component Transcript inherits FocusScope {
     }
     track := TranscriptScrollbar {
         x: root.width - self.width;
-        y: 4px;
-        height: root.height - 8px;
+        y: Grid.u2;
+        height: root.height - Grid.u4;
         visible-height: list.visible-height;
         total: root.total;
         above: root.above;
@@ -309,7 +310,7 @@ export component Transcript inherits FocusScope {
     // its estimate and the rest is made up on the next frames.
     function seek(target: length) {
         let delta = target - root.above;
-        if (Math.abs(delta / 1px) < 0.5) {
+        if (Math.abs(delta / Grid.pixel) < 0.5) {
             return;
         }
         if (Math.abs(delta) <= list.visible-height) {
@@ -350,18 +351,18 @@ export component Transcript inherits FocusScope {
                 root.seeking-row = false;
                 return;
             }
-            let top = root.before[root.seek-row-index] * 1px;
-            let bottom = root.before[root.seek-row-index + 1] * 1px;
-            let target = Math.clamp(root.seek-row-down && bottom - top < list.visible-height - 24px ? bottom - list.visible-height + 12px : top - 12px, 0, root.range);
+            let top = root.before[root.seek-row-index] * Grid.pixel;
+            let bottom = root.before[root.seek-row-index + 1] * Grid.pixel;
+            let target = Math.clamp(root.seek-row-down && bottom - top < list.visible-height - Grid.u12 ? bottom - list.visible-height + Grid.u6 : top - Grid.u6, 0, root.range);
             let delta = target - root.above;
-            if (Math.abs(delta / 1px) < 0.5) {
+            if (Math.abs(delta / Grid.pixel) < 0.5) {
                 root.seeking-row = false;
                 return;
             }
             let y = Math.abs(delta) <= list.visible-height
                 ? Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - delta))
                 : Math.max(list.visible-height - list.content-height, Math.min(0px, -(ScrollBook.row-at(root.pane-id, target) + 0.5) * list.content-height / Math.max(1, root.rows.length)));
-            if (Math.abs((y - list.content-y) / 1px) < 0.5) {
+            if (Math.abs((y - list.content-y) / Grid.pixel) < 0.5) {
                 // At the chat's end: as near as it gets.
                 root.seeking-row = false;
                 return;
@@ -402,7 +403,7 @@ export component Transcript inherits FocusScope {
     property <length> end-gap: list.content-y - Math.min(0px, list.visible-height - list.content-height);
     changed end-gap => { root.keep-end(); }
     function keep-end() {
-        if (!root.follow || root.dragging || Math.abs(root.end-gap / 1px) <= 0.5) {
+        if (!root.follow || root.dragging || Math.abs(root.end-gap / Grid.pixel) <= 0.5) {
             return;
         }
         // Follow new messages off: a new message in the same chat leaves
@@ -530,7 +531,7 @@ export component Transcript inherits FocusScope {
         root.reply-y = y;
         root.reply-h = h;
         root.reply-drawn = true;
-        if (root.follow && !root.dragging && y < -0.5px && root.long-reply()) {
+        if (root.follow && !root.dragging && y < -Grid.optical0_5 && root.long-reply()) {
             root.stop-at-reply();
         }
     }
@@ -540,7 +541,7 @@ export component Transcript inherits FocusScope {
         root.check-reply();
         if (root.reply-id != "" && root.reply-drawn && root.long-reply()) {
             let end-y = Math.min(0px, list.visible-height - list.content-height);
-            if (root.reply-y + end-y - list.content-y < -0.5px) {
+            if (root.reply-y + end-y - list.content-y < -Grid.optical0_5) {
                 root.stop-at-reply();
                 return;
             }
@@ -563,7 +564,7 @@ export component Transcript inherits FocusScope {
             // (Holding on to the distance from the bottom moved them each
             // time the estimate changed, over and over, while no page came.)
             root.holding = false;
-            root.move-to(-(root.rows.length - root.held-count) * list.content-height / root.rows.length - 1px, "load-older");
+            root.move-to(-(root.rows.length - root.held-count) * list.content-height / root.rows.length - Grid.pixel, "load-older");
         }
     }
     // The reader's own scroll (wheel, touchpad, the scrollbar): following
@@ -584,7 +585,7 @@ export component Transcript inherits FocusScope {
         root.settling = true;
     }
     function check-top() {
-        if (!root.follow && list.content-y >= -40px) {
+        if (!root.follow && list.content-y >= -Grid.u20) {
             root.holding = true;
             root.held-first = root.rows[0].id;
             root.held-count = root.rows.length;
@@ -609,7 +610,7 @@ export component Transcript inherits FocusScope {
             if (list.content-y != root.start-y) {
                 root.follow = root.at-end;
             }
-            if (Math.abs((list.content-y - root.settled-y) / 1px) > 0.5) {
+            if (Math.abs((list.content-y - root.settled-y) / Grid.pixel) > 0.5) {
                 root.settled-y = list.content-y;
                 root.still-ticks = 0;
                 return;
@@ -709,9 +710,9 @@ export component Transcript inherits FocusScope {
             }
             if (root.marked-drawn) {
                 root.reveal-idle = 0;
-                let want = root.marked-height > list.visible-height * 0.8 ? 8px : list.visible-height / 5;
+                let want = root.marked-height > list.visible-height * 0.8 ? Grid.u4 : list.visible-height / 5;
                 let target = Math.max(list.visible-height - list.content-height, Math.min(0px, list.content-y - (root.marked-y - want)));
-                if (Math.abs((target - list.content-y) / 1px) < 1) {
+                if (Math.abs((target - list.content-y) / Grid.pixel) < 1) {
                     // Held still there (or as near as the chat's ends let it be).
                     root.reveal-still += 1;
                     if (root.reveal-still >= 5) {
@@ -756,8 +757,8 @@ export component Transcript inherits FocusScope {
     function place-goal() {
         let lowest = list.visible-height - list.content-height;
         if (root.measured && root.goal-row < root.before.length) {
-            let delta = root.before[root.goal-row] * 1px - root.above;
-            if (Math.abs(delta / 1px) >= 0.5) {
+            let delta = root.before[root.goal-row] * Grid.pixel - root.above;
+            if (Math.abs(delta / Grid.pixel) >= 0.5) {
                 if (Math.abs(delta) <= list.visible-height) {
                     root.move-to(Math.max(lowest, Math.min(0px, list.content-y - delta)), "vim:row");
                 } else {

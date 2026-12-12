@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
@@ -60,14 +62,14 @@ export global AgentDialogs {
 // Rename the chat's contact; its session id (and so history and pairings)
 // stays. Enter renames.
 export component RenameAgentDialog inherits Modal {
-    card-width: 480px;
-    card-height: 250px;
+    card-width: Grid.u240;
+    card-height: Grid.u125;
     dismissed => { AgentDialogs.cancel(); }
     VerticalLayout {
-        padding: 20px;
-        spacing: 14px;
+        padding: Space.section;
+        spacing: Space.gutter;
         // i18n: Rename contact dialog, title at the top: the dialog renames the agent contact that runs this chat
-        Text { text: @tr("Rename contact"); color: Palette.text; font-size: 17 * Look.unit; }
+        Text { text: @tr("Rename contact"); color: Palette.text; font-size: ChromeText.subhead; }
         field := Field {
             // i18n: Rename contact dialog, placeholder of the text field where the contact's new name is typed (noun)
             placeholder-text: @tr("Name");
@@ -90,7 +92,7 @@ export component RenameAgentDialog inherits Modal {
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Space.normal;
             alignment: end;
             // i18n: Rename contact dialog, cancel button (verb)
             TextButton {
@@ -117,7 +119,7 @@ component Radio inherits Rectangle {
     in property <bool> checked;
     in property <bool> enabled: true;
     callback clicked();
-    height: 28px;
+    height: Grid.u14;
     accessible-role: radio-button;
     accessible-label: root.text;
     accessible-checked: root.checked;
@@ -128,19 +130,19 @@ component Radio inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        spacing: 10px;
+        spacing: Space.room;
         Rectangle {
-            width: 16px;
-            height: 16px;
-            y: 6px;
-            border-radius: 8px;
-            border-width: 1.5px;
+            width: Grid.u8;
+            height: Grid.u8;
+            y: Grid.u3;
+            border-radius: Design.control;
+            border-width: Grid.optical1_5;
             border-color: root.checked ? Palette.accent : Palette.border;
             Rectangle {
                 visible: root.checked;
-                width: 8px;
-                height: 8px;
-                border-radius: 4px;
+                width: Grid.u4;
+                height: Grid.u4;
+                border-radius: Design.chip;
                 background: Palette.accent;
             }
         }
@@ -158,8 +160,8 @@ component Radio inherits Rectangle {
 // Assign a contact to a chat: automatically, a chosen idle contact, or a
 // new one by name. Up/Down change the choice, Enter assigns.
 export component AssignAgentDialog inherits Modal {
-    card-width: 580px;
-    card-height: 330px;
+    card-width: Grid.u290;
+    card-height: Grid.u165;
     dismissed => { AgentDialogs.cancel(); }
     keys := FocusScope {
         property <int> request: AgentDialogs.focus-request;
@@ -177,10 +179,10 @@ export component AssignAgentDialog inherits Modal {
             reject
         }
         VerticalLayout {
-            padding: 20px;
-            spacing: 10px;
+            padding: Space.section;
+            spacing: Space.room;
             // i18n: Assign contact dialog, title at the top: the dialog picks which agent contact runs this chat (verb phrase)
-            Text { text: @tr("Assign contact"); color: Palette.text; font-size: 18 * Look.unit; }
+            Text { text: @tr("Assign contact"); color: Palette.text; font-size: ChromeText.headline; }
             Radio {
                 // i18n: Assign contact dialog, radio option: Clarp picks a contact by itself
                 text: @tr("Automatic");
@@ -235,7 +237,7 @@ export component AssignAgentDialog inherits Modal {
             }
             Rectangle { vertical-stretch: 1; }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 alignment: end;
                 // i18n: Assign contact dialog, cancel button (verb)
                 TextButton {
@@ -265,28 +267,28 @@ export component AssignAgentDialog inherits Modal {
 component QueueRow inherits Rectangle {
     in property <QueuedTurn> item;
     in property <bool> loading;
-    border-radius: Look.keyboard-focus ? 3px : 10px;
+    border-radius: Look.keyboard-focus ? Design.fine : Design.card;
     background: Palette.window;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.rule;
     height: body.preferred-height;
     body := VerticalLayout {
-        padding: 9px;
-        spacing: 7px;
+        padding: Space.room;
+        spacing: Space.normal;
         editor := Editor {
             text: root.item.text;
             wrap: word-wrap;
-            font-size: 12 * Look.unit;
-            min-height: 54px;
+            font-size: ChromeText.detail;
+            min-height: Grid.u27;
             // i18n: Queued messages dialog, accessibility label of the editable text box holding one message waiting to be sent (noun)
             accessible-label: @tr("Queued message");
         }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Space.tight;
             Text {
                 text: root.item.stamp;
                 color: Palette.faint;
-                font-size: 10 * Look.unit;
+                font-size: ChromeText.micro;
                 overflow: elide;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
@@ -320,8 +322,8 @@ component QueueRow inherits Rectangle {
 
 // The turns waiting behind the running one: edit, send now or delete each.
 export component QueueDialog inherits Modal {
-    card-width: 660px;
-    card-height: 620px;
+    card-width: Grid.u330;
+    card-height: Grid.u310;
     dismissed => { AgentDialogs.cancel(); }
     // Holds the keyboard while open, so typing never reaches the composer behind.
     FocusScope {
@@ -330,20 +332,20 @@ export component QueueDialog inherits Modal {
         changed request => { if (AgentDialogs.focus-target == "queue") { self.focus(); } }
     }
     VerticalLayout {
-        padding: 14px;
-        spacing: 9px;
+        padding: Space.gutter;
+        spacing: Space.room;
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Space.small;
             VerticalLayout {
-                spacing: 2px;
+                spacing: Space.pin;
                 horizontal-stretch: 1;
                 Text {
                     // i18n: Queued messages dialog, title at the top (noun: the messages waiting to be sent to the agent)
                     text: Look.keyboard-focus ? @tr("QUEUED MESSAGES") : @tr("Queued messages");
                     color: Palette.text;
-                    font-size: Look.keyboard-focus ? 14 * Look.unit : 16 * Look.unit;
+                    font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.heading;
                     font-weight: 600;
-                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    letter-spacing: Look.keyboard-focus ? Grid.optical1_2 : 0px;
                 }
                 Text {
                     text: AgentDialogs.queue-paused
@@ -351,7 +353,7 @@ export component QueueDialog inherits Modal {
                         ? @tr("{} · paused", AgentDialogs.queue-title)
                         : AgentDialogs.queue-title;
                     color: AgentDialogs.queue-paused ? Palette.warning : Palette.muted;
-                    font-size: 10 * Look.unit;
+                    font-size: ChromeText.micro;
                 }
             }
             if AgentDialogs.queue-loading: Text { font-size: ChromeText.body; text: "…"; color: Palette.muted; vertical-alignment: center; }
@@ -371,14 +373,14 @@ export component QueueDialog inherits Modal {
         if AgentDialogs.queue-error != "": Text {
             text: AgentDialogs.queue-error;
             color: Palette.danger;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             wrap: word-wrap;
         }
         Rectangle {
             vertical-stretch: 1;
             ListView {
                 for item in AgentDialogs.queue-items: VerticalLayout {
-                    padding-bottom: 7px;
+                    padding-bottom: Space.normal;
                     QueueRow { item: item; loading: AgentDialogs.queue-loading; }
                 }
             }
@@ -386,7 +388,7 @@ export component QueueDialog inherits Modal {
                 // i18n: Queued messages dialog, empty state when no message is waiting
                 text: @tr("No queued messages");
                 color: Palette.faint;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
             }
         }
     }

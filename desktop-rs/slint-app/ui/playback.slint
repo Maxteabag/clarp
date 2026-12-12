@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, Motion } from "theme.slint";
 import { Busy } from "agent_controls.slint";
 import { IconButton } from "kit/buttons.slint";
@@ -64,7 +66,7 @@ component Track inherits Rectangle {
     in property <float> maximum: 1;
     in property <string> label;
     callback moved(float);
-    height: 18px;
+    height: Grid.u9;
     accessible-role: slider;
     accessible-label: root.label;
     accessible-value: root.value;
@@ -73,20 +75,20 @@ component Track inherits Rectangle {
     property <float> share: root.maximum > 0 ? Math.clamp(root.value / root.maximum, 0, 1) : 0;
     Rectangle {
         y: (parent.height - self.height) / 2;
-        height: 4px;
-        border-radius: 2px;
-        background: #ffffff38;
+        height: Grid.u2;
+        border-radius: Design.fine;
+        background: Defaults.media-white.with-alpha(0.220);
         Rectangle {
             x: 0;
             width: parent.width * root.share;
-            border-radius: 2px;
+            border-radius: Design.fine;
             background: Palette.accent;
         }
     }
     Rectangle {
         x: parent.width * root.share - self.width / 2;
         y: (parent.height - self.height) / 2;
-        width: touch.has-hover || touch.pressed ? 12px : 8px;
+        width: touch.has-hover || touch.pressed ? Grid.u6 : Grid.u4;
         height: self.width;
         border-radius: self.width / 2;
         background: Palette.accent;
@@ -125,10 +127,10 @@ export component MediaPlayer inherits Rectangle {
     init => { root.report(); }
     function report() {
         if (root.sizing) {
-            PlaybackBridge.surface-resized(Math.round(surface.width / 1phx), Math.round(surface.height / 1phx));
+            PlaybackBridge.surface-resized(Math.round(surface.width / Grid.device), Math.round(surface.height / Grid.device));
         }
     }
-    background: #000000;
+    background: Defaults.media-black;
     clip: true;
     accessible-role: groupbox;
     accessible-label: root.video
@@ -161,10 +163,10 @@ export component MediaPlayer inherits Rectangle {
             }
             if !root.video: VerticalLayout {
                 alignment: center;
-                spacing: 10px;
-                padding: 24px;
+                spacing: Space.room;
+                padding: Space.panel;
                 if PlaybackBridge.has-poster: Image {
-                    height: Math.min(parent.height * 0.5, 220px);
+                    height: Math.min(parent.height * 0.5, Grid.u110);
                     source: PlaybackBridge.poster;
                     image-fit: contain;
                 }
@@ -178,17 +180,17 @@ export component MediaPlayer inherits Rectangle {
                 Text {
                     text: PlaybackBridge.title;
                     color: Palette.text;
-                    font-size: 14 * Look.unit;
+                    font-size: ChromeText.control;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
             }
             if PlaybackBridge.preparing && PlaybackBridge.message == "": Busy { reduced-motion: root.reduced-motion; }
             if PlaybackBridge.message != "": Rectangle {
-                width: said.preferred-width + 24px;
-                height: said.preferred-height + 14px;
-                border-radius: 3px;
-                background: #000000b0;
+                width: said.preferred-width + Grid.u12;
+                height: said.preferred-height + Grid.u7;
+                border-radius: Design.fine;
+                background: Defaults.media-black.with-alpha(0.690);
                 said := Text {
                     text: PlaybackBridge.message;
                     color: Palette.warning;
@@ -204,42 +206,42 @@ export component MediaPlayer inherits Rectangle {
             }
             if root.video && (PlaybackBridge.voice-recording || PlaybackBridge.voice-transcribing > 0 || PlaybackBridge.audio-queue-count > 0 || PlaybackBridge.audio-queue-playing || PlaybackBridge.work-active): VerticalLayout {
                 x: (parent.width - self.width) / 2;
-                y: 10px;
-                width: Math.max(0px, Math.min(parent.width - 20px, 460px));
-                spacing: 6px;
+                y: Grid.u5;
+                width: Math.max(0px, Math.min(parent.width - Grid.u10, Grid.u230));
+                spacing: Space.small;
                 alignment: start;
 
                 if PlaybackBridge.voice-recording || PlaybackBridge.voice-transcribing > 0: voice-pill := Rectangle {
-                    height: 30px;
-                    border-radius: 6px;
-                    background: #0d0e14cc;
-                    border-width: 1px;
+                    height: Grid.u15;
+                    border-radius: Design.chip;
+                    background: Defaults.media-base.with-alpha(0.800);
+                    border-width: Grid.pixel;
                     border-color: PlaybackBridge.voice-recording ? Palette.danger.with-alpha(0.55) : Palette.accent.with-alpha(0.45);
                     accessible-role: text;
                     accessible-label: PlaybackBridge.voice-label;
                     property <float> wave-phase: !root.reduced-motion ? Math.mod(Motion.spin / 900ms, 1.0) : 0.0;
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 8px;
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        spacing: Space.normal;
                         alignment: center;
                         HorizontalLayout {
-                            spacing: 3px;
+                            spacing: Space.tight;
                             alignment: center;
                             for i in 7: Rectangle {
-                                width: 3px;
+                                width: Grid.optical3;
                                 height: root.reduced-motion
-                                    ? (Math.mod(i, 2) == 0 ? 12px : 7px)
-                                    : (5px + 13px * Math.abs(Math.sin((voice-pill.wave-phase * 360deg) + i * 48deg)));
+                                    ? (Math.mod(i, 2) == 0 ? Grid.u6 : Grid.optical7)
+                                    : (Grid.optical5 + Grid.optical13 * Math.abs(Math.sin((voice-pill.wave-phase * 360deg) + i * 48deg)));
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 1.5px;
+                                border-radius: Design.fine;
                                 background: PlaybackBridge.voice-recording ? Palette.danger : Palette.accent;
                             }
                         }
                         Text {
                             text: PlaybackBridge.voice-label;
-                            color: #ffffff;
-                            font-size: 11 * Look.unit;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.note;
                             font-weight: 600;
                             vertical-alignment: center;
                             overflow: elide;
@@ -248,21 +250,21 @@ export component MediaPlayer inherits Rectangle {
                 }
 
                 if PlaybackBridge.audio-queue-count > 0 || PlaybackBridge.audio-queue-playing: Rectangle {
-                    height: 30px;
-                    border-radius: 6px;
-                    background: #0d0e14cc;
-                    border-width: 1px;
-                    border-color: #ffffff28;
+                    height: Grid.u15;
+                    border-radius: Design.chip;
+                    background: Defaults.media-base.with-alpha(0.800);
+                    border-width: Grid.pixel;
+                    border-color: Defaults.media-white.with-alpha(0.157);
                     accessible-role: text;
                     accessible-label: PlaybackBridge.audio-queue-label;
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 6px;
-                        spacing: 8px;
+                        padding-left: Space.room;
+                        padding-right: Space.small;
+                        spacing: Space.normal;
                         alignment: stretch;
                         Image {
-                            width: 13px;
-                            height: 13px;
+                            width: Grid.optical13;
+                            height: Grid.optical13;
                             y: (parent.height - self.height) / 2;
                             source: @image-url("icons/rail-sound.svg");
                             colorize: Palette.accent;
@@ -270,8 +272,8 @@ export component MediaPlayer inherits Rectangle {
                         Text {
                             horizontal-stretch: 1;
                             text: PlaybackBridge.audio-queue-label;
-                            color: #ffffff;
-                            font-size: 11 * Look.unit;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.note;
                             font-weight: 600;
                             vertical-alignment: center;
                             overflow: elide;
@@ -287,44 +289,44 @@ export component MediaPlayer inherits Rectangle {
                 }
 
                 if PlaybackBridge.work-active: work-pill := Rectangle {
-                    height: 36px;
-                    border-radius: 6px;
-                    background: #0d0e14cc;
-                    border-width: 1px;
-                    border-color: #ffffff28;
+                    height: Grid.u18;
+                    border-radius: Design.chip;
+                    background: Defaults.media-base.with-alpha(0.800);
+                    border-width: Grid.pixel;
+                    border-color: Defaults.media-white.with-alpha(0.157);
                     accessible-role: text;
                     accessible-label: PlaybackBridge.work-label;
                     property <float> bar-phase: !root.reduced-motion ? Math.mod(Motion.spin / 1400ms, 1.0) : 0.32;
                     VerticalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        padding-top: 6px;
-                        padding-bottom: 6px;
-                        spacing: 5px;
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        padding-top: Space.small;
+                        padding-bottom: Space.small;
+                        spacing: Space.small;
                         Text {
                             text: PlaybackBridge.work-label;
-                            color: #ffffff;
-                            font-size: 11 * Look.unit;
+                            color: Defaults.media-white;
+                            font-size: ChromeText.note;
                             font-weight: 600;
                             overflow: elide;
                         }
                         Rectangle {
-                            height: 4px;
-                            border-radius: 2px;
-                            background: #ffffff28;
+                            height: Grid.u2;
+                            border-radius: Design.fine;
+                            background: Defaults.media-white.with-alpha(0.157);
                             clip: true;
                             if PlaybackBridge.work-progress >= 0: Rectangle {
                                 x: 0;
                                 width: parent.width * Math.clamp(PlaybackBridge.work-progress, 0, 1);
                                 height: parent.height;
-                                border-radius: 2px;
+                                border-radius: Design.fine;
                                 background: Palette.accent;
                             }
                             if PlaybackBridge.work-progress < 0: Rectangle {
                                 width: parent.width * 0.35;
                                 x: (parent.width - self.width) * (0.5 - 0.5 * Math.cos(work-pill.bar-phase * 360deg));
                                 height: parent.height;
-                                border-radius: 2px;
+                                border-radius: Design.fine;
                                 background: Palette.accent;
                             }
                         }
@@ -333,12 +335,12 @@ export component MediaPlayer inherits Rectangle {
             }
         }
         Rectangle {
-            height: 40px;
-            background: #0d0e14e8;
+            height: Grid.u20;
+            background: Defaults.media-base.with-alpha(0.910);
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 8px;
+                padding-left: Space.normal;
+                padding-right: Space.normal;
+                spacing: Space.normal;
                 alignment: stretch;
                 IconButton {
                     y: (parent.height - self.height) / 2;
@@ -354,7 +356,7 @@ export component MediaPlayer inherits Rectangle {
                     text: PlaybackBridge.clock(PlaybackBridge.position);
                     color: Palette.chrome-text;
                     font-family: "JetBrains Mono";
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 Track {
@@ -370,7 +372,7 @@ export component MediaPlayer inherits Rectangle {
                     text: PlaybackBridge.duration > 0 ? PlaybackBridge.clock(PlaybackBridge.duration) : "--:--";
                     color: Palette.muted;
                     font-family: "JetBrains Mono";
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 if PlaybackBridge.has-volume: IconButton {
@@ -385,7 +387,7 @@ export component MediaPlayer inherits Rectangle {
                 }
                 if PlaybackBridge.has-volume: Track {
                     y: (parent.height - self.height) / 2;
-                    width: 72px;
+                    width: Grid.u36;
                     // i18n: media player, accessibility label of the volume slider (noun)
                     label: @tr("Volume");
                     value: PlaybackBridge.muted ? 0 : PlaybackBridge.volume;

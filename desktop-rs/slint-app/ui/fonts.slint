@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
@@ -43,28 +46,28 @@ export component FontPicker inherits Rectangle {
     // A click outside the panel cancels, as Escape does.
     TouchArea { clicked => { FontBridge.act("cancel"); } }
     panel := Rectangle {
-        width: Math.min(440px, root.width - 48px);
-        height: root.height - 48px;
-        x: root.width - self.width - 24px;
-        y: 24px;
-        border-radius: Look.keyboard-focus ? 3px : 14px;
+        width: Math.min(Grid.u220, root.width - Grid.u24);
+        height: root.height - Grid.u24;
+        x: root.width - self.width - Grid.u12;
+        y: Grid.u12;
+        border-radius: Look.keyboard-focus ? Design.fine : Design.card;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: Look.keyboard-focus ? 16px : 32px;
-        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 10px;
-        drop-shadow-color: #00000040;
+        drop-shadow-blur: Look.keyboard-focus ? Grid.u8 : Grid.u16;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : Grid.u5;
+        drop-shadow-color: Palette.shadow.with-alpha(0.251);
         clip: true;
         TouchArea { }
         VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
+            padding: Space.gutter;
+            spacing: Space.room;
             HorizontalLayout {
-                spacing: 8px;
-                Text { text: FontBridge.title; color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                spacing: Space.normal;
+                Text { text: FontBridge.title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                 IconButton {
-                    size: 28px;
-                    icon-size: 14px;
+                    size: Grid.u14;
+                    icon-size: Grid.u7;
                     icon: @image-url("icons/close.svg");
                     // i18n: font picker, close button
                     tip: @tr("Close");
@@ -72,95 +75,95 @@ export component FontPicker inherits Rectangle {
                 }
             }
             search := Field {
-                height: 36px;
+                height: Grid.u18;
                 search-icon: true;
                 clearable: true;
-                font-size: 13.5 * Look.unit;
+                font-size: ChromeText.key;
                 // i18n: font picker, placeholder of the search field at the top
                 placeholder-text: @tr("Type to find a font");
                 edited(text) => { FontBridge.edited(text); }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 mono := TouchArea {
                     width: mono-row.preferred-width;
                     mouse-cursor: pointer;
                     clicked => { FontBridge.act("monospace"); }
                     mono-row := HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Space.small;
                         Rectangle {
-                            width: 15px;
-                            height: 15px;
+                            width: Grid.optical15;
+                            height: Grid.optical15;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 4px;
-                            border-width: 1.5px;
+                            border-radius: Design.chip;
+                            border-width: Grid.optical1_5;
                             border-color: FontBridge.monospace-only ? Palette.accent : Palette.border;
                             background: FontBridge.monospace-only ? Palette.accent : Palette.control;
                             accessible-role: checkbox;
                             accessible-checked: FontBridge.monospace-only;
                             // i18n: font picker, accessibility label of the checkbox that lists only fixed-width (monospace) fonts
                             accessible-label: @tr("Monospace only");
-                            if FontBridge.monospace-only: Text { text: "✓"; color: Palette.accent-text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                            if FontBridge.monospace-only: Text { text: "✓"; color: Palette.accent-text; font-size: ChromeText.note; horizontal-alignment: center; vertical-alignment: center; }
                         }
                         // i18n: font picker, label beside the checkbox that lists only fixed-width (monospace) fonts
-                        Text { text: @tr("Monospace only"); color: mono.has-hover ? Palette.text : Palette.chrome-text; font-size: 12 * Look.unit; vertical-alignment: center; }
+                        Text { text: @tr("Monospace only"); color: mono.has-hover ? Palette.text : Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; }
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Rectangle {
-                    height: 28px;
+                    height: Grid.u14;
                     width: size-row.preferred-width;
-                    border-radius: 7px;
+                    border-radius: Design.control;
                     background: Palette.control;
-                    border-width: 1px;
+                    border-width: Grid.pixel;
                     border-color: Palette.border;
                     size-row := HorizontalLayout {
-                        padding-left: 2px;
-                        padding-right: 2px;
-                        spacing: 2px;
+                        padding-left: Space.pin;
+                        padding-right: Space.pin;
+                        spacing: Space.pin;
                         Rectangle {
-                            width: 24px;
-                            height: 24px;
-                            y: 2px;
-                            border-radius: 5px;
+                            width: Grid.u12;
+                            height: Grid.u12;
+                            y: Grid.u1;
+                            border-radius: Design.chip;
                             background: sz-down.pressed ? Palette.border : sz-down.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: font picker, button that decreases the font size
                             accessible-label: @tr("Decrease font size");
                             accessible-action-default => { FontBridge.act("smaller"); }
-                            Text { text: "−"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; }
+                            Text { text: "−"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; }
                             sz-down := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("smaller"); } }
                         }
-                        Text { text: FontBridge.size-text; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; horizontal-alignment: center; min-width: 44px; }
+                        Text { text: FontBridge.size-text; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; horizontal-alignment: center; min-width: Grid.u22; }
                         Rectangle {
-                            width: 24px;
-                            height: 24px;
-                            y: 2px;
-                            border-radius: 5px;
+                            width: Grid.u12;
+                            height: Grid.u12;
+                            y: Grid.u1;
+                            border-radius: Design.chip;
                             background: sz-up.pressed ? Palette.border : sz-up.has-hover ? Palette.hover : transparent;
                             accessible-role: button;
                             // i18n: font picker, button that increases the font size
                             accessible-label: @tr("Increase font size");
                             accessible-action-default => { FontBridge.act("larger"); }
-                            Text { text: "+"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; }
+                            Text { text: "+"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; }
                             sz-up := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("larger"); } }
                         }
                     }
                 }
             }
-            if FontBridge.note != "": Text { text: FontBridge.note; color: Palette.warning; font-size: 12 * Look.unit; wrap: word-wrap; }
+            if FontBridge.note != "": Text { text: FontBridge.note; color: Palette.warning; font-size: ChromeText.detail; wrap: word-wrap; }
             if FontBridge.fonts.length == 0: Text {
                 // i18n: font picker, empty state when no installed font matches the search
                 text: @tr("No installed font matches");
                 color: Palette.faint;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 horizontal-alignment: center;
             }
             list := ListView {
                 vertical-stretch: 1;
                 for font[index] in FontBridge.fonts: Rectangle {
-                    height: 36px;
-                    border-radius: Look.keyboard-focus ? 3px : 8px;
+                    height: Grid.u18;
+                    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
                     background: index == FontBridge.current ? Focus.cursor : touch.has-hover ? Palette.hover : transparent;
                     accessible-role: list-item;
                     accessible-label: font.name;
@@ -170,28 +173,28 @@ export component FontPicker inherits Rectangle {
                         double-clicked => { FontBridge.moved(index); FontBridge.act("choose"); }
                     }
                     HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 8px;
+                        padding-left: Space.room;
+                        padding-right: Space.room;
+                        spacing: Space.normal;
                         Text {
                             text: font.name;
                             font-family: font.name;
-                            font-size: 15 * Look.unit;
+                            font-size: ChromeText.body;
                             color: Palette.text;
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 1;
                         }
                         // i18n: font picker, small tag after a font's name: the font is fixed-width (short for monospace)
-                        if font.monospace: Text { text: @tr("mono"); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
-                        if font.saved: Text { text: "✓"; color: Palette.accent; font-size: 13 * Look.unit; vertical-alignment: center; }
+                        if font.monospace: Text { text: @tr("mono"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
+                        if font.saved: Text { text: "✓"; color: Palette.accent; font-size: ChromeText.label; vertical-alignment: center; }
                     }
                 }
             }
             // Mouse-friendly footer buttons in Standard mode; keyboard action list in Keyboard focus mode.
-            Rectangle { height: 1px; background: Palette.rule; }
+            Rectangle { height: Grid.pixel; background: Palette.rule; }
             if !Look.keyboard-focus: HorizontalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 // i18n: font picker, reset button
                 TextButton { text: @tr("Reset"); clicked => { FontBridge.act("reset"); } }
                 Rectangle { horizontal-stretch: 1; }
@@ -201,15 +204,15 @@ export component FontPicker inherits Rectangle {
                 TextButton { text: @tr("Apply"); primary: true; clicked => { FontBridge.act("choose"); } }
             }
             if Look.keyboard-focus: VerticalLayout {
-                spacing: 2px;
+                spacing: Space.pin;
                 for entry in FontBridge.actions: action := TouchArea {
-                    height: 22px;
+                    height: Grid.u11;
                     mouse-cursor: pointer;
                     clicked => { FontBridge.act(entry.action); }
                     HorizontalLayout {
-                        spacing: 8px;
-                        Text { text: entry.keys; color: Palette.accent; font-size: 12 * Look.unit; width: 76 * Look.unit; vertical-alignment: center; }
-                        Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: 12 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        spacing: Space.normal;
+                        Text { text: entry.keys; color: Palette.accent; font-size: ChromeText.detail; width: 76 * Look.unit; vertical-alignment: center; }
+                        Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
                 }
             }
@@ -220,7 +223,7 @@ export component FontPicker inherits Rectangle {
     property <int> current: FontBridge.current;
     changed current => {
         if (root.current >= 0) {
-            list.content-y = Math.min(Math.max(list.content-y, -root.current * 36px), list.visible-height - (root.current + 1) * 36px);
+            list.content-y = Math.min(Math.max(list.content-y, -root.current * Grid.u18), list.visible-height - (root.current + 1) * Grid.u18);
         }
     }
 }

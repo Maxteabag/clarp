@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
@@ -17,9 +19,9 @@ component ProviderMark inherits Rectangle {
     in property <ProviderChip> chip;
     in property <bool> selected;
     callback clicked();
-    height: 38px;
-    border-radius: Look.keyboard-focus ? 3px : 9px;
-    border-width: root.selected ? 1.5px : 1px;
+    height: Grid.u19;
+    border-radius: Look.keyboard-focus ? Design.fine : Design.control;
+    border-width: root.selected ? Grid.optical1_5 : Grid.pixel;
     border-color: root.selected ? Palette.accent : Palette.rule;
     background: root.selected ? Palette.accent.with-alpha(0.1) : touch.has-hover ? Palette.hover : Palette.window;
     accessible-role: button;
@@ -27,27 +29,27 @@ component ProviderMark inherits Rectangle {
     accessible-checked: root.selected;
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     mark-row := HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.normal;
         alignment: start;
         Rectangle {
-            width: 24px;
-            height: 24px;
+            width: Grid.u12;
+            height: Grid.u12;
             y: (parent.height - self.height) / 2;
-            border-radius: 12px;
+            border-radius: Design.card;
             background: root.selected ? Palette.accent : Palette.control;
             Text {
                 text: root.chip.initial;
                 color: root.selected ? Palette.accent-text : Palette.text;
-                font-size: 11.5 * Look.unit;
+                font-size: ChromeText.small;
                 font-weight: 700;
             }
         }
         Text {
             text: root.chip.label;
             color: root.selected ? Palette.text : Palette.chrome-text;
-            font-size: 12.5 * Look.unit;
+            font-size: ChromeText.hint;
             font-weight: root.selected ? 600 : 400;
             vertical-alignment: center;
             overflow: elide;
@@ -61,9 +63,9 @@ component ContactRow inherits Rectangle {
     in property <bool> selected;
     callback clicked();
     callback double-clicked();
-    height: 58px;
+    height: Grid.u29;
     border-radius: Look.r-card;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.selected ? Palette.accent.with-alpha(0.4) : Palette.rule;
     background: root.selected ? Palette.accent.with-alpha(0.13) : touch.has-hover ? Palette.hover : Palette.window;
     accessible-role: list-item;
@@ -75,44 +77,44 @@ component ContactRow inherits Rectangle {
         double-clicked => { root.double-clicked(); }
     }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: Space.medium;
+        padding-right: Space.medium;
+        spacing: Space.medium;
         Rectangle {
-            width: 36px;
-            height: 36px;
+            width: Grid.u18;
+            height: Grid.u18;
             y: (parent.height - self.height) / 2;
-            border-radius: 18px;
+            border-radius: Design.card;
             background: Palette.control;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.border;
-            Text { text: root.card.initial; color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; }
+            Text { text: root.card.initial; color: Palette.text; font-size: ChromeText.control; font-weight: 600; }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            spacing: 2px;
-            Text { text: root.card.name; color: Palette.text; font-size: 13.5 * Look.unit; font-weight: 500; overflow: elide; }
-            if root.card.subtitle != "": Text { text: root.card.subtitle; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+            spacing: Space.pin;
+            Text { text: root.card.name; color: Palette.text; font-size: ChromeText.key; font-weight: 500; overflow: elide; }
+            if root.card.subtitle != "": Text { text: root.card.subtitle; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
         }
         if root.card.in-chat: Rectangle {
-            width: in-chat.preferred-width + 14px;
-            height: 22px;
+            width: in-chat.preferred-width + Grid.u7;
+            height: Grid.u11;
             y: (parent.height - self.height) / 2;
-            border-radius: 11px;
+            border-radius: Design.card;
             background: Palette.control;
-            border-width: 1px;
+            border-width: Grid.pixel;
             border-color: Palette.border;
             // i18n: New Session dialog, small tag on a contact card: this contact already has an open chat
-            in-chat := Text { text: @tr("In chat"); color: Palette.muted; font-size: 10.5 * Look.unit; font-weight: 500; }
+            in-chat := Text { text: @tr("In chat"); color: Palette.muted; font-size: ChromeText.caption; font-weight: 500; }
         }
         if root.selected: Rectangle {
-            width: 22px;
-            height: 22px;
+            width: Grid.u11;
+            height: Grid.u11;
             y: (parent.height - self.height) / 2;
-            border-radius: 11px;
+            border-radius: Design.card;
             background: Palette.accent;
-            Text { text: "✓"; color: Palette.accent-text; font-size: 12.5 * Look.unit; font-weight: 700; }
+            Text { text: "✓"; color: Palette.accent-text; font-size: ChromeText.hint; font-weight: 700; }
         }
     }
 }
@@ -120,10 +122,10 @@ component ContactRow inherits Rectangle {
 // LaunchDirectoryPicker.qml: type to find a Host launch folder; Up/Down
 // move, Tab completes the highlighted folder, Enter chooses.
 component DirectoryPicker inherits VerticalLayout {
-    spacing: 10px;
+    spacing: Space.room;
     HorizontalLayout {
         vertical-stretch: 0;
-        spacing: 8px;
+        spacing: Space.normal;
         // i18n: New Session dialog, directory picker heading
         Caption { text: @tr("CHOOSE DIRECTORY"); horizontal-stretch: 1; }
         // i18n: New Session dialog, directory picker cancel button
@@ -143,15 +145,15 @@ component DirectoryPicker inherits VerticalLayout {
         changed request => { if (LaunchHub.focus-target == "directory") { self.focus(); } }
     }
     Rectangle {
-        height: 224px;
+        height: Grid.u112;
         results := ListView {
             for row[index] in LaunchHub.directory-rows: Rectangle {
-                height: 32px;
+                height: Grid.u16;
                 background: index == LaunchHub.directory-current ? Palette.border : transparent;
                 Text {
                     font-size: ChromeText.body;
-                    x: 10px;
-                    width: parent.width - 20px;
+                    x: Grid.u5;
+                    width: parent.width - Grid.u10;
                     text: row.label;
                     color: Palette.text;
                     vertical-alignment: center;
@@ -174,7 +176,7 @@ component DirectoryPicker inherits VerticalLayout {
     property <int> current: LaunchHub.directory-current;
     changed current => {
         if (self.current >= 0) {
-            results.content-y = Math.min(Math.max(results.content-y, -self.current * 32px), results.visible-height - (self.current + 1) * 32px);
+            results.content-y = Math.min(Math.max(results.content-y, -self.current * Grid.u16), results.visible-height - (self.current + 1) * Grid.u16);
         }
     }
 }
@@ -185,8 +187,8 @@ component DirectoryPicker inherits VerticalLayout {
 // Enter confirms, Up/Down move, Ctrl+Left/Right switch provider; Escape
 // (through the keyboard map) steps back through the inline editors.
 export component NewSessionHub inherits Modal {
-    card-width: 760px;
-    card-height: 660px;
+    card-width: Grid.u380;
+    card-height: Grid.u330;
     dismissed => { LaunchHub.cancel(); }
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -232,16 +234,16 @@ export component NewSessionHub inherits Modal {
             reject
         }
         VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
+            padding: Space.section;
+            spacing: Space.gutter;
             HorizontalLayout {
                 vertical-stretch: 0;
-                spacing: 10px;
+                spacing: Space.room;
                 // i18n: New Session dialog, title (noun: a new chat to start)
-                Text { text: @tr("New chat"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                Text { text: @tr("New chat"); color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
-                if Look.keyboard-focus: Text { text: @tr("enter start · esc cancel"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; }
+                if Look.keyboard-focus: Text { text: @tr("enter start · esc cancel"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; }
                 IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/rail-close.svg");
@@ -251,7 +253,7 @@ export component NewSessionHub inherits Modal {
                 }
             }
             if !LaunchHub.connected: HorizontalLayout {
-                spacing: 12px;
+                spacing: Space.medium;
                 Text {
                     font-size: ChromeText.body;
                     // i18n: New Session dialog, warning when the app has no connection to the Host
@@ -266,10 +268,10 @@ export component NewSessionHub inherits Modal {
             }
             if LaunchHub.connected && (!LaunchHub.tiered || LaunchHub.providers.length > 1): VerticalLayout {
                 vertical-stretch: 0;
-                spacing: 8px;
+                spacing: Space.normal;
                 HorizontalLayout {
                     vertical-stretch: 0;
-                    spacing: 10px;
+                    spacing: Space.room;
                     alignment: start;
                     // i18n: New Session dialog, section caption above the backend choices (noun: the agent CLI that runs the agent), written in capitals where the script has them
                     Caption { text: @tr("BACKEND"); }
@@ -278,8 +280,8 @@ export component NewSessionHub inherits Modal {
                 Rectangle {
                     vertical-stretch: 0;
                     property <int> cols: 4;
-                    property <length> gap: 8px;
-                    property <length> cell-h: 38px;
+                    property <length> gap: Space.normal;
+                    property <length> cell-h: Grid.u19;
                     property <length> cell-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
                     property <int> row-count: Math.max(1, Math.ceil(LaunchHub.providers.length / self.cols));
                     height: self.row-count * self.cell-h + (self.row-count - 1) * self.gap;
@@ -296,14 +298,14 @@ export component NewSessionHub inherits Modal {
             }
             if LaunchHub.connected: VerticalLayout {
                 vertical-stretch: 0;
-                spacing: 6px;
+                spacing: Space.small;
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Space.room;
                     // i18n: New Session dialog, section caption above the AI model summary (noun), written in capitals where the script has them
                     Caption { text: LaunchHub.tiered ? @tr("Tier") : @tr("MODEL"); }
                     if Look.keyboard-focus: KeyTag { text: "ctrl+m"; }
                     Text {
-                        font-size: 13 * Look.unit;
+                        font-size: ChromeText.label;
                         text: LaunchHub.model-summary;
                         color: Palette.text;
                         overflow: elide;
@@ -322,12 +324,12 @@ export component NewSessionHub inherits Modal {
                     }
                 }
                 if LaunchHub.editing-model: HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Space.room;
                     VerticalLayout {
                         horizontal-stretch: 1;
-                        spacing: 4px;
+                        spacing: Space.tight;
                         // i18n: New Session dialog, label above the model selector
-                        Text { text: LaunchHub.tiered ? @tr("Tier") : @tr("Model"); color: Palette.muted; font-size: 11 * Look.unit; }
+                        Text { text: LaunchHub.tiered ? @tr("Tier") : @tr("Model"); color: Palette.muted; font-size: ChromeText.note; }
                         SelectBox {
                             horizontal-stretch: 1;
                             model: LaunchHub.model-labels;
@@ -338,13 +340,13 @@ export component NewSessionHub inherits Modal {
                         }
                     }
                     if LaunchHub.effort-labels.length > 0: VerticalLayout {
-                        width: 200px;
+                        width: Grid.u100;
                         horizontal-stretch: 0;
-                        spacing: 4px;
+                        spacing: Space.tight;
                         // i18n: New Session dialog, label above the reasoning effort selector
-                        Text { text: @tr("Effort"); color: Palette.muted; font-size: 11 * Look.unit; }
+                        Text { text: @tr("Effort"); color: Palette.muted; font-size: ChromeText.note; }
                         SelectBox {
-                            width: 200px;
+                            width: Grid.u100;
                             horizontal-stretch: 0;
                             model: LaunchHub.effort-labels;
                             current-index <=> LaunchHub.effort-index;
@@ -357,12 +359,12 @@ export component NewSessionHub inherits Modal {
             }
             if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
                 vertical-stretch: 0;
-                spacing: 10px;
+                spacing: Space.room;
                 // i18n: New Session dialog, section caption above the folder the agent starts in (noun), written in capitals where the script has them
                 Caption { text: @tr("DIRECTORY"); }
                 if Look.keyboard-focus: KeyTag { text: "ctrl+d"; }
                 Text {
-                    font-size: 12.5 * Look.unit;
+                    font-size: ChromeText.hint;
                     font-family: Palette.code-family;
                     text: LaunchHub.directory;
                     color: Palette.muted;
@@ -375,10 +377,10 @@ export component NewSessionHub inherits Modal {
             }
             if LaunchHub.connected && LaunchHub.choosing-directory: DirectoryPicker { vertical-stretch: 1; }
             if LaunchHub.connected && !LaunchHub.choosing-directory: VerticalLayout {
-                spacing: 8px;
+                spacing: Space.normal;
                 vertical-stretch: 1;
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Space.room;
                     // i18n: New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
                     Caption { text: @tr("CONTACT"); }
                     if Look.keyboard-focus: KeyTag { text: "↑↓"; }
@@ -429,7 +431,7 @@ export component NewSessionHub inherits Modal {
                     vertical-stretch: 1;
                     cards := ListView {
                         for card[index] in LaunchHub.rows: VerticalLayout {
-                            padding-bottom: 4px;
+                            padding-bottom: Space.tight;
                             ContactRow {
                                 card: card;
                                 selected: index == LaunchHub.current;
@@ -441,12 +443,12 @@ export component NewSessionHub inherits Modal {
                     if LaunchHub.rows.length == 0: Text {
                         text: LaunchHub.empty-text;
                         color: Palette.muted;
-                        font-size: 12 * Look.unit;
+                        font-size: ChromeText.detail;
                     }
                     property <int> current: LaunchHub.current;
                     changed current => {
                         if (self.current >= 0) {
-                            cards.content-y = Math.min(Math.max(cards.content-y, -self.current * 60px), cards.visible-height - (self.current + 1) * 60px);
+                            cards.content-y = Math.min(Math.max(cards.content-y, -self.current * Grid.u30), cards.visible-height - (self.current + 1) * Grid.u30);
                         }
                     }
                 }
@@ -460,7 +462,7 @@ export component NewSessionHub inherits Modal {
             }
             if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
                 vertical-stretch: 0;
-                spacing: 8px;
+                spacing: Space.normal;
                 alignment: end;
                 // i18n: New Session dialog, footer cancel button
                 TextButton { text: @tr("Cancel"); clicked => { LaunchHub.cancel(); } }

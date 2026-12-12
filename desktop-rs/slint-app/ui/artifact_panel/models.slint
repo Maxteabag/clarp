@@ -1,3 +1,4 @@
+import { Grid } from "@beauty/tokens.slint";
 import { MessageBlock, TableRow, MessageImage } from "../transcript.slint";
 import { ProcessJob, ProcessHelper } from "../processes.slint";
 
@@ -73,7 +74,7 @@ export global ArtifactPanelBridge {
     in-out property <bool> open;
     in-out property <bool> fullscreen;
     // Preferred docked width (px), dragged by the user via the left sash.
-    in-out property <length> panel-width: 480px;
+    in-out property <length> panel-width: Grid.u240;
     // Active top-level auxiliary tab: "canvas", "diffs", "jobs", "terminal", "sources"
     in-out property <string> aux-tab: "canvas";
     // Canvas content mode: "list", "report", "code", "table", "image", "pdf"

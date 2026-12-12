@@ -1,3 +1,4 @@
+import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Row as SelectableRow, Badge, ChromeLabel, Button } from "../primitives.slint";
 import { Palette, Focus, FocusRing, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
@@ -89,13 +90,13 @@ export component ScopePill inherits Button {
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
+        padding-left: Space.tight;
+        padding-right: Space.tight;
         alignment: center;
         ChromeLabel {
             text: root.words;
             color: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             font-weight: root.on ? Design.weight : 500;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -120,19 +121,19 @@ export component ListSwitch inherits SelectableRow {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
         min-width: 0px;
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 10px;
+        padding-left: Space.medium;
+        padding-right: Space.medium;
+        spacing: Space.room;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
         Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
         if root.unread > 0: Rectangle {
-            width: 20px;
-            height: 18px;
+            width: Grid.u10;
+            height: Grid.u9;
             y: (parent.height - self.height) / 2;
             background: Palette.accent;
-            Text { text: root.unread; color: Palette.accent-text; font-size: 11 * Look.unit; }
+            Text { text: root.unread; color: Palette.accent-text; font-size: ChromeText.note; }
         }
-        Text { text: root.count; color: Palette.faint; font-size: 12 * Look.unit; vertical-alignment: center; }
+        Text { text: root.count; color: Palette.faint; font-size: ChromeText.detail; vertical-alignment: center; }
     }
 }
 
@@ -150,7 +151,7 @@ export component Row inherits SelectableRow {
     // in the list (again as the list places the row), to scroll it there.
     in property <bool> seeking;
     callback reveal(length, length);
-    property <string> cursor-place: root.cursor && root.seeking ? (root.y / 1px) + ":" + (root.height / 1px) : "";
+    property <string> cursor-place: root.cursor && root.seeking ? (root.y / Grid.pixel) + ":" + (root.height / Grid.pixel) : "";
     changed cursor-place => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     init => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     callback clicked();
@@ -164,11 +165,11 @@ export component Row inherits SelectableRow {
     callback restore();
     // The avatar's line: room for the avatar size chosen.
     property <length> top-height: root.compact
-        ? Math.max(Design.row-height, AvatarArt.compact + Math.max(8px, Design.gap))
-        : Math.max(42px, AvatarArt.row) + 2 * Design.gap;
+        ? Math.max(Design.row-height, AvatarArt.compact + Math.max(Grid.u4, Design.gap))
+        : Math.max(Grid.u21, AvatarArt.row) + 2 * Design.gap;
     // At narrow explorer widths put a busy duration on its own aligned line inside
     // the text column so the agent name keeps room and nothing overlaps the preview.
-    property <bool> separate-stamp: !root.compact && root.chat.busy && root.width < 300px && root.chat.stamp != "" && root.chat.snoozed == "";
+    property <bool> separate-stamp: !root.compact && root.chat.busy && root.width < Grid.u150 && root.chat.stamp != "" && root.chat.snoozed == "";
     // Settings → Density pads it above and below; non-compact rows grow with
     // their actual scaled text column so lines never collide at any font scale.
     min-width: 0px;
@@ -185,17 +186,17 @@ export component Row inherits SelectableRow {
     // Silky left accent indicator for keyboard cursor / active chat (kept in
     // the tree so cursor movement never rebuilds row items).
     Rectangle {
-        x: 2px;
-        width: 3px;
-        height: root.cursor ? Math.max(18px, root.height - 16px) : root.chat.selected ? Math.max(14px, root.height - 24px) : 8px;
+        x: Grid.u1;
+        width: Grid.optical3;
+        height: root.cursor ? Math.max(Grid.u9, root.height - Grid.u8) : root.chat.selected ? Math.max(Grid.u7, root.height - Grid.u12) : Grid.u4;
         y: (root.height - self.height) / 2;
-        border-radius: 1.5px;
+        border-radius: Design.fine;
         background: root.cursor ? Palette.accent : Palette.accent.with-alpha(0.65);
         opacity: (root.cursor || root.chat.selected) ? 1 : 0;
-        animate opacity { duration: root.reduced-motion ? 0ms : 120ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate height { duration: root.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate y { duration: root.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate background { duration: root.reduced-motion ? 0ms : 120ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: root.reduced-motion ? 0ms : Design.feedback; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate height { duration: root.reduced-motion ? 0ms : Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate y { duration: root.reduced-motion ? 0ms : Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate background { duration: root.reduced-motion ? 0ms : Design.feedback; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     accessible-role: list-item;
     // "Rachel on workstation" when the row names its Host (as on iOS).
@@ -215,9 +216,9 @@ export component Row inherits SelectableRow {
     HorizontalLayout {
         min-width: 0px;
         height: root.height;
-        padding-left: 10px + root.chat.depth * 18px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: Space.room + root.chat.depth * Space.inset;
+        padding-right: Space.room;
+        spacing: Space.room;
         // Made round at its device size in Rust (a pair room's two in one).
         // Green ring is reserved exclusively for unseen Stories; subtle border ring
         // marks seen Stories; attention queue keeps its accent ring when enabled.
@@ -241,16 +242,16 @@ export component Row inherits SelectableRow {
             min-width: 0px;
             horizontal-stretch: 1;
             alignment: start;
-            padding-top: (root.compact ? (root.top-height - 20px) / 2 : Design.gap) + Look.density-pad;
+            padding-top: (root.compact ? (root.top-height - Space.section) / 2 : Design.gap) + Look.density-pad;
             padding-bottom: (root.compact ? 0px : Design.gap) + Look.density-pad;
             spacing: Design.gap / 2;
             HorizontalLayout {
                 min-width: 0px;
-                spacing: 6px;
+                spacing: Space.small;
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if Look.show-attention-numbers && root.chat.queue > 0: Badge {
-                    width: Math.max(16px, number.preferred-width + 8px);
-                    height: 16px;
+                    width: Math.max(Grid.u8, number.preferred-width + Grid.u4);
+                    height: Grid.u8;
                     y: (parent.height - self.height) / 2;
                     tone: Palette.accent;
                     solid: root.chat.queue == 1;
@@ -260,7 +261,7 @@ export component Row inherits SelectableRow {
                     number := Text {
                         text: root.chat.queue;
                         color: root.chat.queue == 1 ? Palette.accent-text : Palette.accent;
-                        font-size: 10 * Look.unit;
+                        font-size: ChromeText.micro;
                         font-weight: 700;
                     }
                 }
@@ -300,7 +301,7 @@ export component Row inherits SelectableRow {
                             // Clip the whole run at the edge of the column.
                             overflow: clip;
                             text: letter;
-                            color: Palette.success.mix(#ffffff, 1 - self.glow * 0.75);
+                            color: Palette.success.mix(Defaults.media-white, 1 - self.glow * 0.75);
                             font-weight: Design.weight;
                             vertical-alignment: center;
                         }
@@ -313,7 +314,7 @@ export component Row inherits SelectableRow {
                     horizontal-stretch: 0;
                     overflow: elide;
                     color: Palette.muted;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                     accessible-role: text;
                     accessible-id: "row-tier:" + root.chat.session;
@@ -323,14 +324,14 @@ export component Row inherits SelectableRow {
                 // unfolds the sub-agents' chats into the list. Guarded on count
                 // > 0 so idle rows never instantiate hidden 10-dot spinners.
                 if !root.compact && root.chat.running-processes > 0: ProcessIndicator {
-                    y: 3px;
+                    y: Grid.optical3;
                     only: "jobs";
                     jobs: root.chat.running-processes;
                     running: root.on-screen;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
                 if !root.compact && root.chat.running-helpers > 0: ProcessIndicator {
-                    y: 3px;
+                    y: Grid.optical3;
                     only: "agents";
                     children: root.chat.running-helpers;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
@@ -339,7 +340,7 @@ export component Row inherits SelectableRow {
                 if root.compact && root.chat.snoozed != "": Text {
                     text: "z";
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                     accessible-role: text;
                     accessible-id: "row-snoozed";
@@ -365,18 +366,18 @@ export component Row inherits SelectableRow {
                 // fill of it, before the time; the name elides first.
                 if !root.compact && root.chat.host != "": Badge {
                     horizontal-stretch: 0;
-                    min-width: badge-text.preferred-width + 12px;
-                    height: badge-text.preferred-height + 4px;
-                    y: 1px;
+                    min-width: badge-text.preferred-width + Grid.u6;
+                    height: badge-text.preferred-height + Grid.u2;
+                    y: Grid.pixel;
                     tone: Palette.faint;
                     accessible-role: text;
                     accessible-id: "row-host";
                     accessible-label: root.chat.host;
                     badge-text := ChromeLabel {
-                        x: 6px;
+                        x: Grid.u3;
                         text: root.chat.host;
                         color: Palette.faint;
-                        font-size: 11 * Look.unit;
+                        font-size: ChromeText.note;
                     }
                 }
                 // A snoozed row says until when in place of its time, so
@@ -384,14 +385,14 @@ export component Row inherits SelectableRow {
                 if !root.compact && !root.separate-stamp && root.chat.snoozed == "": Text {
                     text: root.chat.stamp;
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
                 if !root.compact && root.chat.snoozed != "": Text {
                     horizontal-stretch: 0;
                     text: "z " + root.chat.snoozed;
                     color: Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     accessible-role: text;
                     accessible-id: "row-snoozed";
                     // i18n: chat list, accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
@@ -400,16 +401,16 @@ export component Row inherits SelectableRow {
             }
             if !root.compact: HorizontalLayout {
                 min-width: 0px;
-                spacing: 6px;
+                spacing: Space.small;
                 Text {
                     text: root.chat.preview;
                     color: Palette.muted;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                     overflow: elide;
                     min-width: 0px;
                     horizontal-stretch: 1;
                 }
-                if root.chat.muted: Text { text: "⊘"; color: Palette.faint; font-size: 12 * Look.unit; }
+                if root.chat.muted: Text { text: "⊘"; color: Palette.faint; font-size: ChromeText.detail; }
                 if root.chat.queued > 0: RevealText {
                     text: root.chat.queue-paused
                         // i18n: chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
@@ -417,13 +418,13 @@ export component Row inherits SelectableRow {
                         // i18n: chat list, small warning on a chat row: how many messages wait in its queue to be sent; {n} is the number of messages
                         : @tr("{n} queued" | "{n} queued" % root.chat.queued);
                     color: Palette.warning;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                 }
                 if root.chat.unread: Rectangle {
-                    width: 8px;
-                    height: 8px;
+                    width: Grid.u4;
+                    height: Grid.u4;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 4px;
+                    border-radius: Design.chip;
                     background: Palette.accent;
                 }
             }
@@ -431,7 +432,7 @@ export component Row inherits SelectableRow {
                 min-width: 0px;
                 text: root.chat.moved;
                 color: Palette.faint;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 overflow: elide;
                 accessible-role: text;
                 accessible-id: "row-moved";
@@ -441,18 +442,18 @@ export component Row inherits SelectableRow {
                 min-width: 0px;
                 text: root.chat.activity;
                 color: Palette.warning;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 overflow: elide;
             }
             if root.separate-stamp: HorizontalLayout {
                 min-width: 0px;
-                spacing: 5px;
+                spacing: Space.small;
                 alignment: start;
                 Rectangle {
-                    width: 6px;
-                    height: 6px;
+                    width: Grid.u3;
+                    height: Grid.u3;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 3px;
+                    border-radius: Design.fine;
                     background: Palette.success;
                 }
                 Text {
@@ -460,14 +461,14 @@ export component Row inherits SelectableRow {
                     horizontal-stretch: 1;
                     text: root.chat.stamp;
                     color: Palette.muted;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                     overflow: elide;
                 }
             }
             if !root.compact && root.chat.done-count > 0: Rectangle {
                 min-width: 0px;
                 clip: true;
-                height: 20px;
+                height: Grid.u10;
                 accessible-role: button;
                 // i18n: chat list, line under a chat row (and its accessibility label) that folds or unfolds the finished helper agents of that chat; {n} is how many helpers are done
                 accessible-label: @tr("{n} helper done" | "{n} helpers done" % root.chat.done-count);
@@ -476,7 +477,7 @@ export component Row inherits SelectableRow {
                     // i18n: chat list, line under a chat row that folds or unfolds the finished helper agents of that chat; {n} is how many helpers are done
                     text: (root.chat.done-expanded ? "▾ " : "▸ ") + @tr("{n} helper done" | "{n} helpers done" % root.chat.done-count);
                     color: done-touch.has-hover ? Palette.muted : Palette.faint;
-                    font-size: 11 * Look.unit;
+                    font-size: ChromeText.note;
                 }
                 done-touch := TouchArea {
                     mouse-cursor: pointer;
@@ -485,15 +486,15 @@ export component Row inherits SelectableRow {
             }
         }
         if root.chat.archived: Rectangle {
-            width: 30px;
-            height: 30px;
+            width: Grid.u15;
+            height: Grid.u15;
             y: (parent.height - self.height) / 2;
-            border-radius: 3px;
+            border-radius: Design.fine;
             background: restore-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
             // i18n: archived chats list, accessibility label of the button that brings an archived chat back to the chat list (verb); {} is the agent's name
             accessible-label: @tr("Restore {}", root.chat.name);
-            Image { source: @image-url("../icons/restore.svg"); width: 16px; height: 16px; colorize: Palette.muted; }
+            Image { source: @image-url("../icons/restore.svg"); width: Grid.u8; height: Grid.u8; colorize: Palette.muted; }
             restore-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.restore(); }

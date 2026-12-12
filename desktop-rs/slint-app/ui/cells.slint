@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChatText, Motion } from "theme.slint";
 
 export struct CellLine {
@@ -26,7 +29,7 @@ export component DisplayCellCard inherits Rectangle {
         : root.cell.status == "running" || root.cell.status == "ok" ? Palette.chrome-text : Palette.muted;
     property <color> phase-color: root.cell.phase == "failed" ? Palette.danger : root.cell.phase == "finished" ? Palette.muted : Palette.link;
     background: touch.has-hover ? Palette.control : transparent;
-    border-radius: touch.has-hover ? 4px : 0px;
+    border-radius: touch.has-hover ? Design.chip : 0px;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: list-item;
     accessible-label: root.cell.title + " " + root.cell.summary;
@@ -36,13 +39,13 @@ export component DisplayCellCard inherits Rectangle {
         clicked => { root.open = !root.open; }
     }
     VerticalLayout {
-        padding: 3px * ChatText.scale;
-        spacing: 3px * ChatText.scale;
+        padding: Space.tight * ChatText.scale;
+        spacing: Space.tight * ChatText.scale;
         HorizontalLayout {
-            spacing: 7px * ChatText.scale;
+            spacing: Space.normal * ChatText.scale;
             if !root.cell.subagent: Rectangle {
-                width: 6px * ChatText.scale;
-                height: 6px * ChatText.scale;
+                width: Grid.u3 * ChatText.scale;
+                height: Grid.u3 * ChatText.scale;
                 y: (parent.height - self.height) / 2;
                 border-radius: self.width / 2;
                 background: root.status-color;
@@ -81,7 +84,7 @@ export component DisplayCellCard inherits Rectangle {
                 font-size: ChatText.detail;
                 font-weight: 600;
                 overflow: elide;
-                max-width: root.cell.subagent ? 240px * ChatText.scale : 100000px;
+                max-width: root.cell.subagent ? Grid.u120 * ChatText.scale : Grid.unbounded;
                 vertical-alignment: center;
             }
             Text {
@@ -100,21 +103,21 @@ export component DisplayCellCard inherits Rectangle {
             }
         }
         if root.open: VerticalLayout {
-            padding-left: 15px * ChatText.scale;
+            padding-left: Space.large * ChatText.scale;
             // As tall as its text wraps at the width it is drawn at (laid out,
             // a repeated line was measured at its one-line width and the
             // chat's next row was drawn over it).
             for line in root.cell.lines: Rectangle {
-                border-radius: line.kind == "diff_old" || line.kind == "diff_new" ? 2px : 0px;
+                border-radius: line.kind == "diff_old" || line.kind == "diff_new" ? Design.fine : 0px;
                 background: line.kind == "diff_old" ? Palette.danger-surface : line.kind == "diff_new" ? Palette.success.with-alpha(0.16) : transparent;
-                min-width: line-text.min-width + 4px;
-                preferred-width: line-text.preferred-width + 4px;
-                height: line-text.preferred-height + 4px;
+                min-width: line-text.min-width + Grid.u2;
+                preferred-width: line-text.preferred-width + Grid.u2;
+                height: line-text.preferred-height + Grid.u2;
                 line-text := Text {
-                    x: 2px;
-                    y: 2px;
-                    width: parent.width - 4px;
-                    height: parent.height - 4px;
+                    x: Grid.u1;
+                    y: Grid.u1;
+                    width: parent.width - Grid.u2;
+                    height: parent.height - Grid.u2;
                     text: line.text;
                     color: line.kind == "error" ? Palette.danger : Palette.chrome-text;
                     font-family: "JetBrains Mono";
@@ -138,23 +141,23 @@ export component DisplayCellCard inherits Rectangle {
 export component TypingIndicator inherits Rectangle {
     in property <bool> reduced-motion;
     property <float> phase: root.reduced-motion ? 0.0 : Math.mod(Motion.glow / 1200ms, 1.0);
-    width: 132px;
-    height: 32px;
-    border-radius: Look.keyboard-focus ? 2px : 0px;
+    width: Grid.u66;
+    height: Grid.u16;
+    border-radius: Look.keyboard-focus ? Design.fine : 0px;
     background: Look.keyboard-focus ? Palette.window : transparent;
     accessible-role: text;
     // i18n: chat, accessibility label of the "Working…" indicator under the last message while the agent works
     accessible-label: @tr("Agent is working");
     HorizontalLayout {
         alignment: center;
-        spacing: 5px;
+        spacing: Space.small;
         // i18n: chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
-        Text { text: @tr("Working…"); color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; }
+        Text { text: @tr("Working…"); color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
         for index in 3: Rectangle {
-            width: 6px;
-            height: 6px;
+            width: Grid.u3;
+            height: Grid.u3;
             y: (parent.height - self.height) / 2;
-            border-radius: 3px;
+            border-radius: Design.fine;
             // Each dot brightens in turn, 140 ms after the one before.
             background: Palette.accent.with-alpha(root.reduced-motion ? 0.7 : 0.4 + 0.6 * Math.max(0, 1 - Math.abs(root.phase * 3 - index - 0.5) * 2));
         }

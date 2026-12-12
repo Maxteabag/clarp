@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { OrgConsole } from "org/console.slint";
 import { MembersTab } from "org/members_tab.slint";
 import { BudgetsTab } from "org/budgets_tab.slint";
@@ -51,14 +52,14 @@ export component OrgView inherits Rectangle {
             vertical-stretch: 0;
             HorizontalLayout {
                 x: (parent.width - self.width) / 2;
-                width: Math.min(parent.width, 1240px);
+                width: Math.min(parent.width, Grid.u620);
                 height: parent.height;
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 10px;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                spacing: Space.room;
                 alignment: space-between;
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Space.room;
                     alignment: start;
                     Text {
                         min-width: 0px;
@@ -66,7 +67,7 @@ export component OrgView inherits Rectangle {
                         // i18n: Organization header, fallback title when the organization has no display name
                         text: OrgBridge.org-name != "" ? OrgBridge.org-name : @tr("Organization");
                         color: Palette.text;
-                        font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                        font-size: Look.keyboard-focus ? ChromeText.control : ChromeText.body;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
@@ -87,17 +88,17 @@ export component OrgView inherits Rectangle {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     if OrgBridge.signed-in: TextButton {
                         y: (parent.height - self.height) / 2;
-                        height: Look.keyboard-focus ? 24px : 30px;
+                        height: Look.keyboard-focus ? Grid.u12 : Grid.u15;
                         // i18n: Organization header, button ending this device's organization session
                         text: @tr("Sign out");
                         clicked => { OrgBridge.sign-out(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        size: Look.keyboard-focus ? 26px : 30px;
+                        size: Look.keyboard-focus ? Grid.u13 : Grid.u15;
                         icon: @image-url("icons/close.svg");
                         // i18n: Organization header, navigation button returning to conversations
                         tip: @tr("Back to chats");
@@ -106,9 +107,9 @@ export component OrgView inherits Rectangle {
                 }
             }
             Rectangle {
-                y: parent.height - 1px;
+                y: parent.height - Grid.pixel;
                 width: parent.width;
-                height: 1px;
+                height: Grid.pixel;
                 background: Palette.rule;
             }
         }
@@ -120,27 +121,27 @@ export component OrgView inherits Rectangle {
 
             VerticalLayout {
                 x: (parent.width - self.width) / 2;
-                width: Math.min(parent.width, 1240px);
+                width: Math.min(parent.width, Grid.u620);
                 height: parent.height;
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 14px;
-                padding-bottom: 14px;
-                spacing: 12px;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                padding-top: Space.gutter;
+                padding-bottom: Space.gutter;
+                spacing: Space.medium;
 
             // ---- Status / Error banner
             if OrgBridge.error-message != "": Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.danger-surface;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.danger.with-alpha(0.5);
                 HorizontalLayout {
-                    padding: 10px;
-                    spacing: 10px;
+                    padding: Space.room;
+                    spacing: Space.room;
                     Text {
                         text: OrgBridge.error-message;
                         color: Palette.danger;
-                        font-size: 12.5 * Look.unit;
+                        font-size: ChromeText.hint;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
@@ -155,15 +156,15 @@ export component OrgView inherits Rectangle {
             if OrgBridge.status-message != "" && OrgBridge.error-message == "": Rectangle {
                 border-radius: Look.r-control;
                 background: Palette.success.with-alpha(0.12);
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.success.with-alpha(0.4);
                 HorizontalLayout {
-                    padding: 10px;
-                    spacing: 10px;
+                    padding: Space.room;
+                    spacing: Space.room;
                     Text {
                         text: OrgBridge.status-message;
                         color: Palette.success;
-                        font-size: 12.5 * Look.unit;
+                        font-size: ChromeText.hint;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
@@ -178,21 +179,21 @@ export component OrgView inherits Rectangle {
 
             // ---- Segmented sub-navigation tabs
             Rectangle {
-                height: 42px;
+                height: Grid.u21;
                 border-radius: Look.r-card;
                 background: Palette.sunken;
-                border-width: 1px;
+                border-width: Grid.pixel;
                 border-color: Palette.rule;
                 Flickable {
-                    x: 4px;
-                    y: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height - 8px;
+                    x: Grid.u2;
+                    y: Grid.u2;
+                    width: parent.width - Grid.u4;
+                    height: parent.height - Grid.u4;
                     content-width: Math.max(self.width, tabs-row.preferred-width);
                     content-height: self.height;
                     tabs-row := HorizontalLayout {
                         height: parent.height;
-                        spacing: 4px;
+                        spacing: Space.tight;
                         // i18n: Organization navigation, tab for the member's profile and current policies
                         TabButton { label: @tr("Overview"); tab-id: "connect"; active: OrgBridge.active-tab == "connect"; picked(t) => { OrgBridge.select-tab(t); } }
                         if OrgConsole.allowed: TabButton {

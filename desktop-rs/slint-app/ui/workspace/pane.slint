@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { MessageBubble } from "../primitives.slint";
 import { Palette, Focus, FocusRing, Frame, PaneFrame, ChatLook, Look, VimBridge, ChatText, SendFlight, ChromeText } from "../theme.slint";
@@ -40,7 +41,7 @@ export component Pane inherits Rectangle {
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
     property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height;
     // The Host-down panel under the header (and its gap).
-    property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
+    property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + Grid.u6 : 0px;
     pure function join-info(a: string, b: string) -> string {
         return a == "" ? b : b == "" ? a : a + "  ·  " + b;
     }
@@ -78,11 +79,11 @@ export component Pane inherits Rectangle {
     background: Look.keyboard-focus
         ? (root.pane.active ? Palette.control : Palette.raised)
         : (root.pane.is-artifact ? Palette.sunken : (root.multi-pane ? Palette.window : transparent));
-    border-width: root.multi-pane ? (root.pane.active ? 1.5px : 1px) : 0px;
+    border-width: root.multi-pane ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
     border-color: root.pane.active
         ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
         : Palette.border;
-    border-radius: Look.keyboard-focus ? 3px : (root.multi-pane ? 6px : 0px);
+    border-radius: Look.keyboard-focus ? Design.fine : (root.multi-pane ? Design.chip : 0px);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
@@ -131,7 +132,7 @@ export component Pane inherits Rectangle {
             } else if (root.pane.scroll-kind == "pages") {
                 transcript.scroll-pages(root.pane.scroll-amount);
             } else {
-                transcript.scroll-by(root.pane.scroll-amount * 1px, "seek");
+                transcript.scroll-by(root.pane.scroll-amount * Grid.pixel, "seek");
             }
         }
         if (root.seek-request-seen != root.pane.seek-request) {
@@ -202,11 +203,11 @@ export component Pane inherits Rectangle {
     property <float> box-t: root.spring(root.since-send, SendFlight.composer, SendFlight.composer-bounce);
     // Landed: the bubble shows under the copy, which fades and is gone.
     property <bool> settled: root.copying && root.placed && root.since-placed >= SendFlight.flight;
-    property <float> copy-opacity: root.settled ? Math.clamp(1 - (root.since-placed - SendFlight.flight) / SendFlight.settle-fade, 0, 1) : 1;
+    property <float> copy-opacity: ChatLook.reduced-motion ? 0 : root.settled ? Math.clamp(1 - (root.since-placed - SendFlight.flight) / SendFlight.settle-fade, 0, 1) : 1;
     // Drawn from the send until 0.2 s after landing, to the frame.
     property <bool> copy-shown: root.copying && !(root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle);
     // A fade's progress.
-    property <float> fade-t: root.copying ? 1 : SendFlight.ease-out(root.since-send / SendFlight.fade);
+    property <float> fade-t: root.copying || ChatLook.reduced-motion ? 1 : SendFlight.ease-out(root.since-send / SendFlight.fade);
     property <bool> flight-done: root.armed && (root.copying ? root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle : root.since-send >= SendFlight.fade);
     // Where it flies from (in the pane) and the box's height then.
     property <length> from-x;
@@ -231,7 +232,7 @@ export component Pane inherits Rectangle {
         // A copy needs text, all of it in view, and to be the bubble's
         // text: an attachment adds its path, and a draft longer than the
         // box shows fades in instead.
-        let can-fly = text != "" && composer.attachments.length == 0 && composer.editor-text-height <= composer.editor-height + 1px;
+        let can-fly = text != "" && composer.attachments.length == 0 && composer.editor-text-height <= composer.editor-height + Grid.pixel;
         let at-end = transcript.follow && transcript.at-end;
         root.from-x = composer.editor-x - root.absolute-position.x;
         root.from-y = composer.editor-y - root.absolute-position.y;
@@ -340,33 +341,33 @@ export component Pane inherits Rectangle {
     // Persona selector popover for the Instant New Chat Canvas (declared at
     // Pane root so Slint never places a PopupWindow inside a conditional).
     persona-popup := PopupWindow {
-        x: (root.width - Math.min(root.width - 32px, 820px)) / 2 + 120px;
-        y: root.pane-top + 50px;
-        width: 220px;
+        x: (root.width - Math.min(root.width - Grid.u16, Grid.u410)) / 2 + Grid.u60;
+        y: root.pane-top + Grid.u25;
+        width: Grid.u110;
         close-policy: close-on-click-outside;
         Rectangle {
             background: Palette.raised;
-            border-radius: 10px;
-            border-width: 1px;
+            border-radius: Design.card;
+            border-width: Grid.pixel;
             border-color: Palette.border;
-            drop-shadow-blur: 18px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: #00000038;
+            drop-shadow-blur: Grid.u9;
+            drop-shadow-offset-y: Grid.u3;
+            drop-shadow-color: Palette.shadow.with-alpha(0.220);
             VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
+                padding: Space.small;
+                spacing: Space.pin;
                 for p-label[pi] in LaunchHub.instant-personas: Rectangle {
-                    height: 28px;
-                    border-radius: 6px;
+                    height: Grid.u14;
+                    border-radius: Design.chip;
                     background: pi == LaunchHub.instant-persona-index ? Palette.accent.with-alpha(0.15) : pp-touch.has-hover ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-label: p-label;
                     HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 6px;
-                        Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: 12px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; vertical-alignment: center; }
-                        Text { text: p-label; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        padding-left: Space.normal;
+                        padding-right: Space.normal;
+                        spacing: Space.small;
+                        Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: Grid.u6; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
+                        Text { text: p-label; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                     }
                     pp-touch := TouchArea {
                         mouse-cursor: pointer;
@@ -391,7 +392,7 @@ export component Pane inherits Rectangle {
     // the chat, its rows and the working row's Stop keep their own clicks.
     if composer-box.folded && root.pane.session != "" && !root.pane.pair: TouchArea {
         x: composer-box.absolute-position.x - root.absolute-position.x;
-        y: composer-box.absolute-position.y - root.absolute-position.y - Frame.bottom - 2px;
+        y: composer-box.absolute-position.y - root.absolute-position.y - Frame.bottom - Grid.u1;
         width: composer-box.width;
         height: root.height - self.y;
         mouse-cursor: text;
@@ -399,7 +400,7 @@ export component Pane inherits Rectangle {
     }
     VerticalLayout {
         visible: !root.pane.is-artifact;
-        padding: (Look.keyboard-focus || root.multi-pane) ? 2px : 0px;
+        padding: (Look.keyboard-focus || root.multi-pane) ? Space.pin : 0px;
         // [c] Chat and [i] Insert: the pane's two keyboard regions, framed
         // as sqlit frames its panes.
         Rectangle {
@@ -439,16 +440,16 @@ export component Pane inherits Rectangle {
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             VerticalLayout {
-                width: Math.min(parent.width - 48px, 420px);
+                width: Math.min(parent.width - Grid.u24, Grid.u210);
                 height: self.preferred-height;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                spacing: 12px;
+                spacing: Space.medium;
                 alignment: center;
                 if root.pane.session != "": HorizontalLayout {
                     alignment: center;
                     AgentAvatar {
-                        size: 56px;
+                        size: Grid.u28;
                         portrait: root.pane.portrait;
                         name: root.pane.name;
                         initial: root.pane.initial;
@@ -460,8 +461,8 @@ export component Pane inherits Rectangle {
                     alignment: center;
                     Image {
                         source: @image-url("../icons/clarp.svg");
-                        width: 44px;
-                        height: 44px;
+                        width: Grid.u22;
+                        height: Grid.u22;
                         colorize: Palette.accent;
                     }
                 }
@@ -471,7 +472,7 @@ export component Pane inherits Rectangle {
                         // i18n: empty chat pane welcome heading
                         : @tr("No chat selected");
                     color: Palette.chrome-text;
-                    font-size: 18 * Look.unit;
+                    font-size: ChromeText.headline;
                     font-weight: 700;
                     horizontal-alignment: center;
                     wrap: word-wrap;
@@ -483,7 +484,7 @@ export component Pane inherits Rectangle {
                         // i18n: empty chat pane welcome subtitle
                         : @tr("Pick a conversation from the sidebar or start a new one.");
                     color: Palette.muted;
-                    font-size: 13 * Look.unit;
+                    font-size: ChromeText.label;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -491,8 +492,8 @@ export component Pane inherits Rectangle {
                     alignment: center;
                     Rectangle {
                         width: empty-new-row.preferred-width;
-                        height: 36px;
-                        border-radius: 18px;
+                        height: Grid.u18;
+                        border-radius: Design.card;
                         background: empty-new-touch.pressed ? Palette.accent.darker(0.14) : empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
                         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
@@ -501,13 +502,13 @@ export component Pane inherits Rectangle {
                         accessible-label: @tr("New chat");
                         accessible-action-default => { root.new-agent(); }
                         empty-new-row := HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 18px;
-                            spacing: 8px;
+                            padding-left: Space.large;
+                            padding-right: Space.inset;
+                            spacing: Space.normal;
                             Image {
                                 source: @image-url("../icons/plus.svg");
-                                width: 14px;
-                                height: 14px;
+                                width: Grid.u7;
+                                height: Grid.u7;
                                 y: (parent.height - self.height) / 2;
                                 colorize: Palette.accent-text;
                             }
@@ -515,7 +516,7 @@ export component Pane inherits Rectangle {
                                 // i18n: empty pane welcome button label
                                 text: @tr("New chat");
                                 color: Palette.accent-text;
-                                font-size: 13 * Look.unit;
+                                font-size: ChromeText.label;
                                 font-weight: 600;
                                 vertical-alignment: center;
                             }
@@ -552,16 +553,16 @@ export component Pane inherits Rectangle {
           }
           // The find bar, at the top right of the chat (under its header).
           if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
-            x: parent.width - root.pane-side - 8px - self.width;
-            y: root.pane-top + root.header-height + 6px;
+            x: parent.width - root.pane-side - Grid.u4 - self.width;
+            y: root.pane-top + root.header-height + Grid.u3;
           }
           // The chat's Host does not answer: the calm panel, its saved
           // messages below it.
           down-card := HostDownCard {
             visible: root.down-height > 0;
-            x: root.pane-side + 6px;
-            y: root.pane-top + root.header-height - root.down-height + 4px;
-            width: parent.width - 2 * root.pane-side - 12px;
+            x: root.pane-side + Grid.u3;
+            y: root.pane-top + root.header-height - root.down-height + Grid.u2;
+            width: parent.width - 2 * root.pane-side - Grid.u6;
             panel: root.pane.down;
           }
           // In the composer letters type: Ctrl+H is the way back to the chat.
@@ -579,14 +580,14 @@ export component Pane inherits Rectangle {
             key: root.pane.active && Focus.mode == "composer" ? (VimBridge.mode != "" ? "esc" : "ctrl+h") : "h";
             // i18n: chat pane, name of the keyboard region on the chat's frame, after its key (noun: the chat transcript)
             label: @tr("Chat");
-            right-room: root.pane.session != "" && !root.pane.pair ? 22px : 0px;
+            right-room: root.pane.session != "" && !root.pane.pair ? Grid.u11 : 0px;
             active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
           // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
           if Look.keyboard-focus && root.pane.session != "" && !root.pane.pair: Rectangle {
-            x: parent.width - 10px - self.width;
+            x: parent.width - Grid.u5 - self.width;
             y: 0;
-            width: 24px;
-            height: 24px;
+            width: Grid.u12;
+            height: Grid.u12;
             background: root.background;
             accessible-role: button;
             accessible-id: "chat-menu:" + root.pane.id;
@@ -596,7 +597,7 @@ export component Pane inherits Rectangle {
             Text {
                 text: "⋯";
                 color: menu-touch.has-hover || ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
-                font-size: 13 * Look.unit;
+                font-size: ChromeText.label;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -605,8 +606,8 @@ export component Pane inherits Rectangle {
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
           if root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
-            x: parent.width - Frame.side - self.width - 14px;
-            y: parent.height - Frame.bottom - self.height - 10px;
+            x: parent.width - Frame.side - self.width - Grid.u7;
+            y: parent.height - Frame.bottom - self.height - Grid.u5;
             pane-id: root.pane.id;
             news: root.pane.news;
             jump => { transcript.scroll-to-latest(); }
@@ -624,9 +625,9 @@ export component Pane inherits Rectangle {
             }
           }
           if ChatMenu.open == root.pane.id: ChatMenuPopup {
-            width: Math.min(288px, Math.max(180px, parent.width - 16px));
-            x: Math.max(8px, parent.width - self.width - 12px);
-            y: Look.keyboard-focus ? 16px : root.pane-top + root.header-height + 4px;
+            width: Math.min(Grid.u144, Math.max(Grid.u90, parent.width - Grid.u8));
+            x: Math.max(Grid.u4, parent.width - self.width - Grid.u6);
+            y: Look.keyboard-focus ? Grid.u8 : root.pane-top + root.header-height + Grid.u2;
             session: root.pane.session;
             open-terminal => { root.open-terminal(); }
           }
@@ -662,16 +663,16 @@ export component Pane inherits Rectangle {
           // holding a draft; in Standard mode, keep the rounded composer card
           // visible and ready to click or type into.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
-          property <length> card-width: Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px);
-          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 10px);
+          property <length> card-width: Look.measure > 0px ? Math.min(parent.width - Grid.u12, Look.measure + Grid.u16) : Math.min(parent.width - Grid.u12, Grid.u410);
+          property <length> natural: root.pane.pair ? 0px : self.folded ? Grid.u8 : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + Grid.u5);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
           composer := Composer {
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
-            y: Look.keyboard-focus ? Frame.top : 5px;
+            y: Look.keyboard-focus ? Frame.top : Grid.optical5;
             width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
-            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 10px);
+            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - Grid.u5);
             init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
             attachments: root.pane.attachments;
             queued: root.pane.queued;
@@ -757,7 +758,7 @@ export component Pane inherits Rectangle {
         flown := Text {
             x: parent.side-pad;
             y: parent.inset;
-            width: Math.max(1px, parent.width - 2 * parent.side-pad);
+            width: Math.max(Grid.pixel, parent.width - 2 * parent.side-pad);
             text: root.flown-text;
             color: Palette.text;
             font-size: ChatText.body * (SendFlight.from-text-scale + (1 - SendFlight.from-text-scale) * root.flight-t);
@@ -769,11 +770,11 @@ export component Pane inherits Rectangle {
     if root.pane.is-artifact: ArtifactSidePanel {
         pane-mode: true;
         docked: false;
-        x: 1px;
-        y: 1px;
-        width: Math.max(0px, parent.width - 2px);
-        height: Math.max(0px, parent.height - 2px);
-        workspace-width: Math.max(0px, parent.width - 2px);
+        x: Grid.pixel;
+        y: Grid.pixel;
+        width: Math.max(0px, parent.width - Grid.u1);
+        height: Math.max(0px, parent.height - Grid.u1);
+        workspace-width: Math.max(0px, parent.width - Grid.u1);
         visible: root.pane.shown && !ArtifactPanelBridge.fullscreen && ArtifactPanelBridge.open;
         pane-activated => { root.activate(); }
     }

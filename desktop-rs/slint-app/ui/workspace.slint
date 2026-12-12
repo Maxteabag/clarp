@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
 import { Chip, Button, ChromeLabel } from "primitives.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
@@ -31,8 +32,8 @@ component Handle inherits Rectangle {
     Rectangle {
         x: root.split.vertical ? (parent.width - self.width) / 2 : 0px;
         y: root.split.vertical ? 0px : (parent.height - self.height) / 2;
-        width: root.split.vertical ? (drag.pressed || drag.has-hover ? Design.stroke + 1px : Design.stroke) : parent.width;
-        height: root.split.vertical ? parent.height : (drag.pressed || drag.has-hover ? Design.stroke + 1px : Design.stroke);
+        width: root.split.vertical ? (drag.pressed || drag.has-hover ? Design.stroke + Grid.pixel : Design.stroke) : parent.width;
+        height: root.split.vertical ? parent.height : (drag.pressed || drag.has-hover ? Design.stroke + Grid.pixel : Design.stroke);
         background: drag.pressed || drag.has-hover ? Palette.accent : Palette.rule;
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
@@ -40,9 +41,9 @@ component Handle inherits Rectangle {
     if drag.has-hover || drag.pressed: Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: root.split.vertical ? 3px : 28px;
-        height: root.split.vertical ? 28px : 3px;
-        border-radius: 2px;
+        width: root.split.vertical ? Grid.optical3 : Grid.u14;
+        height: root.split.vertical ? Grid.u14 : Grid.optical3;
+        border-radius: Design.fine;
         background: Palette.accent;
     }
     drag := TouchArea {
@@ -101,7 +102,7 @@ export component Workspace inherits Rectangle {
     callback open-terminal(string);
     callback talk(string);
     callback toggle-sidebar();
-    property <length> gap: Math.clamp(Look.pane-gap, 0px, 24px);
+    property <length> gap: Math.clamp(Look.pane-gap, 0px, Space.panel);
     // Keep a single Standard-mode pane flush at y=0 so its 44px header hairline
     // aligns pixel-for-pixel with the sidebar and artifact panel headers.
     property <length> active-gap: (root.splits.length > 0 || Look.keyboard-focus) ? root.gap : 0px;
@@ -113,7 +114,7 @@ export component Workspace inherits Rectangle {
     property <length> tab-room: Math.max(0px, root.width - Design.gap
         - (root.workspaces.length < 8 ? Design.target + Design.gap / 2 : 0px)
         - Math.max(0, root.workspaces.length - 1) * Design.gap / 2);
-    property <length> top: root.bar-height + (root.save-warning != "" ? 40px : 0px);
+    property <length> top: root.bar-height + (root.save-warning != "" ? Grid.u20 : 0px);
     property <length> area-height: root.height - root.top;
     // AppWindow already fills Palette.window behind Workspace; keeping this
     // transparent avoids a redundant full-window fill on every frame.
@@ -125,7 +126,7 @@ export component Workspace inherits Rectangle {
         spacing: Design.gap / 2;
         alignment: start;
         for tab in root.workspaces: Chip {
-            width: Math.min(tab-label.preferred-width + 20px, root.tab-room / Math.max(1, root.workspaces.length));
+            width: Math.min(tab-label.preferred-width + Grid.u10, root.tab-room / Math.max(1, root.workspaces.length));
             chosen: tab.active;
             hovered: tab-touch.has-hover;
             down: tab-touch.pressed;
@@ -135,7 +136,7 @@ export component Workspace inherits Rectangle {
                 font-weight: tab.active ? Design.weight : 400;
                 text: tab.name;
                 color: tab.active ? Palette.text : Palette.muted;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
             tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.switch-workspace(tab.id); } }
@@ -149,8 +150,8 @@ export component Workspace inherits Rectangle {
             accessible-label: @tr("New workspace");
             Image {
                 source: @image-url("icons/rail-plus.svg");
-                width: 14px;
-                height: 14px;
+                width: Grid.u7;
+                height: Grid.u7;
                 colorize: Palette.muted;
             }
             plus-touch := TouchArea { mouse-cursor: pointer; clicked => { root.create-workspace(); } }
@@ -158,10 +159,10 @@ export component Workspace inherits Rectangle {
     }
     if root.save-warning != "": HorizontalLayout {
         y: root.bar-height;
-        height: 40px;
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 8px;
+        height: Grid.u20;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.normal;
         Text {
             font-size: ChromeText.body;
             text: root.save-warning;
@@ -172,28 +173,28 @@ export component Workspace inherits Rectangle {
         }
         // Key hints, as the shortcut bar spells keys; a click does the same.
         HorizontalLayout {
-            spacing: 4px;
-            Text { text: root.save-warning-keep-key; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
+            spacing: Space.tight;
+            Text { text: root.save-warning-keep-key; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
             // i18n: workspace, warning row after the layout could not be saved, words after the key that keeps the current pane layout (an action)
-            Text { text: @tr("Keep this layout"); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+            Text { text: @tr("Keep this layout"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.save-layout-instead(); } }
         }
         HorizontalLayout {
-            spacing: 4px;
-            padding-left: 8px;
-            Text { text: root.save-warning-dismiss-key; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
+            spacing: Space.tight;
+            padding-left: Space.normal;
+            Text { text: root.save-warning-dismiss-key; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
             // i18n: workspace, warning row after the layout could not be saved, words after the key that closes the warning (verb: dismiss)
-            Text { text: @tr("Dismiss"); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+            Text { text: @tr("Dismiss"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.dismiss-save-warning(); } }
         }
     }
     for pane in root.panes: Pane {
         visible: pane.shown;
         multi-pane: root.splits.length > 0;
-        x: Math.round(pane.x * root.width / 1px) * 1px + root.active-gap / 2;
-        y: root.top + Math.round(pane.y * root.area-height / 1px) * 1px + root.active-gap / 2;
-        width: Math.max(1px, Math.round(pane.width * root.width / 1px) * 1px - root.active-gap);
-        height: Math.max(1px, Math.round(pane.height * root.area-height / 1px) * 1px - root.active-gap);
+        x: Math.round(pane.x * root.width / Grid.pixel) * Grid.pixel + root.active-gap / 2;
+        y: root.top + Math.round(pane.y * root.area-height / Grid.pixel) * Grid.pixel + root.active-gap / 2;
+        width: Math.max(Grid.pixel, Math.round(pane.width * root.width / Grid.pixel) * Grid.pixel - root.active-gap);
+        height: Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - root.active-gap);
         pane: pane;
         activate => { root.activate(pane.id); }
         new-agent => { root.new-agent(); }
@@ -221,7 +222,7 @@ export component Workspace inherits Rectangle {
         area-width: root.width;
         area-height: root.area-height;
         top: root.top;
-        gap: Math.max(6px, root.gap);
+        gap: Math.max(Space.small, root.gap);
         resized(id, ratio) => { root.resize-split(id, ratio); }
         balance => { root.balance(); }
     }

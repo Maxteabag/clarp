@@ -1,3 +1,5 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
 import { ProfileBridge } from "../profile.slint";
@@ -11,12 +13,12 @@ export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
     in property <string> header-info;
     callback toggle-sidebar();
-    property <bool> compact-artifacts: self.width < 430px;
-    property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= 380px;
-    property <length> menu-width: Look.keyboard-focus ? 8px : 42px;
-    property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + 6px : 0px) + 12px;
+    property <bool> compact-artifacts: self.width < Grid.u215;
+    property <bool> show-skills-pill: !Look.keyboard-focus && self.width >= Grid.u190;
+    property <length> menu-width: Look.keyboard-focus ? Grid.u4 : Grid.u21;
+    property <length> actions-width: self.menu-width + header-artifacts.width + (self.show-skills-pill ? header-skills.width + Grid.u3 : 0px) + Grid.u6;
     if !Look.keyboard-focus: TipButton {
-      x: 8px;
+      x: Grid.u4;
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
@@ -32,10 +34,10 @@ export component PaneHeader inherits Rectangle {
     }
     header-profile-hit := Rectangle {
       property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
-      x: Look.keyboard-focus ? 6px : 44px;
+      x: Look.keyboard-focus ? Grid.u3 : Grid.u22;
       y: (parent.height - self.height) / 2;
-      width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 40px, Math.max(32px, parent.width - self.x - root.actions-width));
-      height: 32px;
+      width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + Grid.u20, Math.max(Grid.u16, parent.width - self.x - root.actions-width));
+      height: Grid.u16;
       border-radius: self.lit ? Look.r-control : 0px;
       background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -46,9 +48,9 @@ export component PaneHeader inherits Rectangle {
       }
     }
     header-avatar := AgentAvatar {
-      x: Look.keyboard-focus ? 8px : 48px;
+      x: Look.keyboard-focus ? Grid.u4 : Grid.u24;
       y: (parent.height - self.height) / 2;
-      size: Look.keyboard-focus ? 22px : 24px;
+      size: Look.keyboard-focus ? Grid.u11 : Grid.u12;
       portrait: root.pane.portrait;
       name: root.pane.name;
       initial: root.pane.initial;
@@ -56,10 +58,10 @@ export component PaneHeader inherits Rectangle {
       initial-color: Palette.chrome-text;
     }
     header-name := Text {
-      x: header-avatar.x + header-avatar.width + 8px;
+      x: header-avatar.x + header-avatar.width + Grid.u4;
       // Centered cleanly when single-line; optically balanced top when a host/availability note shows.
-      y: root.header-info != "" ? (Look.keyboard-focus ? 1px : 5px) : (parent.height - self.height) / 2;
-      height: Look.keyboard-focus ? 16px : 18px;
+      y: root.header-info != "" ? (Look.keyboard-focus ? Grid.pixel : Grid.optical5) : (parent.height - self.height) / 2;
+      height: Look.keyboard-focus ? Grid.u8 : Grid.u9;
       width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
       text: root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
@@ -77,57 +79,57 @@ export component PaneHeader inherits Rectangle {
     }
     // Quiet Org Policy indicator chip in the chat header (only when a
     // restrictive org policy such as confidential_local is active).
-    if !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= 560px: Rectangle {
-      x: header-name.x + header-name.width + 8px;
+    if !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= Grid.u280: Rectangle {
+      x: header-name.x + header-name.width + Grid.u4;
       y: header-name.y + (header-name.height - self.height) / 2;
       width: Math.min(hdr-pol-row.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
-      height: 20px;
-      border-radius: 10px;
+      height: Grid.u10;
+      border-radius: Design.card;
       background: Palette.control;
-      border-width: 1px;
+      border-width: Grid.pixel;
       border-color: Palette.rule;
       accessible-role: text;
       accessible-id: "header-policy:" + root.pane.id;
       accessible-label: MentionBridge.policy-label;
       accessible-description: MentionBridge.policy-tooltip;
       hdr-pol-row := HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
-        spacing: 4px;
-        Text { text: "🔒"; font-size: 10 * Look.unit; vertical-alignment: center; }
-        Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: 10.5 * Look.unit; vertical-alignment: center; overflow: elide; }
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.tight;
+        Text { text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
+        Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
       }
       hdr-pol-touch := TouchArea { }
       if hdr-pol-touch.has-hover && MentionBridge.policy-tooltip != "": Rectangle {
-        width: Math.min(hdr-pol-tip.preferred-width + 16px, 300px);
-        height: hdr-pol-tip.preferred-height + 10px;
+        width: Math.min(hdr-pol-tip.preferred-width + Grid.u8, Grid.u150);
+        height: hdr-pol-tip.preferred-height + Grid.u5;
         x: 0px;
-        y: parent.height + 6px;
-        border-radius: 6px;
+        y: parent.height + Grid.u3;
+        border-radius: Design.chip;
         background: Palette.raised;
-        border-width: 1px;
+        border-width: Grid.pixel;
         border-color: Palette.border;
-        drop-shadow-blur: 10px;
-        drop-shadow-color: #00000038;
+        drop-shadow-blur: Grid.u5;
+        drop-shadow-color: Palette.shadow.with-alpha(0.220);
         hdr-pol-tip := Text {
-          x: 8px;
-          y: 5px;
-          width: parent.width - 16px;
+          x: Grid.u4;
+          y: Grid.optical5;
+          width: parent.width - Grid.u8;
           text: MentionBridge.policy-tooltip;
           color: Palette.text;
-          font-size: 11 * Look.unit;
+          font-size: ChromeText.note;
           wrap: word-wrap;
         }
       }
     }
     if root.header-info != "": Text {
       x: header-name.x;
-      y: Look.keyboard-focus ? 17px : 24px;
-      height: 14px;
+      y: Look.keyboard-focus ? Grid.optical17 : Grid.u12;
+      height: Grid.u7;
       width: Math.max(0px, parent.width - self.x - root.actions-width);
       text: root.header-info;
       color: root.pane.availability != "" ? Palette.warning : Palette.muted;
-      font-size: 10.5 * Look.unit;
+      font-size: ChromeText.caption;
       vertical-alignment: center;
       overflow: elide;
       accessible-role: text;
@@ -137,12 +139,12 @@ export component PaneHeader inherits Rectangle {
     header-skills := Rectangle {
       visible: root.show-skills-pill;
       property <bool> lit: skills-touch.has-hover;
-      x: Math.max(header-avatar.x + header-avatar.width + 8px, header-artifacts.x - self.width - 4px);
+      x: Math.max(header-avatar.x + header-avatar.width + Grid.u4, header-artifacts.x - self.width - Grid.u2);
       y: (parent.height - self.height) / 2;
       width: root.show-skills-pill ? header-skills-row.preferred-width : 0px;
-      height: 28px;
+      height: Grid.u14;
       border-radius: self.lit ? Look.r-control : 0px;
-      border-width: self.lit ? 1px : 0px;
+      border-width: self.lit ? Grid.pixel : 0px;
       border-color: self.lit ? Palette.border : transparent;
       background: skills-touch.pressed ? Palette.control.darker(0.08) : skills-touch.has-hover ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -152,36 +154,36 @@ export component PaneHeader inherits Rectangle {
       accessible-label: @tr("Loaded skills & tools");
       accessible-action-default => { SkillsInspectorBridge.open-for-session(root.pane.session); }
       header-skills-row := HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
-        spacing: 5px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.small;
         Image {
           y: (parent.height - self.height) / 2;
           source: @image-url("../icons/work.svg");
-          width: 13px;
-          height: 13px;
+          width: Grid.optical13;
+          height: Grid.optical13;
           colorize: header-skills.lit ? Palette.chrome-text : Palette.muted;
         }
         if !root.compact-artifacts: Text {
           // i18n: chat header, compact label for the Loaded Skills & Tools button (noun)
           text: @tr("Skills");
           color: header-skills.lit ? Palette.chrome-text : Palette.muted;
-          font-size: 11 * Look.unit;
+          font-size: ChromeText.note;
           font-weight: 500;
           vertical-alignment: center;
         }
         if root.pane.skills-count > 0: Rectangle {
           y: (parent.height - self.height) / 2;
-          height: 16px;
-          width: Math.max(16px, skills-badge.preferred-width + 8px);
-          border-radius: 8px;
+          height: Grid.u8;
+          width: Math.max(Grid.u8, skills-badge.preferred-width + Grid.u4);
+          border-radius: Design.control;
           background: Palette.control;
-          border-width: 1px;
+          border-width: Grid.pixel;
           border-color: Palette.rule;
           skills-badge := Text {
             text: root.pane.skills-count;
             color: Palette.muted;
-            font-size: 10 * Look.unit;
+            font-size: ChromeText.micro;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -197,12 +199,12 @@ export component PaneHeader inherits Rectangle {
       property <bool> compact: parent.compact-artifacts;
       property <bool> active-bg: ArtifactPanelBridge.open && root.pane.active;
       property <bool> lit: self.active-bg || art-touch.has-hover;
-      x: Math.max(header-avatar.x + header-avatar.width + 8px, parent.width - root.menu-width - self.width - (Look.keyboard-focus ? 0px : 4px));
+      x: Math.max(header-avatar.x + header-avatar.width + Grid.u4, parent.width - root.menu-width - self.width - (Look.keyboard-focus ? 0px : Grid.u2));
       y: (parent.height - self.height) / 2;
       width: header-art-row.preferred-width;
-      height: 28px;
+      height: Grid.u14;
       border-radius: self.lit ? Look.r-control : 0px;
-      border-width: self.lit ? 1px : 0px;
+      border-width: self.lit ? Grid.pixel : 0px;
       border-color: self.lit ? Palette.border : transparent;
       background: art-touch.pressed ? Palette.control.darker(0.08) : self.active-bg ? Palette.control : art-touch.has-hover ? Palette.hover : transparent;
       animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -213,36 +215,36 @@ export component PaneHeader inherits Rectangle {
       accessible-label: @tr("Artifacts");
       accessible-action-default => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
       header-art-row := HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
-        spacing: 5px;
+        padding-left: Space.normal;
+        padding-right: Space.normal;
+        spacing: Space.small;
         Image {
           y: (parent.height - self.height) / 2;
           source: @image-url("../icons/artifacts.svg");
-          width: 13px;
-          height: 13px;
+          width: Grid.optical13;
+          height: Grid.optical13;
           colorize: header-artifacts.lit ? Palette.chrome-text : Palette.muted;
         }
         if !header-artifacts.compact: Text {
           // i18n: chat header, label of the Artifacts side-panel button
           text: @tr("Artifacts");
           color: header-artifacts.lit ? Palette.chrome-text : Palette.muted;
-          font-size: 11 * Look.unit;
+          font-size: ChromeText.note;
           font-weight: 500;
           vertical-alignment: center;
         }
         if root.pane.artifact-count > 0: Rectangle {
           y: (parent.height - self.height) / 2;
-          height: 16px;
-          width: Math.max(16px, art-badge.preferred-width + 8px);
-          border-radius: 8px;
+          height: Grid.u8;
+          width: Math.max(Grid.u8, art-badge.preferred-width + Grid.u4);
+          border-radius: Design.control;
           background: Palette.control;
-          border-width: 1px;
+          border-width: Grid.pixel;
           border-color: Palette.rule;
           art-badge := Text {
             text: root.pane.artifact-count;
             color: Palette.muted;
-            font-size: 10 * Look.unit;
+            font-size: ChromeText.micro;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -255,7 +257,7 @@ export component PaneHeader inherits Rectangle {
       }
     }
     if !Look.keyboard-focus: TipButton {
-      x: parent.width - self.width - 8px;
+      x: parent.width - self.width - Grid.u4;
       y: (parent.height - self.height) / 2;
       corner-radius: Look.r-control;
       tip-below: true;
@@ -269,9 +271,9 @@ export component PaneHeader inherits Rectangle {
       clicked => { ChatMenu.opened(root.pane.id); }
     }
     if !Look.keyboard-focus: Rectangle {
-      y: parent.height - 1px;
+      y: parent.height - Grid.pixel;
       width: parent.width;
-      height: 1px;
+      height: Grid.pixel;
       background: Palette.rule;
     }
 }

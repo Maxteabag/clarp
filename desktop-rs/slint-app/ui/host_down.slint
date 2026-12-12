@@ -1,3 +1,6 @@
+import { ChromeText } from "theme.slint";
+import { Design } from "design.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 // A Host that does not answer (the shared "Host not answering" spec): a
 // calm panel with which Host, when it last answered, the likely reason,
 // what to do and a quiet reconnect line. In a chat of that Host it sits
@@ -146,14 +149,14 @@ component StatusLine inherits HorizontalLayout {
     in property <string> line;
     in property <bool> back;
     in property <float> size: 11;
-    spacing: 6px;
+    spacing: Space.small;
     alignment: start;
     VerticalLayout {
         alignment: center;
         Rectangle {
-            width: 6px;
-            height: 6px;
-            border-radius: 3px;
+            width: Grid.u3;
+            height: Grid.u3;
+            border-radius: Design.fine;
             background: root.back ? Palette.success : Palette.faint;
         }
     }
@@ -170,7 +173,7 @@ component StatusLine inherits HorizontalLayout {
 
 component Actions inherits HorizontalLayout {
     in property <HostDownPanel> panel;
-    spacing: 6px;
+    spacing: Space.small;
     alignment: start;
     TextButton {
         // i18n: Host-down panel, button (verb): try to reach the Host again now
@@ -201,12 +204,12 @@ component Actions inherits HorizontalLayout {
 component Details inherits VerticalLayout {
     in property <string> detail;
     property <bool> open;
-    spacing: 2px;
+    spacing: Space.pin;
     Text {
         // i18n: Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
         text: (root.open ? "▾ " : "▸ ") + @tr("host_down.details" => "Details");
         color: Palette.faint;
-        font-size: 11 * Look.unit;
+        font-size: ChromeText.note;
         accessible-role: button;
         accessible-id: "host-down-details";
         // i18n: Host-down panel, closed disclosure label (noun) that reveals how the last attempt ended
@@ -221,7 +224,7 @@ component Details inherits VerticalLayout {
         single-line: false;
         wrap: word-wrap;
         font-family: "JetBrains Mono";
-        font-size: 11 * Look.unit;
+        font-size: ChromeText.note;
         color: Palette.muted;
         accessible-id: "host-down-detail";
     }
@@ -230,8 +233,8 @@ component Details inherits VerticalLayout {
 // The compact panel at the top of a chat whose Host does not answer.
 export component HostDownCard inherits Rectangle {
     in property <HostDownPanel> panel;
-    border-radius: 4px;
-    border-width: 1px;
+    border-radius: Design.chip;
+    border-width: Grid.pixel;
     border-color: root.panel.warning && !root.panel.back ? Palette.warning : Palette.border;
     background: Palette.raised;
     accessible-role: groupbox;
@@ -239,15 +242,15 @@ export component HostDownCard inherits Rectangle {
     accessible-label: HostDownBridge.title(root.panel);
     height: column.preferred-height;
     column := VerticalLayout {
-        padding: 10px;
-        spacing: 4px;
+        padding: Space.room;
+        spacing: Space.tight;
         HorizontalLayout {
-            spacing: 8px;
-            DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: 16px; height: 16px; }
+            spacing: Space.normal;
+            DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u8; height: Grid.u8; }
             Text {
                 text: HostDownBridge.title(root.panel);
                 color: Palette.chrome-text;
-                font-size: 12 * Look.unit;
+                font-size: ChromeText.detail;
                 font-weight: 600;
                 overflow: elide;
                 horizontal-stretch: 1;
@@ -258,7 +261,7 @@ export component HostDownCard inherits Rectangle {
             if !root.panel.back: Text {
                 text: HostDownBridge.last-seen(root.panel);
                 color: Palette.faint;
-                font-size: 11 * Look.unit;
+                font-size: ChromeText.note;
                 horizontal-stretch: 0;
                 accessible-role: text;
                 accessible-id: "host-down-last-seen";
@@ -268,7 +271,7 @@ export component HostDownCard inherits Rectangle {
         if !root.panel.back: Text {
             text: HostDownBridge.body(root.panel);
             color: Palette.muted;
-            font-size: 12 * Look.unit;
+            font-size: ChromeText.detail;
             wrap: word-wrap;
             accessible-role: text;
             accessible-id: "host-down-body";
@@ -290,8 +293,8 @@ export component HostDownPage inherits Rectangle {
     accessible-label: HostDownBridge.title(root.panel);
     TouchArea { }
     if root.closable: TextButton {
-        x: parent.width - self.width - 16px;
-        y: 16px;
+        x: parent.width - self.width - Grid.u8;
+        y: Grid.u8;
         // i18n: Host-down full page, button (verb) at the top right: closes the page
         text: @tr("Close");
         clicked => { HostDownBridge.close(); }
@@ -301,14 +304,14 @@ export component HostDownPage inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             VerticalLayout {
-                width: Math.min(560px, root.width - 48px);
-                spacing: 10px;
-                DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: 40px; height: 40px; }
+                width: Math.min(Grid.u280, root.width - Grid.u24);
+                spacing: Space.room;
+                DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u20; height: Grid.u20; }
                 Text {
                     // i18n: First-run onboarding page title when no local Pod Host is running yet
                     text: root.panel.first-run && !root.panel.back ? @tr("Connect to Pod Host") : HostDownBridge.title(root.panel);
                     color: Palette.chrome-text;
-                    font-size: 18 * Look.unit;
+                    font-size: ChromeText.headline;
                     font-weight: 600;
                     wrap: word-wrap;
                     accessible-role: text;
@@ -318,7 +321,7 @@ export component HostDownPage inherits Rectangle {
                 if !root.panel.back && root.panel.last-seen != "": Text {
                     text: HostDownBridge.last-seen(root.panel);
                     color: Palette.faint;
-                    font-size: 12 * Look.unit;
+                    font-size: ChromeText.detail;
                 }
                 if !root.panel.back: Text {
                     text: root.panel.first-run
@@ -326,47 +329,47 @@ export component HostDownPage inherits Rectangle {
                         ? @tr("Pod Desktop connects to a Pod Host running on this computer or a remote machine. Install the Host locally in one line, or pair with a remote Host.")
                         : HostDownBridge.body(root.panel);
                     color: Palette.muted;
-                    font-size: 14 * Look.unit;
+                    font-size: ChromeText.control;
                     wrap: word-wrap;
                     accessible-role: text;
                     accessible-id: "host-down-page-body";
                     accessible-label: self.text;
                 }
                 if root.panel.first-run && !root.panel.back: Rectangle {
-                    border-radius: 8px;
-                    border-width: 1px;
+                    border-radius: Design.control;
+                    border-width: Grid.pixel;
                     border-color: Palette.border;
                     background: Palette.raised;
                     VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
+                        padding: Space.medium;
+                        spacing: Space.normal;
                         Text {
                             // i18n: First-run onboarding card heading above the one-line install command
                             text: @tr("Install Pod Host on this computer");
                             color: Palette.chrome-text;
-                            font-size: 12 * Look.unit;
+                            font-size: ChromeText.detail;
                             font-weight: 600;
                         }
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Space.normal;
                             Rectangle {
                                 horizontal-stretch: 1;
-                                border-radius: 6px;
-                                border-width: 1px;
+                                border-radius: Design.chip;
+                                border-width: Grid.pixel;
                                 border-color: Palette.rule;
                                 background: Palette.sunken;
                                 VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    padding-top: 7px;
-                                    padding-bottom: 7px;
+                                    padding-left: Space.room;
+                                    padding-right: Space.room;
+                                    padding-top: Space.normal;
+                                    padding-bottom: Space.normal;
                                     TextInput {
                                         text: HostDownBridge.install-cmd;
                                         read-only: true;
                                         text-cursor-width: 0px;
                                         single-line: true;
                                         font-family: Palette.code-family;
-                                        font-size: 11 * Look.unit;
+                                        font-size: ChromeText.note;
                                         color: Palette.text;
                                         accessible-id: "onboarding-install-cmd";
                                         // i18n: First-run onboarding accessibility label for the copyable install command
@@ -387,15 +390,15 @@ export component HostDownPage inherits Rectangle {
                             // i18n: First-run onboarding note below the install command
                             text: @tr("Listens on http://127.0.0.1:7690. Pod Desktop probes automatically and connects as soon as the Host starts.");
                             color: Palette.faint;
-                            font-size: 11 * Look.unit;
+                            font-size: ChromeText.note;
                             wrap: word-wrap;
                         }
                     }
                 }
                 if !root.panel.back: StatusLine { line: HostDownBridge.status-line(root.panel); back: root.panel.back; size: 12; }
-                Rectangle { height: 4px; }
+                Rectangle { height: Grid.u2; }
                 if root.panel.first-run && !root.panel.back: HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Space.normal;
                     alignment: start;
                     TextButton {
                         // i18n: First-run onboarding primary button (verb): probe local Host again now
@@ -427,30 +430,30 @@ export component HostDownPage inherits Rectangle {
 // The list's compact row for a Host out of reach; it opens the full page.
 export component HostDownListRow inherits Rectangle {
     in property <HostDownRow> item;
-    height: 22px;
+    height: Grid.u11;
     background: touch.has-hover ? Palette.hover : transparent;
-    border-radius: 3px;
+    border-radius: Design.fine;
     accessible-role: button;
     accessible-id: "host-down-row:" + root.item.url;
     accessible-label: HostDownBridge.list-row(root.item);
     accessible-action-default => { HostDownBridge.open(root.item.url); }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.small;
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
+                width: Grid.u3;
+                height: Grid.u3;
+                border-radius: Design.fine;
                 background: Palette.faint;
             }
         }
         Text {
             text: HostDownBridge.list-row(root.item);
             color: Palette.muted;
-            font-size: 11 * Look.unit;
+            font-size: ChromeText.note;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -460,9 +463,9 @@ export component HostDownListRow inherits Rectangle {
 
 // One quiet app-wide line when this device has no network.
 export component DeviceOfflineBanner inherits Rectangle {
-    height: 24px;
+    height: Grid.u12;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
     accessible-role: text;
     accessible-id: "device-offline";
@@ -470,10 +473,10 @@ export component DeviceOfflineBanner inherits Rectangle {
     accessible-label: @tr("host_down.banner" => "This device is offline");
     HorizontalLayout {
         alignment: center;
-        spacing: 6px;
-        VerticalLayout { alignment: center; DownIcon { kind: "cloud-off"; width: 14px; height: 14px; } }
+        spacing: Space.small;
+        VerticalLayout { alignment: center; DownIcon { kind: "cloud-off"; width: Grid.u7; height: Grid.u7; } }
         // i18n: thin banner across the top of the window when this computer has no network (statement)
-        Text { text: @tr("host_down.banner" => "This device is offline"); color: Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+        Text { text: @tr("host_down.banner" => "This device is offline"); color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
     }
 }
 
@@ -481,15 +484,15 @@ export component DeviceOfflineBanner inherits Rectangle {
 export component HostDownToast inherits Rectangle {
     in property <bool> shown;
     visible: root.shown;
-    height: 28px;
-    width: toast-text.preferred-width + 24px;
-    border-radius: 4px;
+    height: Grid.u14;
+    width: toast-text.preferred-width + Grid.u12;
+    border-radius: Design.chip;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.border;
     accessible-role: text;
     accessible-id: "host-down-toast";
     accessible-label: toast-text.text;
     // i18n: Host-down panel, toast after Copy diagnostics (past participle: the report was copied)
-    toast-text := Text { text: @tr("host_down.copied" => "Diagnostics copied"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
+    toast-text := Text { text: @tr("host_down.copied" => "Diagnostics copied"); color: Palette.chrome-text; font-size: ChromeText.detail; }
 }

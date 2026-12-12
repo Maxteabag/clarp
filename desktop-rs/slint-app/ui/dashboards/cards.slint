@@ -1,3 +1,4 @@
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { DashMetricTile } from "models.slint";
 
@@ -12,16 +13,16 @@ export component DashToneBadge inherits Rectangle {
         : root.tone == "bad" ? Palette.danger
         : root.tone == "accent" ? Palette.accent
         : Palette.muted;
-    height: 22px;
-    width: txt.preferred-width + 16px;
+    height: Grid.u11;
+    width: txt.preferred-width + Grid.u8;
     border-radius: Look.r-chip;
     background: root.tint.with-alpha(0.16);
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: root.tint.with-alpha(0.32);
     txt := Text {
         text: root.label;
         color: root.tint;
-        font-size: 11 * Look.unit;
+        font-size: ChromeText.note;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -37,18 +38,18 @@ export component MetricCard inherits Rectangle {
         : root.tile.tone == "accent" ? Palette.accent
         : Palette.muted;
     horizontal-stretch: 1;
-    min-width: 140px;
+    min-width: Grid.u70;
     background: Palette.raised;
-    border-width: 1px;
+    border-width: Grid.pixel;
     border-color: Palette.rule;
     border-radius: Look.r-card;
     VerticalLayout {
-        padding: 14px;
-        spacing: 5px;
+        padding: Space.gutter;
+        spacing: Space.small;
         Text {
             text: root.tile.label;
             color: Palette.muted;
-            font-size: 11.5 * Look.unit;
+            font-size: ChromeText.small;
             font-weight: 500;
             overflow: elide;
         }
@@ -62,7 +63,7 @@ export component MetricCard inherits Rectangle {
         if root.tile.delta != "": Text {
             text: root.tile.delta;
             color: root.tint;
-            font-size: 11.5 * Look.unit;
+            font-size: ChromeText.small;
             font-weight: 600;
             overflow: elide;
         }
