@@ -148,6 +148,10 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
     let cached = hear();
     assert_eq!(cached.status, 200);
     assert_eq!(requests.lock().unwrap().len(), 1);
+    // Cache hits return before the asynchronous timeline writer commits.
+    wait_for("the replay to reach the timeline", || {
+        timeline("retry").as_array().unwrap().len() == 1
+    });
     let retry = timeline("retry");
     assert_eq!(retry[0]["text"], reply["text"]);
     assert_eq!(retry[0]["trace_id"], trace);
