@@ -36,7 +36,7 @@ impl Mouth {
         directory: &crate::fleet::Directory,
     ) -> Option<clarp_kernel::voice_profile::Organization> {
         let bundle = self.org.bundle();
-        let effective = EffectiveGateway::resolve(&self.gateway, bundle.as_ref());
+        let effective = self.org.gateway_for_bundle(&self.gateway, bundle.as_ref());
         let ready = match service(&self.gateway, &effective, bundle.as_ref()) {
             Route::Personal => return None,
             Route::Managed(_) => true,
@@ -71,7 +71,7 @@ impl Mouth {
 
 fn resolve(config: &GatewayConfig, org: &OrgState, record: Option<&AgentRecord>) -> Route {
     let bundle = org.bundle();
-    let effective = EffectiveGateway::resolve(config, bundle.as_ref());
+    let effective = org.gateway_for_bundle(config, bundle.as_ref());
     match service(config, &effective, bundle.as_ref()) {
         Route::Managed(_) if !permitted(&effective, record) => Route::LocalOnly,
         route => route,
@@ -260,6 +260,19 @@ mod tests {
             "routing": { "managed_mode":true, "gateway_url":"https://org.example" }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn no_personal_speech_while_waiting_for_enrollment_or_after_revocation() {
+        let org = OrgState::new();
+        org.require_bundle();
+        let mut config = gateway();
+        config.managed_mode = false;
+        assert!(matches!(resolve(&config, &org, None), Route::Unavailable));
+        org.set_verified(bundle());
+        assert!(matches!(resolve(&config, &org, None), Route::Managed(_)));
+        org.clear();
+        assert!(matches!(resolve(&config, &org, None), Route::Unavailable));
     }
 
     #[test]

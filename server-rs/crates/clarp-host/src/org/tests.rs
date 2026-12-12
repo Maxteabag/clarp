@@ -9,8 +9,8 @@ use ring::signature::{Ed25519KeyPair, KeyPair as _};
 
 fn generate_keypair() -> Result<(Ed25519KeyPair, String), Box<dyn std::error::Error>> {
     let rng = SystemRandom::new();
-    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
-        .map_err(|_| "failed to generate Ed25519 keypair")?;
+    let pkcs8 =
+        Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "failed to generate Ed25519 keypair")?;
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
         .map_err(|_| "failed to parse generated Ed25519 pkcs8")?;
     let pub_b64 = encode_base64(pair.public_key().as_ref());
@@ -239,8 +239,7 @@ fn confidential_local_forces_local_stt_and_enforces_rules_and_denials()
 fn strict_mcp_config_materializer_routes_via_gateway_and_hides_denied_servers()
 -> Result<(), Box<dyn std::error::Error>> {
     let bundle = sample_bundle("internal", 1);
-    let config =
-        materialize_strict_mcp_config(&bundle, "https://org.acme.test/", "host-tok-abc");
+    let config = materialize_strict_mcp_config(&bundle, "https://org.acme.test/", "host-tok-abc");
     let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else {
         return Err("mcpServers object missing".into());
     };
@@ -354,4 +353,60 @@ fn prompt_shield_and_egress_dlp_protect_external_peers_and_secrets() {
         format_attributed_turn("Alice [Admin]\n", "Ship it"),
         "[Alice Admin]: Ship it"
     );
+}
+
+#[test]
+fn denied_bundle_cannot_reenable_a_stale_cached_grant() -> Result<(), Box<dyn std::error::Error>> {
+    let (pair, key) = generate_keypair()?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let body = sign_bundle(sample_bundle("internal", 4), &pair)?.to_string();
+    let older = sign_bundle(sample_bundle("internal", 3), &pair)?.to_string();
+    let server = thread::spawn(move || -> std::io::Result<()> {
+        for (status, text) in [
+            (200, body.as_str()),
+            (401, ""),
+            (304, ""),
+            (200, older.as_str()),
+        ] {
+            let (mut stream, _) = listener.accept()?;
+            let mut buf = [0_u8; 4096];
+            let _read = stream.read(&mut buf)?;
+            write!(
+                stream,
+                "HTTP/1.1 {status} test\r\nContent-Length: {}\r\nETag: \"v4\"\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            )?;
+        }
+        Ok(())
+    });
+    let mut client = OrgBundleClient::new(OrgConfig::new(origin, "synthetic", &key));
+    let state = OrgState::new();
+    state.require_bundle();
+    client.refresh(&state)?;
+    assert_eq!(state.revision(), 4);
+    let generation = state.generation();
+    assert!(matches!(
+        client.refresh(&state),
+        Err(OrgError::HttpStatus(401, _))
+    ));
+    assert!(state.bundle().is_none());
+    assert_ne!(state.generation(), generation);
+    assert!(
+        state
+            .gateway(&crate::config::GatewayConfig::default())
+            .profiles_only()
+    );
+    assert!(client.cached_bundle().is_none());
+    assert!(client.cached_etag().is_none());
+    assert!(matches!(
+        client.fetch_bundle(),
+        Err(OrgError::MissingCachedBundle)
+    ));
+    assert!(matches!(
+        client.fetch_bundle(),
+        Err(OrgError::RevisionRollback { .. })
+    ));
+    server.join().map_err(|_| "mock failed")??;
+    Ok(())
 }

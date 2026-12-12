@@ -156,6 +156,7 @@ pub struct OrgBundleClient {
     agent: ureq::Agent,
     cached_etag: Option<String>,
     cached_bundle: Option<PolicyBundle>,
+    highest_revision: u64,
 }
 
 impl OrgBundleClient {
@@ -171,6 +172,29 @@ impl OrgBundleClient {
             agent: http_cfg.into(),
             cached_etag: None,
             cached_bundle: None,
+            highest_revision: 0,
+        }
+    }
+
+    fn refresh(&mut self, state: &OrgState) -> Result<(), OrgError> {
+        match self.fetch_bundle() {
+            Ok(BundleFetchOutcome::Updated(bundle)) => {
+                eprintln!(
+                    "clarp-host: org policy bundle updated (rev={}, skills={}, mcp={})",
+                    bundle.revision,
+                    bundle.skills.len(),
+                    bundle.mcp_servers.len()
+                );
+                state.set_verified(bundle);
+                Ok(())
+            }
+            Ok(BundleFetchOutcome::NotModified(_)) => Ok(()),
+            Err(error) => {
+                if matches!(error, OrgError::HttpStatus(401 | 403, _)) {
+                    state.clear();
+                }
+                Err(error)
+            }
         }
     }
 
@@ -201,6 +225,16 @@ impl OrgBundleClient {
             .call()
             .map_err(|err| OrgError::Transport(err.to_string()))?;
         let status = response.status().as_u16();
+        if matches!(status, 401 | 403) {
+            // Never accept an old 304 after access was withdrawn. Keep the
+            // revision floor even though the role grant itself must go.
+            self.cached_bundle = None;
+            self.cached_etag = None;
+            return Err(OrgError::HttpStatus(
+                status,
+                "organization access denied".into(),
+            ));
+        }
         if status == 304 {
             let Some(cached) = self.cached_bundle.clone() else {
                 return Err(OrgError::MissingCachedBundle);
@@ -228,14 +262,13 @@ impl OrgBundleClient {
         let bundle: PolicyBundle = serde_json::from_value(raw_json)
             .map_err(|err| OrgError::InvalidPayload(err.to_string()))?;
         verify_bundle_skills(&bundle)?;
-        if let Some(prev) = &self.cached_bundle
-            && bundle.revision < prev.revision
-        {
+        if bundle.revision < self.highest_revision {
             return Err(OrgError::RevisionRollback {
-                cached: prev.revision,
+                cached: self.highest_revision,
                 received: bundle.revision,
             });
         }
+        self.highest_revision = bundle.revision;
         self.cached_etag = etag;
         self.cached_bundle = Some(bundle.clone());
         Ok(BundleFetchOutcome::Updated(bundle))
@@ -353,22 +386,10 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
                         }
                     }
                 }
-                if let Some(c) = client.as_mut() {
-                    match c.fetch_bundle() {
-                        Ok(BundleFetchOutcome::Updated(bundle)) => {
-                            eprintln!(
-                                "clarp-host: org policy bundle updated (rev={}, skills={}, mcp={})",
-                                bundle.revision,
-                                bundle.skills.len(),
-                                bundle.mcp_servers.len()
-                            );
-                            org_state.set_verified(bundle);
-                        }
-                        Ok(BundleFetchOutcome::NotModified(_)) => {}
-                        Err(_) => {
-                            eprintln!("clarp-host: org bundle poll failed");
-                        }
-                    }
+                if let Some(c) = client.as_mut()
+                    && c.refresh(&org_state).is_err()
+                {
+                    eprintln!("clarp-host: org bundle poll failed");
                 }
                 std::thread::sleep(Duration::from_secs(60));
             }
