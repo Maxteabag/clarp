@@ -1,4 +1,6 @@
 use super::*;
+use axum::response::{IntoResponse, Response};
+use org_core::auth::Session;
 
 pub(super) async fn register_server(
     State(state): State<AppState>,
@@ -204,16 +206,31 @@ pub(super) async fn register_server(
 
 pub(super) async fn update_server(
     State(state): State<AppState>,
-    principal: Principal,
+    initial: Principal,
+    session: Session,
     Path(server_id): Path<String>,
     Json(req): Json<UpdateServerRequest>,
 ) -> Result<Json<McpServerPublic>, ApiError> {
-    let existing = state
+    state
         .db
-        .with_conn(|conn| load_server_by_id(conn, &server_id))?
+        .write(|conn| apply_update(conn, &state, &initial, &session, server_id, req))
+}
+
+fn apply_update(
+    conn: &rusqlite::Connection,
+    state: &AppState,
+    initial: &Principal,
+    session: &Session,
+    server_id: String,
+    req: UpdateServerRequest,
+) -> Result<Json<McpServerPublic>, ApiError> {
+    let principal = access::current(conn, session, initial)?;
+    let existing = load_server_by_id(conn, &server_id)?
         .ok_or_else(|| ApiError::not_found("server_not_found", "MCP server not found"))?;
 
-    if !principal.can_manage_scope(&existing.public.scope) {
+    if !initial.can_manage_scope(&existing.public.scope)
+        || !principal.can_manage_scope(&existing.public.scope)
+    {
         return Err(ApiError::forbidden(
             "forbidden_scope",
             "insufficient privileges to update an MCP server in this scope",
@@ -242,19 +259,19 @@ pub(super) async fn update_server(
             "scope must be 'org' or 'group:<slug>'",
         ));
     }
-    if scope != existing.public.scope && !principal.is_org_admin() {
+    if scope != existing.public.scope && !(initial.is_org_admin() && principal.is_org_admin()) {
         return Err(ApiError::forbidden(
             "forbidden_scope_change",
             "only org_owner or org_admin can change an MCP server's scope",
         ));
     }
-    if !principal.can_manage_scope(&scope) {
+    if !initial.can_manage_scope(&scope) || !principal.can_manage_scope(&scope) {
         return Err(ApiError::forbidden(
             "forbidden",
             "insufficient privileges to manage MCP servers for this scope",
         ));
     }
-    if transport == "stdio" && !principal.is_org_owner() {
+    if transport == "stdio" && !(initial.is_org_owner() && principal.is_org_owner()) {
         return Err(ApiError::forbidden(
             "stdio_forbidden",
             "only org_owner can configure stdio MCP servers",
@@ -308,60 +325,63 @@ pub(super) async fn update_server(
     let requires_approval_json = serde_json::to_string(&requires_approval_tools)?;
     let upstream_headers_json = serde_json::to_string(&upstream_headers)?;
 
-    state.db.with_conn(|conn| {
-        check_org_mcp_lock(conn, &principal, &scope, &name, Some(&server_id))?;
-        conn.execute(
-            "UPDATE mcp_servers SET
-                name = ?1,
-                description = ?2,
-                transport = ?3,
-                url = ?4,
-                command = ?5,
-                args_json = ?6,
-                scope = ?7,
-                policy = ?8,
-                auth_mode = ?9,
-                enabled = ?10,
-                allowed_tools_json = ?11,
-                requires_approval_tools_json = ?12,
-                upstream_headers_json = ?13,
-                updated_at = ?14
-             WHERE id = ?15",
-            params![
-                name,
-                description,
-                transport,
-                url,
-                command,
-                args_json,
-                scope,
-                policy,
-                auth_mode,
-                i64::from(enabled),
-                allowed_tools_json,
-                requires_approval_json,
-                upstream_headers_json,
-                now,
-                server_id
-            ],
-        )?;
-        bump_policy_revision_conn(conn)?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "mcp.server.update",
-            &format!("mcp:{server_id}"),
-            "allowed",
-            &json!({
-                "server_id": server_id,
-                "scope": scope,
-                "policy": policy,
-                "auth_mode": auth_mode,
-                "enabled": enabled,
-            }),
-        )?;
-        Ok(())
-    })?;
+    // An override requires organization authority both before and after upload.
+    let lock_actor = if initial.is_org_admin() {
+        &principal
+    } else {
+        initial
+    };
+    check_org_mcp_lock(conn, lock_actor, &scope, &name, Some(&server_id))?;
+    conn.execute(
+        "UPDATE mcp_servers SET
+            name = ?1,
+            description = ?2,
+            transport = ?3,
+            url = ?4,
+            command = ?5,
+            args_json = ?6,
+            scope = ?7,
+            policy = ?8,
+            auth_mode = ?9,
+            enabled = ?10,
+            allowed_tools_json = ?11,
+            requires_approval_tools_json = ?12,
+            upstream_headers_json = ?13,
+            updated_at = ?14
+         WHERE id = ?15",
+        params![
+            name,
+            description,
+            transport,
+            url,
+            command,
+            args_json,
+            scope,
+            policy,
+            auth_mode,
+            i64::from(enabled),
+            allowed_tools_json,
+            requires_approval_json,
+            upstream_headers_json,
+            now,
+            server_id
+        ],
+    )?;
+    bump_policy_revision_conn(conn)?;
+    record_audit(
+        conn,
+        Some(&principal.user_id),
+        "mcp.server.update",
+        &format!("mcp:{server_id}"),
+        "allowed",
+        &json!({
+            "server_id": server_id,
+            "scope": scope,
+            "policy": policy,
+            "auth_mode": auth_mode,
+            "enabled": enabled,
+        }),
+    )?;
 
     let locked = is_policy_locked(&policy);
     Ok(Json(McpServerPublic {
@@ -384,10 +404,12 @@ pub(super) async fn update_server(
 
 pub(super) async fn delete_server(
     State(state): State<AppState>,
-    principal: Principal,
+    initial: Principal,
+    session: Session,
     Path(server_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.write(|conn| {
+        let principal = access::current(conn, &session, &initial)?;
         let existing_scope: Option<String> = conn
             .query_row(
                 "SELECT scope FROM mcp_servers WHERE id = ?1",
@@ -401,7 +423,9 @@ pub(super) async fn delete_server(
                 "MCP server not found",
             ));
         };
-        if !principal.can_manage_scope(&existing_scope) {
+        if !initial.can_manage_scope(&existing_scope)
+            || !principal.can_manage_scope(&existing_scope)
+        {
             return Err(ApiError::forbidden(
                 "forbidden_scope",
                 "insufficient privileges to delete an MCP server in this scope",
@@ -430,8 +454,9 @@ pub(super) async fn delete_server(
 pub(super) async fn list_servers(
     State(state): State<AppState>,
     principal: Principal,
+    session: Session,
     Query(query): Query<ListServersQuery>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if principal.is_external_guest() {
         return Err(ApiError::forbidden(
             "guest_forbidden",
@@ -505,5 +530,12 @@ pub(super) async fn list_servers(
         Ok(out)
     })?;
 
-    Ok(Json(json!({ "servers": servers })))
+    let response = Json(json!({ "servers": servers })).into_response();
+    access::check_listing(&state.db, &session, &principal, |current| {
+        scope_filter.is_none_or(|scope| current.can_read_scope(scope))
+            && servers
+                .iter()
+                .all(|server| current.can_read_scope(&server.scope))
+    })?;
+    Ok(response)
 }

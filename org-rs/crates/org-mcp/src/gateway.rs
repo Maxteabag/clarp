@@ -1,4 +1,6 @@
 use super::*;
+use axum::response::{IntoResponse, Response};
+use org_core::auth::Session;
 
 fn extract_approval_id(headers: &HeaderMap, params: &Value) -> Option<String> {
     if let Some(val) = headers
@@ -52,14 +54,18 @@ fn extract_agent_id(headers: &HeaderMap, params: &Value) -> Option<String> {
 
 pub(super) async fn gateway_proxy(
     State(state): State<AppState>,
-    principal: Principal,
+    initial: Principal,
+    session: Session,
     Path(server_id): Path<String>,
     headers: HeaderMap,
     Json(req): Json<JsonRpcRequest>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<Response, ApiError> {
     let started = Instant::now();
+    let principal = state
+        .db
+        .with_conn(|conn| access::current(conn, &session, &initial))?;
 
-    if principal.is_external_guest() {
+    if initial.is_external_guest() || principal.is_external_guest() {
         return Err(ApiError::forbidden(
             "guest_forbidden",
             "external guests cannot invoke org MCP servers",
@@ -81,7 +87,9 @@ pub(super) async fn gateway_proxy(
         None
     };
 
-    if !principal.can_read_scope(&server.public.scope) {
+    if !initial.can_read_scope(&server.public.scope)
+        || !principal.can_read_scope(&server.public.scope)
+    {
         let _ = state.db.audit(
             Some(&principal.user_id),
             "mcp.gateway.call",
@@ -163,6 +171,15 @@ pub(super) async fn gateway_proxy(
 
     let rpc_id = req.id.clone().unwrap_or(Value::Null);
 
+    let gateway = approvals::Gateway {
+        db: &state.db,
+        session: &session,
+        initial: &initial,
+        server: &server.public,
+        agent_id: agent_id.as_deref(),
+        started,
+    };
+    let mut approval = None;
     // Check allowed_tools and requires_approval_tools gate on tools/call.
     if req.method == "tools/call" {
         let Some(ref tname) = tool_name else {
@@ -202,184 +219,23 @@ pub(super) async fn gateway_proxy(
             .any(|t| t == tname);
 
         if needs_approval {
-            let approval_id = extract_approval_id(&headers, &req.params);
-            match approval_id {
-                Some(ref apr_id) => {
-                    let incoming_args = normalized_approval_arguments(&req.params);
-                    let (incoming_canonical, incoming_hash) =
-                        canonical_arguments_digest(&incoming_args);
-                    state.db.with_conn(|conn| {
-                        type ApprovalRow = (String, String, String, String, String, i64, i64);
-                        let row: Option<ApprovalRow> = conn
-                            .query_row(
-                                "SELECT server_id, tool_name, arguments_json, requested_by_user_id,
-                                        status, created_at, expires_at
-                                 FROM mcp_approvals WHERE id = ?1",
-                                params![apr_id],
-                                |r| {
-                                    Ok((
-                                        r.get(0)?,
-                                        r.get(1)?,
-                                        r.get(2)?,
-                                        r.get(3)?,
-                                        r.get(4)?,
-                                        r.get(5)?,
-                                        r.get(6)?,
-                                    ))
-                                },
-                            )
-                            .optional()?;
-                        let Some((
-                            s_id,
-                            t_name,
-                            stored_args_json,
-                            req_uid,
-                            status,
-                            created_at,
-                            expires_at,
-                        )) = row
-                        else {
-                            return Err(ApiError::forbidden(
-                                "invalid_approval",
-                                "approval_id not found",
-                            ));
-                        };
-                        if s_id != server_id || t_name != *tname {
-                            return Err(ApiError::forbidden(
-                                "approval_mismatch",
-                                "approval_id does not match server or tool",
-                            ));
-                        }
-                        if req_uid != principal.user_id && !principal.is_org_admin() {
-                            return Err(ApiError::forbidden(
-                                "approval_mismatch",
-                                "approval_id belongs to another user",
-                            ));
-                        }
-                        if status != "approved" {
-                            return Err(ApiError::forbidden(
-                                "approval_not_approved",
-                                format!("approval status is '{status}', expected 'approved'"),
-                            ));
-                        }
-                        let effective_expires_at = if expires_at > 0 {
-                            expires_at
-                        } else {
-                            created_at.saturating_add(APPROVAL_TTL_MS)
-                        };
-                        if now_ms() > effective_expires_at {
-                            let _ = conn.execute(
-                                "UPDATE mcp_approvals SET status = 'expired'
-                                 WHERE id = ?1 AND status = 'approved'",
-                                params![apr_id],
-                            );
-                            return Err(ApiError::gone("approval_expired", "approval has expired"));
-                        }
-
-                        let stored_args: Value =
-                            serde_json::from_str(&stored_args_json).map_err(|_| {
-                                ApiError::forbidden(
-                                    "approval_arguments_mismatch",
-                                    "stored approval arguments are invalid",
-                                )
-                            })?;
-                        let (stored_canonical, stored_hash) =
-                            canonical_arguments_digest(&stored_args);
-                        if stored_hash != incoming_hash || stored_canonical != incoming_canonical {
-                            let _ = record_audit(
-                                conn,
-                                Some(&principal.user_id),
-                                "mcp.tools.call",
-                                &format!("mcp:{server_id}:{tname}"),
-                                "denied",
-                                &json!({
-                                    "user_id": principal.user_id,
-                                    "agent_id": agent_id,
-                                    "server_id": server_id,
-                                    "tool_name": tname,
-                                    "approval_id": apr_id,
-                                    "decision": "approval_arguments_mismatch",
-                                    "latency_ms": started.elapsed().as_millis() as i64,
-                                }),
-                            );
-                            return Err(ApiError::forbidden(
-                                "approval_arguments_mismatch",
-                                "tool arguments do not match the approved request",
-                            ));
-                        }
-
-                        let consumed = conn.execute(
-                            "UPDATE mcp_approvals SET status = 'consumed'
-                             WHERE id = ?1 AND status = 'approved'",
-                            params![apr_id],
-                        )?;
-                        if consumed != 1 {
-                            return Err(ApiError::forbidden(
-                                "approval_not_approved",
-                                "approval was already consumed",
-                            ));
-                        }
-                        Ok(())
-                    })?;
-                }
-                None => {
-                    let apr_id = format!("apr_{}", uuid::Uuid::new_v4().simple());
-                    let arguments = normalized_approval_arguments(&req.params);
-                    let (args_str, _) = canonical_arguments_digest(&arguments);
-                    let now = now_ms();
-                    let expires_at = now.saturating_add(APPROVAL_TTL_MS);
-                    state.db.with_conn(|conn| {
-                        conn.execute(
-                            "INSERT INTO mcp_approvals (
-                                id, server_id, tool_name, arguments_json, requested_by_user_id,
-                                agent_id, status, expires_at, created_at
-                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8)",
-                            params![
-                                apr_id,
-                                server_id,
-                                tname,
-                                args_str,
-                                principal.user_id,
-                                agent_id,
-                                expires_at,
-                                now
-                            ],
-                        )?;
-                        record_audit(
-                            conn,
-                            Some(&principal.user_id),
-                            "mcp.tools.call",
-                            &format!("mcp:{server_id}:{tname}"),
-                            "approval_required",
-                            &json!({
-                                "user_id": principal.user_id,
-                                "agent_id": agent_id,
-                                "server_id": server_id,
-                                "tool_name": tname,
-                                "decision": "approval_required",
-                                "approval_id": apr_id,
-                                "latency_ms": started.elapsed().as_millis() as i64,
-                            }),
-                        )?;
-                        Ok(())
-                    })?;
-
-                    return Ok((
-                        StatusCode::OK,
-                        Json(json!({
-                            "jsonrpc": "2.0",
-                            "id": rpc_id,
-                            "result": {
-                                "status": "approval_required",
-                                "approval_required": true,
-                                "approval_id": apr_id,
-                                "server_id": server_id,
-                                "tool_name": tname,
-                                "message": "Admin approval is required before invoking this tool"
-                            }
-                        })),
-                    ));
-                }
+            if let Some(id) = extract_approval_id(&headers, &req.params) {
+                approval = Some(gateway.preview(id, tname, &req.params)?);
+            } else {
+                let apr_id = gateway.request(tname, &req.params)?;
+                return Ok(Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": rpc_id,
+                    "result": {
+                        "status": "approval_required",
+                        "approval_required": true,
+                        "approval_id": apr_id,
+                        "server_id": server_id,
+                        "tool_name": tname,
+                        "message": "Admin approval is required before invoking this tool"
+                    }
+                }))
+                .into_response());
             }
         }
     }
@@ -417,7 +273,9 @@ pub(super) async fn gateway_proxy(
         out_req = out_req.header(k.as_str(), v.as_str());
     }
 
-    let upstream_resp = out_req.json(&upstream_payload).send().await.map_err(|_| {
+    let out_req = out_req.json(&upstream_payload);
+    gateway.before_dispatch(approval.as_ref())?;
+    let upstream_resp = out_req.send().await.map_err(|_| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "upstream_unreachable",
@@ -453,23 +311,30 @@ pub(super) async fn gateway_proxy(
         None => format!("mcp:{server_id}"),
     };
 
-    state.db.audit(
-        Some(&principal.user_id),
-        audit_action,
-        &resource,
-        "allowed",
-        json!({
-            "user_id": principal.user_id,
-            "agent_id": agent_id,
-            "server_id": server_id,
-            "tool_name": tool_name,
-            "method": req.method,
-            "decision": "allowed",
-            "upstream_status": upstream_status,
-            "latency_ms": latency_ms,
-        }),
-    )?;
-
     let status = StatusCode::from_u16(upstream_status).unwrap_or(StatusCode::OK);
-    Ok((status, Json(resp_body)))
+    let response = (status, Json(resp_body)).into_response();
+
+    // The upstream call happened even if the caller has since lost access.
+    // Commit the evidence before propagating a delivery denial.
+    state.db.write(|conn| {
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            audit_action,
+            &resource,
+            "allowed",
+            &json!({
+                "user_id": principal.user_id,
+                "agent_id": agent_id,
+                "server_id": server_id,
+                "tool_name": tool_name,
+                "method": req.method,
+                "decision": "allowed",
+                "upstream_status": upstream_status,
+                "latency_ms": latency_ms,
+            }),
+        )?;
+        Ok(gateway.reader(conn))
+    })??;
+    Ok(response)
 }
