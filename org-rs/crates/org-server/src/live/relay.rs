@@ -1,4 +1,4 @@
-use super::{meter::Meter, protocol, Account, Config, LIMIT};
+use super::{meter::Meter, oracle::Oracle, Account, Config, LIMIT};
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use http::{header, HeaderValue};
@@ -26,8 +26,14 @@ pub(super) async fn run(
 ) {
     let deadline = Instant::now() + config.duration();
     let start = open(&mut client, &account, &config, auth);
-    if let Ok(Ok(mut vertex)) = timeout_at(deadline.min(Instant::now() + HANDSHAKE), start).await {
-        let _ = timeout_at(deadline, pump(&mut client, &mut vertex, &account, &config)).await;
+    if let Ok(Ok((mut vertex, session))) =
+        timeout_at(deadline.min(Instant::now() + HANDSHAKE), start).await
+    {
+        let _ = timeout_at(
+            deadline,
+            pump(&mut client, &mut vertex, &account, &config, session),
+        )
+        .await;
         // Best-effort close handshakes. Never wait for one peer to release the other.
         let _ = tokio::join!(
             timeout(CLOSE, vertex.close(None)),
@@ -43,16 +49,13 @@ async fn open(
     account: &Arc<Account>,
     config: &Config,
     auth: HeaderValue,
-) -> Result<Vertex, ()> {
-    loop {
+) -> Result<(Vertex, Oracle), ()> {
+    let (session, setup) = loop {
         let message = client.recv().await.ok_or(())?.map_err(|_| ())?;
         if let Some(frame) = parse(client, message).await? {
-            if !protocol::setup(&frame) {
-                return Err(());
-            }
-            break;
+            break Oracle::configure(&frame, config.setup())?;
         }
-    }
+    };
     let mut request = config.endpoint().into_client_request().map_err(|_| ())?;
     request.headers_mut().insert(header::AUTHORIZATION, auth);
     let limits = WebSocketConfig::default()
@@ -76,10 +79,10 @@ async fn open(
     };
     account.check().await?;
     vertex
-        .send(Wire::text(config.setup().to_string()))
+        .send(Wire::text(setup.to_string()))
         .await
         .map_err(|_| ())?;
-    Ok(vertex)
+    Ok((vertex, session))
 }
 
 async fn bounded_write<E>(operation: impl Future<Output = Result<(), E>>) -> Result<(), ()> {
@@ -108,6 +111,7 @@ async fn pump(
     vertex: &mut Vertex,
     account: &Arc<Account>,
     config: &Config,
+    mut oracle: Oracle,
 ) -> Result<(), ()> {
     let mut meter = Meter::new();
     let mut recheck = interval(Duration::from_secs(1));
@@ -126,7 +130,7 @@ async fn pump(
                 if !ready {
                     return Err(());
                 }
-                let input = protocol::input(&frame).ok_or(())?;
+                let input = oracle.from_host(&frame)?;
                 account.check().await?;
                 bounded_write(vertex.send(Wire::text(input.to_string()))).await?;
             }
@@ -142,7 +146,7 @@ async fn pump(
                     Wire::Pong(_) => continue,
                     _ => return Err(()),
                 };
-                let frame: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
+                let mut frame: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
                 if !frame.is_object() { return Err(()); }
                 if let Some(charge) = meter.observe(&frame, &config.prices)? {
                     account.record(charge).await?;
@@ -150,9 +154,21 @@ async fn pump(
                 if frame.get("error").is_some() {
                     return Err(());
                 }
-                ready |= frame["setupComplete"].is_object() || frame["setup_complete"].is_object();
+                let ack = frame["setupComplete"].is_object() || frame["setup_complete"].is_object();
+                if ack && ready {
+                    return Err(());
+                }
+                ready |= ack;
+                if !ready && !(frame.as_object().is_some_and(|v| v.len() == 1)
+                    && (frame["usageMetadata"].is_object() || frame["usage_metadata"].is_object())) {
+                    return Err(());
+                }
+                oracle.inspect(&mut frame, ack)?;
                 account.check().await?;
-                let text = String::from_utf8(bytes.to_vec()).map_err(|_| ())?;
+                let text = if ack { frame.to_string() } else {
+                    String::from_utf8(bytes.to_vec()).map_err(|_| ())?
+                };
+                if text.len() > LIMIT { return Err(()); }
                 bounded_write(client.send(Message::Text(text.into()))).await?;
             }
         }

@@ -26,10 +26,7 @@ pub(super) fn input(frame: &Value) -> Option<Value> {
                     "mediaChunks" | "media_chunks"
                         if value.as_array().is_some_and(|chunks| {
                             !chunks.is_empty() && chunks.iter().all(audio)
-                        }) =>
-                    {
-                        ()
-                    }
+                        }) => {}
                     "audioStreamEnd" | "audio_stream_end" if value.is_boolean() => (),
                     "text" if value.is_string() => (),
                     _ => return None,

@@ -1,6 +1,7 @@
 //! Native, bearer-authenticated organization gateway for regional Live sessions.
 mod config;
 mod meter;
+mod oracle;
 mod protocol;
 mod relay;
 

@@ -16,8 +16,8 @@ Upgrade and Origin. Browser origins (including null), query strings, guests and
 runners are denied. Active member device and user-bound host credentials use
 the same token, expiry and revocation checks as other organization routes.
 
-Send `{"setup":{}}` first and wait for `setupComplete`. The gateway discards
-all client setup fields. It creates a new
+Send `{"setup":{}}` first and wait for `setupComplete`. In generic sessions the gateway discards
+client-supplied model and tool fields. It creates a new
 [Vertex v1 WebSocket session](https://docs.cloud.google.com/gemini/platform/models/live-api/start-manage-session)
 at `wss://europe-west4-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent`
 with model `projects/PROJECT/locations/europe-west4/publishers/google/models/gemini-live-2.5-flash-native-audio`,
@@ -29,13 +29,31 @@ Send JSON in text or UTF-8 binary messages. Use `realtimeInput.audio` for
 base64 mono 16-bit little-endian 16 kHz PCM with MIME `audio/pcm;rate=16000`.
 Also accepted are PCM `mediaChunks`, `audioStreamEnd`, realtime text, and
 `clientContent` user text turns. Receive JSON text including model audio at
-24 kHz. Video, tools, additional setups and provider context updates are
+24 kHz. Generic sessions exclude tools. Video, additional setups and provider context updates are
 unsupported. Both frame and reassembled message limits are 1 MiB per direction.
 The initial setup and dial have ten seconds together. The upstream setup
 acknowledgment has ten seconds. The overall timer starts at client upgrade,
 covers idle time and backpressure, and never resets on activity. Either peer
 disconnecting, error, denial, malformed usage or expiry ends the session.
 Close handshakes have a 250 ms grace period.
+
+### Oracle sessions
+
+A Host can opt into Oracle with a first frame resembling this one.
+
+```json
+{"setup":{"podOracle":{"version":1,"instructions":"Speak briefly."}}}
+```
+
+The instructions carry the Host's approved session context, up to 32,768 UTF-8 bytes.
+This sends that context to the selected regional model. The proxy enables input
+and output transcription and supplies only the `delegate_to_agent` function.
+The Host must see `podOracleReady: 1` alongside `setupComplete` before
+using that function. The proxy permits one reply per outstanding call ID,
+at most 16 outstanding requests and 65,536 UTF-8 bytes of result text per reply.
+Cancellation removes the outstanding ID. The proxy never invokes a tool itself.
+The Host remains responsible for authorization and approval of any action.
+Context, tool messages and audio use the same metered session.
 
 ## Operator configuration
 

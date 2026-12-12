@@ -466,3 +466,82 @@ async fn exhausted_parallel_session_stops_idle_connection() {
     closed(&mut idle).await;
     closed(&mut idle_peer).await;
 }
+
+#[tokio::test]
+async fn oracle_profile_correlates_tools_and_preserves_metering() {
+    let lab = Lab::new(60).await;
+    let mut client = lab.client().await;
+    let profile = json!({"setup":{"podOracle":{"version":1,"instructions":"Test context"}}});
+    client
+        .send(Message::text(profile.to_string()))
+        .await
+        .unwrap();
+    let (stream, _) = timeout(WAIT, lab.mock.accept()).await.unwrap().unwrap();
+    let mut vertex = tokio_tungstenite::accept_async(stream).await.unwrap();
+    let setup = receive(&mut vertex).await;
+    assert_eq!(setup["setup"]["inputAudioTranscription"], json!({}));
+    assert_eq!(setup["setup"]["outputAudioTranscription"], json!({}));
+    assert_eq!(
+        setup["setup"]["systemInstruction"]["parts"][0]["text"],
+        "Test context"
+    );
+    assert_eq!(
+        setup["setup"]["tools"][0]["functionDeclarations"][0]["name"],
+        "delegate_to_agent"
+    );
+    assert!(setup["setup"]["contextWindowCompression"]["slidingWindow"].is_object());
+    vertex
+        .send(Message::text(r#"{"setupComplete":{}}"#))
+        .await
+        .unwrap();
+    assert_eq!(
+        receive(&mut client).await,
+        json!({"setupComplete":{},"podOracleReady":1})
+    );
+    let call = json!({
+        "toolCall":{"functionCalls":[{"name":"delegate_to_agent","id":"c1","args":{"request":"check my draft"}}]},
+        "usageMetadata":{"promptTokensDetails":[{"modality":"TEXT","tokenCount":1}]}
+    });
+    vertex.send(Message::text(call.to_string())).await.unwrap();
+    assert_eq!(receive(&mut client).await, call);
+    let reply = json!({"toolResponse":{"functionResponses":[{
+        "id":"c1","name":"delegate_to_agent","response":{"result":"ready","scheduling":"WHEN_IDLE"}
+    }]}});
+    client.send(Message::text(reply.to_string())).await.unwrap();
+    assert_eq!(receive(&mut vertex).await, reply);
+    client.send(Message::text(reply.to_string())).await.unwrap();
+    closed(&mut vertex).await;
+    closed(&mut client).await;
+    let charges: i64 = lab
+        .state
+        .db
+        .with_conn(|db| {
+            Ok(db.query_row(
+                "SELECT SUM(input_units) FROM usage_ledger WHERE service='live_voice'",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(charges, 1);
+}
+
+#[tokio::test]
+async fn oracle_rejects_extra_capabilities_before_opening_provider() {
+    let lab = Lab::new(60).await;
+    for option in [
+        json!({"version":2,"instructions":"test"}),
+        json!({"version":1,"instructions":"test","tools":[]}),
+        json!({"version":1,"instructions":"å".repeat(16385)}),
+    ] {
+        let mut client = lab.client().await;
+        client
+            .send(Message::text(
+                json!({"setup":{"podOracle":option}}).to_string(),
+            ))
+            .await
+            .unwrap();
+        closed(&mut client).await;
+        lab.no_dial().await;
+    }
+}
