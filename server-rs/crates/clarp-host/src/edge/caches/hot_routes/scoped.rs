@@ -1,5 +1,12 @@
 use super::*;
 
+// Only after the cache key and the privacy guard have been checked. The
+// list transfer layer needs the same scope on cache hits as on direct reads.
+fn scoped(mut response: Response, caller: crate::tagged::Caller) -> Response {
+    response.extensions_mut().insert(caller);
+    response
+}
+
 pub(in crate::edge) async fn scoped_snapshot_cache(
     app: App,
     principal: Principal,
@@ -42,7 +49,7 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
         if header_values_match_etag(&held_etags, &etag) {
             return crate::tagged::not_modified(&etag);
         }
-        return cached_snapshot_response(&etag, exact_digest, body);
+        return scoped(cached_snapshot_response(&etag, exact_digest, body), caller);
     }
     let _fill = app.snapshot_cache.scoped_snapshot_fill.lock().await;
     let now_ms = app.clock.now_ms();
@@ -68,7 +75,7 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
             if header_values_match_etag(&held_etags, &etag) {
                 return crate::tagged::not_modified(&etag);
             }
-            return cached_snapshot_response(&etag, exact_digest, body);
+            return scoped(cached_snapshot_response(&etag, exact_digest, body), caller);
         }
     }
     let miss_views_and_alive = cache_probe
@@ -118,7 +125,7 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
         store_scoped_snapshot(
             &app.snapshot_cache,
             ScopedCachedSnapshot {
-                caller,
+                caller: caller.clone(),
                 key: probe.key,
                 directory: Arc::downgrade(&directory),
                 availability_quota: Arc::downgrade(&probe.availability_quota),
@@ -136,7 +143,7 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
     if header_values_match_etag(&held_etags, &etag) {
         return crate::tagged::not_modified(&etag);
     }
-    cached_snapshot_response(&etag, exact_digest, bytes)
+    scoped(cached_snapshot_response(&etag, exact_digest, bytes), caller)
 }
 
 pub(in crate::edge) async fn scoped_artifacts_cache(
@@ -171,7 +178,7 @@ pub(in crate::edge) async fn scoped_artifacts_cache(
     if let Some(response) =
         library::lookup_scoped_artifacts(&app, &caller, &key, &directory, request.headers(), now_ms)
     {
-        return response;
+        return scoped(response, caller);
     }
     let held_etags: Vec<HeaderValue> = request
         .headers()
@@ -185,7 +192,7 @@ pub(in crate::edge) async fn scoped_artifacts_cache(
     if let Some(response) =
         library::lookup_scoped_artifacts(&app, &caller, &key, &directory, request.headers(), now_ms)
     {
-        return response;
+        return scoped(response, caller);
     }
     let mut response = next.run(request).await;
     let hint = response
@@ -215,7 +222,7 @@ pub(in crate::edge) async fn scoped_artifacts_cache(
     };
     library::store_scoped_artifacts(
         &app,
-        caller,
+        caller.clone(),
         key,
         hint,
         etag.clone(),
@@ -225,6 +232,8 @@ pub(in crate::edge) async fn scoped_artifacts_cache(
     if header_values_match_etag(&held_etags, &etag) {
         return crate::tagged::not_modified(&etag);
     }
-    library::cached_library_response(Some(&etag), exact_digest, bytes)
+    scoped(
+        library::cached_library_response(Some(&etag), exact_digest, bytes),
+        caller,
+    )
 }
-

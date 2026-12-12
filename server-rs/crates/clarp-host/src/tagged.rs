@@ -58,6 +58,10 @@ pub async fn layer(request: Request, next: Next) -> Response {
     if request.method() != Method::GET || !TAGGED.contains(&request.uri().path()) {
         return next.run(request).await;
     }
+    let delta = request
+        .extensions()
+        .get::<crate::list_delta::Requested>()
+        .is_some();
     let ignore_clock_fields = request.uri().path() == "/artifacts";
     let held: Option<String> = {
         let mut iter = request
@@ -78,11 +82,17 @@ pub async fn layer(request: Request, next: Next) -> Response {
         }
     };
     let response = next.run(request).await;
-    let whole = response.body().size_hint().exact().is_some();
-    if response.status() != StatusCode::OK
-        || !whole
-        || response.headers().contains_key(header::ETAG)
-    {
+    let Some(length) = response.body().size_hint().exact() else {
+        return response;
+    };
+    // Cached routes already supply their own tags. Preserve the bytes after
+    // privacy filtering, before compression, even on that fast path.
+    let pretagged = response.headers().contains_key(header::ETAG);
+    let share = delta
+        && crate::list_delta::eligible(length)
+        && !response.headers().contains_key(header::CONTENT_ENCODING)
+        && !response.headers().contains_key(header::CONTENT_RANGE);
+    if response.status() != StatusCode::OK || (pretagged && !share) {
         return response;
     }
     let Some(caller) = response.extensions().get::<Caller>().cloned() else {
@@ -93,6 +103,14 @@ pub async fn layer(request: Request, next: Next) -> Response {
     let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    if share {
+        parts
+            .extensions
+            .insert(crate::list_delta::Source(bytes.clone()));
+    }
+    if pretagged {
+        return Response::from_parts(parts, Body::from(bytes));
+    }
     let hashed = bytes.clone();
     let Some((tag, exact_digest)) = crate::packed::run_heavy(move || {
         if ignore_clock_fields {

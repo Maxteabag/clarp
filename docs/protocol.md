@@ -160,6 +160,73 @@ these two answers in a memory-only `URLCache` of 32 MB, so an answer of up to ab
 (decoded) is revalidated by URLSession itself; a larger one is fetched whole. Any other app
 that wants the saving keeps the body and its tag itself and sends `If-None-Match` explicitly. Every other route stays `no-store`. A Host without the feature sends no `ETag` and ignores `If-None-Match`.
 
+### Changed list transfers
+
+A Host advertising `list_delta` (contract 246) accepts `A-IM: pod-copy` on
+authenticated GETs for `/agents/snapshot` and `/artifacts`. Send it on the
+first read too. Keep the returned JSON bytes after HTTP decompression and
+their weak ETag together. On the next read of that exact URL and credential
+send the tag in `If-None-Match`. For artifacts also send `X-Pod-Base` with
+the first 16 bytes of SHA-256 of the held JSON as 32 lowercase hex digits.
+Two bodies can have different clock digits under one artifact tag.
+
+* A 200 is an ordinary full response. Replace the base after successful decoding.
+* A 304 keeps the held answer. It carries no patch.
+* A 226 carries `IM: pod-copy`, the requested tag in `Delta-Base`, a new ETag
+  and a binary body with `Cache-Control: no-store`. Apply HTTP decompression
+  first. The first 32 bytes are SHA-256 of the complete new JSON. The remaining
+  integers are unsigned base-128, low seven bits first with the high bit set
+  on every nonfinal byte. The first integer is the result length. Each following
+  record starts with twice its positive byte count plus a flag. Zero means
+  take the next bytes literally. One means read one more integer, an absolute
+  byte offset into the old JSON, and copy the indicated number of bytes.
+  Append records in order. Reject overruns, extra input, a wrong digest or
+  length, more than four bytes per integer, 16,384 records exceeded, a patch
+  larger than 512 KiB or a result larger than 4 MiB.
+
+The client verifies the base and result before publishing anything. On a bad
+patch retry the GET once without the offer, base hash or validator. The Host
+keeps up to 16 recent bases totalling at most 12 MiB per router, separated
+by reader, device class, credentials and request path including query. A
+cache miss or a patch too large to beat the negotiated full body returns the
+normal answer. No write or stream uses this format.
+
+### Mobile event streams
+
+With `mobile_events` (contract 246), a client that watches **received bytes**
+can set `X-Pod-Stream: mobile-v1` on `GET /events`. After 20 idle seconds the
+Host sends an SSE comment (`:\n\n`). It has no id, application event or cursor
+effect. Without this header clients keep the 10-second JSON heartbeat.
+On a gzipped mobile stream the Host flushes up to eight immediately available
+frames together, stopping after a batch reaches 64 KiB or a read would wait.
+Filtering happens first. Event order and resume IDs are unchanged.
+The iOS transport counts comments as activity for its 45-second watchdog.
+Set neither option on clients that require JSON heartbeats.
+
+### Negotiated PCM on the Oracle socket
+
+For the `/oracle/v2` WebSocket, `oracle_pcm16` (contract 246) accepts the
+upgrade header `X-Pod-Audio: pcm16-v1`. Only a client offering it may
+receive the following first text frame.
+
+```json
+{"type":"oracle_v2.transport","audio":"pcm16-v1"}
+```
+
+Only this acknowledgement on the current socket enables binary audio.
+A relay or older Host that ignores the offer therefore keeps the JSON
+protocol. Every reconnect negotiates again. Authentication, session
+readiness and microphone holds still apply.
+
+Each binary message holds one buffer of little-endian signed PCM16 at the
+session's existing sample rate. The payload must be nonempty, even in
+length and at most 196,608 bytes, the same size limit as 262,144 Base64
+characters. Input represents only `session.input_audio.append`. Output
+represents only `session.output_audio.delta`. Audio carrying any additional
+metadata, control events and all classic or managed-media transports keep
+their existing framing. A legacy audio text frame remains valid after the
+offer. The provider connection never receives the mobile framing.
+
 ## Core conversation protocol
 
 ### 1. Bootstrap: `GET /agents/snapshot`

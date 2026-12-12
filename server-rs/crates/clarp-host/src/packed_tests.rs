@@ -444,3 +444,48 @@ async fn run_heavy_executes_jobs_and_bounded_window_zstd_and_brotli_roundtrip() 
         .unwrap();
     assert_eq!(decoded, medium);
 }
+
+#[tokio::test]
+async fn mobile_events_only_batch_ready_frames_in_order() {
+    use futures_util::StreamExt;
+    let request = Request::builder()
+        .uri("/events?gzip=1")
+        .header("x-pod-stream", "mobile-v1")
+        .header(header::ACCEPT_ENCODING, "gzip")
+        .body(Body::empty())
+        .unwrap();
+    let response = router().oneshot(request).await.unwrap();
+    let mut chunks = response.into_body().into_data_stream();
+    let mut sizes = Vec::new();
+    let mut compressed = Vec::new();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.unwrap();
+        compressed.extend_from_slice(&chunk);
+        sizes.push(chunk.len());
+    }
+    assert_eq!(sizes.len(), 8, "seven groups and one gzip trailer");
+    let mut decoded = String::new();
+    GzDecoder::new(compressed.as_slice())
+        .read_to_string(&mut decoded)
+        .unwrap();
+    let all: String = (0..50)
+        .map(|n| format!("data: {n} {}\n\n", "x".repeat(80)))
+        .collect();
+    assert_eq!(decoded, all);
+}
+
+#[tokio::test]
+async fn mobile_stream_does_not_wait_for_next_frame_or_swallow_errors() {
+    use futures_util::{FutureExt, StreamExt, stream};
+    let parts = stream::iter([Ok::<_, std::io::Error>("first")]).chain(stream::pending());
+    let mut stream = ready_frames(Body::from_stream(parts)).into_data_stream();
+    assert_eq!(
+        stream.next().now_or_never().unwrap().unwrap().unwrap(),
+        "first"
+    );
+    assert!(stream.next().now_or_never().is_none());
+    let parts = stream::iter([Ok("safe"), Err(std::io::Error::other("failed"))]);
+    let mut stream = ready_frames(Body::from_stream(parts)).into_data_stream();
+    assert_eq!(stream.next().await.unwrap().unwrap(), "safe");
+    assert!(stream.next().await.unwrap().is_err());
+}

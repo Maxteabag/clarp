@@ -264,6 +264,13 @@ pub(super) fn event_frames(
         Principal::Administrator => clarp_kernel::calls::ADMINISTRATOR.to_string(),
         Principal::Tools => String::new(),
     };
+    let mobile = crate::packed::mobile_events(&headers);
+    // One missing beat still fits inside the mobile client's 45-second watchdog.
+    let interval = if mobile {
+        Duration::from_secs(20)
+    } else {
+        HEARTBEAT
+    };
     let after = headers
         .get("last-event-id")
         .and_then(|value| value.to_str().ok())
@@ -403,7 +410,7 @@ pub(super) fn event_frames(
             async move {
                 // A heartbeat is due this long after the last thing that was sent, whatever was
                 // heard meanwhile and was not for this connection.
-                let beat_at = tokio::time::Instant::now() + HEARTBEAT;
+                let beat_at = tokio::time::Instant::now() + interval;
                 loop {
                     // What waits to be sent goes in its order. A replayed ring is judged here, when
                     // its turn comes: what came before it is sent already, and what comes after it
@@ -662,6 +669,9 @@ pub(super) fn event_frames(
                             changing = None;
                             continue;
                         }
+                        // Comments count as transport activity without a JSON decode,
+                        // a cursor write, or dispatching an event on the main actor.
+                        Err(_) if mobile => axum::body::Bytes::from_static(b":\n\n"),
                         Err(_) => {
                             use std::io::Write as _;
                             let mut buf = Vec::with_capacity(64);

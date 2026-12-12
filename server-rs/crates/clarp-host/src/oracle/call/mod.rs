@@ -15,6 +15,7 @@
 //! asked over the web. In a test both are stand-ins on this machine. The socket answers as
 //! the Python Host's does (`oracle_live_stable.serve`).
 
+mod pcm;
 mod session;
 
 use session::carried;
@@ -324,6 +325,7 @@ async fn socket(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     Query(query): Query<Vec<(String, String)>>,
+    headers: axum::http::HeaderMap,
     socket: Socket,
 ) -> Response {
     if !socket.asked() {
@@ -372,6 +374,7 @@ async fn socket(
         Err((status, why)) => return line::refused(status, why),
     };
     let call = Call {
+        binary_audio: pcm::requested(&headers),
         owner,
         token,
         thread_id,
@@ -435,6 +438,7 @@ async fn reached(
 
 /// What a call is: whose, on which connection, in which thread, and what it was asked with.
 struct Call {
+    binary_audio: bool,
     owner: String,
     token: String,
     thread_id: String,

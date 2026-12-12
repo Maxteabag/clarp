@@ -242,7 +242,7 @@ pub(crate) fn takes_plain(accept: &str) -> bool {
 /// Whether a request takes plain by all its `Accept-Encoding` fields together: a list may be
 /// split over several (RFC 9110, 5.2), and `gzip` in one with `identity;q=0` in the next
 /// refuses plain. A field that is no text keeps the answer packed.
-fn plain_taken(headers: &HeaderMap) -> bool {
+pub(crate) fn plain_taken(headers: &HeaderMap) -> bool {
     let mut saw_any = false;
     let (mut identity, mut star) = (None::<bool>, None::<bool>);
     for value in headers.get_all(header::ACCEPT_ENCODING) {
@@ -339,7 +339,14 @@ pub fn asked(method: &Method, headers: &HeaderMap) -> bool {
             .is_some_and(clarp_kernel::connector::accepts_gzip)
 }
 
+pub(crate) fn mobile_events(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-pod-stream")
+        .is_some_and(|value| value == "mobile-v1")
+}
+
 pub async fn layer(request: Request, next: Next) -> Response {
+    let batch = request.uri().path() == "/events" && mobile_events(request.headers());
     let encoding = chosen_encoding(request.method(), request.headers());
     let streamed = request
         .uri()
@@ -350,7 +357,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
         encoding.is_some() && from_this_machine(&request) && plain_taken(request.headers());
     let response = next.run(request).await;
     if streamed && event_stream(response.status(), response.headers()) {
-        return packed_stream(response);
+        return packed_stream(response, batch);
     }
     if !packable(response.status(), response.headers(), response.body()) {
         return response;
@@ -447,10 +454,59 @@ fn event_stream(status: StatusCode, headers: &HeaderMap) -> bool {
             })
 }
 
+fn ready_frames(body: Body) -> Body {
+    use futures_util::Stream;
+    use std::pin::Pin;
+    use std::task::Poll;
+    let mut input = body.into_data_stream();
+    let mut failed = None;
+    let mut ended = false;
+    Body::from_stream(futures_util::stream::poll_fn(move |cx| {
+        if let Some(error) = failed.take() {
+            return Poll::Ready(Some(Err::<Bytes, axum::Error>(error)));
+        }
+        if ended {
+            return Poll::Ready(None);
+        }
+        let mut first = match Pin::new(&mut input).poll_next(cx) {
+            Poll::Ready(Some(Ok(bytes))) => bytes,
+            other => return other,
+        };
+        let mut combined = Vec::new();
+        for _ in 1..8 {
+            if first.len() + combined.len() >= 64 * 1024 {
+                break;
+            }
+            match Pin::new(&mut input).poll_next(cx) {
+                Poll::Pending => break,
+                Poll::Ready(None) => {
+                    ended = true;
+                    break;
+                }
+                Poll::Ready(Some(Err(error))) => {
+                    failed = Some(error);
+                    break;
+                }
+                Poll::Ready(Some(Ok(bytes))) => {
+                    if !first.is_empty() {
+                        combined.extend_from_slice(&std::mem::take(&mut first));
+                    }
+                    combined.extend_from_slice(&bytes);
+                }
+            }
+        }
+        Poll::Ready(Some(Ok(if combined.is_empty() {
+            first
+        } else {
+            Bytes::from(combined)
+        })))
+    }))
+}
+
 /// A stream of events gzipped as one gzip stream, each part flushed as it comes, so that an
 /// event is never held back for the next: the client decodes each event when it arrives, and
 /// what the events repeat (their keys, the agents' names) is sent once.
-fn packed_stream(response: Response) -> Response {
+fn packed_stream(response: Response, batch: bool) -> Response {
     let (mut parts, body) = response.into_parts();
     parts.headers.remove(header::CONTENT_LENGTH);
     parts
@@ -459,6 +515,9 @@ fn packed_stream(response: Response) -> Response {
     parts
         .headers
         .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    // Merge only frames that are ready in this poll, after privacy filtering.
+    // The first pending read flushes immediately even when we have just one event.
+    let body = if batch { ready_frames(body) } else { body };
     let encoder = GzEncoder::new(Vec::with_capacity(256), Compression::new(STREAM_LEVEL));
     let parts_of = futures_util::stream::unfold(
         (body.into_data_stream(), Some(encoder)),
@@ -560,7 +619,7 @@ pub(crate) fn brotli_compress(plain: &[u8]) -> Option<Vec<u8>> {
 
 /// Compresses via a bounded-window streaming Zstd encoder without allocating a full-size
 /// `ZSTD_compressBound` buffer or retaining multi-MB `ZSTD_CCtx` contexts in a global pool.
-fn zstd_compress(plain: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn zstd_compress(plain: &[u8]) -> Option<Vec<u8>> {
     let mut encoder = zstd::stream::write::Encoder::new(
         Vec::with_capacity((plain.len() / 6).max(512)),
         ZSTD_LEVEL,

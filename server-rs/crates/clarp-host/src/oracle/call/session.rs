@@ -309,6 +309,11 @@ fn voice_lost() -> Value {
 /// Carries one call on its socket, from the voice's first word to the end, and lets the
 /// thread and the voice go as a call is to leave them.
 pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call: Call) {
+    // A relay may discard optional upgrade headers. The phone switches
+    // only after this in-band acknowledgement on this particular socket.
+    if call.binary_audio {
+        line.tell(Told::Text(pcm::READY.into())).await;
+    }
     let (stops, mut stopped) = mpsc::unbounded_channel::<()>();
     app.oracle.calls.runs(&call.owner, stops);
     let (came, mut comes) = mpsc::unbounded_channel::<Came>();
@@ -472,7 +477,7 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
                 Output::Voice(event) => voice_gone |= voice.send(app, event).await.is_err(),
                 Output::Hook(hook) => voice_gone |= voice.hook(hook).await.is_err(),
                 Output::Phone(event) => {
-                    line.tell(Told::Text(python::dumps_ascii(&event))).await;
+                    line.tell(pcm::outgoing(&event, call.binary_audio)).await;
                 }
             }
         }
@@ -563,7 +568,8 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
                 let alive = signs != signs_seen;
                 signs_seen = signs;
                 match heard {
-                    Ok(Some(Heard::Text(text))) => {
+                    Ok(Some(frame)) => {
+                        let Some(text) = pcm::incoming(frame, call.binary_audio) else { continue };
                         let now = session.now();
                         if voice.managed() && let Some(input) = super::super::managed::Input::phone(&text) {
                             session.said.voice(input);
@@ -574,7 +580,6 @@ pub(super) async fn carried(app: &App, mut line: Line, mut voice: Upstream, call
                             app.oracle.calls.closing(&call.owner);
                         }
                     }
-                    Ok(Some(Heard::Bytes(_))) => {}
                     // It said nothing for a while, and was there all the same.
                     Err(_) if alive => {}
                     // The phone is gone, or it gave no sign of life for too long.

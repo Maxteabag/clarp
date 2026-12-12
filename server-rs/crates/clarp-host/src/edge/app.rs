@@ -275,6 +275,10 @@ pub fn router(app: App) -> Router {
         // What every route answers whole goes gzipped to a client that takes it (issue 805),
         // after every guard has made it what it is.
         .layer(middleware::from_fn(crate::packed::layer))
+        .layer(middleware::from_fn_with_state(
+            crate::list_delta::Cache::default(),
+            crate::list_delta::layer,
+        ))
         // Around the packer, so a request's recorded duration includes packing its answer.
         .layer(middleware::from_fn_with_state(
             (app.capture.clone(), app.clock.clone()),

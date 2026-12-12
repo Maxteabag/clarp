@@ -141,6 +141,20 @@ lists the feature `list_etags` answers `304` with no body while nothing changed
 for that reader. Other Hosts send no tag and answer in full, so keep the body
 you have and fall back to it only on a 304. While agents work, both lists change
 every few seconds, so a 304 is mostly for quiet periods.
+
+Contract 246 offers two optional transfers. Only use `list_delta` with a
+client that implements and verifies the `pod-copy` binary format in
+`docs/protocol.md`. It needs the original bytes, their tag and, for artifacts,
+an exact base hash. An ordinary script should keep using JSON and 304.
+With `mobile_events`, a reader of `GET /events` can request
+`X-Pod-Stream: mobile-v1` if it counts SSE comments as activity. An idle
+connection then gets a comment every 20 seconds. Readers that need the
+JSON heartbeat should leave this header out. Both options work on iOS
+contract 120 with a supporting Host. No app needs either for basic reads.
+The same pair can negotiate `oracle_pcm16` on the Oracle v2 socket. Its
+binary frames are audio only. Without an offer and a fresh acknowledgement
+on that socket, use the existing JSON audio protocol.
+
 To read one agent's row rather than the whole fleet, use `GET /agents/<session>`
 on a Rust Host that lists feature `agent_row` (contract 183) in
 `GET /server-info`: it answers that agent's row exactly as the snapshot has it,
