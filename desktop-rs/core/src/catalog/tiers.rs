@@ -23,6 +23,27 @@ pub fn tier_text(text: &str) -> Option<&str> {
     .then_some(text)
 }
 
+// Earlier Hosts used several names for the same routing service. Treat a
+// whole heading as metadata, but keep operational details in longer messages.
+fn legacy_tier_heading(field: &str) -> bool {
+    let mut words = field
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .peekable();
+    for prefix in ["pod", "managed"] {
+        if words
+            .peek()
+            .is_some_and(|word| word.eq_ignore_ascii_case(prefix))
+        {
+            words.next();
+        }
+    }
+    words
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case(GATEWAY))
+        && words.next().is_none()
+}
+
 /// Host-generated status text can repeat the transport or the profile id.
 /// Never inspect the conversation itself, including message previews.
 pub fn tier_status(text: &str, backend: &str, model: &str) -> Option<String> {
@@ -30,12 +51,16 @@ pub fn tier_status(text: &str, backend: &str, model: &str) -> Option<String> {
     // Only treat it as metadata when it occupies a whole field.
     let metadata = |field: &str| {
         let field = field.trim();
-        !field.is_empty() && (field == model || field.eq_ignore_ascii_case(backend)
-            || field.eq_ignore_ascii_case(GATEWAY))
+        !field.is_empty()
+            && (field == model
+                || field.eq_ignore_ascii_case(backend)
+                || field.eq_ignore_ascii_case(GATEWAY))
     };
-    let service = |word: &str| !word.is_empty()
-        && (word.eq_ignore_ascii_case(GATEWAY) || word.eq_ignore_ascii_case(backend));
-    let separator = |c: char| !c.is_alphanumeric() && c != '_';
+    let service = |word: &str| {
+        !word.is_empty()
+            && (word.eq_ignore_ascii_case(GATEWAY) || word.eq_ignore_ascii_case(backend))
+    };
+    let separator = |c: char| !c.is_alphanumeric();
     if text.is_empty() || (!text.split('·').any(metadata) && !text.split(separator).any(service)) {
         return None;
     }
@@ -44,7 +69,7 @@ pub fn tier_status(text: &str, backend: &str, model: &str) -> Option<String> {
     while let Some(field) = parts.next() {
         // A status may still name the previous profile after a switch.
         // The field after a standalone service is its model, even if stale.
-        if service(field) {
+        if service(field) || legacy_tier_heading(field) {
             parts.next();
             continue;
         }

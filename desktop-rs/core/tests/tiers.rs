@@ -74,7 +74,10 @@ fn tier_fragments_load_in_every_shipped_language() {
     ] {
         assert_eq!(translate_in(lang, "", "Tier", "", None, &[]), expected);
         let translate = |text| translate_in(lang, "", text, "", None, &[]);
-        assert_eq!(translate("Agent profile…"), format!("{}…", translate("Agent profile")));
+        assert_eq!(
+            translate("Agent profile…"),
+            format!("{}…", translate("Agent profile"))
+        );
         assert_eq!(translate("EFFORT"), translate("Effort").to_uppercase());
         assert_ne!(
             translate_in(lang, "", "No tiers available", "", None, &[]),
@@ -109,8 +112,44 @@ fn managed_status_retains_availability_and_ordinary_words() {
     let status = |line| clarp_core::catalog::tier_status(line, "gateway", "local");
     assert_eq!(status("Reading local files"), None);
     assert_eq!(status("Gateway · old-id").as_deref(), Some(""));
-    assert_eq!(status("Working · gateway · old-id · high").as_deref(), Some("Working"));
+    assert_eq!(
+        status("Working · gateway · old-id · high").as_deref(),
+        Some("Working")
+    );
     assert_eq!(status("Gateway · local · high").as_deref(), Some(""));
-    assert_eq!(status("Working · gateway · local").as_deref(), Some("Working"));
-    assert_eq!(status("Gateway unavailable · 20 s").as_deref(), Some("Tier unavailable · 20 s"));
+    assert_eq!(
+        status("Working · gateway · local").as_deref(),
+        Some("Working")
+    );
+    assert_eq!(
+        status("Gateway unavailable · 20 s").as_deref(),
+        Some("Tier unavailable · 20 s")
+    );
+}
+
+#[test]
+fn legacy_service_prefixes_cannot_reintroduce_a_retired_profile() {
+    let options = tiers(&[json!({"id":"north-id","label":"Nordlys"})]);
+    for old in [
+        "Pod Gateway",
+        "Managed Gateway",
+        "Managed_Gateway",
+        "managed    GATEWAY",
+    ] {
+        assert_eq!(tier_label(&options, "north-id", old), "Nordlys");
+        let status = format!("Working · {old} · private/retired · high");
+        assert_eq!(
+            clarp_core::catalog::tier_status(&status, "gateway", "north-id").as_deref(),
+            Some("Working"),
+            "{old}"
+        );
+    }
+    assert_eq!(
+        tier_label(&options, "north-id", "Gatewayhouse"),
+        "Gatewayhouse"
+    );
+    assert_eq!(
+        clarp_core::catalog::tier_status("Working on Gatewayhouse", "gateway", "north-id"),
+        None
+    );
 }
