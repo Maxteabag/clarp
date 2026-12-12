@@ -682,6 +682,14 @@ impl Printed {
         }
     }
 
+    /// A marker from the stand-in means it wrote an update. Only the
+    /// driver's echo proves that update arrived before a new Host message.
+    fn until_update(&mut self, kind: &str) {
+        self.until(kind, |line| {
+            line["params"]["update"]["sessionUpdate"] == kind
+        });
+    }
+
     /// Reads to the end.
     fn rest(&mut self) {
         while let Ok(line) = self.lines.recv_timeout(Duration::from_secs(30)) {
@@ -743,7 +751,11 @@ fn a_message_sent_while_a_prompt_runs_is_read_when_antigravity_works_on_it_and_a
         let (mut child, mut input) =
             place.open(&steering(&place, &format!("case-{mode}")), &[NOT_CUT]);
         let mut printed = Printed::of(&mut child);
-        wait_file(&place, &format!("working-{mode}"));
+        printed.until_update(if mode == "writing" {
+            "agent_message_chunk"
+        } else {
+            "tool_call"
+        });
         steer(&mut input, "u-add", &format!("add-{mode}"));
         wait_file(&place, &format!("received-add-{mode}"));
         // agy answered the running prompt at once; the message is not read on the sending.
@@ -833,7 +845,7 @@ fn a_message_antigravity_refuses_is_never_read_and_the_first_answer_stands() {
     let place = Place::new("steer-refused", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-refused"), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-refused");
+    printed.until_update("tool_call");
     // The turn's own message is never taken in again: only the steered one is sent.
     steer(&mut input, "u-own", "case-refused");
     steer(&mut input, "u-add", "add-refused");
@@ -872,7 +884,7 @@ fn a_stop_ends_one_message_read_and_leaves_one_unread() {
     let place = Place::new("steer-stop", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-stop"), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-stop");
+    printed.until_update("tool_call");
     steer(&mut input, "u-1", "add-stop-1");
     wait_file(&place, "received-add-stop-1");
     std::fs::write(place.dir.join("taken-stop"), "").unwrap();
@@ -989,7 +1001,7 @@ fn a_command_begun_before_the_message_that_ends_after_it_is_no_read() {
     let place = Place::new("steer-background", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-background"), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-background");
+    printed.until_update("tool_call");
     steer(&mut input, "u-add", "add-background");
     // agy hands the work over, then the command the first prompt began ends by itself.
     printed.until("the earlier command's end", |line| {
@@ -1025,7 +1037,7 @@ fn a_sentence_agy_goes_on_writing_after_the_hand_over_is_whole_before_the_read()
     let place = Place::new("steer-sentence", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-sentence"), &[NOT_CUT]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-sentence");
+    printed.until_update("agent_message_chunk");
     steer(&mut input, "u-add", "add-sentence");
     wait_file(&place, "received-add-sentence");
     std::fs::write(place.dir.join("taken-sentence"), "").unwrap();
@@ -1053,7 +1065,7 @@ fn a_sentence_that_goes_on_to_the_new_prompts_answer_is_read_before_that_answer(
     let place = Place::new("steer-closing", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-closing"), &[NOT_CUT]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-closing");
+    printed.until_update("agent_message_chunk");
     steer(&mut input, "u-add", "add-closing");
     wait_file(&place, "received-add-closing");
     std::fs::write(place.dir.join("taken-closing"), "").unwrap();
@@ -1078,7 +1090,7 @@ fn written_through_the_hand_over(case: &str) -> Vec<Value> {
     let place = Place::new(&format!("steer-{case}"), "steer");
     let (mut child, mut input) = place.open(&steering(&place, &format!("case-{case}")), &[NOT_CUT]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, &format!("working-{case}"));
+    printed.until_update("agent_message_chunk");
     steer(&mut input, "u-add", &format!("add-{case}"));
     wait_file(&place, &format!("received-add-{case}"));
     std::fs::write(place.dir.join(format!("taken-{case}")), "").unwrap();
@@ -1183,7 +1195,7 @@ fn cut_for_a_message(case: &str) -> (Vec<Value>, String) {
     let place = Place::new(&format!("cut-{case}"), "steer");
     let (mut child, mut input) = place.open(&steering(&place, &format!("case-{case}")), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, &format!("working-{case}"));
+    printed.until_update("agent_message_chunk");
     steer(&mut input, "u-add", &format!("add-{case}"));
     printed.until("the message held", |line| {
         line["clarp"] == "cut" && line["stage"] == "held"
@@ -1291,7 +1303,7 @@ fn a_message_during_a_tool_is_not_cut() {
     let place = Place::new("cut-tool", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-tool"), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-tool");
+    printed.until_update("tool_call");
     steer(&mut input, "u-add", "add-tool");
     // Sent at once, as it is: agy takes it over from the prompt that runs the tool.
     wait_file(&place, "received-add-tool");
@@ -1318,7 +1330,7 @@ fn a_stop_while_a_message_is_held_ends_the_turn_and_the_message_is_not_taken() {
     let place = Place::new("cut-holdstop", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-holdstop"), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-holdstop");
+    printed.until_update("agent_message_chunk");
     steer(&mut input, "u-add", "add-holdstop");
     printed.until("the message held", |line| {
         line["clarp"] == "cut" && line["stage"] == "held"
@@ -1354,7 +1366,7 @@ fn held_for(
     let place = Place::new(&format!("held-{case}"), "steer");
     let (mut child, mut input) = place.open(&steering(&place, &format!("case-{case}")), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, &format!("working-{case}"));
+    printed.until_update("agent_message_chunk");
     steer(&mut input, "u-add", &format!("add-{case}"));
     printed.until("the message held", |line| {
         line["clarp"] == "cut" && line["stage"] == "held"
@@ -1473,10 +1485,7 @@ fn a_message_that_comes_while_agy_thinks_cuts_immediately() {
     let place = Place::new("cut-thinking", "steer");
     let (mut child, mut input) = place.open(&steering(&place, "case-thinking"), &[]);
     let mut printed = Printed::of(&mut child);
-    wait_file(&place, "working-thinking");
-    printed.until("agy's first thought", |line| {
-        line["params"]["update"]["sessionUpdate"] == "agent_thought_chunk"
-    });
+    printed.until_update("agent_thought_chunk");
     steer(&mut input, "u-add", "add-thinking");
     printed.until("immediate cancel while thinking", |line| {
         line["clarp"] == "cut" && line["stage"] == "cancel"
