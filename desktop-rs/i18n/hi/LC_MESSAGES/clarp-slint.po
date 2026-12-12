@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:58+0000\n"
+"PO-Revision-Date: 2026-12-12 00:43+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: hi\n"
 "MIME-Version: 1.0\n"
@@ -6701,6 +6701,10 @@ msgstr "रोल आउट हो रहा है"
 msgid "Room IDs (optional)"
 msgstr "रूम आईडी (वैकल्पिक)"
 
+#. Organization room status after someone pauses posting in the shared room.
+msgid "Room halted by emergency stop."
+msgstr "आपातकालीन रोक के कारण रूम रुका हुआ है।"
+
 #. Room conversation, input hint for room is paused.
 msgid "Room is paused"
 msgstr "रूम रुका हुआ है"
@@ -6708,6 +6712,10 @@ msgstr "रूम रुका हुआ है"
 #. Room creation, input hint for room name.
 msgid "Room name"
 msgstr "रूम का नाम"
+
+#. Organization room status after someone enables posting again.
+msgid "Room resumed. You can post again."
+msgstr "रूम फिर से शुरू हो गया है। अब आप संदेश भेज सकते हैं।"
 
 #. Organization overview, tab for rooms.
 #. chat list compact view switcher: agent-to-agent conversations

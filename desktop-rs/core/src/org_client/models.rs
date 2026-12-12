@@ -348,6 +348,8 @@ pub enum OrgRoomStreamEvent {
     Message(OrgRoomMessage),
     RoomStopped {
         room_id: String,
+        stopped: bool,
+        snapshot: bool,
         stopped_by: String,
         ts_ms: i64,
     },

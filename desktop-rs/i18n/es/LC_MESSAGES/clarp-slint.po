@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-11 22:58+0000\n"
+"PO-Revision-Date: 2026-12-12 00:43+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: es\n"
 "MIME-Version: 1.0\n"
@@ -6741,6 +6741,10 @@ msgstr "Desplegando"
 msgid "Room IDs (optional)"
 msgstr "ID de salas (opcional)"
 
+#. Organization room status after someone pauses posting in the shared room.
+msgid "Room halted by emergency stop."
+msgstr "La parada de emergencia ha pausado la sala."
+
 #. Room conversation, input hint for room is paused.
 msgid "Room is paused"
 msgstr "La sala está en pausa"
@@ -6748,6 +6752,10 @@ msgstr "La sala está en pausa"
 #. Room creation, input hint for room name.
 msgid "Room name"
 msgstr "Nombre de la sala"
+
+#. Organization room status after someone enables posting again.
+msgid "Room resumed. You can post again."
+msgstr "La sala se ha reanudado. Ya puedes enviar mensajes."
 
 #. Organization overview, tab for rooms.
 #. chat list compact view switcher: agent-to-agent conversations

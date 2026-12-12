@@ -550,7 +550,7 @@ impl OrgHttpClient {
             let mut last_seq = initial_last_seq;
             let mut backoff_ms = 500u64;
             loop {
-                let req_spec = api.room_events(&room_id, (last_seq > 0).then_some(last_seq));
+                let req_spec = api.room_events(&room_id, Some(last_seq));
                 let mut builder = client.get(&req_spec.url);
                 for (k, v) in &req_spec.headers {
                     builder = builder.header(k.as_str(), v.as_str());

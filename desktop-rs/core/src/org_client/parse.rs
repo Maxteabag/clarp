@@ -491,6 +491,8 @@ pub fn parse_room_stream_event(msg: &SseMessage) -> Option<OrgRoomStreamEvent> {
     match msg.event.as_str() {
         "room-stopped" => Some(OrgRoomStreamEvent::RoomStopped {
             room_id: string(&msg.data, "room_id"),
+            stopped: msg.data.get("stopped").and_then(Value::as_bool).unwrap_or(true),
+            snapshot: boolean(&msg.data, "snapshot"),
             stopped_by: string(&msg.data, "stopped_by"),
             ts_ms: integer(&msg.data, "ts_ms"),
         }),

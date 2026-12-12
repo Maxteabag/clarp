@@ -304,3 +304,57 @@ pub fn sso_check(out: String) {
     ];
     run_stages(stages);
 }
+
+/// A room has no history. Its first message arrives while the stream is
+/// opening. A second member then pauses and resumes the room.
+pub fn rooms_check() {
+    use slint::Model;
+    let stages: Vec<Stage> = vec![
+        ("join", Box::new(|_, window, _| {
+            crate::org_view::open(&super::app_now(), window);
+            start_join(window);
+            true
+        })),
+        ("rooms tab", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if !bridge.get_signed_in() || bridge.get_busy() { return false; }
+            bridge.invoke_select_tab("rooms".into());
+            true
+        })),
+        ("first arrival", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_room_messages().row_count() != 1 { return false; }
+            check(bridge.get_room_stream_live(), "the selected room is connected");
+            check(marker("empty-cursor").exists(), "an empty history subscribes at zero");
+            check(marker("state-requested").exists(), "the desktop opts in to room state updates");
+            check(!bridge.get_selected_room_stopped(), "the initial active state keeps posting available");
+            check(!bridge.get_status_message().contains("halted"), "a snapshot is silent");
+            // Peer updates must not complete a pending action or clear its error.
+            bridge.set_busy(true);
+            bridge.set_error_message("Unrelated result".into());
+            signal("pause-room");
+            true
+        })),
+        ("paused", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if !bridge.get_selected_room_stopped() || !bridge.get_status_message().contains("halted") {
+                return false;
+            }
+            check(bridge.get_busy() && bridge.get_error_message() == "Unrelated result",
+                "a peer pausing the room leaves unrelated work alone");
+            signal("resume-room");
+            true
+        })),
+        ("resumed", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_room_messages().row_count() != 2 { return false; }
+            check(!bridge.get_selected_room_stopped(), "a peer resuming the room restores posting");
+            check(bridge.get_status_message().contains("resumed"), "the status no longer claims the room is paused");
+            check(bridge.get_busy() && bridge.get_error_message() == "Unrelated result",
+                "a peer resuming the room leaves unrelated work alone");
+            signal("room-checked");
+            true
+        })),
+    ];
+    run_stages(stages);
+}

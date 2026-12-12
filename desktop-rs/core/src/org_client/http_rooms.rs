@@ -162,7 +162,8 @@ impl OrgApiBuilder {
         let mut headers = self.bearer_headers(None);
         headers.push(("Accept".to_owned(), "text/event-stream".to_owned()));
         headers.push(("Cache-Control".to_owned(), "no-cache".to_owned()));
-        if let Some(seq) = last_event_id.filter(|s| *s > 0) {
+        headers.push(("X-Pod-Room-State".to_owned(), "1".to_owned()));
+        if let Some(seq) = last_event_id.filter(|s| *s >= 0) {
             headers.push(("Last-Event-ID".to_owned(), seq.to_string()));
         }
         OrgApiRequest {

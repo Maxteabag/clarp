@@ -142,6 +142,11 @@ fn request_builder_constructs_urls_headers_and_bodies() {
     let all_artifacts = api.list_artifacts(Some("all"), None);
     assert_eq!(all_artifacts.url, "https://org.acme.test/v1/artifacts");
 
+    let live = api.room_events("room_1", None);
+    assert!(!live.headers.iter().any(|(name, _)| name == "Last-Event-ID"));
+    let empty = api.room_events("room_1", Some(0));
+    assert!(empty.headers.contains(&("Last-Event-ID".into(), "0".into())));
+    assert!(empty.headers.contains(&("X-Pod-Room-State".into(), "1".into())));
     let events = api.room_events("room_1", Some(42));
     assert_eq!(events.url, "https://org.acme.test/v1/rooms/room_1/events");
     assert!(events
@@ -310,4 +315,25 @@ fn sign_in_entry_honors_the_intended_host_mode() {
     ] {
         assert!(sign_in_target(bad, false).is_none(), "{bad}");
     }
+}
+
+#[test]
+fn room_state_supports_old_pause_events_and_silent_snapshots() {
+    let raw = br#"event: room-stopped
+data: {"room_id":"r"}
+
+event: room-stopped
+data: {"room_id":"r","stopped":false,"snapshot":true}
+
+"#;
+    let events = SseParser::default().feed(raw);
+    assert_eq!(events.len(), 2);
+    assert!(matches!(
+        parse_room_stream_event(&events[0]),
+        Some(OrgRoomStreamEvent::RoomStopped { stopped: true, snapshot: false, .. })
+    ));
+    assert!(matches!(
+        parse_room_stream_event(&events[1]),
+        Some(OrgRoomStreamEvent::RoomStopped { stopped: false, snapshot: true, .. })
+    ));
 }

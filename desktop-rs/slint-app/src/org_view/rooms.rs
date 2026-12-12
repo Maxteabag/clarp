@@ -10,6 +10,17 @@ use super::{
     STATE, current_client, format_ts_ms, set_busy, set_error, set_status, short_hash,
 };
 
+// i18n-screen: organization
+fn room_status(stopped: bool) -> String {
+    if stopped {
+        // i18n: Organization room status after someone pauses posting in the shared room.
+        clarp_core::tr!("Room halted by emergency stop.")
+    } else {
+        // i18n: Organization room status after someone enables posting again.
+        clarp_core::tr!("Room resumed. You can post again.")
+    }
+}
+
 pub(super) fn stop_room_stream() {
     STATE.with(|s| {
         let mut state = s.borrow_mut();
@@ -247,19 +258,22 @@ fn run_select_room(window: &AppWindow, room_id: String) {
                                         append_message(&window, &target_room, msg);
                                     }
                                     OrgRoomStreamSignal::Event(OrgRoomStreamEvent::RoomStopped {
-                                        room_id,
-                                        ..
+                                        room_id, stopped, snapshot, ..
                                     }) => {
+                                        if room_id != target_room { return; }
                                         STATE.with(|s| {
                                             let mut st = s.borrow_mut();
                                             for r in &mut st.rooms {
                                                 if r.room_id == room_id {
-                                                    r.stopped = true;
+                                                    r.stopped = stopped;
                                                 }
                                             }
                                         });
                                         sync_rooms_model(&window);
-                                        set_status(&window, "Room halted by emergency stop.");
+                                        // A peer update never completes an unrelated local action.
+                                        if !snapshot {
+                                            window.global::<OrgBridge>().set_status_message(room_status(stopped).into());
+                                        }
                                     }
                                     OrgRoomStreamSignal::Error(err) => {
                                         window.global::<OrgBridge>().set_room_stream_live(false);
@@ -415,14 +429,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             }
                         });
                         sync_rooms_model(&window);
-                        set_status(
-                            &window,
-                            if next_stopped {
-                                "Room halted (emergency stop active)."
-                            } else {
-                                "Room resumed; posting re-enabled."
-                            },
-                        );
+                        set_status(&window, room_status(next_stopped));
                     }
                     Err(err) => set_error(&window, err),
                 }

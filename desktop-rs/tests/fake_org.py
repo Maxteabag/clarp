@@ -72,7 +72,36 @@ class Fixture(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def room_events(self):
+        if self.headers.get("Last-Event-ID") == "0":
+            (scratch / "empty-cursor").touch()
+        if self.headers.get("X-Pod-Room-State") == "1":
+            (scratch / "state-requested").touch()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+
+        def event(kind, **data):
+            payload = json.dumps(dict(room_id="design", **data))
+            self.wfile.write(f"event: {kind}\ndata: {payload}\n\n".encode())
+            self.wfile.flush()
+
+        event("room-stopped", stopped=False, snapshot=True)
+        event("message", id="first", seq=1, body="First row")
+        await_marker("pause-room")
+        event("room-stopped", stopped=True, stopped_by="other")
+        await_marker("resume-room")
+        event("room-stopped", stopped=False, stopped_by="other")
+        event("message", id="second", seq=2, body="Second row")
+        await_marker("room-checked")
+
     def do_GET(self):
+        if self.path == "/v1/rooms":
+            return self.reply({"rooms": [{"room_id": "design", "name": "Design", "stopped": False}]})
+        if self.path.startswith("/v1/rooms/design/history"):
+            return self.reply({"messages": []})
+        if self.path == "/v1/rooms/design/events":
+            return self.room_events()
         if self.path == "/v1/agents":
             return self.reply({"agents": [{"agent_id": name, "name": name} for name in ("a", "b")]})
         if self.path == "/v1/agents?group_slug=other":

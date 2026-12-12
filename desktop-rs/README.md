@@ -87,9 +87,10 @@ keyboard search and a Host disconnect and recovery. The standalone
 check uses a fixed catalog inside the chat window.
 
 For the organization flow, use `organization-sso`, `organization`,
-`organization-selection` and `organization-storage`. These use a local
-fixture for account responses and record the sign-in URL. They require
-no identity provider or personal credentials.
+`organization-selection`, `organization-storage` and `organization-rooms`.
+The checks use local fixtures for account responses and live room events.
+The browser check records the sign-in URL. No identity provider or personal
+credentials are needed.
 
 Each launch must exit successfully and print `E2E_PASS`. The `ok` and
 `FAIL` lines identify the steps. To check the runner’s handling of failed
