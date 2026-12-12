@@ -399,3 +399,31 @@ async fn offboard_does_not_parse_missing_content_type_as_a_bodyless_command() {
     assert_eq!(result.status(), 415);
     s.bundle(&token, 200).await;
 }
+
+#[tokio::test]
+async fn offboard_rejects_arrays_and_other_non_commands_without_ending_access() {
+    let s = Server::start(AppState::new_in_memory("Example").unwrap()).await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (uid, member) = s.account("member", Role::Member);
+    for body in [json!([]), json!(null), json!(false), json!({"active":true})] {
+        let result = s
+            .state
+            .http_client
+            .post(format!("{}/v1/users/{uid}/offboard", s.url))
+            .bearer_auth(&owner)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            result.status(),
+            422,
+            "unexpected command accepted for {body}"
+        );
+        s.bundle(&member, 200).await;
+    }
+    assert_eq!(
+        s.count("SELECT count(*) FROM audit_log WHERE action='user_offboarded'"),
+        0
+    );
+}

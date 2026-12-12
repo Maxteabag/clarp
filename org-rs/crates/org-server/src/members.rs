@@ -85,10 +85,6 @@ pub(crate) fn require_other_owner(conn: &Connection, id: &str) -> Result<(), Api
     Ok(())
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Offboard {}
-
 async fn offboard_user(
     state: State<AppState>,
     session: Session,
@@ -96,18 +92,17 @@ async fn offboard_user(
     headers: axum::http::HeaderMap,
     request: Request,
 ) -> Result<Json<Value>, ApiError> {
-    // No entity is needed for a targeted command. Existing clients send {}.
-    // Any nonempty payload still goes through Axum's normal JSON validation.
+    // This command takes either no body or {}. An empty Rust struct also
+    // accepts [] through Serde, which must never authorize a destructive action.
     if !request.body().is_end_stream() {
-        let Json(Offboard {}) = Json::<Offboard>::from_request(request, &())
+        let invalid =
+            |status| ApiError::new(status, "invalid_offboard", "Expected an empty JSON object");
+        let Json(payload) = Json::<Value>::from_request(request, &())
             .await
-            .map_err(|err| {
-                ApiError::new(
-                    err.status(),
-                    "invalid_offboard",
-                    "Expected an empty JSON object",
-                )
-            })?;
+            .map_err(|err| invalid(err.status()))?;
+        if !matches!(payload, Value::Object(fields) if fields.is_empty()) {
+            return Err(invalid(axum::http::StatusCode::UNPROCESSABLE_ENTITY));
+        }
     }
     patch_user(
         state,
