@@ -136,7 +136,7 @@ impl HostModeInfo {
             loaded_skills_offered,
             oauth_connectors: info.get("contract")
                 .and_then(|c| c.get("host").unwrap_or(c).as_u64())
-                .is_some_and(|n| n >= 246)
+                .is_some_and(|n| n >= 247)
                 && info.get("capabilities")
                     .and_then(|c| c.get("features"))
                     .and_then(Value::as_array)
@@ -178,9 +178,9 @@ mod tests {
 
     #[test]
     fn oauth_connectors_require_contract_and_advertised_feature() {
-        for (contract, advertised, expected) in [(245, true, false), (246, false, false), (246, true, true), (247, true, true)] {
+        for (contract, advertised, expected) in [(246, true, false), (247, false, false), (247, true, true), (248, true, true)] {
             let info = json!({
-                "contract": {"host":contract, "features":{"oauth_connectors":246}},
+                "contract": {"host":contract, "features":{"oauth_connectors":247}},
                 "capabilities":{"features":if advertised { vec!["oauth_connectors"] } else { vec![] }},
             });
             assert_eq!(HostModeInfo::from_server_info(info.as_object().unwrap()).oauth_connectors, expected);

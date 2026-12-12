@@ -1,7 +1,7 @@
 # MCP OAuth connectors
 
 The personal Host exposes `/connectors` with feature `oauth_connectors` from
-contract 246. Organization accounts use `/v1/connectors` on the organization
+contract 247. Organization accounts use `/v1/connectors` on the organization
 server. A personal Host represents one owner shared by that owner's devices.
 New devices paired through an agent retain their other Pod capabilities
 but cannot use connectors, authorize writes or grant that authority to

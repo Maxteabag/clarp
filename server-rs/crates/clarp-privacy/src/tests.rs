@@ -160,6 +160,17 @@ fn route_classes_are_unique_and_fail_closed_on_unknown_routes() {
 }
 
 #[test]
+fn operator_status_routes_explicitly_keep_the_restricted_read_policy() {
+    for route in ["/audio-central/status", "/host/activity"] {
+        assert_eq!(
+            class_of(route),
+            Some(Class::OwnerOnly(Names::Nobody)),
+            "{route}"
+        );
+    }
+}
+
+#[test]
 fn path_decoding_and_evaluate_named_classify_targets() {
     assert_eq!(percent_decode_segment("a+b%20c%2Fd"), "a+b c/d");
     assert_eq!(path_segments("/agents/my%20agent/diff"), vec!["agents", "my agent", "diff"]);

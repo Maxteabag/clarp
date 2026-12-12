@@ -51,8 +51,7 @@ use crate::hub::Published;
 use crate::pairing::{self, Device, Scope};
 use crate::{apps, ids, joblog, library, roster, wire};
 
-// Route groups that stand on their own, each with its `routes()`: the first slices of this
-// file, on their way to becoming features of their own where they are optional.
+// The route groups are composed in app.rs.
 mod agents;
 mod auth;
 mod caches;
@@ -96,15 +95,11 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 )
 .when_read()];
 
-/// The contract this Host speaks: the Python Host's number on the day this was written. What
-/// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 246;
+/// The contract this Host speaks. Apps discover available features in `FEATURES`.
+pub const HOST_CONTRACT: u64 = 247;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
-/// The features of the contract this Host has, each with the contract number that
-/// introduced it (the Python Host's `FEATURE_CONTRACTS`): the apps gate on a feature being
-/// listed, some on it being listed with its number. A feature is listed here when everything
-/// it names is built and held to the Python Host; what is half there is not listed.
+/// Advertise optional capabilities only when this Host can serve them.
 const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
@@ -125,13 +120,14 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)
             && (*feature != "oauth_connectors" || crate::oauth_connectors::offered(app))
+            && (*feature != "org_front_desk" || app.org.front_desk_available())
+            && (*feature != "org_skill_content" || !app.org.still_verified(None))
             && (!matches!(*feature, "message_search" | "search_positions") || search)
             && app.features.advertises(feature)
     })
 }
 
 pub const FEATURES: &[(&str, u64)] = &[
-    ("oauth_connectors", 246),
     // What agents make and ask: the library, the inbox, requests and every way they end.
     // `GET /attention/inbox`: what agents made, a page at a time.
     ("attention_index", 2),
@@ -736,6 +732,9 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("org_speech", 245),
     ("centralized_oracle", 245),
     ("managed_host_activity", 245),
+    ("oauth_connectors", 247),
+    ("org_front_desk", 246),
+    ("org_skill_content", 246),
     ("teams", 1),
 ];
 

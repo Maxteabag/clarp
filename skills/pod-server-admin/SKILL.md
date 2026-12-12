@@ -244,7 +244,7 @@ every flash:
 pod-admin client-log --event scroll_flash --since 1d
 ```
 
-Hosts with `oauth_connectors` (contract 246) keep the issuer of a new
+Hosts with `oauth_connectors` (contract 247) keep the issuer of a new
 device pairing. A pairing made with an agent token, including a full pairing
 or a subsequent pairing through that device, carries no connector authority.
 For connector access use a device paired by the owner.

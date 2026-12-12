@@ -249,7 +249,7 @@ fn repo_manifest_keeps_eight_core_skills_and_gates_connectors_on_the_cli() {
         return;
     };
     let items = manifest(Some(&bytes)).unwrap();
-    assert_eq!(items.len(), 41);
+    assert_eq!(items.len(), 42);
 
     for removed in [
         "clarp-countdown",

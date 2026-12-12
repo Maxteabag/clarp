@@ -1,4 +1,4 @@
-		usage: pod-admin [-h] {experience,leader-decision,janitor,trigger,controller-action,intention,skills,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
+		usage: pod-admin [-h] {experience,leader-decision,janitor,trigger,controller-action,intention,skills,front-desk,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
 janitor		usage: pod-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
 janitor list		usage: pod-admin janitor list [-h]
 janitor templates		usage: pod-admin janitor templates [-h]
@@ -28,7 +28,8 @@ controller-action map	--device --button --gesture --action	usage: pod-admin cont
 controller-action unmap	--device --button --gesture	usage: pod-admin controller-action unmap [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE
 controller-action run		usage: pod-admin controller-action run [-h] action_id
 controller-action audit	--limit	usage: pod-admin controller-action audit [-h] [--limit LIMIT]
-skills		usage: pod-admin skills [-h] {repair-links} ...
+skills		usage: pod-admin skills [-h] {show,repair-links} ...
+skills show		usage: pod-admin skills show NAME [--json]
 skills repair-links		usage: pod-admin skills repair-links [-h]
 transcription		usage: pod-admin transcription [-h] {agent,discover} ...
 transcription agent	--session --language --engines	usage: pod-admin transcription agent [-h] [--session SESSION] [--language LANGUAGE] [--engines ENGINES]
@@ -115,3 +116,7 @@ intention merge	--source --target --note	usage: pod-admin intention merge [-h] -
 intention promote	--title --owner --plan --prompt --status	usage: pod-admin intention promote [-h] [--title TITLE] [--owner SESSION] [--plan PLAN_ID] [--prompt TEXT] [--status STATUS] projected_id
 intention delete		usage: pod-admin intention delete [-h] id
 intention dismiss		usage: pod-admin intention dismiss [-h] id
+front-desk		usage: pod-admin front-desk {list,ask,status} [--json]
+front-desk list		usage: pod-admin front-desk list [--json]
+front-desk ask	--question	usage: pod-admin front-desk ask DESK --question TEXT [--read-only | --escalate] [--json]
+front-desk status		usage: pod-admin front-desk status DESK APPROVAL_ID [--json]

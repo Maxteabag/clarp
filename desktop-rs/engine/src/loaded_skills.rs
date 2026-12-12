@@ -283,10 +283,10 @@ mod connector_tests {
             engine.api.set_endpoint(engine.base_url.parse().unwrap(), &engine.token);
             assert!(engine.connector_client().is_none());
             let info = json!({
-                "contract": {"host": 246},
+                "contract": {"host": 247},
                 "capabilities": {"features": ["oauth_connectors"]},
             });
-            engine.server_contract = Some(246);
+            engine.server_contract = Some(247);
             engine.server_info_loaded = true;
             engine.loaded_skills_server_info(info.as_object().unwrap());
             assert!(engine.connector_client().is_some());

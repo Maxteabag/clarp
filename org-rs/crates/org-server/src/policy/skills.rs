@@ -1,4 +1,6 @@
-use axum::extract::{Path, Query, State};
+use super::skill_catalog::list_skills;
+use crate::members::Session;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -57,11 +59,6 @@ struct UpdateSkillRequest {
     sha256: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct ListSkillsQuery {
-    scope: Option<String>,
-}
-
 fn default_skill_version() -> String {
     "1.0.0".to_string()
 }
@@ -74,7 +71,7 @@ fn default_true() -> bool {
     true
 }
 
-fn valid_scope(scope: &str) -> bool {
+pub(super) fn valid_scope(scope: &str) -> bool {
     scope == "org" || scope.strip_prefix("group:").is_some_and(|s| !s.is_empty())
 }
 
@@ -181,6 +178,9 @@ async fn create_skill(
                 |r| r.get(0),
             )
             .optional()?;
+        if let Some(id) = &existing_id {
+            check_promoted(conn, id)?;
+        }
         let final_id = existing_id.unwrap_or(new_skill_id);
 
         conn.execute(
@@ -253,13 +253,14 @@ async fn create_skill(
 
 async fn update_skill(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(skill_id): Path<String>,
     Json(req): Json<UpdateSkillRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let now = now_ms();
 
-    let (updated, rev) = state.db.with_conn(|conn| {
+    let (updated, rev) = state.db.write(|conn| {
+        let principal = session.principal(conn)?;
         type SkillRow = (
             String,
             String,
@@ -317,6 +318,12 @@ async fn update_skill(
             ));
         }
 
+        if !principal.is_human() || req.name.is_some() || req.version.is_some() || req.scope.is_some()
+            || req.description.is_some() || req.policy.is_some() || req.content.is_some()
+            || req.tags.is_some()
+        {
+            check_promoted(conn, &id)?;
+        }
         let name = req
             .name
             .map(|s| s.trim().to_string())
@@ -477,10 +484,11 @@ async fn update_skill(
 
 async fn delete_skill(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(skill_id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.write(|conn| {
+        let principal = session.principal(conn)?;
         let existing_scope: Option<String> = conn
             .query_row(
                 "SELECT scope FROM skills WHERE id = ?1",
@@ -491,13 +499,19 @@ async fn delete_skill(
         let Some(existing_scope) = existing_scope else {
             return Err(ApiError::not_found("skill_not_found", "skill not found"));
         };
-        if !principal.can_manage_scope(&existing_scope) {
+        if !principal.can_manage_scope(&existing_scope)
+            && !(principal.is_human()
+                && existing_scope == format!("personal:{}", principal.user_id))
+        {
             return Err(ApiError::forbidden(
                 "forbidden",
                 "insufficient permissions to delete skill in this scope",
             ));
         }
 
+        if !principal.is_human() {
+            check_promoted(conn, &skill_id)?;
+        }
         conn.execute("DELETE FROM skills WHERE id = ?1", params![skill_id])?;
         let rev = bump_policy_revision_conn(conn)?;
         record_audit(
@@ -518,76 +532,17 @@ async fn delete_skill(
     })))
 }
 
-async fn list_skills(
-    State(state): State<AppState>,
-    principal: Principal,
-    Query(query): Query<ListSkillsQuery>,
-) -> Result<Json<Value>, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "external guests cannot list organization skills",
+fn check_promoted(conn: &Connection, id: &str) -> Result<(), ApiError> {
+    let promoted: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM skill_proposals WHERE skill_id=?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if promoted {
+        return Err(ApiError::conflict(
+            "immutable_skill",
+            "disable the skill or submit a new proposal",
         ));
     }
-
-    let scope_filter = query
-        .scope
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if let Some(filter) = scope_filter {
-        if !valid_scope(filter) {
-            return Err(ApiError::bad_request(
-                "invalid_scope",
-                "scope must be 'org' or 'group:<slug>'",
-            ));
-        }
-        if !principal.can_read_scope(filter) {
-            return Err(ApiError::forbidden(
-                "forbidden_scope",
-                "insufficient permissions to read skills for this scope",
-            ));
-        }
-    }
-
-    let skills = state.db.with_conn(|conn| {
-        let mut stmt = conn.prepare(
-            "SELECT id, name, version, scope, description, policy, enabled, tags_json, content, sha256
-             FROM skills
-             ORDER BY scope ASC, name ASC, version ASC",
-        )?;
-        let mut rows = stmt.query([])?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            let scope: String = row.get(3)?;
-            if !principal.can_read_scope(&scope) {
-                continue;
-            }
-            if let Some(filter) = scope_filter {
-                if scope != filter {
-                    continue;
-                }
-            }
-            let policy: String = row.get(5)?;
-            let enabled: i64 = row.get(6)?;
-            let tags_json: String = row.get(7)?;
-            let locked = is_policy_locked(&policy);
-            out.push(SkillSummary {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                version: row.get(2)?,
-                scope,
-                description: row.get(4)?,
-                policy,
-                enabled: enabled != 0,
-                locked,
-                tags: serde_json::from_str(&tags_json).unwrap_or_default(),
-                content: row.get(8)?,
-                sha256: row.get(9)?,
-            });
-        }
-        Ok(out)
-    })?;
-
-    Ok(Json(json!({"skills": skills})))
+    Ok(())
 }

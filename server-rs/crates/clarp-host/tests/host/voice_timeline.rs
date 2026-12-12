@@ -153,7 +153,12 @@ print(json.dumps({"metrics":{"bytes":len(data),"content_type":sys.argv[1],"durat
     assert_eq!(retry[0]["trace_id"], trace);
     let sent=host.post("/send",json!({"session":session,"text":"synthetic fixture.","trace_id":trace,
         "utterance_id":"utterance-fixture","client_msg_id":"voice-timeline-send","synthesize_audio":false}));
+    // The Host queues timeline records independently of the send response.
+    wait_for("voice send recorded", || !timeline("send")[0].is_null());
     let send = timeline("send");
+    assert_eq!(send.as_array().unwrap().len(), 1);
+    assert_eq!(send[0]["session"], session);
+    assert_eq!(send[0]["trace_id"], trace);
     assert_eq!(send[0]["detail"]["dispatch"], sent["dispatch"]);
     assert_eq!(send[0]["detail"]["client_msg_id"], "voice-timeline-send");
     host.post(

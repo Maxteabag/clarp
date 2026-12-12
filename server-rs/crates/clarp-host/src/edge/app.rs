@@ -161,6 +161,7 @@ pub fn router(app: App) -> Router {
         .route("/server-info", get(server_info))
         .route("/host/start", get(host_start))
         .route("/host/activity", get(crate::org::activity::get))
+        .route("/v1/front-desk/{desk_id}/ask", post(crate::org::front_desk::ask))
         .route("/message-tool-details", get(tool_details))
         .route("/agents/snapshot", get(snapshot))
         .route("/agents", post(create_agent))

@@ -6,6 +6,14 @@ client never follows redirects. Keep bearer tokens, the manifest and any
 invitation files out of source control. JSON is the default on stdout.
 A nonzero status means the requested operation was not verified.
 
+## Team collaboration
+
+With the matching `pod-org-host` on PATH, `scripts/pod-ctl skill-draft`
+and `scripts/pod-ctl front-desk` run the same [sharing commands](team-sharing.md)
+and local validation as the compiled client. JSON is the default. Use
+`skill-draft redact --file SKILL.md` for an offline preview. No draft enters
+an approval queue until a signed-in user supplies `--consent`.
+
 ## Preview and apply
 
 ```sh

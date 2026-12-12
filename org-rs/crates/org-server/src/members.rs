@@ -1,15 +1,11 @@
 mod directory;
 pub(crate) mod offboard;
 use crate::managed_hosts::retire;
-use axum::extract::{FromRequestParts, Path, State};
-use axum::http::request::Parts;
+use axum::extract::{Path, State};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
-use org_core::{
-    authenticate_token, bump_policy_revision_conn, extract_bearer_token, record_audit, ApiError,
-    AppState, Principal, Role,
-};
+use org_core::{bump_policy_revision_conn, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,53 +17,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/users/{id}/offboard", post(offboard_user))
 }
 
-// Authenticate inside the transaction, after receiving the entire request.
-// A principal captured before a slow body arrives can already be demoted,
-// disabled or have had its device revoked when the write begins.
-pub(crate) struct Session(String);
-
-impl FromRequestParts<AppState> for Session {
-    type Rejection = ApiError;
-    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
-        Ok(Self(extract_bearer_token(parts)?))
-    }
-}
-
-impl Session {
-    pub(crate) fn fingerprint(&self) -> String {
-        org_core::sha256_hex(self.0.as_bytes())
-    }
-
-    pub(crate) fn principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        authenticate_token(conn, &self.0)
-    }
-
-    pub(crate) fn human(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.principal(conn)?;
-        if !signed_in(&p) {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "a signed-in user is required",
-            ));
-        }
-        Ok(p)
-    }
-
-    pub(crate) fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        let p = self.human(conn)?;
-        if !p.is_org_admin() {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "organization administrator required",
-            ));
-        }
-        Ok(p)
-    }
-}
-
-fn signed_in(p: &Principal) -> bool {
-    !p.is_runner && p.host_id.is_none() && p.device_id.is_some()
-}
+pub(crate) use org_core::auth::Session;
 
 async fn list_users(
     State(state): State<AppState>,
@@ -82,7 +32,7 @@ async fn list_users(
                 "external guests cannot list the organization directory",
             ));
         }
-        let users = directory(&tx, &state.org_id, None, signed_in(&p) && p.is_org_admin())?;
+        let users = directory(&tx, &state.org_id, None, p.is_human() && p.is_org_admin())?;
         tx.commit()?;
         Ok(Json(json!({"users": users})))
     })
@@ -232,7 +182,7 @@ async fn patch_user(
 pub(crate) fn update_memberships(conn: &Connection, id: &str, role: &Role) -> Result<(), ApiError> {
     match role {
         Role::ExternalGuest => {
-            pod_oauth::offboard(conn,id)?;
+            pod_oauth::offboard(conn, id)?;
             conn.execute("DELETE FROM group_members WHERE user_id = ?1", [id])?;
             conn.execute(
                 "DELETE FROM room_members WHERE user_id = ?1 AND is_guest = 0",

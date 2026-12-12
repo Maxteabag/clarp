@@ -6,7 +6,7 @@ description: Register OAuth connectors, connect or disconnect an account, inspec
 # Pod connectors
 
 Use `pod-connectors` on the agent's PATH. The Host needs `oauth_connectors` in
-`GET /server-info` (contract 246). This is a CLI workflow. No particular app
+`GET /server-info` (contract 247). This is a CLI workflow. No particular app
 or model integration is required to list or call tools. Desktop and iOS also
 offer Connectors in Settings and Organization. Desktop uses the system browser
 and iOS uses a system authentication session. For CLI consent, use a receiver

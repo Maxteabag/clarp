@@ -1,43 +1,21 @@
-//! Native Org approval cards for the gateway and member-owned OAuth grants.
 use super::*;
-
-#[derive(Debug, Deserialize)]
-pub(super) struct ResolveApprovalRequest {
-    #[serde(default)]
-    decision: Option<String>,
-    #[serde(default)]
-    status: Option<String>,
-    #[serde(default)]
-    approved: Option<bool>,
-}
-
-#[derive(Debug, Serialize)]
-struct ApprovalCardView {
-    approval_id: String,
-    server_id: String,
-    tool_name: String,
-    arguments: Value,
-    requested_by_user_id: String,
-    agent_id: Option<String>,
-    status: String,
-    resolved_by_user_id: Option<String>,
-    resolved_at: Option<i64>,
-    created_at: i64,
-}
+use org_core::{auth::Session, desk_cards};
 
 pub(super) async fn list_approvals(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    let bearer = org_core::auth::bearer_from_headers(&headers)?;
-    let items = state.db.with_conn(|conn| {
-        let principal = org_core::authenticate_token(conn, &bearer)?;
+    let items = state.db.with_conn(|db| {
+        let tx = db.unchecked_transaction()?;
+        let conn = &tx;
+        let principal = session.principal(conn)?;
         if principal.is_external_guest() {
             return Err(ApiError::forbidden(
                 "guest_forbidden",
                 "external guests cannot list approvals",
             ));
         }
+
         let mut stmt = conn.prepare(
             "SELECT a.id, a.server_id, a.tool_name, a.arguments_json, a.requested_by_user_id,
                     a.agent_id, a.status, a.resolved_by_user_id, a.resolved_at, a.created_at,
@@ -49,21 +27,18 @@ pub(super) async fn list_approvals(
              FROM connector_approvals WHERE expires_at > ?1 ORDER BY 10 DESC",
         )?;
         let mut rows = stmt.query([now_ms()])?;
-        let mut out = Vec::new();
+        let mut out = desk_cards::inbox(conn, &principal)?;
         while let Some(r) = rows.next()? {
             let scope: String = r.get(10)?;
             let req_uid: String = r.get(4)?;
             let approval_id: String = r.get(0)?;
-            let human = principal.device_id.is_some()
-                && principal.host_id.is_none()
-                && !principal.is_runner;
-            let manager =
-                principal.can_manage_scope(&scope) && (!approval_id.starts_with("oauth_") || human);
+            let manager = principal.can_manage_scope(&scope)
+                && (!approval_id.starts_with("oauth_") || principal.is_human());
             if !manager && req_uid != principal.user_id {
                 continue;
             }
             let args_json: String = r.get(3)?;
-            out.push(ApprovalCardView {
+            out.push(serde_json::to_value(ApprovalCardView {
                 approval_id,
                 server_id: r.get(1)?,
                 tool_name: r.get(2)?,
@@ -74,8 +49,9 @@ pub(super) async fn list_approvals(
                 resolved_by_user_id: r.get(7)?,
                 resolved_at: r.get(8)?,
                 created_at: r.get(9)?,
-            });
+            })?);
         }
+        out.sort_by_key(|v| std::cmp::Reverse(v["created_at"].as_i64().unwrap_or_default()));
         Ok(out)
     })?;
 
@@ -84,11 +60,29 @@ pub(super) async fn list_approvals(
 
 pub(super) async fn resolve_approval(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     Path(id): Path<String>,
-    headers: HeaderMap,
     Json(req): Json<ResolveApprovalRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if id.starts_with(desk_cards::PREFIX) {
+        // The desktop console sends both fields for one tap. Require them
+        // to describe exactly the same decision if both are present.
+        let decision = req.decision.as_deref().unwrap_or_default();
+        if req.status.is_some()
+            || req
+                .approved
+                .is_some_and(|yes| yes != (decision == "approved"))
+        {
+            return Err(ApiError::bad_request(
+                "invalid_decision",
+                "use one explicit decision",
+            ));
+        }
+        return state.db.write(|conn| {
+            let p = session.human(conn)?;
+            desk_cards::resolve(conn, &p, &id, decision).map(Json)
+        });
+    }
     let raw_decision = req
         .decision
         .or(req.status)
@@ -117,14 +111,11 @@ pub(super) async fn resolve_approval(
     let now = now_ms();
     let resolution = state.db.write(|conn| {
         let connector = id.starts_with("oauth_");
-        if connector {
-            let bearer = org_core::auth::bearer_from_headers(&headers)?;
-            let fresh = org_core::authenticate_token(conn, &bearer)?;
-            if !fresh.is_org_admin() || fresh.host_id.is_some() || fresh.device_id.is_none()
-                || fresh.user_id != principal.user_id {
-                return Err(ApiError::forbidden("forbidden", "signed-in administrator required"));
-            }
-        }
+        let principal = if connector {
+            session.admin(conn)?
+        } else {
+            session.principal(conn)?
+        };
         type ResolveRow = (String, String, String, String, i64, i64);
         let row: Option<ResolveRow> = conn
             .query_row(
@@ -203,9 +194,9 @@ pub(super) async fn resolve_approval(
                 "decision": normalized,
             }),
         )?;
-        Ok(Some((server_id, tool_name)))
+        Ok(Some((server_id, tool_name, principal.user_id)))
     })?;
-    let (server_id, tool_name) = resolution
+    let (server_id, tool_name, resolved_by) = resolution
         .ok_or_else(|| ApiError::gone("approval_expired", "approval request has expired"))?;
 
     Ok(Json(json!({
@@ -213,7 +204,7 @@ pub(super) async fn resolve_approval(
         "server_id": server_id,
         "tool_name": tool_name,
         "status": normalized,
-        "resolved_by_user_id": principal.user_id,
+        "resolved_by_user_id": resolved_by,
         "resolved_at": now,
     })))
 }

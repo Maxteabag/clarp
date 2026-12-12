@@ -418,3 +418,98 @@ async fn owner_devices_and_admin_enrollment_are_protected() {
     assert_eq!(s.join(&fresh, 200).await["user"]["role"], "org_admin");
     s.audit();
 }
+
+#[tokio::test]
+async fn reopening_preserves_revocation_and_the_other_members_private_usage() {
+    let disk = Disk::new();
+    let mut server = disk.open().await;
+    let (_, owner) = server.account("owner", Role::OrgOwner);
+    let mut members = Vec::new();
+    for (name, units) in [("departing", 7), ("remaining", 11)] {
+        let invite = server.invite(&owner, name, "member", &["shared"]).await;
+        let joined = server.join(&invite, 200).await;
+        let id = joined["user"]["id"].as_str().unwrap().to_owned();
+        let access = joined["access_token"].as_str().unwrap().to_owned();
+        let (host, _) = authorize_host(&server, &access).await;
+        let row = json!({"user_id":id,"group_slug":"shared","service":"llm",
+                         "input_units":units,"output_units":1,"cached_units":0,
+                         "cost_usd":0.01,"cost_nok":0.1});
+        let mut event = row.clone();
+        event["event_id"] = json!(name);
+        server
+            .expect(Method::POST, "/v1/usage/events", &host, event, 201)
+            .await;
+        let refresh = joined["refresh_token"].as_str().unwrap().to_owned();
+        assert!(!refresh.is_empty());
+        members.push((id, access, host, refresh, row));
+    }
+    let (id, access, host, refresh, former_row) = &members[0];
+    let (_, other, other_host, other_refresh, own_row) = &members[1];
+    let path = "/v1/usage/summary?window=1d";
+    for token in [access, host] {
+        let summary = server
+            .expect(Method::GET, path, token, Value::Null, 200)
+            .await;
+        assert_eq!(summary, json!({"rows":[former_row]}));
+    }
+    server.patch(&owner, id, json!({"active":false}), 200).await;
+
+    // Stop the HTTP listener and reopen the disk state both before and after
+    // reactivation. The surviving member is a positive control on each boot.
+    for reactivated in [false, true] {
+        if reactivated {
+            server.patch(&owner, id, json!({"active":true}), 200).await;
+        }
+        server.task.abort();
+        let _ = (&mut server.task).await;
+        drop(server);
+        server = disk.open().await;
+        let users = server.list("users", &owner).await;
+        assert_eq!(find(&users, &json!(id))["active"], reactivated);
+        let all = server
+            .expect(Method::GET, path, &owner, Value::Null, 200)
+            .await;
+        let rows = all["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(former_row) && rows.contains(own_row));
+        for token in [access, host] {
+            let denial = server
+                .expect(Method::GET, path, token, Value::Null, 401)
+                .await;
+            assert!(denial.get("rows").is_none());
+        }
+        let denial = server
+            .expect(
+                Method::POST,
+                "/v1/auth/refresh",
+                "",
+                json!({"refresh_token":refresh}),
+                401,
+            )
+            .await;
+        assert!(denial.get("access_token").is_none());
+        assert!(denial.get("refresh_token").is_none());
+        for token in [other, other_host] {
+            let summary = server
+                .expect(Method::GET, path, token, Value::Null, 200)
+                .await;
+            assert_eq!(summary, json!({"rows":[own_row]}));
+        }
+        server.audit();
+    }
+    let renewed = server
+        .expect(
+            Method::POST,
+            "/v1/auth/refresh",
+            "",
+            json!({"refresh_token":other_refresh}),
+            200,
+        )
+        .await;
+    let fresh = renewed["access_token"].as_str().unwrap();
+    let summary = server
+        .expect(Method::GET, path, fresh, Value::Null, 200)
+        .await;
+    assert_eq!(summary, json!({"rows":[own_row]}));
+    server.audit();
+}

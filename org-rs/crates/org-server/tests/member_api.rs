@@ -220,3 +220,6 @@ impl Drop for Disk {
         std::fs::remove_dir_all(&self.0).unwrap();
     }
 }
+
+#[path = "sharing/mod.rs"]
+mod sharing;

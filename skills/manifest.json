@@ -29,6 +29,7 @@
     {"id": "pod-directories", "pack": "artifacts", "default_enabled": false, "description": "Publish safe file-explorer directory shortcuts"},
     {"id": "pod-github-actions", "pack": "artifacts", "default_enabled": false, "description": "Track GitHub Actions workflow runs", "requires": ["gh"]},
     {"id": "pod-goal", "pack": "optional", "default_enabled": false, "description": "Own durable outcomes, adaptive plans, working context, evidence and continuation"},
+    {"id": "pod-team-sharing", "pack": "optional", "default_enabled": false, "description": "Prepare consented workflow proposals, read signed skills and ask a scoped team front desk"},
     {"id": "pod-agent-communication", "pack": "core", "description": "Send agent-to-agent work"},
     {"id": "pod-agent-admin", "pack": "optional", "default_enabled": false, "description": "Create and refine agent personas"},
     {"id": "pod-avatar-generation", "pack": "optional", "default_enabled": false, "description": "Generate and downsample persona avatars"},
