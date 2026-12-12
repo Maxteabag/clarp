@@ -109,7 +109,7 @@ fn check_org_skill_lock(
 
 async fn create_skill(
     State(state): State<AppState>,
-    session: Session,
+    principal: Principal,
     headers: axum::http::HeaderMap,
     Json(req): Json<CreateSkillRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
@@ -135,6 +135,12 @@ async fn create_skill(
             "policy must be required, approved, or denied",
         ));
     }
+    if !principal.can_manage_scope(&scope) {
+        return Err(ApiError::forbidden(
+            "forbidden",
+            "insufficient permissions to publish skill for this scope",
+        ));
+    }
 
     let computed = sha256_hex(req.content.as_bytes());
     if let Some(ref provided_sha) = req.sha256 {
@@ -151,14 +157,7 @@ async fn create_skill(
     let tags_json = serde_json::to_string(&req.tags)?;
 
     let (skill_id, rev) = state.db.write(|conn| {
-        let principal = session.principal(conn)?;
-        org_core::control::check(conn, &headers)?;
-        if !principal.can_manage_scope(&scope) {
-            return Err(ApiError::forbidden(
-                "forbidden",
-                "insufficient permissions to publish skill",
-            ));
-        }
+        org_core::control::recheck(conn, &headers, &principal)?;
         if let Some(slug) = scope.strip_prefix("group:") {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM groups WHERE slug = ?1",
