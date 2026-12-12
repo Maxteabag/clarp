@@ -1,8 +1,13 @@
 """Count the headless client's real HTTP messages in the private test namespace."""
 
+import json
+import os
+import signal
 import socket
 import socketserver
+import subprocess
 import threading
+import time
 from contextlib import contextmanager
 
 from wire import readexact, require
@@ -34,7 +39,7 @@ def body(src, fields):
 
 
 @contextmanager
-def observe(wire, before=None):
+def observe(wire, before=None, *, hold=None):
     """Forward bytes verbatim. The extra loopback leg also experiences netem."""
     require(wire.address[0] == "127.0.0.1" and socket.if_nameindex() == [(1, "lo")], "not isolated")
     failures = []
@@ -93,6 +98,8 @@ def observe(wire, before=None):
                             )
                             contents = bytes([contents[0] ^ 1]) + contents[1:]
                             wire.note("fault", "wrong-result-hash", down=0, up=0)
+                        if hold and hold(route, request_body, int(status[1])):
+                            return
                         self.connection.sendall(response_headers + contents)
                         if response_fields.get(b"connection", b"").lower() == b"close":
                             return
@@ -108,3 +115,122 @@ def observe(wire, before=None):
             server.shutdown()
             worker.join()
     require(not failures, f"incomplete client HTTP capture: {failures}")
+
+
+def interrupt(wire, args, seed, transcript):
+    """Lose the process after an accepted HTTP response, before the app sees a byte of it."""
+    require(
+        os.getuid() == 65534 and os.getcwd() == "/world" and os.path.exists("/.dockerenv"),
+        "not a fixture user",
+    )
+    identity = wire.get("/pairing/identity")["server_id"]
+    session = seed(wire, 1)[0]
+    agent = next(a for a in wire.get("/agents/snapshot")["agents"] if a["session"] == session)
+    arrived = threading.Event()
+    release = threading.Event()
+    observed = []
+
+    def hold(route, request, status):
+        if wire.phase != "interrupted" or route != b"/send":
+            return False
+        require(status == 200, "send did not succeed")
+        sent = json.loads(request)
+        require(sent["session"] == session and sent.get("client_msg_id"), "wrong send target")
+        observed.append(sent["client_msg_id"])
+        arrived.set()
+        require(release.wait(120), "unreleased response")
+        return True
+
+    with observe(wire, hold=hold) as port:
+        scenario = {
+            "port": port,
+            "token": wire.token,
+            "session": session,
+            "instance": identity,
+            "agent": agent["agent_id"],
+            "count": args.turns,
+        }
+        env = {"HOME": "/world", "PATH": "/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/client"}
+        client = ["/opt/client/replay"]
+
+        def invoke(stage):
+            wire.phase = stage
+            reply = subprocess.run(
+                client,
+                check=False,
+                env=env,
+                text=True,
+                capture_output=True,
+                input=json.dumps(dict(scenario, stage=stage)) + "\n",
+                timeout=300,
+            )
+            require(reply.returncode == 0, f"{stage} failed")
+            rows = [
+                json.loads(s[15:])
+                for s in reply.stdout.splitlines()
+                if s.startswith("MOBILE_RECEIPT ")
+            ]
+            require(len(rows) == 1 and rows[0]["stage"] == stage, "bad receipt")
+            return rows[0]
+
+        require(invoke("admit")["remaining"] == args.turns, "not saved")
+        wire.phase = "interrupted"
+        # Only the disposable Swift child is signalled. The Host and the
+        # observing socket stay up. No PID or executable is supplied by users.
+        with subprocess.Popen(
+            client,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ) as child:
+            try:
+                child.stdin.write(json.dumps(dict(scenario, stage="send")) + "\n")
+                child.stdin.close()
+                require(arrived.wait(60) and child.poll() is None, "no in-flight receipt")
+                child.kill()
+                require(
+                    child.wait(timeout=30) == -signal.SIGKILL, "client exited before interruption"
+                )
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                release.set()
+        require(len(observed) == 1, "expected exactly one blocked response")
+        wire.note("fault", "client-stopped-before-receipt", down=0, up=0)
+        wire.phase = "before-restart"
+        deadline = time.monotonic() + 60
+        while True:
+            rows = [r for r in wire.get(transcript(session))["turns"] if r["role"] == "user"]
+            if rows:
+                break
+            require(time.monotonic() < deadline, "no accepted message before retry")
+            time.sleep(0.2)
+        require([r["id"] for r in rows] == observed, "interrupted user row missing or repeated")
+        replay = invoke("replay")
+        require(
+            replay["before"] == replay["acknowledged"] == args.turns and replay["remaining"] == 0,
+            "outbox not replayed",
+        )
+        deadline = time.monotonic() + 60
+        wire.phase = "drain"
+        while True:
+            log = wire.get(transcript(session))
+            if sum(r["role"] == "user" for r in log["turns"]) >= args.turns:
+                break
+            require(time.monotonic() < deadline, "replayed rows still missing")
+            time.sleep(0.2)
+        verified = invoke("verify")
+        require(
+            verified["received"] == args.turns and verified["before"] == 0, "identity check failed"
+        )
+    return {
+        "sent": args.turns,
+        "stored": verified["received"],
+        "lost": 0,
+        "duplicates": 0,
+        "interrupted_after_accept": 1,
+        "recovered": replay["before"],
+        "restore_ms": replay["restore_ms"],
+    }

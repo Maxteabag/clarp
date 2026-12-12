@@ -155,6 +155,12 @@ The same pair can negotiate `oracle_pcm16` on the Oracle v2 socket. Its
 binary frames are audio only. Without an offer and a fresh acknowledgement
 on that socket, use the existing JSON audio protocol.
 
+On contract 247, `events_log_delta` lets a full mobile reader ask for
+`rows=log` with its visible-chat subscription. On iOS contract 120 the app
+checks the Host, agent, visibility and cursor before using such a page.
+A tool or script should continue to use `/log` and `after_revision`.
+A missing page always means to use the normal read if the head moved.
+
 To read one agent's row rather than the whole fleet, use `GET /agents/<session>`
 on a Rust Host that lists feature `agent_row` (contract 183) in
 `GET /server-info`: it answers that agent's row exactly as the snapshot has it,

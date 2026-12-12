@@ -3,7 +3,8 @@
 import io
 from unittest import TestCase
 
-from analyze import audit, summarize
+from analyze import audit, mixed_totals, summarize
+from pages import page_if_current
 from voice import frame, read_frame
 from wire import patch
 
@@ -73,3 +74,129 @@ class FrameTests(TestCase):
         ]:
             with self.assertRaises(ValueError):
                 audit({"records": [first, wrong], "proof": {}})
+
+
+class PageTests(TestCase):
+    def test_only_the_authenticated_current_projection_can_replace_an_http_read(self):
+        prior = {
+            "latest_revision": 42,
+            "conversation_id": "conv",
+            "coordination": {"visibility": "hide"},
+        }
+        page = dict(
+            **{**prior, "latest_revision": 45},
+            turns=[{"revision": 42}, {"revision": 45}],
+            has_more=False,
+            replace_required=False,
+            missing=False,
+            includes_automated=False,
+            last_message="A new answer",
+        )
+        event = {
+            "session": "pilot",
+            "agent_id": "A",
+            "conversation_id": "conv",
+            "rows_from": 40,
+            "head_revision": 44,
+            "rows": page,
+        }
+
+        def apply(**changes):
+            return page_if_current({**event, **changes}, prior, "pilot", "A")
+
+        self.assertEqual(apply(), {**page, "turns": [{"revision": 45}]})
+        for change in [
+            {"session": "other"},
+            {"agent_id": "other"},
+            {"conversation_id": "outdated"},
+            {"words_withheld": True},
+            {"rows_from": 43},
+            {"rows_from": 0},
+            {"head_revision": 46},
+            {"rows": None},
+            {"rows": []},
+        ]:
+            with self.subTest(change=change):
+                self.assertIsNone(apply(**change))
+        for change in [
+            {"latest_revision": 42},
+            {"includes_automated": True},
+            {"missing": True},
+            {"has_more": True},
+            {"replace_required": True},
+            {"coordination": {"visibility": "show"}},
+        ]:
+            with self.subTest(change=change):
+                self.assertIsNone(apply(rows={**page, **change}))
+
+
+class MatchedWorkloadTests(TestCase):
+    def test_shared_writes_enter_each_side_exactly_once_and_only_real_reads_are_charged(self):
+        records = []
+
+        def row(n, phase, method, path):
+            return {
+                "kind": "http",
+                "phase": phase,
+                "turn": n,
+                "method": method,
+                "name": path,
+                "up": 5,
+                "down": 10,
+                "headers": 9,
+                "body": 1,
+                "status": 200,
+            }
+
+        for n in [1, 2]:
+            for path in ["/send", "/artifacts", "/desktop-presence"]:
+                records.append(row(n, "shared", "POST", path))
+            for source in ["cursor", "pages"]:
+                for path in ["/agents/snapshot", "/artifacts"]:
+                    records.append(row(n, source, "GET", path))
+                if source == "cursor" or n == 1:
+                    records.append(row(n, source, "GET", "/log"))
+        capture = {
+            "records": records,
+            "options": {"turns": 2, "mixed": True, "client": True},
+            "proof": {
+                "seconds": 60,
+                "matched_lists": 4,
+                "stored": 2,
+                "swift": 1,
+                "reads": [{"turn": 1, "carried": False}, {"turn": 2, "carried": True}],
+            },
+        }
+        totals = mixed_totals(capture)
+        self.assertEqual(totals["before"]["total"], 12 * 15)
+        self.assertEqual(totals["after"]["total"], 11 * 15)
+        self.assertEqual(totals["after"]["bytes_per_turn"], 82.5)
+        self.assertEqual(totals["after"]["bytes_per_minute"], 165)
+
+        # Idle controls differ by design. They cost bytes on one leg only.
+        def control(name, number=None):
+            return {
+                "kind": "sse",
+                "name": "chunk",
+                "up": 0,
+                "down": 10,
+                "decoded": 64,
+                "body": 5,
+                "phase": "cursor",
+                "turn": 1,
+                "events": [{"name": name, "id": number, "decoded": 64}],
+            }
+
+        with_beat = mixed_totals({**capture, "records": records + [control("heartbeat")]})
+        self.assertEqual(with_beat["before"]["total"], 190)
+        self.assertEqual(with_beat["before"]["events"], {"heartbeat": 1})
+        for event in [control("heartbeat", 1), control("agent-state", 2)]:
+            with self.assertRaises(ValueError):
+                mixed_totals({**capture, "records": records + [event]})
+        for bad in [
+            records[1:],
+            records + [records[0]],
+            records + [row(2, "pages", "GET", "/log")],
+        ]:
+            with self.assertRaises(ValueError):
+                mixed_totals({**capture, "records": bad})

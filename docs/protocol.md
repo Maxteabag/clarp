@@ -203,6 +203,34 @@ Filtering happens first. Event order and resume IDs are unchanged.
 The iOS transport counts comments as activity for its 45-second watchdog.
 Set neither option on clients that require JSON heartbeats.
 
+### Mobile transcript pages
+
+With `events_log_delta` (contract 247) a full device or an administrator
+reading the gzipped mobile stream can add `rows=log` to a subscription with
+`live`, `chat_previews=1` and `visible`. A device can change the open chat
+on that same stream. The option fixes the read to `include_automated=0`,
+`include_tool_details=0` and `coordination=auto`. Omit `rows_automated` and
+`rows_coordination`. Other policies continue to use ordinary transcript reads.
+
+On a live `transcript-updated` for a followed, visible chat, `rows` can then
+be an **object** containing the complete `/log` answer after `rows_from`.
+It includes the chat preview, the coordination decision and its gaps. The
+existing `rows=1` form keeps its array. Each form has a separate cache entry.
+The entire object is removed together for a reader denied those words.
+
+Use the object once and only for the matching Host instance, agent, session
+and conversation. The authoritative cursor must cover `rows_from`. Compare
+the page's `latest_revision` with the cursor, since the SQLite read can be
+newer than the wake-up's `head_revision`. Apply only later revisions under
+the same coordination visibility. A visibility change, a different automation
+setting or a history gap requires the usual `/log` read. In particular, a
+stream frame alone must never retire an uncertain outbox item.
+
+The Host sends the original event when a page is missing, partial, too large
+(20 turns or 16 KiB for the complete JSON), would replace history, or takes
+more than 200 ms. After reconnect use cursor recovery as usual. Replayed
+events do not carry pages.
+
 ### Negotiated PCM on the Oracle socket
 
 For the `/oracle/v2` WebSocket, `oracle_pcm16` (contract 246) accepts the

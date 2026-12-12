@@ -23,7 +23,7 @@ done
 role=(--user 65534:65534)
 if [[ " ${*} " == *' --client '* ]]; then
   client=$(realpath "${MOBILE_CLIENT:?set MOBILE_CLIENT to the Linux lab client directory}")
-  [[ -f "$client/replay" && ( " ${*} " == *' --loss '* || " ${*} " == *' --lists '* ) ]]
+  [[ -f "$client/replay" && ( " ${*} " == *' --loss '* || " ${*} " == *' --lists '* || " ${*} " == *' --pages '* || " ${*} " == *' --mixed '* || " ${*} " == *' --interrupt '* ) ]]
   mounts+=(--mount "type=bind,src=$client,dst=/opt/client,readonly")
 fi
 if [[ " ${*} " == *' --loss '* ]]; then

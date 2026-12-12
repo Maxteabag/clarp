@@ -11,7 +11,7 @@ pub(super) struct EventsQuery {
     /// A connection that does not say `live` at all is sent no `live` events.
     pub(super) live: Option<String>,
     /// `1`: a `transcript-updated` carries the rows it stands for, where they are few and small
-    /// (feature `events_rows`).
+    /// (feature `events_rows`). `log` asks for a complete mobile cursor page.
     pub(super) rows: Option<String>,
     /// `0`: the rows leave out what a watcher or the Host's own routine began, as `/log`'s
     /// `include_automated=0` (feature `events_rows_options`).
@@ -142,10 +142,24 @@ pub(super) async fn with_rows(
             options,
         )
     };
-    app.hub
+    let page = app
+        .hub
         .carried
         .get(published.id, options, crate::carried::WITHIN, read)
-        .await
+        .await?;
+    if options.log {
+        let directory = app.fleet.directory();
+        let id = &directory.by_session_any(&page.session)?.record.agent_id;
+        let policy = crate::hidden_coordination::policy(
+            &directory,
+            id,
+            clarp_kernel::hidden_coordination::Mode::Auto,
+        );
+        if !page.matches_chat(published.preview.as_ref()?, id, policy.visibility.word()) {
+            return None;
+        }
+    }
+    Some(page)
 }
 
 pub(super) async fn rows_of(
@@ -160,6 +174,14 @@ pub(super) async fn rows_of(
     }
     let from = event["rows_from"].as_u64().filter(|from| *from > 0)?;
     let session = event["session"].as_str()?.to_string();
+    let same_agent = || {
+        app.anyone(&session).is_some_and(|member| {
+            Some(member.record.agent_id.as_str()) == event["agent_id"].as_str()
+        })
+    };
+    if options.log && !same_agent() {
+        return None;
+    }
     let query = LogQuery {
         session: session.clone(),
         limit: Some(crate::carried::ROWS_MAX),
@@ -170,10 +192,18 @@ pub(super) async fn rows_of(
         ..LogQuery::default()
     };
     let answer = log_answer(&app, query).await.ok()?;
+    if options.log && !same_agent() {
+        return None;
+    }
     let visibility = answer["coordination"]["visibility"]
         .as_str()
         .map(str::to_string);
-    crate::carried::carry(&mut event, answer, options.coordination).then(|| {
+    let carried = if options.log {
+        crate::carried::carry_log(&mut event, answer)
+    } else {
+        crate::carried::carry(&mut event, answer, options.coordination)
+    };
+    carried.then(|| {
         let (json, sse_frame) = crate::hub::frame_value_with_id(&event, &id_str);
         crate::carried::Carried {
             json,
@@ -251,6 +281,25 @@ pub(super) async fn events(
     sse_response(frames)
 }
 
+// A mobile page is only for a full reader of an on-screen chat. An
+// unsupported combination gets the ordinary wake-up and reads /log.
+fn asks_log_page(principal: &Principal, headers: &HeaderMap, query: &EventsQuery) -> bool {
+    query.rows.as_deref() == Some("log")
+        && crate::packed::mobile_events(headers)
+        && opted(query.chat_previews.as_deref())
+        && query.live.is_some()
+        && query.rows_automated.is_none()
+        && query.rows_coordination.is_none()
+        && is_owner_reader(principal, headers)
+        && !matches!(
+            principal,
+            Principal::Device {
+                scope: Scope::Limited,
+                ..
+            }
+        )
+}
+
 pub(super) fn event_frames(
     app: App,
     principal: Principal,
@@ -280,21 +329,26 @@ pub(super) fn event_frames(
         query.compact.as_deref().map(str::trim),
         Some("1" | "true" | "yes")
     );
-    let rows = matches!(
-        query.rows.as_deref().map(str::trim),
-        Some("1" | "true" | "yes")
-    );
+    let log = asks_log_page(&principal, &headers, &query);
+    let rows = log
+        || matches!(
+            query.rows.as_deref().map(str::trim),
+            Some("1" | "true" | "yes")
+        );
     // The `/log` options the rows are read with (feature `events_rows_options`).
     let options = crate::carried::Options {
-        automated: !matches!(
-            query.rows_automated.as_deref().map(str::trim),
-            Some("0" | "false" | "no")
-        ),
-        coordination: query
-            .rows_coordination
-            .as_deref()
-            .map(str::trim)
-            .is_some_and(|said| said.eq_ignore_ascii_case("auto")),
+        log,
+        automated: !log
+            && !matches!(
+                query.rows_automated.as_deref().map(str::trim),
+                Some("0" | "false" | "no")
+            ),
+        coordination: log
+            || query
+                .rows_coordination
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|said| said.eq_ignore_ascii_case("auto")),
     };
     // The turns the connection asked to be shown as they run. What they show is never kept:
     // nothing of it is among what was missed.
@@ -530,7 +584,7 @@ pub(super) fn event_frames(
                                 continue;
                             }
                             // What it stands for, to a connection that asked for its rows.
-                            let carried = if rows {
+                            let carried = if rows && (!options.log || published.preview.is_some()) {
                                 with_rows(&app, &published, options).await
                             } else {
                                 None
@@ -698,3 +752,39 @@ pub(super) fn event_frames(
 #[path = "events_support.rs"]
 mod support;
 pub(super) use support::{Frame, Heard, ViewMarks, catch_up, next_frame, replayed};
+
+#[cfg(test)]
+#[test]
+#[allow(clippy::unwrap_used)]
+fn mobile_log_page_requires_an_explicit_full_reader_with_matching_policy() {
+    let admin = Principal::Administrator;
+    let device = |scope| Principal::Device {
+        device_id: "app".into(),
+        scope,
+    };
+    let mut headers = HeaderMap::new();
+    let mut query: EventsQuery = serde_json::from_value(json!({
+        "rows":"log", "live":"abc", "visible":"abc", "chat_previews":"1"
+    }))
+    .unwrap();
+    assert!(!asks_log_page(&admin, &headers, &query));
+    headers.insert("x-pod-stream", HeaderValue::from_static("mobile-v1"));
+    assert!(asks_log_page(&admin, &headers, &query));
+    assert!(asks_log_page(&device(Scope::Full), &headers, &query));
+    assert!(!asks_log_page(&device(Scope::Limited), &headers, &query));
+    assert!(!asks_log_page(&Principal::Tools, &headers, &query));
+    headers.insert(
+        crate::turn_identity::HEADER,
+        HeaderValue::from_static("turn"),
+    );
+    assert!(!asks_log_page(&admin, &headers, &query));
+    headers.remove(crate::turn_identity::HEADER);
+    query.rows_automated = Some("1".into());
+    assert!(!asks_log_page(&admin, &headers, &query));
+    query.rows_automated = None;
+    query.chat_previews = None;
+    assert!(!asks_log_page(&admin, &headers, &query));
+    query.chat_previews = Some("1".into());
+    query.rows = Some("1".into());
+    assert!(!asks_log_page(&admin, &headers, &query));
+}

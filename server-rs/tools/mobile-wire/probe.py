@@ -5,6 +5,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import resource
 import secrets
 import socket
 import subprocess
@@ -183,6 +184,19 @@ def wait_at(start, elapsed):
         time.sleep(wait)
 
 
+def update_lists(wire, session, agents, turn):
+    wire.get(
+        "/desktop-presence",
+        {
+            "instance_id": "5787838e-58d4-4bfe-a0ff-3f830dcfff99",
+            "sequence": turn + 1,
+            "active": True,
+            "sent_at_ms": int(time.time() * 1000),
+        },
+    )
+    artifact(wire, session, agents + turn)
+
+
 def workload(wire, args):
     sessions = seed(wire, args.agents)
     session = sessions[0]
@@ -214,16 +228,7 @@ def workload(wire, args):
                 wait_at(start, turn * args.seconds / args.turns)
                 wire.turn = turn + 1
                 wire.get("/send", prompt(session, turn))
-                wire.get(
-                    "/desktop-presence",
-                    {
-                        "instance_id": "5787838e-58d4-4bfe-a0ff-3f830dcfff99",
-                        "sequence": turn + 1,
-                        "active": True,
-                        "sent_at_ms": int(time.time() * 1000),
-                    },
-                )
-                artifact(wire, session, args.agents + turn)
+                update_lists(wire, session, args.agents, turn)
                 wait_at(start, (turn + 0.52) * args.seconds / args.turns)
                 for path in (SNAP, ART):
                     wire.get(path, conditional=True)
@@ -249,6 +254,49 @@ def workload(wire, args):
     wire.get(SNAP, conditional=True)
     wire.get(ART, conditional=True)
     return dict(seconds=elapsed, **proof)
+
+
+def contention(wire, args):
+    # Three old/new route senders can race after the phone loses a receipt.
+    # All use the same immutable payload, id and trace. One TCP connection
+    # per address to model three still-live transport tasks before teardown.
+    session = seed(wire, 1)[0]
+    children = [Wire(wire.address, wire.token, args.mobile) for _ in range(3)]
+    for n, c in enumerate(children):
+        c.start = wire.start
+        c.source = "127.0.0." + str(1 + n)
+        c.phase = "route" + str(n)
+    samples = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        for n in range(args.turns):
+            barrier = threading.Barrier(3)
+            body = prompt(session, n)
+            body["trace_id"] = f"trace-{n:04d}"
+
+            def send(c, turn=n + 1, gate=barrier, message=body):
+                c.turn = turn
+                gate.wait(timeout=30)
+                at = time.monotonic()
+                reply = c.get("/send", message, timeout=45)
+                require(reply["ok"] is True, "unexpected refusal")
+                return at
+
+            times = list(pool.map(send, children))
+            samples.append(round((max(times) - min(times)) * 1000, 3))
+    for c in children:
+        wire.rows.extend(c.rows)
+    wire.rows.sort(key=lambda i: i["t"])
+    wire.phase = "verify"
+    deadline = time.monotonic() + 60
+    while True:
+        page = wire.get(transcript(session))
+        if sum(r["role"] == "user" for r in page["turns"]) >= args.turns:
+            break
+        require(time.monotonic() < deadline, "not drained")
+        time.sleep(0.25)
+    return dict(
+        attempts=args.turns * 3, sender_span_ms=samples, **verify(wire, session, args.turns)
+    )
 
 
 def tc(*cmd):
@@ -373,6 +421,11 @@ def replay_at(wire, args, port):
 
     def invoke(stage):
         wire.phase = stage
+        # The Host is still running. Only this stage's Swift child is reaped
+        # between the two samples. Measure the whole process separately from
+        # the app's own restore and admission timers.
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        started = time.monotonic()
         result = subprocess.run(
             ["/opt/client/replay"],
             check=False,
@@ -385,6 +438,8 @@ def replay_at(wire, args, port):
             text=True,
             timeout=600,
         )
+        elapsed = time.monotonic() - started
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
         if result.returncode:
             # Do not export response bodies or credentials from the fixture.
             known = ["admission", "identity", "receipt", "isolation", "result"]
@@ -398,6 +453,16 @@ def replay_at(wire, args, port):
             if line.startswith("MOBILE_RECEIPT ")
         ]
         require(len(replies) == 1 and replies[0]["stage"] == stage, "missing Swift receipt")
+        replies[0]["process"] = {
+            "wall_ms": round(1000 * elapsed, 3),
+            "cpu_ms": round(
+                1000 * (after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime), 3
+            ),
+            "major_faults": after.ru_majflt - before.ru_majflt,
+            "minor_faults": after.ru_minflt - before.ru_minflt,
+            "block_inputs": after.ru_inblock - before.ru_inblock,
+            "preemptions": after.ru_nivcsw - before.ru_nivcsw,
+        }
         return replies[0]
 
     netem(100)
@@ -530,6 +595,20 @@ def main():
     parser.add_argument(
         "--resume", action="store_true", help="Close streams, miss turns and resume by cursor"
     )
+    parser.add_argument(
+        "--race", action="store_true", help="Race three simultaneous retries per ID"
+    )
+    parser.add_argument(
+        "--mixed",
+        action="store_true",
+        help="Pair full and mobile list and chat readers on one Host",
+    )
+    parser.add_argument("--pages", action="store_true", help="Compare paired live cursor readers")
+    parser.add_argument(
+        "--interrupt",
+        action="store_true",
+        help="Terminate the fixture client before its first accepted receipt",
+    )
     parser.add_argument("--observe-client", action="store_true")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--idle", type=float, default=60)
@@ -545,7 +624,23 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.turns <= 80 or not 1 <= args.agents <= 500:
         parser.error("Expected 1..80 turns in the verification window and at least one agent")
-    if sum(bool(v) for v in (args.resume, args.frames, args.lists, args.loss, args.paired)) > 1:
+    if (
+        sum(
+            bool(v)
+            for v in (
+                args.resume,
+                args.frames,
+                args.lists,
+                args.loss,
+                args.paired,
+                args.pages,
+                args.mixed,
+                args.interrupt,
+                args.race,
+            )
+        )
+        > 1
+    ):
         parser.error("Select one measurement workload")
     if args.frames < 0 or args.seconds <= 0 or args.idle < 0:
         parser.error("Invalid duration or frame count")
@@ -560,6 +655,20 @@ def main():
             from paired import measure
 
             proof = measure(wire, args, seed, artifact, SNAP, ART)
+        elif args.race:
+            require(not args.client, "race mode uses the HTTP driver")
+            proof = contention(wire, args)
+        elif args.interrupt:
+            require(args.client and not args.observe_client, "select --client --interrupt")
+            from observer import interrupt
+
+            proof = interrupt(wire, args, seed, transcript)
+        elif args.pages or args.mixed:
+            require(args.mobile and contract >= 247, "mobile cursor Host required")
+            from pages import measure
+
+            mixed = (artifact, update_lists, (SNAP, ART)) if args.mixed else None
+            proof = measure(wire, args, seed, prompt, transcript, verify, wait_at, mixed=mixed)
         elif args.resume:
             require(args.turns <= 30, "keep three gaps within the verification window")
             from resume import reconnect

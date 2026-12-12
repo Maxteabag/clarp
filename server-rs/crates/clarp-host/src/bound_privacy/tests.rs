@@ -247,6 +247,17 @@ fn bound_privacy_leaves_out_the_rows_a_withheld_agents_event_carries() {
     );
     assert_eq!(event["head_revision"], 12);
     assert_eq!(event["words_withheld"], true);
+    // A mobile page is an object under the same protected field. The
+    // transcript, its location and the list preview must disappear together.
+    let page = concat!(
+        "id: 10\ndata: {\"type\":\"transcript-updated\",\"session\":\"ada\",",
+        "\"rows_from\":10,\"rows\":{\"turns\":[{\"text\":\"secret\"}],",
+        "\"last_message\":\"secret\",\"cwd\":\"secret\",\"latest_revision\":12}}\n\n"
+    );
+    let filtered = String::from_utf8(withheld.frame(page.as_bytes())).unwrap();
+    assert!(!filtered.contains("secret"));
+    assert!(!filtered.contains("\"rows\":"));
+    assert!(filtered.contains("\"rows_from\":10"));
     // A readable agent's rows go as they are.
     let open = frame.replace("\"ada\"", "\"ben\"");
     assert_eq!(withheld.frame(open.as_bytes()), open.as_bytes().to_vec());

@@ -93,6 +93,50 @@ def summarize(rows):
     return dict(**bytes_of(rows), groups=series, events=dict(events))
 
 
+def mixed_totals(capture):
+    """Read the shared sender once on each side of a simultaneous comparison."""
+    options, proof = capture["options"], capture["proof"]
+    turns, elapsed = options["turns"], proof["seconds"]
+    check(options["mixed"] and turns > 0 and elapsed > 0, "invalid paired workload")
+    check(proof["matched_lists"] == 2 * turns and proof["stored"] == turns, "missing matched read")
+    check([x["turn"] for x in proof["reads"]] == list(range(1, turns + 1)), "missing page decision")
+    if options.get("client"):
+        check(proof["swift"] == sum(x["carried"] for x in proof["reads"]), "unchecked Swift page")
+    shared = {"POST /send", "POST /artifacts", "POST /desktop-presence"}
+    output = {}
+    for phase, name in (("cursor", "before"), ("pages", "after")):
+        rows = [r for r in capture["records"] if r["phase"] in (phase, "shared")]
+        groups = defaultdict(list)
+        for r in rows:
+            check((r["phase"] == "shared") == (label(r) in shared), "misclassified shared write")
+            groups[r["turn"]].append(r)
+        check(set(groups) == set(range(1, turns + 1)), "unexpected turn")
+        for entry in proof["reads"]:
+            expected = shared | {"GET /agents/snapshot", "GET /artifacts"}
+            if phase == "cursor" or not entry["carried"]:
+                expected.add("GET /log")
+            actual = Counter(label(r) for r in groups[entry["turn"]] if r["kind"] != "sse")
+            check(actual == Counter(expected), "unexpected reader traffic")
+        result = summarize(rows)
+        result["application_events"] = dict(
+            Counter(
+                event["name"]
+                for row in rows
+                for event in row.get("events", [])
+                if event.get("id") is not None or event["name"] not in ("heartbeat", "comment")
+            )
+        )
+        result["turns"] = [bytes_of(groups[n]) for n in range(1, turns + 1)]
+        result["bytes_per_turn"] = result["total"] / turns
+        result["bytes_per_minute"] = result["total"] * 60 / elapsed
+        output[name] = result
+    check(
+        output["before"]["application_events"] == output["after"]["application_events"],
+        "different event sets",
+    )
+    return output
+
+
 def read(path):
     capture = json.loads(Path(path).read_text())
     verified = audit(capture)
@@ -108,6 +152,8 @@ def read(path):
     proof = capture["proof"]
     data = dict(contract=capture["contract"], mobile=options["mobile"], **verified)
     data["phases"] = {phase: summarize(rows) for phase, rows in phases.items()}
+    if options.get("mixed"):
+        data["mixed"] = mixed_totals(capture)
     if "active" in phases:
         groups = defaultdict(list)
         for r in phases["active"]:
@@ -156,6 +202,10 @@ def read(path):
             "observe_client",
             "resume",
             "paired",
+            "pages",
+            "mixed",
+            "race",
+            "interrupt",
         )
     }
     return data

@@ -168,7 +168,12 @@ class Wire:
         held, base = self.cache.get(path, (None, None))
         if conditional and held:
             headers["If-None-Match"] = held
-        if conditional and self.mobile and path.split("?")[0] in ("/artifacts", "/agents/snapshot"):
+        if (
+            conditional
+            and self.mobile
+            and path.split("?")[0] in ("/artifacts", "/agents/snapshot")
+            and (not held or (base is not None and 4096 <= len(base) <= 4 << 20))
+        ):
             headers["A-IM"] = "pod-copy"
             if base and path.split("?")[0] == "/artifacts":
                 headers["X-Pod-Base"] = hashlib.sha256(base).hexdigest()[:32]
@@ -207,13 +212,17 @@ class Wire:
         row["decoded"] = len(raw)
         return json.loads(raw) if raw else None
 
-    def events(self, session, ready, stop, cursor=None, replay_only=False):
+    def events(
+        self, session, ready, stop, cursor=None, replay_only=False, *, pages=False, observed=None
+    ):
         headers = {"Accept": "text/event-stream"}
         if self.mobile:
             headers["X-Pod-Stream"] = "mobile-v1"
         if cursor is not None:
             headers["Last-Event-ID"] = str(cursor)
         path = f"/events?live={session}&gzip=1&compact=1&chat_previews=1&visible={session}&live_change=1"
+        if pages:
+            path += "&rows=log"
         sock, stream, row, resp, _ = self.request(path, coding="gzip", headers=headers, timeout=32)
         require(
             row["status"] == 200
@@ -246,6 +255,10 @@ class Wire:
                         if field.startswith(b"data:"):
                             event = json.loads(field[5:])
                             name = event.get("type", "data")
+                            if observed is not None:
+                                observed(event, field[5:])
+                            if pages and name == "transcript-updated":
+                                markers["page"] = isinstance(event.get("rows"), dict)
                             if event.get("resync") is True:
                                 markers = {
                                     "resync": True,

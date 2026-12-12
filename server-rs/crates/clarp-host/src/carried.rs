@@ -34,6 +34,9 @@ const KEPT: usize = 256;
 pub struct Options {
     pub automated: bool,
     pub coordination: bool,
+    /// Keep the canonical page and its preview under the same privacy boundary
+    /// as carried rows. Separate from an array read with the same filters.
+    pub log: bool,
 }
 
 impl Default for Options {
@@ -41,6 +44,7 @@ impl Default for Options {
         Self {
             automated: true,
             coordination: false,
+            log: false,
         }
     }
 }
@@ -54,6 +58,22 @@ pub struct Carried {
     /// The chat the event is of.
     pub session: String,
     pub visibility: Option<String>,
+}
+
+impl Carried {
+    /// A slow subscriber can find a page cached before the session changed
+    /// owners or its coordination setting changed. Check again at delivery.
+    pub fn matches_chat(
+        &self,
+        event: &crate::hub::PreviewMeta,
+        current_agent: &str,
+        visibility: &str,
+    ) -> bool {
+        !event.agent_id.is_empty()
+            && event.agent_id == current_agent
+            && event.session == self.session
+            && self.visibility.as_deref() == Some(visibility)
+    }
 }
 
 /// The event with its rows, by the number of the event and the options read with: one read for
@@ -106,22 +126,51 @@ impl Reads {
     }
 }
 
+fn complete(event: &Value, answer: &Value) -> bool {
+    answer["has_more"] == false
+        && answer["replace_required"] == false
+        && answer["missing"] == false
+        && answer["conversation_id"].is_string()
+        && answer["conversation_id"] == event["conversation_id"]
+        && answer["turns"]
+            .as_array()
+            .is_some_and(|rows| rows.len() <= ROWS_MAX)
+}
+
+/// `rows=log` carries a cursor page including the preview and visibility that
+/// a reader would lose by merging only the turns. Never put those fields at
+/// the top level, where an event filter would need to redact each one.
+pub fn carry_log(event: &mut Value, answer: Value) -> bool {
+    let Some(from) = event["rows_from"].as_u64().filter(|&n| n > 0) else {
+        return false;
+    };
+    let Some(latest) = answer["latest_revision"].as_u64().filter(|&n| n > from) else {
+        return false;
+    };
+    if !complete(event, &answer)
+        || answer["includes_automated"] != false
+        || !matches!(
+            answer["coordination"]["visibility"].as_str(),
+            Some("show" | "hide")
+        )
+        || !event["head_revision"]
+            .as_u64()
+            .is_some_and(|n| n > 0 && n <= latest)
+        || answer.to_string().len() > BYTES_MAX
+    {
+        return false;
+    }
+    event["rows"] = answer;
+    true
+}
+
 /// Puts the rows of a `/log` answer (a delta after the event's `rows_from`) into the event,
 /// under `rows`, with the revision they reach under `rows_latest`, where the answer holds all
 /// of them, they are few and small, and they are of the event's conversation. Otherwise the
 /// event is left as it is and the answer is false: the client reads `/log`. With `coordination`
 /// (the rows were read with `coordination=auto`) it also carries what `/log` says of it.
 pub fn carry(event: &mut Value, mut answer: Value, coordination: bool) -> bool {
-    let said = |field: &str| answer[field].as_bool();
-    let whole = said("has_more") == Some(false)
-        && said("replace_required") == Some(false)
-        && said("missing") == Some(false)
-        && answer["conversation_id"].is_string()
-        && answer["conversation_id"] == event["conversation_id"];
-    let few = answer["turns"]
-        .as_array()
-        .is_some_and(|rows| rows.len() <= ROWS_MAX);
-    if !whole || !few {
+    if !complete(event, &answer) {
         return false;
     }
     let rows = answer["turns"].take();
@@ -159,6 +208,46 @@ mod tests {
             .collect();
         json!({"conversation_id": "c1", "turns": turns, "latest_revision": 10 + rows,
                "has_more": false, "replace_required": false, "missing": false})
+    }
+
+    #[test]
+    fn carried_cursor_page_keeps_the_entire_read_inside_rows() {
+        let mut page = answer(2);
+        page["includes_automated"] = json!(false);
+        page["coordination"] = json!({"hidden":true,"visibility":"hide","source":"chat"});
+        page["last_message_preview"] = json!({"text":"preview"});
+        page["hidden_after"] = json!({"count":2});
+        let original = event();
+        let mut changed = original.clone();
+        assert!(carry_log(&mut changed, page.clone()));
+        assert_eq!(changed["rows"].take(), page);
+        changed.as_object_mut().unwrap().remove("rows");
+        assert_eq!(changed, original);
+        for (key, value) in [
+            ("conversation_id", json!("elsewhere")),
+            ("has_more", json!(true)),
+            ("replace_required", json!(true)),
+            ("missing", json!(true)),
+            ("includes_automated", json!(true)),
+            ("coordination", json!(null)),
+            ("latest_revision", json!(11)),
+            ("turns", json!(vec![json!({}); ROWS_MAX + 1])),
+            ("last_message", json!("x".repeat(BYTES_MAX))),
+        ] {
+            let mut invalid = page.clone();
+            invalid[key] = value;
+            assert!(!carry_log(&mut changed, invalid), "{key}");
+            assert_eq!(changed, original);
+        }
+        let mut no_cursor = original.clone();
+        no_cursor["rows_from"] = json!(0);
+        assert!(!carry_log(&mut no_cursor, page.clone()));
+        let mut advanced = original;
+        advanced["head_revision"] = json!(10);
+        assert!(
+            carry_log(&mut advanced, page),
+            "a read may run ahead of its event"
+        );
     }
 
     #[test]
@@ -241,6 +330,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cached_log_page_cannot_follow_another_agent_or_visibility() {
+        let reads = Reads::default();
+        let mode = Options {
+            log: true,
+            automated: false,
+            coordination: true,
+        };
+        let event = crate::hub::PreviewMeta {
+            kind: crate::hub::PreviewKind::TranscriptUpdated,
+            session: "s".into(),
+            agent_id: "old".into(),
+            has_client_msg_id: false,
+        };
+        let _ = reads.get(4, mode, WITHIN, || async { carried("{}") }).await;
+        let hit = reads.get(4, mode, WITHIN, || async { None }).await.unwrap();
+        assert!(hit.matches_chat(&event, "old", "show"));
+        assert!(!hit.matches_chat(&event, "new", "show"));
+        assert!(!hit.matches_chat(&event, "old", "hide"));
+        let moved = crate::hub::PreviewMeta {
+            session: "other".into(),
+            ..event
+        };
+        assert!(!hit.matches_chat(&moved, "old", "show"));
+    }
+
+    #[tokio::test]
     async fn one_read_serves_every_connection_that_asks_with_the_same_options() {
         let reads = Reads::default();
         let made = Arc::new(AtomicUsize::new(0));
@@ -254,7 +369,9 @@ mod tests {
         let apps = Options {
             automated: false,
             coordination: true,
+            log: false,
         };
+        assert_ne!(apps, Options { log: true, ..apps });
         let (a, b) = tokio::join!(
             reads.get(7, apps, WITHIN, read(made.clone())),
             reads.get(7, apps, WITHIN, read(made.clone())),
