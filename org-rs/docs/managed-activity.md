@@ -54,3 +54,23 @@ The Org performs one activity read at the registered address and returns
 its JSON, or 502 if the Host cannot confirm activity. A manual wake
 does not enroll an idle Host. The manager never polls the directory to
 discover work.
+
+## Link a manually registered personal Host
+
+The automatic provisioner receives an organization credential for the assigned
+member, separate from the Host's own owner bearer. A pre-existing Host needs
+the same binding before the service can identify and wake it.
+
+After an administrator registers a dedicated Host with its own HTTPS origin
+and owner credential, the assigned member signs in on a device and sends
+`POST /v1/me/host/credential` with `{"host_id":"the-assigned-id"}`. A 201
+response returns `host_id`, the one-time `org_token` and `expires_at` in Unix
+milliseconds. Put the token in this Host's private secret store. Never log
+the response or use it as the mobile-to-Host bearer. A second request returns
+409 unless the member includes `"rotate":true`. Rotation ends the old
+credential and its activity lease immediately. Update the deployment and
+verify a fresh report after rotation.
+
+Only the assigned member may enroll. Shared, disabled, automatic and guest
+assignments cannot use this endpoint. An independently enrolled personal
+device token has a different Host ID and cannot keep this assignment awake.

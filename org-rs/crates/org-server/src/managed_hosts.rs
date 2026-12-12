@@ -1,4 +1,5 @@
 mod hooks;
+mod enrollment;
 mod provision;
 pub(crate) mod retire;
 use crate::members::Session;
@@ -23,6 +24,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/v1/managed-hosts/{id}", delete(delete_managed_host))
         .route("/v1/me/host", post(provision::provision_my_host))
+        .route("/v1/me/host/credential", post(enrollment::issue))
 }
 
 #[derive(Debug, Deserialize)]

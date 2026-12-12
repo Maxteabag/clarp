@@ -234,3 +234,59 @@ async fn personal_owner_host_has_no_administrative_power() {
     hooks.owner_access(&s, &host, 401).await;
     s.audit();
 }
+
+#[tokio::test]
+async fn only_the_assigned_member_can_bind_a_precreated_host_for_gateway_and_wake() {
+    let hooks = Hooks::new().await;
+    let s = hooks.serve().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (uid, access) = s.account("member", Role::Member);
+    let path = "/v1/me/host/credential";
+    let request = json!({"host_id":"dedicated"});
+    s.call(
+        Method::POST,
+        "/v1/managed-hosts",
+        &owner,
+        json!({
+            "id":"dedicated", "user_id":uid, "host_name":"Isolated",
+            "host_url":"https://host.example.test", "host_token":"test-owner-key",
+        }),
+        201,
+    )
+    .await;
+    s.call(Method::POST, path, &owner, request.clone(), 403)
+        .await;
+    let created = s
+        .call(Method::POST, path, &access, request.clone(), 201)
+        .await;
+    let key = string(&created, "org_token");
+    assert_ne!(key, "test-owner-key");
+    assert_eq!(s.bundle(key, 200).await["user_id"], uid);
+    s.call(Method::POST, path, key, request.clone(), 403).await;
+    s.call(Method::POST, path, &access, request.clone(), 409)
+        .await;
+    let report = json!({"active_jobs":1,"active_turns":0,"keep_awake":true});
+    s.call(Method::POST, "/v1/me/host/activity", key, report, 204)
+        .await;
+    assert_eq!(s.count("SELECT count(*) FROM host_activity"), 1);
+    let rotation = json!({"host_id":"dedicated","rotate":true});
+    let replaced = s.call(Method::POST, path, &access, rotation, 201).await;
+    let next = string(&replaced, "org_token");
+    assert_ne!(key, next);
+    assert_eq!(s.count("SELECT count(*) FROM host_activity"), 0);
+    s.bundle(key, 401).await;
+    s.usage(next, &uid, 201).await;
+    s.offboard(&owner, &uid, 200).await;
+    s.bundle(next, 401).await;
+    s.call(Method::POST, path, &access, request, 401).await;
+    let auto = s.provision(&owner, 200).await;
+    s.call(
+        Method::POST,
+        path,
+        &owner,
+        json!({"host_id":auto["host_id"],"rotate":true}),
+        403,
+    )
+    .await;
+    s.audit();
+}
