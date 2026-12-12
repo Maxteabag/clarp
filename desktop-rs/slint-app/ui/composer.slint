@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Panel, Row, Chip, Button, Badge, Composer as ComposerSurface, SectionHeader, ChromeLabel } from "primitives.slint";
 import { PlainEditor } from "fields.slint";
 import { Palette, Look, ChatLook } from "theme.slint";
 import {
@@ -188,14 +190,8 @@ export component Composer inherits FocusScope {
         y: -self.height - 4px;
         width: 300px;
         close-policy: close-on-click-outside;
-        Rectangle {
-            background: Palette.raised;
-            border-radius: Look.r-card;
-            border-width: 1px;
-            border-color: Palette.border;
-            drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
-            drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
-            drop-shadow-color: #00000038;
+        Panel {
+            opaque: true;
             accessible-role: list;
             // i18n: composer, accessibility label of the menu of other ways to send (right-click on Send during a turn): send this typed message
             accessible-label: @tr("Send this message");
@@ -209,13 +205,13 @@ export component Composer inherits FocusScope {
                     reject
                 }
                 VerticalLayout {
-                    padding: Look.keyboard-focus ? 3px : 6px;
+                    padding: Look.keyboard-focus ? 3px : Math.max(Design.stroke, Design.inset);
                     spacing: Look.keyboard-focus ? 0px : 2px;
-                    for option[index] in SendChoice.options: Rectangle {
-                        height: 40px;
-                        border-radius: Look.r-chip;
-                        background: option-touch.pressed ? Palette.control : (index == root.choice || option-touch.has-hover) ? Palette.hover : transparent;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    for option[index] in SendChoice.options: Row {
+                        height: Math.max(40px, Design.row-height);
+                        down: option-touch.pressed;
+                        hovered: option-touch.has-hover;
+                        current: index == root.choice;
                         accessible-role: button;
                         accessible-id: "send-choice:" + option.value;
                         accessible-label: option.label;
@@ -225,8 +221,8 @@ export component Composer inherits FocusScope {
                             padding-left: 10px;
                             padding-right: 10px;
                             alignment: center;
-                            Text { text: option.label; color: Palette.text; font-size: 12 * Look.unit; }
-                            Text { text: option.about; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                            SectionHeader { text: option.label; color: Palette.text; }
+                            ChromeLabel { text: option.about; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
                         }
                         option-touch := TouchArea { mouse-cursor: pointer; clicked => { root.send-as(option.value); } }
                     }
@@ -234,15 +230,13 @@ export component Composer inherits FocusScope {
             }
         }
     }
-    // Standard mode: calm transient notices above and a sleek concentric 44px
-    // pill capsule (22px radius with 6px inset and 32px / 16px-radius circular
-    // controls). Context meter and model selector sit whisper-quietly inline
-    // inside the right slot while empty and vanish the instant typing starts,
-    // giving 100% of vertical space back to reading the chat.
+    // Leave space for the editor in narrow splits with several actions visible.
+    property <length> action-size: Math.clamp(root.width / 8, 32px, Design.target);
+    // Empty drafts show context and model controls. Typing frees the space for text.
     // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
     VerticalLayout {
         min-width: 0px;
-        spacing: Look.keyboard-focus ? 5px : 6px;
+        spacing: Look.keyboard-focus ? 5px : Design.gap;
         if root.has-notices: ComposerNotices {
             starting: root.starting;
             recording: root.recording;
@@ -260,25 +254,19 @@ export component Composer inherits FocusScope {
             cancel-transcription => { root.cancel-transcription(); }
             queue-requested => { root.queue-requested(); }
         }
-        if root.mentions.length > 0: Rectangle {
-          border-radius: Look.r-card;
-          background: Look.keyboard-focus ? transparent : Palette.raised;
-          border-width: Look.keyboard-focus ? 0px : 1px;
-          border-color: Palette.border;
-          drop-shadow-blur: Look.keyboard-focus ? 0px : 16px;
-          drop-shadow-offset-y: Look.keyboard-focus ? 0px : 4px;
-          drop-shadow-color: #00000028;
+        if root.mentions.length > 0: Panel {
+          border-width: Look.keyboard-focus ? 0px : Design.stroke;
           accessible-role: list;
           // i18n: composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
           accessible-label: root.mentions.length > 0 && root.mentions[0].prefix == "/" ? @tr("Skills") : @tr("Agents to mention");
           VerticalLayout {
-            padding: Look.keyboard-focus ? 0px : 6px;
+            padding: Look.keyboard-focus ? 0px : Math.max(Design.stroke, Design.inset);
             spacing: 2px;
-            for row[index] in root.mentions: Rectangle {
-                height: 28px;
-                border-radius: Look.r-chip;
-                background: touch.pressed ? Palette.control : index == root.mention-current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            for row[index] in root.mentions: Row {
+                height: Design.target;
+                down: touch.pressed;
+                hovered: touch.has-hover;
+                chosen: index == root.mention-current;
                 accessible-role: list-item;
                 accessible-id: (row.prefix == "/" ? "skill:" : "mention:") + row.session;
                 accessible-label: row.name;
@@ -287,27 +275,24 @@ export component Composer inherits FocusScope {
                     padding-left: 8px;
                     padding-right: 8px;
                     spacing: 8px;
-                    Text {
+                    ChromeLabel {
                         text: (row.prefix != "" ? row.prefix : "@") + row.name;
                         color: row.prefix == "/" ? Palette.accent : Palette.text;
-                        font-weight: row.prefix == "/" ? 600 : 400;
+                        font-weight: row.prefix == "/" ? Design.weight : 400;
                         font-size: 13 * Look.unit;
                         vertical-alignment: center;
                     }
-                    Text { text: row.detail; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    if row.badge != "": Rectangle {
+                    ChromeLabel { text: row.detail; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    if row.badge != "": Badge {
                         height: 18px;
                         width: badge-text.preferred-width + 10px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 9px;
-                        background: row.badge == "Org" ? Palette.accent.with-alpha(0.2) : Palette.control;
-                        border-width: 1px;
-                        border-color: row.badge == "Org" ? Palette.accent.with-alpha(0.5) : Palette.rule;
-                        badge-text := Text {
+                        tone: row.badge == "Org" ? Palette.accent : Palette.muted;
+                        badge-text := ChromeLabel {
                             text: row.badge;
                             color: row.badge == "Org" ? Palette.accent : Palette.muted;
                             font-size: 10 * Look.unit;
-                            font-weight: 600;
+                            font-weight: Design.weight;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -317,26 +302,16 @@ export component Composer inherits FocusScope {
             }
           }
         }
-        // The calm typing capsule itself: concentric 22px pill with 6px inset and
-        // 32px (16px-radius) circular controls.
-        Rectangle {
+        // The outer radius follows the inset around the controls.
+        ComposerSurface {
             min-width: 0px;
-            border-radius: Look.r-composer;
-            background: Look.keyboard-focus ? transparent : Palette.raised;
-            border-width: Look.keyboard-focus ? 0px : 1px;
-            border-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent.with-alpha(0.85) : Palette.border);
-            drop-shadow-blur: Look.keyboard-focus ? 0px : (editor.has-focus ? 14px : 4px);
-            drop-shadow-offset-y: Look.keyboard-focus ? 0px : (editor.has-focus ? 2px : 1px);
-            drop-shadow-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent.with-alpha(0.18) : #00000018);
-            animate border-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            animate drop-shadow-blur { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            animate drop-shadow-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            editing: editor.has-focus;
             VerticalLayout {
-                padding-left: Look.keyboard-focus ? 4px : 6px;
-                padding-right: Look.keyboard-focus ? 4px : 6px;
-                padding-top: Look.keyboard-focus ? 2px : 6px;
-                padding-bottom: Look.keyboard-focus ? 2px : 6px;
-                spacing: Look.keyboard-focus ? 6px : 6px;
+                padding-left: Look.keyboard-focus ? 4px : Design.inset;
+                padding-right: Look.keyboard-focus ? 4px : Design.inset;
+                padding-top: Look.keyboard-focus ? 2px : Design.inset;
+                padding-bottom: Look.keyboard-focus ? 2px : Design.inset;
+                spacing: Design.gap;
                 if root.attachments.length > 0: HorizontalLayout {
                     padding-left: Look.keyboard-focus ? 0px : 6px;
                     padding-right: Look.keyboard-focus ? 0px : 6px;
@@ -350,15 +325,14 @@ export component Composer inherits FocusScope {
                     }
                 }
                 HorizontalLayout {
-                    spacing: Look.keyboard-focus ? 4px : 8px;
-                    // Standard mode: concentric 32px circular "+" universal context button on the left.
+                    spacing: Look.keyboard-focus ? 4px : Design.gap;
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: end;
                         TipButton {
-                            width: 32px;
-                            height: 32px;
-                            corner-radius: 16px;
+                            width: root.action-size;
+                            height: root.action-size;
+                            corner-radius: Design.inner;
                             icon-size: 16px;
                             tip-start: true;
                             icon: @image-url("icons/plus.svg");
@@ -387,10 +361,10 @@ export component Composer inherits FocusScope {
                         wrap: word-wrap;
                         font-size: Palette.body-size;
                         font-family: Palette.body-family;
-                        // Compact one-line pill to start (32px row -> 44px capsule); grows smoothly up to 180px.
+                        // Keep a single line level with the adjacent controls.
                         height: clamp(
                             self.text-height + (Look.keyboard-focus ? 0px : 12px),
-                            Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(32px, Palette.body-size * 1.6 + 6px),
+                            Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(root.action-size, Palette.body-size * Design.leading + 6px),
                             Look.keyboard-focus ? 240px : 180px
                         );
                         // i18n: composer, accessibility label of the message editor; {} is the agent's name
@@ -403,9 +377,7 @@ export component Composer inherits FocusScope {
                         cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
                     }
                     // Standard mode right slot:
-                    // - Empty (`!root.typing`): whisper-quiet borderless context meter,
-                    //   whisper-quiet borderless model selector, circular [🎙], and
-                    //   circular [■] when busy (plus [↑] when attachments are staged).
+                    // - Empty draft shows the meter, model, voice and any turn actions.
                     // - Typing (`root.typing`): ONLY [↑] so the editor keeps full width
                     //   with zero visual noise.
                     if !Look.keyboard-focus && root.active: VerticalLayout {
@@ -413,7 +385,7 @@ export component Composer inherits FocusScope {
                         alignment: end;
                         HorizontalLayout {
                             spacing: 4px;
-                            height: 32px;
+                            height: root.action-size;
                             if !root.typing && root.meter != "" && root.width > 520px: HorizontalLayout {
                                 horizontal-stretch: 0;
                                 spacing: 5px;
@@ -444,14 +416,13 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                             }
-                            if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= 390px): Rectangle {
+                            if !root.typing && root.effective-model-pill != "" && (root.tiered || root.width >= 390px): Chip {
                                 horizontal-stretch: 0;
-                                height: 26px;
+                                height: root.action-size;
                                 y: (parent.height - self.height) / 2;
                                 width: Math.min(model-pill-row.preferred-width, Math.max(72px, root.width * 0.28));
-                                border-radius: 13px;
-                                background: model-pill-touch.pressed ? Palette.control : model-pill-touch.has-hover ? Palette.hover : transparent;
-                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                down: model-pill-touch.pressed;
+                                hovered: model-pill-touch.has-hover;
                                 accessible-role: button;
                                 accessible-id: "composer-model:" + root.pane-id;
                                 // i18n: composer, accessibility label of the inline model & effort selector pill
@@ -461,7 +432,7 @@ export component Composer inherits FocusScope {
                                     padding-left: 7px;
                                     padding-right: 7px;
                                     spacing: 4px;
-                                    Text {
+                                    ChromeLabel {
                                         text: root.effective-model-pill;
                                         color: model-pill-touch.has-hover ? Palette.chrome-text : Palette.faint;
                                         animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -486,9 +457,9 @@ export component Composer inherits FocusScope {
                                 }
                             }
                             if !root.typing && (!root.busy || root.width >= 320px): TipButton {
-                                width: 32px;
-                                height: 32px;
-                                corner-radius: 16px;
+                                width: root.action-size;
+                                height: root.action-size;
+                                corner-radius: Design.inner;
                                 icon-size: 16px;
                                 icon: @image-url("icons/voice.svg");
                                 // i18n: composer, accessibility label and tooltip of the voice dictation button
@@ -499,18 +470,12 @@ export component Composer inherits FocusScope {
                                 accessible-id: "composer-voice";
                                 clicked => { root.talk(); }
                             }
-                            if !root.typing && root.busy: Rectangle {
-                                width: 32px;
-                                height: 32px;
-                                border-radius: 16px;
-                                background: stop-touch.pressed ? Palette.danger.darker(0.14)
-                                    : stop-touch.has-hover ? Palette.danger.with-alpha(0.24)
-                                    : Palette.danger-surface;
-                                border-width: 1px;
-                                border-color: stop-touch.has-hover ? Palette.danger.with-alpha(0.75) : Palette.danger.with-alpha(0.45);
-                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                accessible-role: button;
+                            if !root.typing && root.busy: Button {
+                                width: root.action-size;
+                                height: root.action-size;
+                                destructive: true;
+                                down: stop-touch.pressed;
+                                hovered: stop-touch.has-hover;
                                 accessible-id: "composer-stop";
                                 // i18n: Message composer, accessibility label for interrupting the current turn
                                 accessible-label: @tr("Stop");
@@ -528,17 +493,13 @@ export component Composer inherits FocusScope {
                                     mouse-cursor: pointer;
                                     clicked => { root.stop(); }
                                 }
-                                if stop-touch.has-hover: Rectangle {
+                                if stop-touch.has-hover: Panel {
                                     width: stop-tip.preferred-width + 14px;
                                     height: 24px;
                                     x: parent.width - self.width;
                                     y: -self.height - 6px;
-                                    border-radius: Look.r-chip;
-                                    background: Palette.raised;
-                                    border-width: 1px;
-                                    border-color: Palette.border;
-                                    drop-shadow-blur: 8px;
-                                    drop-shadow-color: #00000038;
+                                    opaque: true;
+                                    border-radius: Design.inner;
                                     stop-tip := Text {
                                         // i18n: Message composer, tooltip for interrupting the current turn, the optional value is a keyboard shortcut
                                         text: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
@@ -549,15 +510,12 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                             }
-                            if root.sendable: Rectangle {
-                                width: 32px;
-                                height: 32px;
-                                border-radius: 16px;
-                                background: send-touch.pressed ? Palette.accent.darker(0.14)
-                                    : send-touch.has-hover ? Palette.accent.brighter(10%)
-                                    : Palette.accent;
-                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                accessible-role: button;
+                            if root.sendable: Button {
+                                width: root.action-size;
+                                height: root.action-size;
+                                primary: true;
+                                down: send-touch.pressed;
+                                hovered: send-touch.has-hover;
                                 accessible-id: "composer-send";
                                 // i18n: Message composer, accessibility label for submitting the message
                                 accessible-label: @tr("Send");
@@ -577,17 +535,13 @@ export component Composer inherits FocusScope {
                                         if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.open-send-choices(); }
                                     }
                                 }
-                                if send-touch.has-hover: Rectangle {
+                                if send-touch.has-hover: Panel {
                                     width: send-tip.preferred-width + 14px;
                                     height: 24px;
                                     x: parent.width - self.width;
                                     y: -self.height - 6px;
-                                    border-radius: Look.r-chip;
-                                    background: Palette.raised;
-                                    border-width: 1px;
-                                    border-color: Palette.border;
-                                    drop-shadow-blur: 8px;
-                                    drop-shadow-color: #00000038;
+                                    opaque: true;
+                                    border-radius: Design.inner;
                                     send-tip := Text {
                                         // i18n: composer, hover tooltip on the Standard-mode Send button
                                         text: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
