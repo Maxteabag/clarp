@@ -824,11 +824,14 @@ fn the_host_lists_transcription_with_its_reference_contract() {
     };
     let mut expected = names(&reference["body"]);
     let mut listed = names(&info);
+    // The frozen reference predates the additional engine in contract 242.
+    assert_eq!(expected.len(), 8);
+    assert_eq!(info["contract"]["features"]["transcription_gemini"], 242);
+    expected.push("transcription_gemini".to_string());
     expected.sort();
     listed.sort();
     assert_eq!(listed, expected);
-    assert_eq!(listed.len(), 8);
-    for name in listed {
+    for name in names(&reference["body"]) {
         assert_eq!(
             info["contract"]["features"][&name], reference["body"]["contract"]["features"][&name],
             "{name}"

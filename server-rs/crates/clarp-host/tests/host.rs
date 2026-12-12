@@ -10434,6 +10434,8 @@ fn a_limited_device_is_refused_as_the_python_host_refuses_it_and_let_through_whe
         "server_id",
         "name",
         "deployment_mode",
+        "host_mode",
+        "routing_profiles",
         "version",
         "image_version",
         // The ids of the Hosts this one took over from (Rust contract 144).
@@ -10451,6 +10453,9 @@ fn a_limited_device_is_refused_as_the_python_host_refuses_it_and_let_through_whe
         assert!(info.get(key).is_some(), "{key}");
         assert_eq!(info[key], full_info[key], "{key}");
     }
+    assert_eq!(info["host_mode"], "self_hosted");
+    assert!(info["routing_profiles"].is_array());
+    assert!(info.get("managed_org_name").is_none());
     // A limited snapshot keeps cwd as a string, including for archived rows.
     for include_archived in [true, false] {
         let path = if include_archived {
@@ -21108,7 +21113,24 @@ fn a_clip_is_heard_by_an_engine_over_the_network_with_a_key_read_where_the_owner
         .map(|provider| provider["id"].as_str().unwrap())
         .collect();
     assert_eq!(usable, ["elevenlabs"]);
-    assert_eq!(settings["models"].as_array().unwrap().len(), 5);
+    let cloud_ids: Vec<_> = settings["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| model["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        cloud_ids,
+        [
+            "deepgram:nova-3",
+            "elevenlabs:scribe_v2",
+            "cartesia:ink-2",
+            "cartesia:ink-whisper",
+            "google:chirp_3",
+            "google:gemini-transcribe-1",
+            "google:gemini-transcribe-1-smart",
+        ]
+    );
 
     // The owner takes the key away. Now this Host has nothing to listen with, and says so
     // to whatever is asked of it; nothing is sent anywhere.
