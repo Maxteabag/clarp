@@ -9,19 +9,26 @@ import base64
 import hashlib
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def frame(path, quality):
-    data = subprocess.check_output([
-        "ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(path),
-        "-frames:v", "1", "-c:v", "libwebp", "-quality", str(quality),
-        "-compression_level", "6", "-f", "webp", "pipe:1",
-    ])
-    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
-        raise ValueError(f"no WebP image for {path}")
+    # FFmpeg patches the RIFF length after encoding. On a pipe it can leave
+    # zero in the header when a frame exceeds the muxer's seek buffer.
+    with tempfile.TemporaryDirectory(prefix="theme-webp-") as folder:
+        output = Path(folder) / "frame.webp"
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(path),
+            "-frames:v", "1", "-c:v", "libwebp", "-quality", str(quality),
+            "-compression_level", "6", str(output),
+        ], check=True)
+        data = output.read_bytes()
+    if (data[:4] != b"RIFF" or data[8:12] != b"WEBP"
+            or int.from_bytes(data[4:8], "little") + 8 != len(data)):
+        raise ValueError(f"incomplete WebP image for {path}")
     return "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
 
 
