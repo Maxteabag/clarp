@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Network-isolated fixture. No live provider keys, Docker socket or home inside the test.
+set -euo pipefail
+umask 077
+
+if (( $# != 3 )); then
+    echo "Usage: run-managed-oracle-pair <org_server test executable> <clarp-host> <local Linux image with Python 3>" >&2
+    exit 2
+fi
+tests=$(cd "$(dirname "$0")" && pwd)
+org=$(realpath -e "$1")
+host=$(realpath -e "$2")
+shim="$(dirname "$host")/clarp-shim"
+for binary in "$org" "$host" "$shim"; do
+    [[ -f $binary && -x $binary ]]
+done
+[[ $(basename "$org") =~ ^org_server-[[:xdigit:]]+$ ]]
+[[ $(basename "$host") == clarp-host ]]
+docker=(docker --host unix:///var/run/docker.sock)
+image=$("${docker[@]}" image inspect --format '{{.Id}}' "$3")
+[[ $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
+files=()
+for name in managed_oracle_pair.py oracle_live_loopback.py audio_central_loopback.py; do
+    [[ -f "$tests/$name" ]]
+    files+=(--mount "type=bind,src=$tests/$name,dst=/opt/pod-tests/$name,readonly")
+done
+# Never import a developer's environment, install a client or reach a non-loopback service.
+"${docker[@]}" run --rm --init --pull=never --read-only --network none --cap-drop ALL \
+    --security-opt no-new-privileges --tmpfs /tmp:rw,exec,mode=1777 --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$org,dst=/opt/bin/org-tests,readonly" \
+    --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
+    --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
+    "${files[@]}" --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/bin:/bin \
+    /opt/bin/org-tests --ignored --exact live::loopback::paired_host::signed_host_oracle_round_trip \
+    --nocapture | awk '{print} /^test result: ok\. 1 passed;/ {success=1} END {exit !success}'

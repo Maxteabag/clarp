@@ -107,3 +107,26 @@ Disconnects before metadata arrives, missing reports and failed ledger writes
 cannot be reconciled from this socket. Reconcile against provider billing.
 The loopback tests exercise a simulated Vertex peer. They do not establish
 provider availability, invoice accuracy, data residency or device behavior.
+
+## Verify a paired Host with the real proxy
+
+The additional Linux test `signed_host_oracle_round_trip` needs a matching
+Rust Host and shim. It is separate from the portable test suite. Build
+`org-server` as a library test with `test --locked -p org-server --lib --no-run`
+on the build VM and take the executable path from the result. Place
+`clarp-shim` beside `clarp-host`. Supply a local, trusted Linux image with
+`/usr/bin/python3`, `/usr/bin/env` and a compatible libc. From the repository
+root on that VM, run the following with the three values set.
+
+```sh
+server-rs/tools/tests/run-managed-oracle-pair "$ORG_TEST_BIN" "$HOST_BIN" "$LAB_IMAGE"
+```
+
+The container has only loopback networking. It creates a fresh Org, configures
+a managed profile, enrolls an individual Host and checks the signed policy.
+A temporary paired device sends 24 kHz PCM through Oracle. The simulated
+Vertex peer checks the 16 kHz input, regional model, tool and compression
+settings. The device must receive 2,880 matching samples and both transcripts.
+The test then checks the member's modality charges and proves a hard limit
+prevents another upstream connection. Only the test binary can substitute
+the Vertex peer. No paid session is started.

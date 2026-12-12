@@ -1,5 +1,7 @@
 //! Real HTTP upgrades on two local TCP sockets. Only the Vertex peer is a
 //! WebSocket fixture. Reach the ledger via the shared usage API.
+mod paired_host;
+
 use super::{
     metering_tests::{settings, snapshot},
     routes, Config, LIMIT,
@@ -50,6 +52,7 @@ impl Drop for Lab {
 impl Lab {
     async fn new(seconds: u32) -> Self {
         let state = AppState::new_in_memory("Test org").unwrap();
+        crate::activity::initialize(&state).unwrap();
         let (member, token) = create_test_user_and_token(
             &state,
             "member@example.invalid",
@@ -91,7 +94,12 @@ impl Lab {
         }
         let mut config = Config::parse(&value.to_string()).unwrap();
         config.mock = Some(mock.local_addr().unwrap());
-        let app = routes(Some(config)).with_state(state.clone());
+        let app = routes(Some(config))
+            .merge(crate::managed_hosts::router())
+            .merge(crate::policy::router())
+            .merge(crate::routing::router())
+            .merge(crate::activity::router())
+            .with_state(state.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}/v1/live/gemini/ws", listener.local_addr().unwrap());
         let gateway = tokio::spawn(async move {
