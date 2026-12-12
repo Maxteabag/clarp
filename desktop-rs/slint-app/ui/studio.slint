@@ -1,3 +1,4 @@
+// i18n-screen: settings
 import { ChromeText } from "theme.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Modal } from "dialogs.slint";
@@ -32,13 +33,18 @@ export component ThemeStudio inherits Modal {
         spacing: Space.medium;
         HorizontalLayout {
             spacing: Space.medium;
+            // i18n: Settings, Theme Studio, title of the desktop theme editor
             SectionHeader { text: @tr("Theme Studio"); font-size: 19 * Look.unit; horizontal-stretch: 1; }
+            // i18n: Settings, Theme Studio, button to open a local theme file, keep both format names
             TextButton { text: @tr("Open JSON or TOML…"); clicked => { Studio.load(); } }
         }
         Text {
             text: (Studio.memory-only
+                // i18n: Settings, Theme Studio, notice when the app has no persistent settings file
                 ? @tr("Applying replaces your custom theme for this session only.")
+                // i18n: Settings, Theme Studio, explanation above the theme source editor
                 : @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme."))
+                // i18n: Settings, Theme Studio, warning before replacing an existing theme with personal overrides
                 + (Studio.has-overrides ? " " + @tr("By applying, you agree to clear this custom theme’s colour and font overrides. Other themes keep theirs.") : "");
             font-size: ChromeText.label;
             color: Palette.muted;
@@ -53,6 +59,7 @@ export component ThemeStudio inherits Modal {
             PlainEditor {
                 x: Grid.u6; y: Grid.u5; width: parent.width - Grid.u12; height: parent.height - Grid.u10;
                 accessible-id: "studio-source";
+                // i18n: Settings, Theme Studio, accessibility label for the editable JSON or TOML document
                 accessible-label: @tr("Theme source");
                 text <=> Studio.source;
                 font-family: Palette.code-family;
@@ -90,9 +97,11 @@ export component ThemeStudio inherits Modal {
         HorizontalLayout {
             alignment: end;
             spacing: Space.room;
+            // i18n: Settings, Theme Studio, button to dismiss the draft without saving
             TextButton { text: @tr("Cancel"); clicked => { Studio.cancel(); } }
             TextButton {
                 accessible-id: "studio-apply";
+                // i18n: Settings, Theme Studio, commit button, the longer variant also clears the old custom overrides
                 text: Studio.has-overrides ? @tr("Apply and clear overrides") : @tr("Apply theme");
                 primary: true;
                 enabled: Studio.valid;

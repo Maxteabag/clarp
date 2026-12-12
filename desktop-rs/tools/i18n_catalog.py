@@ -218,6 +218,22 @@ def source_files() -> list[Path]:
     return files
 
 
+def theme_messages() -> list[Message]:
+    """Read picker copy from the same two catalogs as the desktop compiler."""
+    result = []
+    for name in ("reading_themes", "personalities"):
+        rel = f"core/src/{name}.json"
+        for theme in json.loads((ROOT / rel).read_text(encoding="utf-8")):
+            for field_name, note in (("label", "preset name"), ("detail", "description of its typography and palette")):
+                text = theme[field_name]
+                if field_name == "label" and text == "Teams":
+                    continue  # The theme name is a proper noun, unlike the Teams page.
+                where = f"{rel}#{theme['id']}.{field_name}"
+                result.append(Message("", text, comments=[f"Appearance, {theme['label']} theme, {note}"],
+                                      places=[where], screen="settings"))
+    return result
+
+
 def scan() -> tuple[list[Message], list[str]]:
     """Every message in the source, one per key, in source order."""
     by_key: dict[str, Message] = {}
@@ -226,6 +242,8 @@ def scan() -> tuple[list[Message], list[str]]:
         rel = str(path.relative_to(ROOT))
         found, bad = scan_text(path.read_text(encoding="utf-8"), rel)
         problems += bad
+        if rel == "core/src/reading_theme.rs":
+            found.extend(theme_messages())
         for msg in found:
             seen = by_key.get(msg.key)
             if seen is None:

@@ -155,6 +155,7 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
     let studio = match object.get(CUSTOM_KEY).map(Settings::validate_studio).transpose() {
         Ok(studio) => studio,
         Err(error) => {
+            // i18n: Settings, Theme Studio, import warning, {} is the theme validation problem
             problems.push(tr!("{}; skipped", error));
             None
         }
@@ -220,6 +221,7 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
             if has_studio {
                 updates.insert(key.clone(), Value::from(CUSTOM_ID));
             } else {
+                // i18n: Settings, Theme Studio, import warning for a missing custom document
                 problems.push(tr!("The custom selection needs a valid Studio theme in the same file."));
             }
             continue;
@@ -228,6 +230,7 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
         match spec.map(|spec| decode(spec, value)) {
             // A local custom label is not a portable theme identifier.
             Some(Ok(decoded)) if key == THEME_KEY && is_custom(&decoded) => {
+                // i18n: Settings, Theme Studio, import warning for an unresolved custom theme id
                 problems.push(tr!("Use the custom theme id with its Studio theme document."));
             }
             Some(Ok(_)) => {

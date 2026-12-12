@@ -161,9 +161,11 @@ impl Settings {
             let latest = StudioSnapshot::from_values(current);
             if latest != *baseline {
                 *baseline = latest;
+                // i18n: Settings, Theme Studio, warning when a different window saved a new version during editing
                 return Err(crate::tr!("The saved theme or its overrides changed. Apply again to replace the new version."));
             }
             if latest.has_overrides() && !clear_overrides {
+                // i18n: Settings, Theme Studio, confirmation needed when replacing a customized theme
                 return Err(crate::tr!("Confirm clearing the custom theme’s colour and font overrides to apply this draft."));
             }
             if clear_overrides {
