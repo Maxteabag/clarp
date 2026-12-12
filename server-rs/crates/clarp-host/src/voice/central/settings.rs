@@ -43,23 +43,57 @@ impl Settings {
             _ => return Err(Error::Origin),
         };
         let provider = get("PROVIDER").unwrap_or_else(|| "deepgram".into());
-        let (default, locale) = match provider.as_str() {
-            "deepgram" => (clarp_voice::profile::DEFAULT_DEEPGRAM_MODEL, "en-US"),
-            "google" => ("nb-NO-Chirp3-HD-Aoede", "nb-NO"),
-            "azure" => ("nb-NO-PernilleNeural", "nb-NO"),
-            "cartesia" => ("", "en-US"),
+        let model = get("MODEL").unwrap_or_else(|| match provider.as_str() {
+            "deepgram" => clarp_voice::profile::DEFAULT_DEEPGRAM_MODEL.into(),
+            "google" => "nb-NO-Chirp3-HD-Aoede".into(),
+            "azure" => "nb-NO-PernilleNeural".into(),
+            _ => String::new(),
+        });
+        let google_locale;
+        let locales: &[&str] = match provider.as_str() {
+            "google" => {
+                let tag = model.strip_suffix("-Chirp3-HD-Aoede").ok_or(Error::Voice)?;
+                if ![
+                    "nb-NO", "en-US", "en-GB", "da-DK", "sv-SE", "es-ES", "fr-FR", "de-DE",
+                    "hi-IN", "cmn-CN",
+                ]
+                .contains(&tag)
+                {
+                    return Err(Error::Voice);
+                }
+                google_locale = [tag];
+                &google_locale
+            }
+            "azure" => match model.as_str() {
+                "nb-NO-PernilleNeural" | "nb-NO-FinnNeural" | "nb-NO-IselinNeural" => &["nb-NO"],
+                "en-US-AvaMultilingualNeural" => &["en-US", "nb-NO", "en-GB", "sv-SE", "da-DK"],
+                // The Worker must separately approve and confirm the regional voice.
+                "en-US-Ava:DragonHDLatestNeural" => &["en-US"],
+                _ => return Err(Error::Voice),
+            },
+            "deepgram"
+                if model.starts_with("flux-")
+                    && model.ends_with("-en")
+                    && model.len() > 8
+                    && identifier(&model) =>
+            {
+                &["en-US", "en-GB", "en"]
+            }
+            "cartesia" if !model.is_empty() && identifier(&model) => {
+                &["en-US", "nb-NO", "no", "en-GB", "sv-SE", "da-DK"]
+            }
             _ => return Err(Error::Voice),
         };
-        let model = get("MODEL").unwrap_or_else(|| default.into());
-        let language = get("LANGUAGE").unwrap_or_else(|| locale.into());
-        let valid = match provider.as_str() {
-            "deepgram" => model.starts_with("flux-") && model.len() > 5,
-            "cartesia" => !model.is_empty(),
-            _ => model == default && language.eq_ignore_ascii_case(locale),
+        let language = match get("LANGUAGE") {
+            Some(tag) if language_tag(&tag) => locales
+                .iter()
+                .find(|valid| valid.eq_ignore_ascii_case(&tag))
+                .copied()
+                .ok_or(Error::Voice)?
+                .to_owned(),
+            Some(_) => return Err(Error::Voice),
+            None => locales.first().ok_or(Error::Voice)?.to_string(),
         };
-        if !valid || !identifier(&model) || !language_tag(&language) {
-            return Err(Error::Voice);
-        }
         Ok(Self {
             origin,
             provider,
@@ -128,7 +162,15 @@ mod tests {
             ("cartesia", "", "en", false),
             ("cartesia", "voice-id", "nb-NO", true),
             ("google", "nb-NO-Chirp3-HD-Aoede", "en-US", false),
+            ("google", "en-US-Chirp3-HD-Aoede", "en-US", true),
+            ("google", "cmn-CN-Chirp3-HD-Aoede", "cmn-CN", true),
+            ("google", "unlisted", "nb-NO", false),
             ("azure", "nb-NO-PernilleNeural", "nb-NO", true),
+            ("azure", "nb-NO-FinnNeural", "en-US", false),
+            ("azure", "en-US-AvaMultilingualNeural", "en-US", true),
+            ("azure", "en-US-AvaMultilingualNeural", "nb-NO", true),
+            ("azure", "en-US-Ava:DragonHDLatestNeural", "en-US", true),
+            ("azure", "en-US-Ava:DragonHDLatestNeural", "nb-NO", false),
             ("deepgram", "flux-haley-en", "en_US", false),
             ("deepgram", "other", "en-US", false),
         ] {

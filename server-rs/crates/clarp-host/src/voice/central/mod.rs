@@ -140,13 +140,13 @@ impl Central {
         }
         if let Some(rows) = result["providers"].as_array_mut() {
             rows.push(json!({
-                "id": ENGINE, "name":"Clarp Voice", "description":model, "kind":"cloud",
+                "id": ENGINE, "name":"Pod Voice", "description":model, "ai_generated":true, "kind":"cloud",
                 "custom":false, "supports_preview":true, "allows_custom_voice":false,
                 "available":available, "installed":true, "selected":selected, "fallback":false,
                 "can_fallback":false, "streaming":false, "error":null,
                 "voices":[{
                     "id":model, "name":model, "provider":ENGINE, "current":selected,
-                    "language":settings.language, "description":settings.provider, "taken_by":null,
+                    "language":settings.language, "description":settings.provider, "ai_generated":true, "taken_by":null,
                     "preview_url":format!("/voice-preview?provider={ENGINE}&id={model}")
                 }]
             }));
@@ -261,7 +261,10 @@ impl Central {
 
     fn synthesize(&self, revision: u64, purpose: &str, line: Line<'_>) -> Result<Vec<u8>> {
         let settings = self.settings()?;
-        if line.voice != settings.model || line.text.is_empty() || line.text.chars().count() > 40000
+        if line.voice != settings.model
+            || line.text.trim().is_empty()
+            || line.text.chars().count() > 4_000
+            || (settings.provider == "google" && line.text.len() > 5_000)
         {
             return Err(Error::Voice);
         }

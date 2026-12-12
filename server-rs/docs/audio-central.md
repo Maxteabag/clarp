@@ -22,8 +22,17 @@ Set these environment variables for the Host process at startup.
   the Worker. Cartesia requires an ID. The other providers default to the
   indicated voice.
 - `CLARP_AUDIO_CENTRAL_LANGUAGE` is a BCP 47 language tag with optional
-  script and region. Google and Azure use `nb-NO`. The others default to
-  `en-US`. Match the voice and Worker configuration.
+  script and region. Match the voice and Worker configuration. The default
+  locale follows the model. Google supports the `-Chirp3-HD-Aoede` suffix
+  for `nb-NO`, `en-US`, `en-GB`, `sv-SE`, `da-DK`, `fr-FR`, `de-DE`, `es-ES`,
+  `hi-IN` and `cmn-CN`. Azure also offers `nb-NO-FinnNeural`,
+  `nb-NO-IselinNeural` and `en-US-AvaMultilingualNeural` for English,
+  Norwegian, Swedish or Danish. Do not configure `en-US-Ava:DragonHDLatestNeural`
+  unless the Norway East subscription and regional inventory both support HD.
+  The Worker checks regional availability before any HD synthesis.
+- Each request accepts up to 4,000 Unicode code points. Google also
+  limits UTF-8 input to 5,000 bytes. No automatic retry or billable split.
+  The catalog marks these voices as AI-generated. Disclose this to listeners.
 
 For isolated tests only, replace the HTTPS setting with
 `CLARP_AUDIO_CENTRAL_TEST_URL` set to an HTTP loopback IP origin. Setting

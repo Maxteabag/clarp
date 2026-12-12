@@ -134,7 +134,7 @@ impl Speech {
 /// the whole clip is made. One it does not list is called by its id.
 pub fn provider_row(provider: &str) -> (String, bool) {
     if provider == CENTRAL {
-        return ("Clarp Voice".into(), false);
+        return ("Pod Voice".into(), false);
     }
     match voices::provider_row(provider) {
         Some((name, streaming)) => (name, streaming),
