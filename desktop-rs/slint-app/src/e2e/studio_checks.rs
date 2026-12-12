@@ -244,7 +244,11 @@ pub(super) fn start(out: String) {
         (
             "open",
             Box::new(|app, _, _| {
-                if app.engine.borrow().connection_state() != "live" {
+                // A live transport can precede the first conversation layout.
+                // Send Ctrl+K only once the composer owns the keyboard.
+                if !app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty())
+                    || !super::report().composer_focused
+                {
                     return false;
                 }
                 headless::press_with(&[Key::Control], "k");

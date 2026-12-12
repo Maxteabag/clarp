@@ -348,6 +348,7 @@ impl HeightBook {
     /// average of those measured) and, when no batch is out, sends the next
     /// rows to measure, the latest first. True while rows remain to be
     /// measured.
+    #[cfg(test)]
     pub fn update(&mut self, rows: &VecModel<MessageRow>) -> bool {
         self.update_inner(rows, false)
     }

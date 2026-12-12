@@ -81,7 +81,7 @@ export component KeymapEditor inherits Modal {
         HorizontalLayout {
             spacing: Space.medium;
             // i18n: Key bindings editor, title (noun, plural: which keys do what)
-            Text { text: @tr("Key bindings"); color: Palette.text; font-size: ChromeText.title; font-weight: 600; vertical-alignment: center; }
+            Text { accessible-id: "keymap-heading"; text: @tr("Key bindings"); color: Palette.text; font-size: ChromeText.title; font-weight: 600; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             // Clickable context stepper (‹ Everywhere ›)
             Rectangle {
@@ -340,7 +340,7 @@ export component ConnectionPage inherits Modal {
         padding: Space.stack;
         spacing: Space.medium;
         // i18n: Connection page, title (verb phrase); Pod is the product name
-        Text { text: @tr("Connect to Pod Host"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
+        Text { accessible-id: "connection-heading"; text: @tr("Connect to Pod Host"); color: Palette.text; font-size: ChromeText.subhead; font-weight: 600; }
         if root.show-first-run: Rectangle {
             border-radius: Design.control;
             border-width: Grid.pixel;

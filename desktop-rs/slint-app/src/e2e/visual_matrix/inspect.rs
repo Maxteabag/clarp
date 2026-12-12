@@ -133,14 +133,16 @@ impl Audit {
             format!("unexpected surface {surface} or overlay {overlay}"),
         );
         if modal {
+            // The keymap has a row with the same text as the heading. Its
+            // nearest clip is the scrollable list, not the modal card.
             let (heading, action) = if scene == "keymap" {
-                ("Key bindings", "Reset defaults")
+                ("keymap-heading", "Reset defaults")
             } else {
-                ("Connect to Pod Host", "Connect")
+                ("connection-heading", "Connect")
             };
-            let title = self.add("title", text(heading));
+            let title = self.add("title", id(heading));
             let button = self.add("action", labelled(action));
-            let card = self.add("dialog", tree.text.get(heading).and_then(enclosing_clip));
+            let card = self.add("dialog", tree.ids.get(heading).and_then(enclosing_clip));
             self.inside("title", title, card);
             self.inside("action", button, card);
             self.above(title, button, "dialog title and action");

@@ -183,9 +183,11 @@ export component Row inherits SelectableRow {
     property <length> top-height: root.compact
         ? Math.max(Design.row-height, AvatarArt.compact + Math.max(Grid.u4, Design.gap))
         : Math.max(Grid.u21, AvatarArt.row) + 2 * Design.gap;
-    // At narrow explorer widths put a busy duration on its own aligned line inside
-    // the text column so the agent name keeps room and nothing overlaps the preview.
-    property <bool> separate-stamp: !root.compact && root.chat.busy && root.width < Grid.u150 && root.chat.stamp != "" && root.chat.snoozed == "";
+    // Keep the full name readable at narrow widths. Preserve the timestamp
+    // on its own line for both active and idle chats.
+    property <bool> separate-stamp: !root.compact && root.width < Grid.u150
+        && (root.chat.busy || root.width < Grid.u110 || Look.unit > Grid.pixel)
+        && root.chat.stamp != "" && root.chat.snoozed == "";
     // Settings → Density pads it above and below; non-compact rows grow with
     // their actual scaled text column so lines never collide at any font scale.
     min-width: 0px;
@@ -465,7 +467,7 @@ export component Row inherits SelectableRow {
                 min-width: 0px;
                 spacing: Space.small;
                 alignment: start;
-                Rectangle {
+                if root.chat.busy: Rectangle {
                     width: Grid.u3;
                     height: Grid.u3;
                     y: (parent.height - self.height) / 2;
