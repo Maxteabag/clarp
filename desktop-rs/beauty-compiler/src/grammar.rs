@@ -44,6 +44,21 @@ impl Grammar {
         if reduced { 0 } else { self.duration }
     }
 
+    /// Scale the base message gap before snapping it to the preference's grid.
+    pub fn stream_spacing_factor(self) -> f64 {
+        let density = match self.rhythm {
+            Rhythm::Compact => 0.75,
+            Rhythm::Regular => 1.0,
+            Rhythm::Airy => 1.35,
+        };
+        let spacing = match self.stream {
+            Stream::Log => 0.5,
+            Stream::Bubble => 0.85,
+            Stream::Editorial => 1.15,
+        };
+        density * spacing
+    }
+
     pub fn validate(self, radius: u64) -> Result<(), String> {
         for (key, value, min, max) in [
             ("weight", f64::from(self.weight), 500., 800.),

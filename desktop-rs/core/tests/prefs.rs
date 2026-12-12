@@ -1,4 +1,5 @@
 use clarp_core::prefs::{self, Kind, Scope};
+use clarp_core::reading_theme;
 use clarp_core::settings::Settings;
 use serde_json::{Value, json};
 
@@ -84,12 +85,115 @@ fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() 
 }
 
 #[test]
-fn setting_the_default_keeps_the_file_to_what_the_user_changed() {
+fn message_spacing_uses_the_active_grid_default_and_keeps_explicit_pixels() {
     let mut settings = Settings::in_memory();
-    prefs::set_text(&mut settings, "messagespacing", "20").unwrap();
-    assert!(settings.get("layout/messageSpacing").is_some());
-    prefs::set_text(&mut settings, "messagespacing", "14").unwrap();
-    assert!(settings.get("layout/messageSpacing").is_none());
+    let spec = prefs::find("messagespacing").unwrap();
+    assert_eq!(prefs::number_of(&settings, spec.name), 12.0);
+    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    assert_eq!(prefs::theme_of(&settings), "terminal");
+    assert_eq!(prefs::number_of(&settings, spec.name), 6.0);
+    assert_eq!(prefs::shown(&settings, spec), prefs::display_local(spec, &json!(6.0)));
+    assert!(prefs::is_default(&settings, spec, "terminal"));
+
+    prefs::set_text(&mut settings, spec.name, "14").unwrap();
+    assert_eq!(settings.get(spec.key), Some(&json!(14.0)));
+    assert!(!prefs::is_default(&settings, spec, "terminal"));
+    prefs::set_text(&mut settings, "readingtheme", "paper").unwrap();
+    assert_eq!(prefs::number_of(&settings, spec.name), 14.0);
+    for explicit in [0.0, 13.5, 48.0] {
+        prefs::set_text(&mut settings, spec.name, &explicit.to_string()).unwrap();
+        assert_eq!(prefs::number_of(&settings, spec.name), explicit);
+    }
+    prefs::set_text(&mut settings, spec.name, "22").unwrap();
+    assert!(settings.get(spec.key).is_none());
+    assert_eq!(prefs::adjust(&mut settings, spec, "paper", -1), Some(json!(20.0)));
+    assert_eq!(prefs::adjust(&mut settings, spec, "paper", 1), Some(json!(22.0)));
+    assert!(settings.get(spec.key).is_none());
+    settings.set(spec.key, "invalid");
+    assert_eq!(prefs::number_of(&settings, spec.name), 22.0);
+    prefs::reset(&mut settings, spec, "paper");
+    assert!(settings.get(spec.key).is_none());
+}
+
+#[test]
+fn replacing_the_same_studio_slot_recomputes_spacing_for_each_stream_and_rhythm() {
+    let mut settings = Settings::in_memory();
+    let mut document = Value::Object(reading_theme::theme("studio-dark").clone());
+    let spec = prefs::find("messagespacing").unwrap();
+    for (rhythm, gaps) in [
+        ("compact", [6.0, 8.0, 12.0]),
+        ("regular", [8.0, 12.0, 16.0]),
+        ("airy", [10.0, 16.0, 22.0]),
+    ] {
+        document["grammar"]["rhythm"] = json!(rhythm);
+        for (stream, gap) in ["log", "bubble", "editorial"].into_iter().zip(gaps) {
+            document["grammar"]["stream"] = json!(stream);
+            let mut baseline = settings.studio_snapshot();
+            settings.apply_studio(&document, &mut baseline, false).unwrap();
+            assert_eq!(prefs::theme_of(&settings), reading_theme::CUSTOM_ID);
+            assert_eq!(prefs::number_of(&settings, spec.name), gap, "{rhythm} {stream}");
+            assert_eq!(prefs::default_value(spec, reading_theme::CUSTOM_ID), json!(gap));
+            assert!(settings.get(spec.key).is_none());
+        }
+    }
+    reading_theme::restore(None).unwrap();
+}
+
+#[test]
+fn resetting_inherited_grammar_values_never_pins_the_registry_defaults() {
+    let mut settings = Settings::in_memory();
+    let theme = "swiss-editorial";
+    prefs::set_text(&mut settings, "readingtheme", theme).unwrap();
+    let revision = settings.revision();
+    for section in [prefs::LAYOUT, prefs::TYPOGRAPHY] {
+        assert_eq!(prefs::reset_section(&mut settings, section, theme), 0);
+    }
+    assert_eq!(settings.revision(), revision);
+
+    for (name, inherited, override_text) in [
+        ("radius", 0.0, "10"),
+        ("scrollbarwidth", 4.0, "3"),
+        ("headingscale", 178.0, "140"),
+        ("messagespacing", 12.0, "14"),
+    ] {
+        let spec = prefs::find(name).unwrap();
+        assert_eq!(prefs::number_of(&settings, name), inherited);
+        assert!(prefs::is_default(&settings, spec, theme));
+        prefs::set_text(&mut settings, name, override_text).unwrap();
+        assert!(!prefs::is_default(&settings, spec, theme));
+        assert_eq!(prefs::reset_section(&mut settings, spec.section, theme), 1);
+        assert!(settings.get(spec.key).is_none());
+        assert_eq!(prefs::number_of(&settings, name), inherited);
+    }
+    assert_eq!(prefs::theme_of(&settings), theme);
+}
+
+#[test]
+fn resetting_mode_defaults_removes_even_a_key_that_matches_the_active_mode() {
+    let mut settings = Settings::in_memory();
+    for (mode, theme, bars, detail, level) in [
+        ("keyboard", "terminal", true, "raw", 0),
+        ("standard", "studio-dark", false, "brief", 1),
+    ] {
+        prefs::set_text(&mut settings, "interactionmode", mode).unwrap();
+        for (name, raw, value) in [
+            ("readingtheme", json!(theme), json!(theme)),
+            ("navrail", json!(bars), json!(bars)),
+            ("shortcutbar", json!(bars), json!(bars)),
+            ("tooldetail", json!(level), json!(detail)),
+        ] {
+            let spec = prefs::find(name).unwrap();
+            settings.set(spec.key, raw);
+            assert!(prefs::is_default(&settings, spec, theme), "{name} in {mode}");
+            prefs::reset(&mut settings, spec, theme);
+            assert!(settings.get(spec.key).is_none());
+            assert_eq!(prefs::current(&settings, spec, theme), value, "{name} in {mode}");
+        }
+        prefs::set_text(&mut settings, "shortcutbar", if bars { "off" } else { "on" }).unwrap();
+        assert_ne!(prefs::flag(&settings, "shortcutbar"), bars);
+        prefs::set_text(&mut settings, "shortcutbar", if bars { "on" } else { "off" }).unwrap();
+        assert!(settings.get("appearance/shortcutsVisible").is_none());
+    }
 }
 
 #[test]
@@ -287,7 +391,7 @@ fn the_schema_and_reference_document_every_setting() {
         assert!(reference.contains(&format!("`{}`", spec.name)), "{} is in the reference", spec.name);
     }
     assert!(properties.contains_key("appearance/colorOverrides") && properties.contains_key("appearance/fontOverrides"));
-    assert_eq!(schema["properties"]["layout/radius"]["maximum"], Value::from(20.0));
+    assert_eq!(schema["properties"]["layout/radius"]["maximum"], Value::from(24.0));
 }
 
 #[test]

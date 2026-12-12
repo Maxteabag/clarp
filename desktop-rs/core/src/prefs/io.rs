@@ -35,6 +35,11 @@ pub fn default_value(spec: &Spec, theme: &str) -> Value {
         }
         Kind::Number { .. } if spec.name == "scrollbarwidth" => json!(f64::from(reading_theme::grammar(theme).stroke + 2)),
         Kind::Number { .. } if spec.name == "headingscale" => json!((reading_theme::grammar(theme).ratio.powi(2) * 100.).round()),
+        Kind::Number { default, step, .. } if spec.name == "messagespacing" => {
+            // Only the inherited gap follows the grammar. A stored gap is already in pixels.
+            let gap = default * reading_theme::grammar(theme).stream_spacing_factor();
+            json!((gap / step).round() * step)
+        }
         Kind::Number { default, .. } => json!(default),
         Kind::Choice { default, .. } => Value::from(default),
         Kind::Color { role } => {
@@ -183,7 +188,7 @@ fn default_for(settings: &Settings, spec: &Spec, theme: &str) -> Value {
     if spec.scope == Scope::Global {
         match spec.name {
             "readingtheme" => return Value::from(reading_theme::default_theme_id_for_mode(keyboard_focus(settings))),
-            "navrail" => return Value::Bool(keyboard_focus(settings)),
+            "navrail" | "shortcutbar" => return Value::Bool(keyboard_focus(settings)),
             "tooldetail" => return Value::from(if keyboard_focus(settings) { "raw" } else { "brief" }),
             _ => {}
         }
