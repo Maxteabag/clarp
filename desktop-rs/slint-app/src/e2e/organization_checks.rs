@@ -235,11 +235,16 @@ fn opened(attempt: usize) -> bool {
 }
 
 // Both the caption and the edit box use the same accessible name.
+fn label(english: &str) -> String {
+    clarp_core::i18n::translate("", english, "", None, &[])
+}
+
 fn address_field() -> Option<super::Rect> {
     use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+    let name = label("Organization domain");
     ElementQuery::from_root(&crate::window()?)
-        .match_predicate(|e| e.accessible_role() == Some(AccessibleRole::TextInput)
-            && e.accessible_label().as_deref() == Some("Organization domain") && e.size().width > 0.)
+        .match_predicate(move |e| e.accessible_role() == Some(AccessibleRole::TextInput)
+            && e.accessible_label().as_deref() == Some(name.as_str()) && e.size().width > 0.)
         .find_first()
         .map(|e| super::rect(&e))
 }
@@ -310,7 +315,7 @@ pub fn sso_check(out: String) {
             let server = std::fs::read_to_string(marker("base")).unwrap();
             window.global::<OrgBridge>().set_server_url(server.clone().into());
             if window.global::<OrgBridge>().get_busy() { return false; }
-            action("Add Managed Host");
+            action(&label("Add Managed Host"));
             true
         })),
         ("managed browser return", Box::new(|_, _, _| {
@@ -411,7 +416,13 @@ pub fn first_run_check(out: String) {
                 .find_first().map(|e| super::rect(&e));
             shot(&first, "01-first-run");
             check(copy.is_some_and(|r| super::within(&r, &card)), &format!("Copy is inside the dialog: {copy:?}"));
-            check(super::labelled("Pairing code").is_some(), "personal pairing remains available");
+            check(super::labelled(&label("Pairing code")).is_some(), "personal pairing remains available");
+            for id in ["connection-pair", "connection-submit"] {
+                let button = ElementQuery::from_root(window)
+                    .match_predicate(move |e| e.accessible_id().as_deref() == Some(id))
+                    .find_first().map(|e| super::rect(&e));
+                check(button.is_some_and(|r| super::within(&r, &card)), &format!("{id} inside the window: {button:?}"));
+            }
             if let Some((x,y,w,h)) = copy.filter(|r| super::within(r, &card)) {
                 crate::headless::click(x + w / 2., y + h / 2.);
                 let text = std::env::var_os("CLARP_TEST_CLIPBOARD")
@@ -419,13 +430,18 @@ pub fn first_run_check(out: String) {
                 let command = window.global::<crate::HostDownBridge>().get_install_cmd();
                 check(!command.is_empty() && text == command.as_str(), "Copy puts the entire installer command on the test clipboard");
             }
-            action("Sign in with work");
+            action(&label("Sign in with work"));
             true
         })),
         ("work account", Box::new(move |_, window, _| {
             if window.get_surface() != "organization" || !window.get_overlay().is_empty() { return false; }
             let Some((x, y, w, h)) = address_field() else { return false };
-            check(w > 90. && h > 0. && h <= 38., "the work address input is visible on a fresh install");
+            let (width, height, _) = crate::headless::size_from_env();
+            let visible = (0., 0., width as f32, height as f32);
+            check(w > 90. && h > 0. && h <= 38. && super::within(&(x, y, w, h), &visible),
+                "the entire work address input is visible on a fresh install");
+            check(super::labelled(&label("Add Managed Host")).is_some_and(|button| super::within(&button, &visible)),
+                "the managed Host button fits beside the sign-in button");
             shot(&out, "02-account");
             crate::headless::click(x + w / 2., y + h / 2.);
             let server = std::fs::read_to_string(marker("base")).unwrap();
@@ -438,7 +454,7 @@ pub fn first_run_check(out: String) {
             shot(&typed, "02-typed");
             let actual = window.global::<OrgBridge>().get_server_url();
             check(actual.as_str() == server.trim(), &format!("keyboard input reaches the work address field ({actual:?})"));
-            action("Add Managed Host");
+            action(&label("Add Managed Host"));
             true
         })),
         ("browser", Box::new(|_, _, _| {

@@ -86,7 +86,7 @@ keyboard search and a Host disconnect and recovery. The standalone
 `preview-manager` check starts a temporary catalog helper. The `preview`
 check uses a fixed catalog inside the chat window.
 
-For the organization flow, use `organization-sso`, `organization`,
+For the organization flow, use `organization-first`, `organization-sso`, `organization`,
 `organization-selection`, `organization-storage` and `organization-rooms`.
 The checks use local fixtures for account responses and live room events.
 The browser check records the sign-in URL. No identity provider or personal
