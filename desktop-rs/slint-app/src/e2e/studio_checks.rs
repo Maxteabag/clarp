@@ -83,7 +83,8 @@ fn check_saved(app: &App, w: &AppWindow, expected: &Object, when: &str) {
     check(
         engine.reading_theme() == id
             && matches(engine.settings().values())
-            && reading_theme::effective(id).as_ref() == expected,
+            && reading_theme::effective(id).as_ref() == expected
+            && (id == CUSTOM_ID || reading_theme::effective(CUSTOM_ID)["id"] != CUSTOM_ID),
         &format!("{when} selects the complete {} document", expected["label"]),
     );
     let file = engine
@@ -95,6 +96,18 @@ fn check_saved(app: &App, w: &AppWindow, expected: &Object, when: &str) {
         file.as_ref().is_some_and(matches),
         &format!("{when} has the expected selection and Studio slot on disk"),
     );
+    if w.get_surface() == "settings" {
+        let label = reading_theme::local(expected["label"].as_str().unwrap());
+        check(
+            w.get_setting_rows().iter().any(|row| {
+                row.id == "reading-theme"
+                    && row.detail == label.as_str()
+                    && row.sample.present
+                    && row.sample.accent == color(expected, "accent")
+            }),
+            &format!("{when} shows {label} and its swatch in Settings"),
+        );
+    }
     check_live(w, expected, when);
 }
 
@@ -228,7 +241,7 @@ pub(super) fn start(out: String) {
         return run_stages(vec![(
             "restored",
             Box::new(move |app, w, elapsed| {
-                if elapsed < Duration::from_millis(500) {
+                if elapsed < Duration::from_millis(500) || headless::frames_drawn() == 0 {
                     return false;
                 }
                 check_saved(app, w, &juniper(), "Restart");
