@@ -482,3 +482,34 @@ impl Engine {
     }
 
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Engine, Settings};
+    use crate::Config;
+    use clarp_core::prefs;
+
+    #[test]
+    fn keyboard_picker_can_select_studio_dark_from_an_unset_theme() {
+        let mut settings = Settings::in_memory();
+        settings.set(prefs::INTERACTION_MODE_KEY, "keyboard");
+        let mut engine = Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:9".into(),
+                token: String::new(),
+                settings,
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        assert!(engine.settings().get(prefs::THEME_KEY).is_none());
+        assert_eq!(engine.reading_theme(), "terminal");
+        engine.set_reading_theme("studio-dark");
+        assert_eq!(engine.reading_theme(), "studio-dark");
+        assert_eq!(engine.settings().string(prefs::THEME_KEY, ""), "studio-dark");
+    }
+}

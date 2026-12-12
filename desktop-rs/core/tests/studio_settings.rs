@@ -367,3 +367,35 @@ fn failed_import_reports_zero_and_does_not_publish_the_document() {
     assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], "Local");
     reading_theme::restore(None).unwrap();
 }
+
+#[test]
+fn simultaneous_replacements_cannot_both_claim_the_same_baseline() {
+    let file = File::new();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let writers = ["One", "Two"].map(|label| {
+        let mut window = file.open();
+        let mut snapshot = window.studio_snapshot();
+        let barrier = barrier.clone();
+        std::thread::spawn(move || {
+            let document = draft(label);
+            barrier.wait();
+            let result = window.apply_studio(&document, &mut snapshot, false);
+            if result.is_ok() {
+                assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], label);
+                Some(document)
+            } else {
+                assert!(window.get(CUSTOM_KEY).is_none());
+                assert_ne!(reading_theme::normalized_theme_id(CUSTOM_ID), CUSTOM_ID);
+                None
+            }
+        })
+    });
+    let winners = writers
+        .into_iter()
+        .filter_map(|writer| writer.join().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(winners.len(), 1);
+    let saved = file.open();
+    assert_eq!(saved.get(CUSTOM_KEY), winners.first());
+    assert_eq!(saved.get(prefs::THEME_KEY), Some(&json!(CUSTOM_ID)));
+}
