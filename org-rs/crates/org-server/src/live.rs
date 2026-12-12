@@ -46,6 +46,7 @@ struct Account {
     state: AppState,
     user: String,
     token: String,
+    reservation: std::sync::OnceLock<crate::usage::Reservation>,
 }
 
 fn authorized_user(state: &AppState, token: &str) -> Result<String, ApiError> {
@@ -61,6 +62,18 @@ fn authorized_user(state: &AppState, token: &str) -> Result<String, ApiError> {
 }
 
 impl Account {
+    async fn reserve(self: &Arc<Self>, duration: std::time::Duration) -> Result<(), ()> {
+        let account = self.clone();
+        spawn_blocking(move || {
+            let hold =
+                crate::usage::Reservation::acquire(&account.state.db, &account.user, duration)
+                    .map_err(|_| ())?;
+            account.reservation.set(hold).map_err(|_| ())
+        })
+        .await
+        .map_err(|_| ())?
+    }
+
     async fn check(self: &Arc<Self>) -> Result<(), ()> {
         let account = self.clone();
         spawn_blocking(move || {
@@ -115,7 +128,16 @@ async fn upgrade(
         let user = authorized_user(&state, &token)?;
         let config = config.ok_or_else(unavailable)?;
         let auth = config.authorization().ok_or_else(unavailable)?;
-        Ok::<_, ApiError>((Arc::new(Account { state, user, token }), config, auth))
+        Ok::<_, ApiError>((
+            Arc::new(Account {
+                state,
+                user,
+                token,
+                reservation: std::sync::OnceLock::new(),
+            }),
+            config,
+            auth,
+        ))
     })
     .await
     .map_err(|_| unavailable())??;

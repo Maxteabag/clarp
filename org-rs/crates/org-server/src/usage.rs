@@ -4,6 +4,8 @@ mod budgets;
 mod evidence;
 mod ledger;
 mod money;
+mod reservation;
+pub(crate) use reservation::Reservation;
 mod summary;
 mod value;
 

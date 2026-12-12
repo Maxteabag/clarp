@@ -99,6 +99,7 @@ async fn streams_immediately_preserves_tools_and_meters_split_and_replayed_usage
     )
     .await;
     let (feed, response) = begin(&mut lab).await;
+    lab.denied(lab.stt(), 429).await;
     feed.data(&json!({"choices":[{"delta":{"tool_calls":[
         {"index":0,"id":"call_0","type":"function","function":{"name":"lookup","arguments":"{}"}}
     ]}}]}))
