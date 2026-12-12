@@ -448,7 +448,7 @@ export component StoryViewer inherits Rectangle {
                                 background: link-touch.has-hover ? #ffffff30 : #ffffff1c;
                                 accessible-role: button;
                                 // i18n: story viewer, button to open an external URL attached to a story
-                                accessible-label: @tr("Open link");
+                                accessible-label: @tr("Open link" | "Open links" % 1);
                                 link-row := HorizontalLayout {
                                     padding-left: 9px;
                                     padding-right: 9px;
@@ -463,7 +463,7 @@ export component StoryViewer inherits Rectangle {
                                     }
                                     Text {
                                         // i18n: Story viewer, action to follow the story's link
-                                        text: @tr("Open link");
+                                        text: @tr("Open link" | "Open links" % 1);
                                         color: #ffffff;
                                         font-size: 11.5 * Look.unit;
                                         font-weight: 600;
