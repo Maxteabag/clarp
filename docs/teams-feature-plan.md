@@ -98,7 +98,9 @@ Rejected for first implementation; keep as a later opt-in action.
 
 Decision: Implement Option A first.
 
-Drivers: muted-mode correctness, SQLite observability, low loop risk, and a WhatsApp-like UX.
+The team feed should follow the familiar group chat pattern and work when
+the phone is muted. Option A also keeps delivery visible in SQLite and
+limits feedback loops.
 
 Alternatives considered: `tts_queue` fanout and proactive teammate turns.
 

@@ -341,11 +341,11 @@ Host keeps the client-only 1:1 call, unchanged.
 - A 1:1 call on a capable Host is a call record with one participant.
   Adding someone from the roster turns it into a group call; the same screen
   shows the grid.
-- The call screen becomes a participant grid (FaceTime-like): avatar, name,
-  speaking (audio playing for that agent) and thinking (`agent-state`)
-  indicators; on-hold dimmed; invited shown as joining. Tapping a participant
-  offers switch to, hold or resume, and remove. The add button opens the
-  roster.
+- The call screen shows a grid with each participant’s name and avatar.
+  An indicator shows when an agent speaks or thinks. Participants on hold
+  appear dimmed. Invited participants appear as joining. Tap a participant
+  to switch to them, put them on hold, resume or remove them. The add button
+  opens the roster.
 - Capture, VAD, addressing and playback are Car Mode's hands-free pipeline
   (always-on capture, `VoiceAddressingPolicy`, the route-delegation fallback,
   the playback queue). The call passes `call_id` on each send, uses the
