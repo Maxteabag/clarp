@@ -49,7 +49,6 @@ export global Design {
     out property <duration> feedback: self.duration * 0.7 * self.damping;
     out property <bool> log: self.stream == "log";
     out property <bool> bubbles: self.stream == "bubble";
-    out property <float> stream-spacing: self.density * (self.log ? 0.5 : self.bubbles ? 0.85 : 1.15);
     // Before scaling by the reader's chat zoom. The copy that flies from
     // the editor uses these same insets at its destination.
     out property <length> message-y: self.log ? Grid.u1 : Grid.u2 + self.gap / 2 + self.inset / 2;
