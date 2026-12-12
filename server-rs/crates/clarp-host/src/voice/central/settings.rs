@@ -33,17 +33,20 @@ fn origin(raw: &str, test: bool) -> Result<String> {
 
 impl Settings {
     pub fn load() -> Result<Self> {
-        Self::read(|name| std::env::var(format!("CLARP_AUDIO_CENTRAL_{name}")).ok())
+        Self::read(|name| std::env::var(name).ok())
     }
 
     fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
-        let origin = match (get("URL"), get("TEST_URL")) {
+        let origin = match (
+            get("CLARP_AUDIO_CENTRAL_URL"),
+            get("CLARP_AUDIO_CENTRAL_TEST_URL"),
+        ) {
             (Some(raw), None) => origin(&raw, false)?,
             (None, Some(raw)) => origin(&raw, true)?,
             _ => return Err(Error::Origin),
         };
-        let provider = get("PROVIDER").unwrap_or_else(|| "deepgram".into());
-        let model = get("MODEL").unwrap_or_else(|| match provider.as_str() {
+        let provider = get("CLARP_AUDIO_CENTRAL_PROVIDER").unwrap_or_else(|| "deepgram".into());
+        let model = get("CLARP_AUDIO_CENTRAL_MODEL").unwrap_or_else(|| match provider.as_str() {
             "deepgram" => clarp_voice::profile::DEFAULT_DEEPGRAM_MODEL.into(),
             "google" => "nb-NO-Chirp3-HD-Aoede".into(),
             "azure" => "nb-NO-PernilleNeural".into(),
@@ -84,7 +87,7 @@ impl Settings {
             }
             _ => return Err(Error::Voice),
         };
-        let language = match get("LANGUAGE") {
+        let language = match get("CLARP_AUDIO_CENTRAL_LANGUAGE") {
             Some(tag) if language_tag(&tag) => locales
                 .iter()
                 .find(|valid| valid.eq_ignore_ascii_case(&tag))
@@ -177,10 +180,10 @@ mod tests {
             let settings = Settings::read(|key| {
                 Some(
                     match key {
-                        "URL" => "https://voice.example",
-                        "PROVIDER" => provider,
-                        "MODEL" => model,
-                        "LANGUAGE" => lang,
+                        "CLARP_AUDIO_CENTRAL_URL" => "https://voice.example",
+                        "CLARP_AUDIO_CENTRAL_PROVIDER" => provider,
+                        "CLARP_AUDIO_CENTRAL_MODEL" => model,
+                        "CLARP_AUDIO_CENTRAL_LANGUAGE" => lang,
                         _ => return None,
                     }
                     .to_owned(),
