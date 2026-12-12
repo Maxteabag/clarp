@@ -1,3 +1,5 @@
+import { Design } from "../design.slint";
+import { Row as SelectableRow, Badge, ChromeLabel, Button } from "../primitives.slint";
 import { Palette, Focus, FocusRing, Look, ChatLook, ChromeText, RevealText, Motion } from "../theme.slint";
 import { CompactWork, ProcessIndicator } from "../processes.slint";
 import { AgentAvatar, AvatarArt } from "../avatar.slint";
@@ -70,7 +72,7 @@ export global RowMenu {
 }
 
 // A compact single-row segmented filter pill for the sidebar triage bar.
-export component ScopePill inherits Rectangle {
+export component ScopePill inherits Button {
     in property <string> label;
     in property <bool> on;
     in property <int> count;
@@ -78,12 +80,11 @@ export component ScopePill inherits Rectangle {
     callback clicked();
     horizontal-stretch: 1;
     min-width: 0px;
-    height: 24px;
-    border-radius: Look.r-chip;
-    background: touch.pressed ? (root.on ? Palette.accent.darker(0.12) : Palette.control)
-        : root.on ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    accessible-role: button;
+    height: Design.target;
+    primary: root.on;
+    subtle: true;
+    hovered: touch.has-hover;
+    down: touch.pressed;
     accessible-label: root.words;
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
@@ -91,11 +92,11 @@ export component ScopePill inherits Rectangle {
         padding-left: 4px;
         padding-right: 4px;
         alignment: center;
-        Text {
+        ChromeLabel {
             text: root.words;
             color: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
             font-size: 11 * Look.unit;
-            font-weight: root.on ? 600 : 500;
+            font-weight: root.on ? Design.weight : 500;
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
@@ -105,7 +106,7 @@ export component ScopePill inherits Rectangle {
 }
 
 // One entry row ("Agent conversations", "Archived") that swaps the list.
-export component ListSwitch inherits Rectangle {
+export component ListSwitch inherits SelectableRow {
     in property <string> glyph;
     in property <string> label;
     in property <string> count;
@@ -113,10 +114,9 @@ export component ListSwitch inherits Rectangle {
     callback clicked();
     min-width: 0px;
     clip: true;
-    height: 36px;
-    border-radius: !Look.keyboard-focus && (touch.has-hover || touch.pressed) ? Look.r-control : 0px;
-    background: touch.pressed ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    height: Design.row-height;
+    down: touch.pressed;
+    hovered: touch.has-hover;
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
         min-width: 0px;
@@ -136,7 +136,7 @@ export component ListSwitch inherits Rectangle {
     }
 }
 
-export component Row inherits Rectangle {
+export component Row inherits SelectableRow {
     in property <ChatRow> chat;
     // The keyboard cursor is on this row.
     in property <bool> cursor;
@@ -163,7 +163,9 @@ export component Row inherits Rectangle {
     callback fold-toggled();
     callback restore();
     // The avatar's line: room for the avatar size chosen.
-    property <length> top-height: root.compact ? Math.max(40px, AvatarArt.compact + 8px) : Math.max(58px, AvatarArt.row + 16px);
+    property <length> top-height: root.compact
+        ? Math.max(Design.row-height, AvatarArt.compact + Design.gap)
+        : Math.max(42px, AvatarArt.row) + 2 * Design.gap;
     // At narrow explorer widths put a busy duration on its own aligned line inside
     // the text column so the agent name keeps room and nothing overlaps the preview.
     property <bool> separate-stamp: !root.compact && root.chat.busy && root.width < 300px && root.chat.stamp != "" && root.chat.snoozed == "";
@@ -175,18 +177,11 @@ export component Row inherits Rectangle {
         ? root.top-height + 2 * Look.density-pad
         : Math.max(root.top-height + 2 * Look.density-pad, text-col.preferred-height);
     opacity: root.chat.archived ? 0.65 : 1;
-    property <bool> lit: root.cursor || root.chat.selected || touch.has-hover || touch.pressed;
-    border-radius: !Look.keyboard-focus && self.lit ? Look.r-control : 0px;
-    border-width: 1px;
-    border-color: root.cursor ? Palette.accent.with-alpha(0.45)
-        : root.chat.selected ? Palette.border.with-alpha(0.55)
-        : transparent;
-    background: touch.pressed ? Palette.control.darker(0.08)
-        : root.cursor ? Focus.cursor
-        : root.chat.selected ? Palette.control
-        : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: root.reduced-motion ? 0ms : 110ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: root.reduced-motion ? 0ms : 110ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    current: root.cursor;
+    chosen: root.chat.selected;
+    hovered: touch.has-hover;
+    down: touch.pressed;
+    quiet: root.reduced-motion || ChatLook.reduced-motion;
     // Silky left accent indicator for keyboard cursor / active chat (kept in
     // the tree so cursor movement never rebuilds row items).
     Rectangle {
@@ -246,19 +241,19 @@ export component Row inherits Rectangle {
             min-width: 0px;
             horizontal-stretch: 1;
             alignment: start;
-            padding-top: (root.compact ? (root.top-height - 20px) / 2 : 8px) + Look.density-pad;
-            padding-bottom: (root.compact ? 0px : 8px) + Look.density-pad;
-            spacing: 3px;
+            padding-top: (root.compact ? (root.top-height - 20px) / 2 : Design.gap) + Look.density-pad;
+            padding-bottom: (root.compact ? 0px : Design.gap) + Look.density-pad;
+            spacing: Design.gap / 2;
             HorizontalLayout {
                 min-width: 0px;
                 spacing: 6px;
                 // The attention queue: 1 is where Ctrl+J goes next.
-                if Look.show-attention-numbers && root.chat.queue > 0: Rectangle {
+                if Look.show-attention-numbers && root.chat.queue > 0: Badge {
                     width: Math.max(16px, number.preferred-width + 8px);
                     height: 16px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 8px;
-                    background: root.chat.queue == 1 ? Palette.accent : Palette.accent.with-alpha(0.25);
+                    tone: Palette.accent;
+                    solid: root.chat.queue == 1;
                     accessible-role: text;
                     // i18n: chat list, accessibility label of the small numbered badge on a chat row: its place in the queue of chats that need the user's attention; {} is the number (1 is next)
                     accessible-label: @tr("Next attention, number {}", root.chat.queue);
@@ -273,11 +268,11 @@ export component Row inherits Rectangle {
                 // its letters (still green, with Reduce Motion). Scrolled out
                 // of view the glow holds still (the phase only: the row's
                 // layout must not depend on where it is).
-                if !root.shimmering: Text {
+                if !root.shimmering: ChromeLabel {
                     font-size: ChromeText.body;
                     text: root.chat.name;
                     color: root.chat.busy ? Palette.success : Palette.chrome-text;
-                    font-weight: root.chat.unread || root.chat.busy ? 700 : 500;
+                    font-weight: root.chat.unread || root.chat.busy ? Design.weight : 400;
                     overflow: elide;
                     min-width: 0px;
                     horizontal-stretch: 1;
@@ -298,13 +293,13 @@ export component Row inherits Rectangle {
                         height: parent.height;
                         alignment: start;
                         spacing: 0px;
-                        for letter[i] in root.chat.letters: Text {
+                        for letter[i] in root.chat.letters: ChromeLabel {
                             font-size: ChromeText.body;
                             property <float> at: (i + 0.5) / shimmer.count;
                             property <float> glow: Math.max(0, 1 - Math.abs(self.at - shimmer.phase) * 4);
                             text: letter;
                             color: Palette.success.mix(#ffffff, 1 - self.glow * 0.75);
-                            font-weight: 700;
+                            font-weight: Design.weight;
                             vertical-alignment: center;
                         }
                     }
@@ -366,17 +361,16 @@ export component Row inherits Rectangle {
                 }
                 // The Host badge: a capsule in the time's colour on a faint
                 // fill of it, before the time; the name elides first.
-                if !root.compact && root.chat.host != "": Rectangle {
+                if !root.compact && root.chat.host != "": Badge {
                     horizontal-stretch: 0;
                     min-width: badge-text.preferred-width + 12px;
                     height: badge-text.preferred-height + 4px;
                     y: 1px;
-                    border-radius: self.height / 2;
-                    background: Palette.faint.with-alpha(0.12);
+                    tone: Palette.faint;
                     accessible-role: text;
                     accessible-id: "row-host";
                     accessible-label: root.chat.host;
-                    badge-text := Text {
+                    badge-text := ChromeLabel {
                         x: 6px;
                         text: root.chat.host;
                         color: Palette.faint;

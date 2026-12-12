@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { Chip, Button, ChromeLabel } from "primitives.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
 import { DraftMirror, ChatChoice, ChatMenu, PaneView, SplitView, WorkspaceTab } from "workspace/models.slint";
 import { Pane } from "workspace/pane.slint";
@@ -29,8 +31,8 @@ component Handle inherits Rectangle {
     Rectangle {
         x: root.split.vertical ? (parent.width - self.width) / 2 : 0px;
         y: root.split.vertical ? 0px : (parent.height - self.height) / 2;
-        width: root.split.vertical ? (drag.pressed || drag.has-hover ? 2px : 1px) : parent.width;
-        height: root.split.vertical ? parent.height : (drag.pressed || drag.has-hover ? 2px : 1px);
+        width: root.split.vertical ? (drag.pressed || drag.has-hover ? Design.stroke + 1px : Design.stroke) : parent.width;
+        height: root.split.vertical ? parent.height : (drag.pressed || drag.has-hover ? Design.stroke + 1px : Design.stroke);
         background: drag.pressed || drag.has-hover ? Palette.accent : Palette.rule;
         animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
@@ -107,7 +109,10 @@ export component Workspace inherits Rectangle {
     // a single workspace; show it automatically once a second workspace exists,
     // or always in Keyboard focus mode.
     property <bool> tabs-shown: root.bar-visible && (Look.keyboard-focus || root.workspaces.length > 1);
-    property <length> bar-height: root.tabs-shown ? 36px : 0px;
+    property <length> bar-height: root.tabs-shown ? Design.target + Design.gap : 0px;
+    property <length> tab-room: Math.max(0px, root.width - Design.gap
+        - (root.workspaces.length < 8 ? Design.target + Design.gap / 2 : 0px)
+        - Math.max(0, root.workspaces.length - 1) * Design.gap / 2);
     property <length> top: root.bar-height + (root.save-warning != "" ? 40px : 0px);
     property <length> area-height: root.height - root.top;
     // AppWindow already fills Palette.window behind Workspace; keeping this
@@ -115,18 +120,19 @@ export component Workspace inherits Rectangle {
 
     if root.tabs-shown: HorizontalLayout {
         y: 0;
-        height: 36px;
-        padding: 4px;
-        spacing: 4px;
+        height: root.bar-height;
+        padding: Design.gap / 2;
+        spacing: Design.gap / 2;
         alignment: start;
-        for tab in root.workspaces: Rectangle {
-            width: tab-label.preferred-width + 20px;
-            border-radius: tab.active || tab-touch.has-hover ? Look.r-chip : 0px;
-            background: tab-touch.pressed ? Palette.control.darker(0.08) : tab.active ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
-            border-width: tab.active ? 1px : 0px;
-            border-color: Palette.border;
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            tab-label := Text {
+        for tab in root.workspaces: Chip {
+            width: Math.min(tab-label.preferred-width + 20px, root.tab-room / Math.max(1, root.workspaces.length));
+            chosen: tab.active;
+            hovered: tab-touch.has-hover;
+            down: tab-touch.pressed;
+            tab-label := ChromeLabel {
+                width: Math.max(0px, parent.width - Design.gap);
+                horizontal-alignment: center;
+                font-weight: tab.active ? Design.weight : 400;
                 text: tab.name;
                 color: tab.active ? Palette.text : Palette.muted;
                 font-size: 12 * Look.unit;
@@ -134,12 +140,11 @@ export component Workspace inherits Rectangle {
             }
             tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.switch-workspace(tab.id); } }
         }
-        if root.workspaces.length < 8: Rectangle {
-            width: 28px;
-            border-radius: plus-touch.has-hover ? Look.r-chip : 0px;
-            background: plus-touch.pressed ? Palette.control : plus-touch.has-hover ? Palette.hover : transparent;
-            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            accessible-role: button;
+        if root.workspaces.length < 8: Button {
+            width: Design.target;
+            subtle: true;
+            hovered: plus-touch.has-hover;
+            down: plus-touch.pressed;
             // i18n: workspace tab bar, accessibility label of the + button (an action: create a new workspace, a set of chat panes)
             accessible-label: @tr("New workspace");
             Image {
