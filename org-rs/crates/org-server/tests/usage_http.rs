@@ -168,10 +168,19 @@ async fn host_binding_revocation_role_changes_and_private_summary() {
         json!([{"user_id":uid,"group_slug":null,"service":"llm",
         "input_units":5,"output_units":3,"cached_units":1,"cost_usd":0.1,"cost_nok":1.025}])
     );
+    let member_url = format!("{}/users/{aid}", url.trim_end_matches("/usage"));
+    let demote = |token: &str| {
+        client
+            .patch(&member_url)
+            .bearer_auth(token)
+            .json(&json!({"role": "group_admin"}))
+    };
+    send(demote(&admin), 409).await;
+    let (_, other_owner) = user(&state, Role::OrgOwner, &[]);
+    send(demote(&other_owner), 200).await;
     state
         .db
         .with_conn(|conn| {
-            conn.execute("UPDATE users SET role='group_admin' WHERE id=?1", [&aid])?;
             conn.execute(
                 "UPDATE tokens SET revoked=1 WHERE token_hash=?1",
                 [sha256_hex(host.as_bytes())],
