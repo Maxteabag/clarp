@@ -120,9 +120,13 @@ async fn main() -> ExitCode {
         }
     };
 
+    let bound_address = listener
+        .local_addr()
+        .map(|address| address.to_string())
+        .unwrap_or(listen_addr);
     println!(
         "pod-org-host listening on {} (org_id={})",
-        listen_addr, state.org_id
+        bound_address, state.org_id
     );
 
     let app = build_app(state);
