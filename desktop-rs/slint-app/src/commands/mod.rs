@@ -449,6 +449,17 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         return false;
     }
     let state = if state == "find" { "composer" } else { state };
+    // In an invitation the query separator is part of the link. The
+    // organization surface otherwise binds it to keyboard help.
+    if state == "organization" && chord == "?" {
+        let inner = i_slint_core::window::WindowInner::from_pub(window.window());
+        if let Some(item) = inner.focus_item.borrow().upgrade()
+            && let Some(input) = item.downcast::<i_slint_core::items::TextInput>()
+            && !input.as_pin_ref().read_only()
+        {
+            return false;
+        }
+    }
     // ? again closes the key help, as Escape does.
     if chord == "?" && *app.overlay.borrow() == crate::help_view::OVERLAY {
         close_overlay(&app, &window);
