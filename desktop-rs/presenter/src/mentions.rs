@@ -356,7 +356,7 @@ fn org_bundle_candidates() -> Vec<PathBuf> {
     if let Some(env_path) = std::env::var_os("POD_ORG_BUNDLE_PATH").filter(|p| !p.is_empty()) {
         paths.push(PathBuf::from(env_path));
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = clarp_core::dirs::home() {
         paths.push(home.join(".config/pod/org/bundle.json"));
         paths.push(home.join(".config/clarp/org/bundle.json"));
     }
@@ -443,7 +443,7 @@ pub fn discover_skills(workspace: &str) -> Vec<SkillItem> {
             }
         }
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = clarp_core::dirs::home() {
         read_skills_dir(&home.join(".config/pod/org-skills"), "Org", 0, &mut out, &mut seen);
         read_skills_dir(&home.join(".config/clarp/org-skills"), "Org", 0, &mut out, &mut seen);
         read_skills_dir(&home.join(".gemini/config/skills"), "Managed", 1, &mut out, &mut seen);

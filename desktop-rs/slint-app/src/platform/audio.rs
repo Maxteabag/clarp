@@ -222,6 +222,7 @@ impl Audio {
     }
     /// Playing, paused, and whether there is a clip to control, as MPRIS
     /// shows them.
+    #[cfg(target_os = "linux")]
     pub fn playback_state(&self) -> super::mpris::Status {
         let available = if self.remote_view() { self.remote.available } else { self.player.has_current() };
         super::mpris::Status { playing: self.playing(), paused: self.paused(), available }

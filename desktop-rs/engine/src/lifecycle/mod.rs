@@ -57,7 +57,9 @@ pub fn default_terminal_launcher() -> TerminalLauncher {
         for variable in clarp_core::launch::RESTORE_VARIABLES {
             process.env_remove(variable);
         }
-        process.args(&command.arguments).current_dir(&command.directory).stdin(std::process::Stdio::null()).spawn().map(drop)
+        #[cfg(unix)]
+        process.stdin(std::process::Stdio::null());
+        process.args(&command.arguments).current_dir(&command.directory).spawn().map(drop)
     })
 }
 

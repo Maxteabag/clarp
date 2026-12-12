@@ -156,11 +156,13 @@ impl TranscriptCache {
     }
 
     fn write_atomic(&self, path: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         let temporary = path.with_extension(next_temp_suffix(kind));
-        let written = std::fs::write(&temporary, bytes)
-            .and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)))
-            .and_then(|()| std::fs::rename(&temporary, path));
+        let written = std::fs::write(&temporary, bytes);
+        #[cfg(unix)]
+        let written = written.and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)));
+        let written = written.and_then(|()| std::fs::rename(&temporary, path));
         if let Err(error) = written {
             if let Err(cleanup) = std::fs::remove_file(&temporary)
                 && cleanup.kind() != std::io::ErrorKind::NotFound

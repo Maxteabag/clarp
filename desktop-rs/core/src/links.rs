@@ -18,7 +18,9 @@ pub fn agent_terminal_command(program_path: &str, session: &str, base: &str) -> 
 /// with a working directory and title when installed, else
 /// `x-terminal-emulator -e`.
 pub fn terminal_command(xdg_terminal_exec: bool, title: &str, directory: &str, command: &[String]) -> (String, Vec<String>) {
-    if xdg_terminal_exec {
+    if cfg!(windows) {
+        (command[0].clone(), command[1..].to_vec())
+    } else if xdg_terminal_exec {
         let mut launch = vec![format!("--dir={directory}"), format!("--title={title}"), "--".into()];
         launch.extend(command.iter().cloned());
         ("xdg-terminal-exec".into(), launch)
@@ -31,13 +33,18 @@ pub fn terminal_command(xdg_terminal_exec: bool, title: &str, directory: &str, c
 
 /// An executable on `PATH` (C++ `QStandardPaths::findExecutable`).
 pub fn find_executable(name: &str) -> Option<PathBuf> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
-    std::env::var_os("PATH")?
-        .to_str()?
-        .split(':')
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| Path::new(dir).join(name))
-        .find(|path| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(|dir| dir.join(name))
+        .map(|path| if cfg!(windows) && path.extension().is_none() { path.with_extension("exe") } else { path })
+        .find(|path| {
+            #[cfg(unix)]
+            { std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) }
+            #[cfg(windows)]
+            { path.is_file() }
+        })
 }
 
 const REPORT_EXTENSIONS: &[&str] =
@@ -48,8 +55,9 @@ const REPORT_EXTENSIONS: &[&str] =
 /// `localReportUrl`). The explicit report action only; never a general
 /// widening of which links open.
 pub fn local_report_path(link: &str) -> Option<PathBuf> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
-    let path = if link.starts_with('/') && !link.starts_with("//") {
+    let path = if Path::new(link).is_absolute() && !link.starts_with("//") {
         PathBuf::from(link)
     } else {
         let url = url::Url::parse(link).ok()?;
@@ -58,12 +66,19 @@ pub fn local_report_path(link: &str) -> Option<PathBuf> {
         }
         url.to_file_path().ok()?
     };
+    #[cfg(windows)]
+    if !local_drive(&path) { return None; }
     let canonical = std::fs::canonicalize(path).ok()?;
     let metadata = std::fs::metadata(&canonical).ok()?;
+    if !metadata.is_file() { return None; }
+    #[cfg(windows)]
+    if !local_drive(&canonical) { return None; }
+    #[cfg(unix)]
     let mode = metadata.permissions().mode();
     // A privileged process may be allowed to read a mode-000 file: respect
     // the file's own read bits as well as access.
-    if !metadata.is_file() || mode & 0o444 == 0 || mode & 0o111 != 0 {
+    #[cfg(unix)]
+    if mode & 0o444 == 0 || mode & 0o111 != 0 {
         return None;
     }
     let extension = canonical.extension()?.to_str()?.to_lowercase();
@@ -194,6 +209,17 @@ pub fn is_safe_openable_artifact(file_name: &str, bytes: &[u8]) -> bool {
     true
 }
 
+/// Reject network shares, devices and NTFS alternate streams. Canonicalized
+/// local paths may have the extended-length drive prefix.
+#[cfg(windows)]
+fn local_drive(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    path.is_absolute() && matches!(parts.next(), Some(Component::Prefix(p))
+        if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        && !parts.any(|part| part.as_os_str().as_encoded_bytes().contains(&b':'))
+}
+
 /// Centralized gate before passing any URL or local path to the OS opener:
 /// rejects empty targets, control/NUL bytes, leading `-` (CLI flag injection),
 /// and unsafe URI schemes.
@@ -205,6 +231,10 @@ pub fn is_safe_opener_target(target: &str) -> bool {
     {
         return false;
     }
+    #[cfg(windows)]
+    if Path::new(trimmed).is_absolute() {
+        return local_drive(Path::new(trimmed));
+    }
     // Any scheme-like prefix before a path separator must be explicitly allowlisted.
     let before_slash = trimmed.split('/').next().unwrap_or(trimmed);
     if before_slash.contains(':') {
@@ -214,6 +244,9 @@ pub fn is_safe_opener_target(target: &str) -> bool {
         return match url.scheme() {
             "https" | "http" => url.host_str().is_some_and(|h| !h.is_empty()),
             "mailto" => true,
+            #[cfg(windows)]
+            "file" => url.host_str().is_none() && url.to_file_path().is_ok_and(|p| local_drive(&p)),
+            #[cfg(unix)]
             "file" => url.host_str().is_none_or(str::is_empty) && url.to_file_path().is_ok(),
             _ => false,
         };

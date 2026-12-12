@@ -13,6 +13,11 @@
 
 use std::io::Write;
 
+#[cfg(windows)]
+mod console;
+#[cfg(windows)]
+use console::{window_size, watch_size};
+
 use clarp_core::settings::{Settings, normalized_base_url};
 use clarp_net::terminal;
 
@@ -69,6 +74,8 @@ async fn token_for(host: &str, settings: &Settings) -> String {
 
 /// Runs the terminal and returns the process's exit code.
 pub fn run(parsed: Result<(String, String), String>, settings: Settings) -> i32 {
+    #[cfg(windows)]
+    let _console = console::attach();
     // This process writes its own lines: in the app's language.
     clarp_core::i18n::set_current(clarp_core::i18n::resolve(&crate::language::stored(&settings)));
     let (session, host) = match parsed {
@@ -96,6 +103,7 @@ pub fn run(parsed: Result<(String, String), String>, settings: Settings) -> i32 
         Err(sentence) => return hold(&sentence, Some(&mut keys)),
     };
     let ended = {
+        #[cfg(unix)]
         let _raw = RawMode::enter();
         runtime.block_on(async {
             let (sender, sizes) = terminal::sizes();
@@ -131,6 +139,7 @@ fn hold(sentence: &str, keys: Option<&mut tokio::sync::mpsc::UnboundedReceiver<V
 }
 
 /// The terminal's size (columns, rows), 80×24 when it has none.
+#[cfg(unix)]
 fn window_size() -> (u16, u16) {
     // SAFETY: TIOCGWINSZ fills a winsize; a failure leaves it zeroed.
     let mut size: libc::winsize = unsafe { std::mem::zeroed() };
@@ -139,6 +148,7 @@ fn window_size() -> (u16, u16) {
 }
 
 /// Sends the window's size each time it changes (SIGWINCH).
+#[cfg(unix)]
 fn watch_size(sender: tokio::sync::mpsc::UnboundedSender<(u16, u16)>) {
     use tokio::signal::unix::{SignalKind, signal};
     let Ok(mut changed) = signal(SignalKind::window_change()) else { return };
@@ -153,8 +163,10 @@ fn watch_size(sender: tokio::sync::mpsc::UnboundedSender<(u16, u16)>) {
 
 /// The terminal in raw mode while it lives (keys go to the Host as typed,
 /// Ctrl-C included); its settings come back on every way out.
+#[cfg(unix)]
 struct RawMode(Option<libc::termios>);
 
+#[cfg(unix)]
 impl RawMode {
     fn enter() -> Self {
         // SAFETY: tcgetattr fills the termios for a terminal; the raw copy
@@ -177,6 +189,7 @@ impl RawMode {
     }
 }
 
+#[cfg(unix)]
 impl Drop for RawMode {
     fn drop(&mut self) {
         if let Some(saved) = self.0.take() {

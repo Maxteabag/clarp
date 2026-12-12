@@ -85,12 +85,9 @@ fn io(what: &str, path: &Path, error: impl std::fmt::Display) -> String {
 /// Written whole or not at all, readable only by the user.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let temporary = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
+    let written = crate::dirs::private_options()
         .create_new(true)
-        .mode(0o600)
         .open(&temporary)
         .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()));
     if let Err(error) = written.and_then(|()| std::fs::rename(&temporary, path)) {
@@ -213,7 +210,6 @@ impl EventLog {
     /// with the same event (nothing new is written).
     pub fn enqueue(&mut self, event: &Value, event_id: &str, origin: &str, now_ms: u64) -> Result<bool, String> {
         use std::io::{Seek, Write};
-        use std::os::unix::fs::OpenOptionsExt;
         if !event.is_object() {
             return Err("Event must be an object.".into());
         }
@@ -246,7 +242,7 @@ impl EventLog {
         let mut line = record.to_string().into_bytes();
         line.push(b'\n');
         let path = self.dir.join(JOURNAL);
-        let mut file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&path).map_err(|e| io("open", &path, e))?;
+        let mut file = crate::dirs::private_options().create(true).append(true).open(&path).map_err(|e| io("open", &path, e))?;
         let offset = file.seek(std::io::SeekFrom::End(0)).map_err(|e| io("open", &path, e))?;
         if offset + line.len() as u64 > MAX_JOURNAL_BYTES {
             return Err("Offline event storage is full; existing events have been retained.".into());

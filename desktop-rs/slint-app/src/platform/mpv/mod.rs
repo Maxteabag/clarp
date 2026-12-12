@@ -90,6 +90,7 @@ pub(super) struct StreamInfo {
 
 /// libmpv's functions this uses.
 struct Lib {
+    _library: libloading::Library,
     create: unsafe extern "C" fn() -> *mut c_void,
     initialize: unsafe extern "C" fn(*mut c_void) -> c_int,
     set_option_string: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int,
@@ -113,6 +114,11 @@ struct Lib {
 /// Where libmpv is looked for: the system's library path, and on macOS
 /// beside the app and in Homebrew.
 fn candidates() -> Vec<String> {
+    if cfg!(windows) {
+        return std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| {
+            ["libmpv-2.dll", "mpv-2.dll"].map(|name| dir.join(name).to_string_lossy().into_owned()).to_vec()
+        })).unwrap_or_default();
+    }
     if cfg!(target_os = "macos") {
         let mut found = Vec::new();
         if let Ok(exe) = std::env::current_exe()
@@ -144,20 +150,13 @@ fn load() -> Result<Lib, String> {
     if std::env::var_os("CLARP_NO_LIBMPV").is_some() {
         return Err(missing());
     }
-    let handle = candidates().into_iter().find_map(|name| {
-        let name = CString::new(name).ok()?;
-        // SAFETY: dlopen with a valid NUL-terminated name; the library stays
-        // loaded for the life of the process (never dlclosed).
-        let handle = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-        (!handle.is_null()).then_some(handle)
-    });
-    let Some(handle) = handle else { return Err(missing()) };
+    // SAFETY: load libmpv from the platform locations above. On Windows
+    // use only absolute paths beside the application, never the working directory.
+    let library = candidates().into_iter().find_map(|name| unsafe { libloading::Library::new(name).ok() }).ok_or_else(missing)?;
     let symbol = |name: &str| -> Result<*mut c_void, String> {
-        let c = CString::new(name).expect("symbol name");
-        // SAFETY: dlsym on a handle dlopen returned.
-        let found = unsafe { libc::dlsym(handle, c.as_ptr()) };
-        // i18n: video player error: the installed mpv is too old; {} is the missing function's name (mpv and libmpv stay)
-        if found.is_null() { Err(clarp_core::tr!("Video needs a newer mpv (libmpv lacks {})", name)) } else { Ok(found) }
+        // SAFETY: Lib keeps the library alive for the lifetime of the pointers.
+        unsafe { library.get::<*mut c_void>(name.as_bytes()) }.map(|s| *s)
+            .map_err(|_| clarp_core::tr!("Video needs a newer mpv (libmpv lacks {})", name))
     };
     macro_rules! sym {
         ($name:literal) => {{
@@ -193,6 +192,7 @@ fn load() -> Result<Lib, String> {
         render_update: sym!("mpv_render_context_update"),
         render: sym!("mpv_render_context_render"),
         render_free: sym!("mpv_render_context_free"),
+        _library: library,
     })
 }
 

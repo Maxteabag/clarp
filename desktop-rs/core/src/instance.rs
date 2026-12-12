@@ -1,13 +1,15 @@
 //! One process per desktop (C++ `InstanceServer`): a second launch of the
 //! same Clarp (same binary build, instance, Host, config and display) opens
 //! a window in the running process instead of starting another. The
-//! launching process only forwards its arguments over a Unix socket and
+//! launching process only forwards its arguments over a Unix socket or Windows named pipe and
 //! exits.
 //!
 //! The wire format is the C++ one: a 4-byte big-endian length, then
 //! NUL-terminated UTF-8 arguments; the server answers `ok`.
 
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,6 +47,7 @@ pub fn runs_alone(arguments: &[String], env: impl Fn(&str) -> Option<String>) ->
 
 /// A newly installed binary must not open its windows in an older process,
 /// so the build (path and modification time) is part of the key.
+#[cfg(unix)]
 pub fn executable_identity(executable: &Path) -> Option<Vec<u8>> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
@@ -55,10 +58,26 @@ pub fn executable_identity(executable: &Path) -> Option<Vec<u8>> {
     Some(identity)
 }
 
+#[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+pub use pipe::{forward, listen};
+
+#[cfg(windows)]
+pub fn executable_identity(executable: &Path) -> Option<Vec<u8>> {
+    use std::os::windows::fs::MetadataExt;
+    let mut identity = executable.as_os_str().as_encoded_bytes().to_vec();
+    identity.extend(std::fs::metadata(executable).ok()?.last_write_time().to_le_bytes());
+    Some(identity)
+}
+
 /// The socket this launch would share, or `None` when it must run alone
 /// (C++ `instanceSocketPath`).
 pub fn socket_path(arguments: &[String], executable: &Path, env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    let runtime = env("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
+    let runtime = env("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from);
+    #[cfg(windows)]
+    let runtime = runtime.or_else(|| dirs::data_local_dir().map(|dir| dir.join("Pod/Desktop/instances")));
+    let runtime = runtime?;
     if runs_alone(arguments, &env) {
         return None;
     }
@@ -68,7 +87,7 @@ pub fn socket_path(arguments: &[String], executable: &Path, env: impl Fn(&str) -
         identity.extend(format!("{name}={}", env(name).unwrap_or_default()).bytes());
     }
     let digest: String = Sha256::digest(&identity).iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(Path::new(&runtime).join(format!("clarp-desktop-{}.sock", &digest[..20])))
+    Some(runtime.join(format!("clarp-desktop-{}.sock", &digest[..20])))
 }
 
 pub fn encode(arguments: &[String]) -> Vec<u8> {
@@ -94,6 +113,7 @@ pub fn decode(buffer: &[u8]) -> Result<Option<Vec<String>>, String> {
 
 /// Hands `arguments` to a running instance; true only when it accepted
 /// them (C++ `forwardToRunningInstance`).
+#[cfg(unix)]
 pub fn forward(socket: &Path, arguments: &[String]) -> bool {
     let Ok(mut stream) = UnixStream::connect(socket) else { return false };
     // No half-close: the C++ server treats it as a disconnect and could not
@@ -108,6 +128,7 @@ pub fn forward(socket: &Path, arguments: &[String]) -> bool {
 /// Listens on `socket` and calls `requested` with each forwarded launch,
 /// from the accepting thread. Reaching here means no live instance
 /// answered, so a socket file left there belongs to a process that is gone.
+#[cfg(unix)]
 pub fn listen(socket: &Path, requested: impl Fn(Vec<String>) + Send + 'static) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     match std::fs::remove_file(socket) {
@@ -132,6 +153,7 @@ pub fn listen(socket: &Path, requested: impl Fn(Vec<String>) + Send + 'static) -
     Ok(())
 }
 
+#[cfg(unix)]
 fn serve(mut client: UnixStream) -> Result<Vec<String>, String> {
     client.set_read_timeout(Some(REPLY_TIMEOUT)).map_err(|e| e.to_string())?;
     let mut buffer = Vec::new();
@@ -181,6 +203,7 @@ mod tests {
     fn some_launches_always_run_alone() {
         let exe = std::env::current_exe().unwrap();
         let runtime = ("XDG_RUNTIME_DIR", "/run/user/1");
+        #[cfg(unix)]
         assert!(socket_path(&[], &exe, env(&[])).is_none(), "no runtime dir");
         for flag in ["--help", "-v", "--preview-versions"] {
             assert!(socket_path(&args(&[flag]), &exe, env(&[runtime])).is_none(), "{flag}");
@@ -205,6 +228,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_second_launch_is_forwarded_to_the_listener() {
         let dir = std::env::temp_dir().join(format!("clarp-instance-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

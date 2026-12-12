@@ -1014,6 +1014,7 @@ name = "clarp-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dirs",
  "fancy-regex",
  "icu_calendar",
  "icu_datetime",
@@ -1028,6 +1029,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sys-locale",
+ "tokio",
  "url",
  "uuid",
 ]
@@ -1068,7 +1070,9 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "url",
+ "uuid",
  "webpki-roots",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 
@@ -1104,6 +1108,7 @@ dependencies = [
  "image",
  "ksni",
  "libc",
+ "libloading",
  "raw-window-handle",
  "rfd",
  "rodio",
@@ -1114,6 +1119,8 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
  "wry",
  "zbus",
 ]

@@ -82,8 +82,7 @@ pub fn paste_image(engine: &mut clarp_engine::Engine, session: &str) -> bool {
     let path = folder.join(format!("{}.png", uuid::Uuid::new_v4()));
     let stored = std::fs::create_dir_all(&folder).and_then(|_| {
         use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&png)
+        clarp_core::dirs::private_options().create_new(true).open(&path)?.write_all(&png)
     });
     if let Err(error) = stored {
         eprintln!("clarp-slint: could not store a pasted image at {}: {error}", path.display());

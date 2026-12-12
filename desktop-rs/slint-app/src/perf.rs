@@ -146,6 +146,12 @@ pub fn summarize(mut times: Vec<f32>) -> FrameSummary {
 
 /// The calling thread's CPU time so far (user and system): the UI thread's,
 /// called from it.
+#[cfg(windows)]
+pub fn thread_cpu() -> Duration {
+    Duration::from_nanos(crate::platform::diagnostics::cpu_time(true).unwrap_or_default() as u64 * 100)
+}
+
+#[cfg(unix)]
 pub fn thread_cpu() -> Duration {
     // SAFETY: clock_gettime fills the zeroed timespec it is given.
     let mut time: libc::timespec = unsafe { std::mem::zeroed() };

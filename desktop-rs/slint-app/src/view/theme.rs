@@ -28,7 +28,7 @@ thread_local! {
 
 /// The installed families and whether they are monospace, as
 /// `fc-list -f '%{family}\t%{spacing}\n'` prints them.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn font_lines() -> Result<String, String> {
     let output = std::process::Command::new("fc-list")
         .args(["-f", "%{family}\\t%{spacing}\\n"])
@@ -42,7 +42,7 @@ fn font_lines() -> Result<String, String> {
 
 /// macOS has no fontconfig: the system's font folders, scanned, in the
 /// same lines (spacing 100 for monospace, 0 otherwise).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn font_lines() -> Result<String, String> {
     let mut fonts = fontdb::Database::new();
     fonts.load_system_fonts();

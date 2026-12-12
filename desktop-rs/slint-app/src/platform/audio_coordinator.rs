@@ -5,15 +5,19 @@
 //! interface as the C++ client, so Rust and C++ windows share one player.
 //! Other windows offer their clips to it and poll its state. Without a
 //! session bus it fails closed: never a second, uncoordinated player.
-//! macOS has no session bus: there the window holding an exclusive lock
+//! Windows and macOS have no session bus: there the window holding an exclusive lock
 //! beside the journal is the player, and any other window stays silent.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
-use clarp_core::audio_journal::{self, BUS_INTERFACE, BUS_PATH, Journal, State, TICK_MS, clip_key};
+use clarp_core::audio_journal::{self, Journal, State};
+#[cfg(target_os = "linux")]
+use clarp_core::audio_journal::{BUS_INTERFACE, BUS_PATH, TICK_MS, clip_key};
 use clarp_core::json::Object;
+#[cfg(target_os = "linux")]
 use serde_json::Value;
 
 #[derive(Debug, Clone)]
@@ -35,15 +39,19 @@ struct Shared {
     journal_path: Option<PathBuf>,
     journal: Journal,
     owner: bool,
+    #[cfg(target_os = "linux")]
     outbox: Vec<(String, Object)>,
     state: State,
     initially_muted: bool,
+    #[cfg(target_os = "linux")]
     sending: bool,
+    #[cfg(target_os = "linux")]
     polling: bool,
     generation: u64,
+    #[cfg(target_os = "linux")]
     connection: Option<zbus::Connection>,
-    /// The lock that makes this window the player (macOS).
-    #[cfg(target_os = "macos")]
+    /// The lock that makes this window the player (Windows and macOS).
+    #[cfg(not(target_os = "linux"))]
     owner_lock: Option<std::fs::File>,
 }
 
@@ -63,13 +71,15 @@ fn data_dir() -> Option<PathBuf> {
 
 /// Written atomically and readable only by the user.
 fn save(shared: &mut Shared, journal: Journal) -> Result<(), String> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     // i18n: voice replies error: the shared playback state could not be saved
     let path = shared.journal_path.clone().ok_or_else(|| clarp_core::tr!("Cannot persist shared audio state"))?;
     let temporary = path.with_extension("json.tmp");
-    let written = std::fs::write(&temporary, journal.to_json())
-        .and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)))
-        .and_then(|()| std::fs::rename(&temporary, &path));
+    let written = std::fs::write(&temporary, journal.to_json());
+    #[cfg(unix)]
+    let written = written.and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)));
+    let written = written.and_then(|()| std::fs::rename(&temporary, &path));
     if let Err(error) = written {
         eprintln!("AudioCoordinator: could not write {}: {error}", path.display());
         // i18n: voice replies error: the shared playback state could not be saved
@@ -80,6 +90,7 @@ fn save(shared: &mut Shared, journal: Journal) -> Result<(), String> {
 }
 
 /// The owner's object on the bus.
+#[cfg(target_os = "linux")]
 struct AudioBus {
     shared: Arc<Mutex<Shared>>,
     sink: Sink,
@@ -137,6 +148,7 @@ fn snapshot_of(state: &Shared) -> State {
     State { muted: state.journal.muted(), ..state.state }
 }
 
+#[cfg(target_os = "linux")]
 #[zbus::interface(name = "com.maxteabag.Clarp.Audio")]
 impl AudioBus {
     // The C++ client's method names, exactly: zbus would export PascalCase.
@@ -183,7 +195,9 @@ impl Coordinator {
             (self.sink)(Event::Error(clarp_core::tr!("Cannot create the shared audio journal directory")));
             return;
         };
-        let created = std::fs::create_dir_all(&directory).and_then(|()| {
+        let created = std::fs::create_dir_all(&directory);
+        #[cfg(unix)]
+        let created = created.and_then(|()| {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
         });
@@ -201,12 +215,9 @@ impl Coordinator {
             state.generation
         };
         let coordinator = self.clone();
-        #[cfg(target_os = "macos")]
-        {
-            coordinator.own_alone(generation);
-            return;
-        }
-        #[cfg_attr(target_os = "macos", allow(unreachable_code))]
+        #[cfg(not(target_os = "linux"))]
+        coordinator.own_alone(generation);
+        #[cfg(target_os = "linux")]
         crate::platform::runtime::handle().spawn(async move {
             let connection = match zbus::connection::Builder::session() {
                 Ok(builder) => builder.build().await,
@@ -241,27 +252,20 @@ impl Coordinator {
 
     /// Leaves the election; an owner gives the name up for the next window.
     pub fn stop(&self) {
-        let (connection, service, was_owner) = {
+        let old = {
             let mut state = lock(&self.shared);
-            state.generation += 1;
-            let was_owner = std::mem::replace(&mut state.owner, false);
-            let service = std::mem::take(&mut state.service);
-            state.journal_path = None;
-            state.journal = Journal::default();
-            state.outbox.clear();
-            state.sending = false;
-            state.polling = false;
-            state.state = State::default();
-            #[cfg(target_os = "macos")]
-            {
-                state.owner_lock = None;
-            }
-            (state.connection.take(), service, was_owner)
+            let generation = state.generation + 1;
+            std::mem::replace(&mut *state, Shared { generation, ..Default::default() })
         };
+        let was_owner = old.owner;
+        #[cfg(not(target_os = "linux"))]
+        drop(old);
         if was_owner {
             (self.sink)(Event::Ownership(false));
         }
-        if let Some(connection) = connection {
+        #[cfg(target_os = "linux")]
+        if let Some(connection) = old.connection {
+            let service = old.service;
             crate::platform::runtime::handle().spawn(async move {
                 if was_owner {
                     if let Err(error) = connection.object_server().remove::<AudioBus, _>(BUS_PATH).await {
@@ -279,6 +283,7 @@ impl Coordinator {
     }
 
     /// Gives up a half-taken ownership: the object, the name, and why.
+    #[cfg(target_os = "linux")]
     async fn abandon(&self, connection: &zbus::Connection, service: &str, owned: bool, message: Option<String>) {
         if let Err(error) = connection.object_server().remove::<AudioBus, _>(BUS_PATH).await {
             eprintln!("AudioCoordinator: could not remove the audio object: {error}");
@@ -294,6 +299,7 @@ impl Coordinator {
         }
     }
 
+    #[cfg(target_os = "linux")]
     async fn take_ownership(&self, connection: &zbus::Connection, generation: u64) {
         let (service, path, muted) = {
             let state = lock(&self.shared);
@@ -344,9 +350,9 @@ impl Coordinator {
         Ok(())
     }
 
-    /// macOS: the player is whoever holds `<journal>.lock`; without it this
+    /// Without D-Bus: the player is whoever holds `<journal>.lock`; without it this
     /// window stays silent, as without a bus elsewhere.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     fn own_alone(&self, generation: u64) {
         let (path, muted) = {
             let state = lock(&self.shared);
@@ -390,6 +396,7 @@ impl Coordinator {
         }
     }
 
+    #[cfg(target_os = "linux")]
     async fn call(connection: &zbus::Connection, service: &str, method: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> zbus::Result<zbus::Message> {
         let call = connection.call_method(Some(service), BUS_PATH, Some(BUS_INTERFACE), method, body);
         match tokio::time::timeout(Duration::from_millis(1_500), call).await {
@@ -398,8 +405,8 @@ impl Coordinator {
         }
     }
 
+    #[cfg(target_os = "linux")]
     async fn tick(&self, generation: u64) {
-        // macOS's player has no bus and needs none: it only offers to itself.
         let connection = lock(&self.shared).connection.clone();
         if connection.is_none() && !self.owner() {
             return;
@@ -460,6 +467,14 @@ impl Coordinator {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub fn submit(&self, event: Object) {
+        if self.owner() {
+            offer_locally(&self.shared, &self.sink, &[event]);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub fn submit(&self, event: Object) {
         if !self.configured() {
             return;
@@ -486,6 +501,14 @@ impl Coordinator {
             control_locally(&self.shared, &self.sink, action, muted);
             return;
         }
+        #[cfg(target_os = "linux")]
+        self.send_command(action, muted, asked);
+        #[cfg(not(target_os = "linux"))]
+        let _ = asked;
+    }
+
+    #[cfg(target_os = "linux")]
+    fn send_command(&self, action: &str, muted: bool, asked: bool) {
         let (connection, service, generation) = {
             let mut state = lock(&self.shared);
             if action == "mute" {

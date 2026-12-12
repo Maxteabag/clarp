@@ -1,6 +1,9 @@
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
-use super::{later, login_state, runtime};
+use super::{later, login_state};
+#[cfg(target_os = "linux")]
+use super::runtime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LoginState {
@@ -10,6 +13,7 @@ pub(super) enum LoginState {
 
 /// This user's graphical login session: `XDG_SESSION_ID`, else the user's
 /// display session.
+#[cfg(target_os = "linux")]
 async fn login_session(bus: &zbus::Connection) -> zbus::Result<zbus::zvariant::OwnedObjectPath> {
     const LOGIN: &str = "org.freedesktop.login1";
     if let Ok(id) = std::env::var("XDG_SESSION_ID").map(|id| id.trim().to_owned()).as_ref().map(String::as_str)
@@ -30,11 +34,13 @@ async fn login_session(bus: &zbus::Connection) -> zbus::Result<zbus::zvariant::O
     Ok(session)
 }
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" {
     #[link_name = "getuid"]
     fn libc_getuid() -> u32;
 }
 
+#[cfg(target_os = "linux")]
 async fn session_state(bus: &zbus::Connection, session: &str) -> zbus::Result<LoginState> {
     let reply = bus
         .call_method(Some("org.freedesktop.login1"), session, Some("org.freedesktop.DBus.Properties"), "GetAll", &("org.freedesktop.login1.Session",))
@@ -46,8 +52,10 @@ async fn session_state(bus: &zbus::Connection, session: &str) -> zbus::Result<Lo
 }
 
 /// Safety fallback resync interval when waiting on logind D-Bus signals.
+#[cfg(target_os = "linux")]
 const LOGIN_SESSION_RESYNC: Duration = Duration::from_secs(120);
 /// Retry interval when the user's graphical login session path is not yet known.
+#[cfg(target_os = "linux")]
 const LOGIN_SESSION_RETRY: Duration = Duration::from_secs(30);
 
 /// Follows the login session (read only) via D-Bus `PropertiesChanged` /
@@ -55,7 +63,6 @@ const LOGIN_SESSION_RETRY: Duration = Duration::from_secs(30);
 /// fallback instead of polling every 10 s. Deduplicates unchanged states so
 /// idle sessions never wake the UI event loop.
 pub(super) async fn watch_login_session() {
-    use futures_util::StreamExt;
     let send = |state: LoginState| later(move || login_state(state));
     // A check's login session ("unlocked" or "locked"), never the machine's.
     #[cfg(any(debug_assertions, feature = "e2e"))]
@@ -63,12 +70,15 @@ pub(super) async fn watch_login_session() {
         send(LoginState::Session { available: true, unlocked: test == "unlocked" });
         return;
     }
-    // No logind: presence follows the window (focus and input) alone.
-    if cfg!(target_os = "macos") {
-        eprintln!("clarp-slint: presence follows the window; macOS has no login session to read");
-        send(LoginState::Session { available: true, unlocked: true });
-        return;
-    }
+    #[cfg(not(target_os = "linux"))]
+    send(LoginState::Session { available: true, unlocked: true });
+    #[cfg(target_os = "linux")]
+    watch_logind(send).await;
+}
+
+#[cfg(target_os = "linux")]
+async fn watch_logind(send: fn(LoginState)) {
+    use futures_util::StreamExt;
     let bus = match zbus::Connection::system().await {
         Ok(bus) => bus,
         Err(error) => {

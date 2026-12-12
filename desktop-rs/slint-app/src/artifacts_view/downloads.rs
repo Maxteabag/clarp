@@ -184,7 +184,7 @@ pub(super) fn open_directory(app: &App, artifact: &Value) {
     }
     let session = text(artifact, "session");
     let base = match text(artifact, "root").as_str() {
-        "home" => std::env::var_os("HOME").map(std::path::PathBuf::from),
+        "home" => clarp_core::dirs::home(),
         _ => app.engine.borrow().roster().find(&session).map(|a| std::path::PathBuf::from(&a.working_directory)).filter(|p| !p.as_os_str().is_empty()),
     };
     let shared = app.engine.borrow().shared_filesystem();

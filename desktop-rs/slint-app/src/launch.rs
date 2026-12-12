@@ -5,6 +5,8 @@
 
 use clarp_core::launch::LaunchOptions;
 
+pub mod protocol;
+
 /// A new agent the window should start once it can (the launch arguments,
 /// or the "start a new agent when opening Clarp" setting).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -63,13 +65,22 @@ pub fn forward_or_socket(arguments: &[String]) -> Option<std::path::PathBuf> {
 }
 
 /// Listens for later launches; each shows the window and starts what it asks.
-pub fn listen(socket: &std::path::Path) {
+pub fn listen(socket: &std::path::Path, _arguments: &[String]) {
     let listened = clarp_core::instance::listen(socket, |arguments| {
         if let Err(error) = slint::invoke_from_event_loop(move || forwarded(arguments)) {
             eprintln!("clarp-slint: dropped a forwarded launch: {error}");
         }
     });
     if let Err(error) = listened {
+        #[cfg(windows)]
+        if error.kind() == std::io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(32) {
+            // A concurrent launch can acquire the listener during window creation.
+            if clarp_core::instance::forward(socket, &crate::quick_summon::prepare_forward_args(_arguments)) {
+                std::process::exit(0);
+            }
+            eprintln!("Pod Desktop: another instance is not responding");
+            std::process::exit(1);
+        }
         // This launch still works; only later launches start their own process.
         eprintln!("clarp-slint: cannot listen on {}: {error}", socket.display());
     }
@@ -93,21 +104,37 @@ fn forwarded(arguments: Vec<String>) {
         if let Err(error) = window.show() {
             eprintln!("clarp-slint: cannot show the window: {error}");
         }
-        focus_hyprland_window();
+        focus_window();
         crate::quick_summon::open(&app, &window, active_window, true);
         return;
     }
     if let Err(error) = window.show() {
         eprintln!("clarp-slint: cannot show the window: {error}");
     }
-    focus_hyprland_window();
+    focus_window();
+    if let Some(link) = protocol::parse(&arguments) {
+        link.open(&app, &window);
+        return;
+    }
     let setting = app.engine.borrow().settings().boolean("launch/newAgentOnStartup", false);
     if options.launch_on_startup(false, setting, false) {
         start(&app, &window, Request::from_options(&options));
     }
 }
 
-fn focus_hyprland_window() {
+#[cfg(windows)]
+fn focus_window() {
+    use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
+    if let Some(window) = crate::window() {
+        window.window().with_winit_window(|native| {
+            native.set_minimized(false);
+            native.focus_window();
+        });
+    }
+}
+
+#[cfg(unix)]
+fn focus_window() {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
         return;
     }

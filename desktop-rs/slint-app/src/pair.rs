@@ -49,10 +49,15 @@ pub fn run(parsed: Result<(String, String), String>, settings: clarp_core::setti
 }
 
 fn device_name() -> String {
+    #[cfg(windows)]
+    let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+    #[cfg(unix)]
+    let host = {
     let mut buffer = [0u8; 256];
     // SAFETY: the buffer is writable for its whole length.
     let named = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0;
-    let host = if named { String::from_utf8_lossy(&buffer[..buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len())]).into_owned() } else { String::new() };
+    if named { String::from_utf8_lossy(&buffer[..buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len())]).into_owned() } else { String::new() }
+    };
     let host = host.trim().trim_end_matches(".local");
     if host.is_empty() { "Pod desktop".into() } else { format!("Pod desktop on {host}") }
 }

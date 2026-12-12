@@ -109,7 +109,12 @@ pub fn interfaces() -> Option<Vec<Interface>> {
     Some(found)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+mod adapters;
+#[cfg(windows)]
+pub use adapters::interfaces;
+
+#[cfg(not(any(unix, windows)))]
 pub fn interfaces() -> Option<Vec<Interface>> {
     None
 }

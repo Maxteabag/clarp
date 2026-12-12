@@ -1,6 +1,10 @@
 use std::cell::RefCell;
 
-use super::{Action, FOCUSED, SERVICES, later, perform, runtime};
+use super::{Action, FOCUSED, perform};
+#[cfg(target_os = "linux")]
+use super::{SERVICES, later, runtime};
+#[cfg(windows)]
+mod toast;
 
 /// A desktop popup: who, what, the chat it is about, and what its buttons
 /// do. On Linux only with a tray, as in the Qt and C++ clients.
@@ -38,7 +42,7 @@ pub const FAILURE: &str = "failure:";
 
 /// What a popup was for, kept to act on its buttons.
 #[derive(Debug, Clone)]
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct Shown {
     id: u32,
     action_generation: u128,
@@ -114,12 +118,12 @@ pub fn notify(note: Note) {
         remember(shown_of(&note, 0));
         return;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
         remember(shown_of(&note, 0));
-        macos_popup(&note.host, &note.session, Some(note.clone()));
+        native_popup(&note.host, &note.session, Some(note.clone()));
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     notify_freedesktop(note);
 }
 
@@ -145,7 +149,7 @@ fn close_where(which: impl Fn(&Shown) -> bool, logged: serde_json::Value) {
         *shown = kept;
         gone
     });
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let in_flight = IN_FLIGHT.with(|flights| {
         let mut any = false;
         for flight in flights.borrow_mut().iter_mut() {
@@ -159,7 +163,7 @@ fn close_where(which: impl Fn(&Shown) -> bool, logged: serde_json::Value) {
         }
         any
     });
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let in_flight = false;
     if gone.is_empty() && !in_flight {
         return;
@@ -167,11 +171,11 @@ fn close_where(which: impl Fn(&Shown) -> bool, logged: serde_json::Value) {
     if test_log(logged) {
         return;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     for popup in &gone {
-        macos_popup(&popup.host, &popup.session, None);
+        native_popup(&popup.host, &popup.session, None);
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     for popup in gone {
         if !defer_close_to_replacement(popup.id) {
             close_notification(popup.id);
@@ -181,7 +185,7 @@ fn close_where(which: impl Fn(&Shown) -> bool, logged: serde_json::Value) {
 
 /// Another popup's Notify is replacing `id` and keeps it (not one that is
 /// itself closed and goes with it).
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn defer_close_to_replacement(id: u32) -> bool {
     IN_FLIGHT.with(|flights| {
         let mut flights = flights.borrow_mut();
@@ -202,11 +206,11 @@ fn close_id(id: u32) {
         shown.retain(|s| s.id != id);
         before != shown.len()
     });
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     if gone && !defer_close_to_replacement(id) {
         close_notification(id);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let _ = gone;
 }
 
@@ -224,7 +228,7 @@ fn shown_of(note: &Note, id: u32) -> Shown {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn close_notification(id: u32) {
     runtime::handle().spawn(async move {
         let closed = async {
@@ -266,7 +270,7 @@ fn remember(popup: Shown) {
 /// Ignore a click during replacement: the daemon may already show the new
 /// popup, while it still uses the old popup's ID in ActionInvoked.
 pub fn action_invoked(id: u32, key: &str) {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     if IN_FLIGHT.with(|flights| flights.borrow().iter().any(|flight| flight.replacing == Some(id))) {
         return;
     }
@@ -338,12 +342,12 @@ fn act(session: &str, message_id: &str, decision_id: &str, response_type: &str, 
     crate::search_view::open_message(&app, session, message_id);
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 thread_local! {
     /// The buttons are listened to once the first popup is shown.
     static LISTENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -355,7 +359,7 @@ thread_local! {
 /// A chat's Notify on its way, and what came for the chat meanwhile: the
 /// newest popup, sent once the id is known (replacing it), and whether the
 /// popup on its way was closed meanwhile.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 struct InFlight {
     popup: Shown,
     next: Option<Note>,
@@ -370,8 +374,11 @@ struct InFlight {
 
 /// Notification Center needs an identifier for selective removal. Serialize its
 /// commands so a slow delivery cannot finish after its matching removal.
+#[cfg(windows)]
+use toast::native_popup;
+
 #[cfg(target_os = "macos")]
-fn macos_popup(host: &str, session: &str, note: Option<Note>) {
+fn native_popup(host: &str, session: &str, note: Option<Note>) {
     use std::sync::{OnceLock, mpsc};
     type Command = (String, Option<Note>);
     static WORKER: OnceLock<mpsc::Sender<Command>> = OnceLock::new();
@@ -401,14 +408,14 @@ fn macos_popup(host: &str, session: &str, note: Option<Note>) {
 
 /// A freedesktop notification: the agent's portrait, the `im.received`
 /// category, the chat's earlier popup replaced, and buttons.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn notify_freedesktop(note: Note) {
     send(note, None);
 }
 
 /// Sends a popup, or queues it behind the chat's Notify on its way.
 /// `closed`: the id of a closed popup of the chat it replaces.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn send(note: Note, closed: Option<u32>) {
     let has_tray = SERVICES.with(|slot| slot.borrow().as_ref().is_some_and(|s| s.tray.is_some()));
     if !has_tray && !test_daemon() {
@@ -481,7 +488,7 @@ fn send(note: Note, closed: Option<u32>) {
 /// The desktop answered a chat's Notify (`id`, or None when it failed):
 /// the popup is kept, or closed when a close came meanwhile, and the
 /// chat's newer popup goes next, replacing it.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn delivered(popup: Shown, id: Option<u32>) {
     let session = popup.session.clone();
     let flight = IN_FLIGHT.with(|flights| {
@@ -523,7 +530,7 @@ fn delivered(popup: Shown, id: Option<u32>) {
 }
 
 /// Follows the popups' buttons and their closing on the session bus.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 async fn listen_to_popups() {
     use futures_util::StreamExt;
     let connection = match zbus::Connection::session().await {

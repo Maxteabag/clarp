@@ -119,7 +119,7 @@ pub(crate) fn edit_file(app: &App) -> bool {
     let editor = std::env::var("VISUAL").ok().filter(|e| !e.trim().is_empty()).or_else(|| std::env::var("EDITOR").ok().filter(|e| !e.trim().is_empty()));
     let file = path.to_string_lossy().into_owned();
     let folder = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
-    let opened = match editor {
+    let opened = match editor.filter(|_| !cfg!(windows)) {
         Some(editor) => {
             let script = format!("exec {editor} \"$1\"");
             let command: Vec<String> = vec!["sh".into(), "-c".into(), script, "sh".into(), file.clone()];
@@ -148,7 +148,7 @@ pub(crate) fn edit_file(app: &App) -> bool {
 /// Where an export goes: `~/Downloads/pod-settings.json` (or the home
 /// folder without a Downloads folder).
 pub(crate) fn export_path() -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/tmp".into());
+    let home = clarp_core::dirs::home().unwrap_or_else(std::env::temp_dir);
     let downloads = home.join("Downloads");
     if downloads.is_dir() { downloads } else { home }.join("pod-settings.json")
 }
@@ -177,7 +177,7 @@ pub(crate) fn export(app: &Rc<App>, window: &AppWindow) -> bool {
 pub(super) fn import(app: &Rc<App>, window: &AppWindow, path: &str) -> bool {
     let path = path.trim();
     let path = match path.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(rest),
+        Some(rest) => clarp_core::dirs::home().unwrap_or_default().join(rest),
         None => std::path::PathBuf::from(path),
     };
     // i18n: settings import error: the file could not be read; {0} is its path, {1} the reason

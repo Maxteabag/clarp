@@ -28,8 +28,13 @@ mod keychain;
 #[cfg(target_os = "macos")]
 pub use keychain::{lookup, remove, store};
 
+#[cfg(windows)]
+mod dpapi;
+#[cfg(windows)]
+pub use dpapi::{lookup, remove, store};
+
 /// Where the OS keyring keeps tokens, for messages.
-pub const KEYRING_NAME: &str = if cfg!(target_os = "macos") { "the macOS Keychain" } else { "the Secret Service" };
+pub const KEYRING_NAME: &str = if cfg!(windows) { "Windows Data Protection" } else if cfg!(target_os = "macos") { "the macOS Keychain" } else { "the Secret Service" };
 
 /// Configured credential storage backend.
 #[derive(Debug, Clone, PartialEq, Eq)]

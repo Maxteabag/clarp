@@ -14,16 +14,20 @@ pub mod diagnostics;
 pub mod keyboard;
 mod live_dictation;
 pub mod stall_monitor;
+#[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod mpv;
 pub mod opener;
 pub mod runtime;
 
 /// The desktop's opener for files and URLs.
+#[cfg(unix)]
 pub const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
 
+#[cfg(target_os = "linux")]
 use std::cell::RefCell;
 
+#[cfg(target_os = "linux")]
 thread_local! {
     /// The media player on the session bus, once it is served.
     static MPRIS: RefCell<Option<mpris::Mpris>> = const { RefCell::new(None) };
@@ -31,11 +35,8 @@ thread_local! {
 
 /// Serves the MPRIS player: media keys and the panel's controls pause,
 /// resume and stop speech; Raise shows the window; Quit closes it.
+#[cfg(target_os = "linux")]
 pub fn serve_mpris() {
-    if cfg!(target_os = "macos") {
-        eprintln!("clarp-slint: MPRIS is a Linux service; media keys do not reach Clarp on macOS");
-        return;
-    }
     let status = audio::with(|audio| audio.playback_state()).unwrap_or_default();
     runtime::handle().spawn(async move {
         let served = mpris::Mpris::serve(status, |request| {
@@ -55,6 +56,7 @@ pub fn serve_mpris() {
     });
 }
 
+#[cfg(target_os = "linux")]
 fn mpris_request(request: mpris::Request) {
     use slint::ComponentHandle;
     match request {
@@ -77,6 +79,13 @@ fn mpris_request(request: mpris::Request) {
 }
 
 /// Tells the panel what speech is doing now.
+#[cfg(not(target_os = "linux"))]
+pub fn publish_playback() {}
+
+#[cfg(not(target_os = "linux"))]
+pub fn serve_mpris() {}
+
+#[cfg(target_os = "linux")]
 pub fn publish_playback() {
     let Some(status) = audio::with(|audio| audio.playback_state()) else { return };
     MPRIS.with(|slot| {

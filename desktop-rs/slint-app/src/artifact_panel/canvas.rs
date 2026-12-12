@@ -316,7 +316,7 @@ pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str,
 }
 
 fn export_dir() -> PathBuf {
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = clarp_core::dirs::home().map(std::path::PathBuf::into_os_string) {
         let dl = PathBuf::from(&home).join("Downloads");
         if dl.is_dir() {
             return dl;

@@ -56,6 +56,16 @@ fn launch_arguments(args: &[String]) -> Vec<String> {
 pub(crate) fn run() {
     perf::launched();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // A protocol invocation must never be reparsed as arbitrary CLI flags.
+    if args.first().is_some_and(|arg| arg == "--pod-url") && crate::launch::protocol::parse(&args).is_none() {
+        eprintln!("Pod Desktop: invalid protocol invocation");
+        std::process::exit(2);
+    }
+    #[cfg(windows)]
+    if args.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-v" | "--pair")) {
+        // SAFETY: attach only to the invoking terminal for CLI output.
+        unsafe { use windows_sys::Win32::System::Console::*; AttachConsole(ATTACH_PARENT_PROCESS); }
+    }
     for line in clarp_core::dirs::move_out_of_the_server_folder() {
         eprintln!("clarp-slint: {line}");
     }
@@ -281,7 +291,7 @@ pub(crate) fn run() {
     motion::start(headless);
     view::start_turn_clock();
     if let Some(socket) = &socket {
-        launch::listen(socket);
+        launch::listen(socket, &launch_args);
     }
     pump_now(&state);
     let setting = state
@@ -289,7 +299,9 @@ pub(crate) fn run() {
         .borrow()
         .settings()
         .boolean("launch/newAgentOnStartup", false);
-    if quick_summon_cli.quick_summon {
+    if let Some(link) = launch::protocol::parse(&launch_args) {
+        link.open(&state, &window);
+    } else if quick_summon_cli.quick_summon {
         quick_summon::open(&state, &window, initial_quick_summon_window, true);
     } else if options.launch_on_startup(false, setting, headless) {
         launch::start(&state, &window, launch::Request::from_options(&options));

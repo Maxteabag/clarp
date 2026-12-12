@@ -10,6 +10,7 @@
 //! window maps on the current workspace, beside Clarp.
 
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Command;
 
 /// Opens a validated local filesystem path in the OS default viewer.
@@ -46,6 +47,21 @@ pub fn open(target: &str, own_window: bool) {
     }
     let target = target.trim().to_owned();
     let spawned = std::thread::Builder::new().name("opener".into()).spawn(move || {
+        #[cfg(windows)]
+        {
+            let _ = own_window;
+            use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+            let wide: Vec<_> = target.encode_utf16().chain([0]).collect();
+            // SAFETY: one validated, terminated target, passed directly to
+            // the system association without a shell command or parameters.
+            let result = unsafe {
+                use std::ptr::{null, null_mut};
+                ShellExecuteW(null_mut(), windows_sys::core::w!("open"), wide.as_ptr(), null(), null(), SW_SHOWNORMAL)
+            };
+            if result as isize <= 32 { eprintln!("clarp-slint: opening failed ({})", result as isize); }
+        }
+        #[cfg(unix)]
+        {
         let window = if own_window { browser_window(&target) } else { None };
         let mut command = window.unwrap_or_else(|| {
             let mut command = Command::new(super::OPENER);
@@ -62,6 +78,7 @@ pub fn open(target: &str, own_window: bool) {
                 Err(error) => eprintln!("clarp-slint: the opener of {target}: {error}"),
             },
             Err(error) => eprintln!("clarp-slint: could not open {target}: {error}"),
+        }
         }
     });
     if let Err(error) = spawned {
@@ -97,7 +114,7 @@ fn browser_window(url: &str) -> Option<Command> {
     Some(command)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn browser_window(_url: &str) -> Option<Command> {
     None
 }

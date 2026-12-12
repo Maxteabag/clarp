@@ -190,7 +190,7 @@ fn start_now() {
 
 #[cfg(not(target_os = "linux"))]
 fn start_tray(_muted: bool) {
-    eprintln!("clarp-slint: no system tray on this platform; the Dock shows and quits Clarp");
+    eprintln!("clarp-slint: no system tray on this platform; use the window controls");
 }
 
 #[cfg(target_os = "linux")]

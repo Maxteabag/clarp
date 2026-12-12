@@ -4,6 +4,10 @@ use clarp_core::links::{agent_terminal_command, local_report_path, terminal_comm
 fn the_terminal_runs_this_desktop_as_the_bridge_to_the_hosts_terminal() {
     let command = agent_terminal_command("/opt/clarp/clarp-slint", "rachel", "https://host.example");
     assert_eq!(command, ["/opt/clarp/clarp-slint", "--agent-terminal", "rachel", "--host", "https://host.example"]);
+    if cfg!(windows) {
+        assert_eq!(terminal_command(false, "t", "w", &command), (command[0].clone(), command[1..].to_vec()));
+        return;
+    }
     let (launcher, arguments) = terminal_command(true, "Rachel — claude", "/work/project with spaces", &command);
     assert_eq!(launcher, "xdg-terminal-exec");
     assert_eq!(
@@ -15,6 +19,7 @@ fn the_terminal_runs_this_desktop_as_the_bridge_to_the_hosts_terminal() {
 }
 
 #[test]
+#[cfg(unix)]
 fn only_readable_non_executable_reports_open() {
     use std::os::unix::fs::PermissionsExt;
     let directory = std::env::temp_dir().join(format!("clarp-reports-{}", std::process::id()));
@@ -48,6 +53,23 @@ fn only_readable_non_executable_reports_open() {
     std::fs::remove_dir_all(directory).ok();
 }
 
+#[cfg(windows)]
+#[test]
+fn only_local_drive_reports_open() {
+    use clarp_core::links::is_safe_opener_target;
+    let path = std::env::temp_dir().join(format!("pod report {}.txt", std::process::id()));
+    std::fs::write(&path, "text").unwrap();
+    let url = url::Url::from_file_path(&path).unwrap();
+    assert!(local_report_path(url.as_str()).is_some());
+    assert!(local_report_path(path.to_str().unwrap()).is_some());
+    assert!(is_safe_opener_target(path.canonicalize().unwrap().to_str().unwrap()));
+    for denied in [r"\\server\share\a.txt", r"\\.\pipe\test", r"C:\folder\a:stream.txt", "file://server/share/x"] {
+        assert!(!is_safe_opener_target(denied));
+        assert!(local_report_path(denied).is_none());
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
 #[test]
 fn artifact_id_and_cache_paths_block_traversal_and_nul() {
     use clarp_core::links::{safe_cache_file_path, validate_artifact_id};
@@ -70,7 +92,7 @@ fn opener_target_and_artifact_safety_reject_flags_schemes_and_executables() {
         is_safe_opener_target,
     };
 
-    for ok in ["https://example.com/a", "http://127.0.0.1:7690/x", "mailto:ops@example.com", "/tmp/report.pdf", "file:///tmp/a.pdf"] {
+    for ok in ["https://example.com/a", "http://127.0.0.1:7690/x", "mailto:ops@example.com", if cfg!(windows) { r"C:\Temp\report.pdf" } else { "/tmp/report.pdf" }, if cfg!(windows) { "file:///C:/Temp/a.pdf" } else { "file:///tmp/a.pdf" }] {
         assert!(is_safe_opener_target(ok), "should allow {ok}");
     }
     for bad in [

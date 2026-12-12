@@ -84,6 +84,9 @@ pub fn awake() {
 pub fn log_memory() {
     use serde_json::{Map, Value, json};
     let mut report = Map::new();
+    #[cfg(windows)]
+    report.insert("VmRSS".into(), json!(resident_kb()));
+    #[cfg(unix)]
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         for (key, kb) in clarp_core::diagnostics::memory_kb(&status) {
             report.insert(key.into(), json!(kb));
@@ -106,8 +109,12 @@ pub fn log_memory() {
             .collect();
         report.insert("lists".into(), Value::Object(lists));
     }
+    #[cfg(windows)]
+    let (cpu, hz) = (cpu_time(false), 10_000_000);
+    #[cfg(unix)]
     let cpu = std::fs::read_to_string("/proc/self/stat").ok().and_then(|stat| clarp_core::diagnostics::cpu_ticks(&stat));
     // SAFETY: sysconf has no preconditions.
+    #[cfg(unix)]
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     let now = chrono::Utc::now().timestamp_millis();
     let rate = cpu.map_or(0, |ticks| CPU.with(|c| c.borrow_mut().sample(ticks, now, hz)));
@@ -127,4 +134,30 @@ pub fn log_memory() {
     report.insert("stalls".into(), json!(stalls));
     report.insert("longestStallMs".into(), json!(longest));
     eprintln!("memory {}", Value::Object(report));
+}
+
+/// Windows reports CPU time in 100 ns ticks.
+#[cfg(windows)]
+pub(crate) fn cpu_time(thread: bool) -> Option<i64> {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::*};
+    let [mut start, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: pseudo-handles for this process/thread and four writable FILETIMEs.
+    let ok = unsafe {
+        if thread {
+            GetThreadTimes(GetCurrentThread(), &mut start, &mut exit, &mut kernel, &mut user)
+        } else {
+            GetProcessTimes(GetCurrentProcess(), &mut start, &mut exit, &mut kernel, &mut user)
+        }
+    };
+    let ticks = |v: FILETIME| (i64::from(v.dwHighDateTime) << 32) | i64::from(v.dwLowDateTime);
+    (ok != 0).then(|| ticks(kernel) + ticks(user))
+}
+
+#[cfg(windows)]
+pub(super) fn resident_kb() -> i64 {
+    use windows_sys::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
+    let mut memory = PROCESS_MEMORY_COUNTERS::default();
+    // SAFETY: the writable buffer and its supplied size match.
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut memory, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) };
+    (memory.WorkingSetSize / 1024) as i64
 }

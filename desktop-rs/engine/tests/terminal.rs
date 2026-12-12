@@ -4,6 +4,7 @@
 
 mod common;
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use common::{Driver, Host};
@@ -21,6 +22,7 @@ fn the_terminal_opens_this_desktop_as_the_bridge_to_the_hosts_terminal() {
     let path = bin.join("xdg-terminal-exec");
     // Never run: the launcher only records the command.
     std::fs::write(&path, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     let log = host.dir.join("terminal.jsonl");
     // SAFETY: the only test in this binary, before the engine starts threads.
@@ -45,6 +47,14 @@ fn the_terminal_opens_this_desktop_as_the_bridge_to_the_hosts_terminal() {
     let directory = workspace.to_str().unwrap();
     let opened = recorded();
     assert_eq!(opened.len(), 1);
+    #[cfg(windows)]
+    {
+        assert_eq!(opened[0]["program"], bridge);
+        assert_eq!(opened[0]["arguments"], json!(["--agent-terminal", "rachel", "--host", host.base]));
+        assert_eq!(opened[0]["directory"], directory);
+    }
+    #[cfg(unix)]
+    {
     assert_eq!(opened[0]["program"], "xdg-terminal-exec");
     assert_eq!(opened[0]["directory"], directory);
     assert_eq!(
@@ -52,14 +62,19 @@ fn the_terminal_opens_this_desktop_as_the_bridge_to_the_hosts_terminal() {
         json!([format!("--dir={directory}"), "--title=Rachel · claude", "--", bridge, "--agent-terminal", "rachel", "--host", host.base])
     );
 
+    }
+
     // A backend whose CLI is not on this desktop opens all the same, in the
     // home folder when its folder is not here.
     d.engine.open_agent_terminal("mike");
     assert!(d.engine.error().is_empty(), "{:?}", d.engine.error());
     let opened = recorded();
     assert_eq!(opened.len(), 2);
+    #[cfg(windows)]
+    assert_eq!(opened[1]["arguments"], json!(["--agent-terminal", "mike", "--host", host.base]));
+    #[cfg(unix)]
     assert_eq!(opened[1]["arguments"].as_array().unwrap()[3..].to_vec(), [json!(bridge), json!("--agent-terminal"), json!("mike"), json!("--host"), json!(host.base)]);
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    let home = clarp_core::dirs::home().unwrap().to_string_lossy().into_owned();
     assert_eq!(opened[1]["directory"], home);
 
     d.engine.open_agent_terminal("nobody");

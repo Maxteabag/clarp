@@ -32,7 +32,7 @@ impl Host {
         std::fs::create_dir_all(&dir).unwrap();
         let (port, log) = (dir.join("port"), dir.join("host.log"));
         let script = format!("{}/../tests/{fixture}", env!("CARGO_MANIFEST_DIR"));
-        let child = Command::new("/usr/bin/python3")
+        let child = Command::new(if cfg!(windows) { "python" } else { "/usr/bin/python3" })
             .args([script.as_str(), "--port-file", port.to_str().unwrap(), "--log", log.to_str().unwrap()])
             .args(extra)
             .spawn()

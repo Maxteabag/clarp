@@ -10,6 +10,7 @@
 //! run in the system terminal without a window (see `agent_terminal.rs`).
 
 // E2E-only test-inspection hooks in runtime modules are exercised under `--features e2e`.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(feature = "e2e"), allow(dead_code))]
 
 mod agent_terminal;
