@@ -1,7 +1,8 @@
 # Share a solved workflow and ask a team
 
 Use `pod-org-host` as an Org client or run the member commands through
-`pod-admin` on an enrolled Rust Host. Every example supports `--json` for
+`pod-admin` on an enrolled Rust Host. With `pod-org-host` on PATH, the same
+Org commands are also available through `scripts/pod-ctl`. Every example supports `--json` for
 one JSON object on stdout and a nonzero exit code on failure. Use the Org
 client with `POD_ORG_URL` and a signed-in member's access token in
 `POD_ORG_TOKEN`. Set these through a trusted credential provider. The client
@@ -141,9 +142,10 @@ verbatim with its artifact ID, title and SHA-256, or `no_match`. The search
 uses word overlap and gives titles preference for ties. It calls no model,
 tool or external service. A lookup never stores the question. The search
 engine is a dependency-free Rust crate without the standard library. It can
-return only a reference into the approved input slice. The Org read path
-queries the published copies for that desk, never the general artifact
-catalog, room messages, agent turns, transcripts or Host files.
+return only a reference into the approved input slice. After membership
+checks, a SQLite authorizer restricts retrieval to the published copies.
+It rejects writes, functions, views and reads of any other table, including
+the general artifact catalog, room messages and agent turns.
 
 Automatic routing recognizes common English requests for judgment. Use
 `--escalate` for other languages or an explicit yes/no decision. Use

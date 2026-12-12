@@ -1,5 +1,4 @@
 use super::*;
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 const DESKS: &str = "/v1/front-desk";
 const ASK: &str = "/v1/front-desk/help/ask";
@@ -95,7 +94,7 @@ async fn a_curator_must_select_only_standalone_publications_in_the_exact_group()
 }
 
 #[tokio::test]
-async fn factual_lookup_succeeds_with_every_other_table_and_all_sql_writes_denied() {
+async fn factual_queries_cannot_select_private_or_unapproved_sources() {
     let s = Server::memory().await;
     let (uid, curator) = s.person("curator", "ops", true);
     let (_, caller) = s.person("caller", "ops", false);
@@ -111,34 +110,6 @@ async fn factual_lookup_succeeds_with_every_other_table_and_all_sql_writes_denie
         VALUES('r','room','group','ops','other',0);
         INSERT INTO room_messages(id,room_id,from_user_id,from_display_name,trust_tier,body,ts_ms,org_signature)
         VALUES('m','r','other','person','internal','chat-canary',0,'test');");
-    s.state
-        .db
-        .with_conn(|db| {
-            db.authorizer(Some(|event: AuthContext<'_>| match event.action {
-                AuthAction::Read {
-                    table_name:
-                        "tokens" | "users" | "devices" | "group_members" | "groups" | "front_desks"
-                        | "desk_publications",
-                    ..
-                }
-                | AuthAction::Transaction { .. }
-                | AuthAction::Select => Authorization::Allow,
-                _ => Authorization::Deny,
-            }));
-            // Prove that the boundary being tested is active.
-            for sql in [
-                "SELECT content FROM artifacts",
-                "SELECT transcript_json FROM shared_agents",
-                "SELECT body FROM agent_turns",
-                "SELECT body FROM room_messages",
-                "DELETE FROM desk_publications",
-                "INSERT INTO users DEFAULT VALUES",
-            ] {
-                assert!(db.prepare(sql).is_err(), "{sql}");
-            }
-            Ok(())
-        })
-        .unwrap();
     let result = s.post(ASK, &caller, lookup(), 200).await;
     assert_eq!(
         result,
@@ -295,7 +266,16 @@ async fn one_owner_card_survives_restart_and_concurrent_retries_without_chat_or_
     s.post(path, &owner, approve.clone(), 500).await;
     s.sql("DROP TRIGGER fail_resolution");
     assert_eq!(s.get(&status, &peer).await["status"], "pending");
-    let resolved = s.post(path, &owner, approve.clone(), 200).await;
+    let resolved = s
+        .post(
+            path,
+            &owner,
+            json!({
+                "approved":true,"decision":"approved","note":"reviewed"
+            }),
+            200,
+        )
+        .await;
     assert_eq!(resolved["status"], "approved");
     assert_eq!(resolved["resolved_by_user_id"], uid);
     assert_eq!(resolved["actions"], json!([]));
@@ -321,4 +301,27 @@ async fn one_owner_card_survives_restart_and_concurrent_retries_without_chat_or_
         assert_eq!(s.count(&format!("SELECT count(*) FROM {table}")), 0);
     }
     s.audit();
+}
+
+#[tokio::test]
+async fn a_publication_view_cannot_pull_private_text_into_a_live_query() {
+    let s = Server::memory().await;
+    let (uid, curator) = s.person("curator", "ops", true);
+    let (_, peer) = s.person("peer", "ops", false);
+    s.register(&curator, &uid).await;
+    s.publication(&curator, "private", "private-canary").await;
+    // Even an accidental query through a view backed by the general catalog
+    // must be stopped by the production SQL authorizer before reading a row.
+    s.sql(
+        "ALTER TABLE desk_publications RENAME TO saved_publications;
+           CREATE VIEW desk_publications AS SELECT 'help' AS desk_id,id AS artifact_id,
+                title,content,sha256 FROM artifacts WHERE scope='private';",
+    );
+    let failure = s.post(ASK, &peer, lookup(), 500).await;
+    assert!(!failure.to_string().contains("private-canary"));
+    s.sql(
+        "DROP VIEW desk_publications; ALTER TABLE saved_publications RENAME TO desk_publications;",
+    );
+    assert_eq!(s.post(ASK, &peer, lookup(), 200).await["answer"], PUBLIC);
+    assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
 }

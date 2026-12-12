@@ -169,12 +169,7 @@ impl OrgState {
         Ok(bundle.signature.clone())
     }
 
-    async fn query(&self, reader: Reader, request: Operation) -> Result<Value, ApiError> {
-        match reader {
-            Reader::Owner => {}
-            Reader::Agent { home, provider, .. } if home.is_empty() && provider.is_empty() => {}
-            _ => return Err(forbidden()),
-        }
+    async fn query(&self, request: Operation) -> Result<Value, ApiError> {
         request.validate()?;
         let Some(client) = self.desk.get().cloned() else {
             return Err(ApiError::new(
@@ -193,6 +188,28 @@ impl OrgState {
     }
 }
 
+// Resolve the current record, including partial or ambiguous provider bindings
+// that have no usable identity. Never trust a session string in the request.
+async fn dispatch(app: &App, reader: Reader, operation: Operation) -> Result<Value, ApiError> {
+    match reader {
+        Reader::Owner => {}
+        Reader::Agent {
+            agent_id,
+            home,
+            provider,
+            ..
+        } if home.is_empty()
+            && provider.is_empty()
+            && app
+                .fleet
+                .directory()
+                .by_id(&agent_id)
+                .is_some_and(|m| !m.record.bound()) => {}
+        _ => return Err(forbidden()),
+    }
+    app.org.query(operation).await
+}
+
 pub(crate) async fn ask(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -206,8 +223,7 @@ pub(crate) async fn ask(
     }
     let reader = reader_of(&app, Some(&principal), &headers).await?;
     let question: Question = serde_json::from_slice(&body).map_err(|_| invalid())?;
-    app.org
-        .query(reader, Operation::Ask(desk, question))
+    dispatch(&app, reader, Operation::Ask(desk, question))
         .await
         .map(Json)
 }
@@ -249,7 +265,7 @@ pub(crate) async fn command(
     let json_output = words.len() != args.len();
     let result = match parse(&words) {
         Ok(operation) => match reader_of_call(app, call, owner).await {
-            Ok(reader) => app.org.query(reader, operation).await,
+            Ok(reader) => dispatch(app, reader, operation).await,
             Err(_) => Err(forbidden()),
         },
         Err(why) => Err(why),

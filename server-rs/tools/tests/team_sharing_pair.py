@@ -72,7 +72,7 @@ def until(child, read, description, seconds):
 
 
 def cli(binary, env, args, text="", failure=False):
-    proc = subprocess.run([binary, *args, "--json"], env={"HOME": "/tmp", "PATH": "/usr/bin:/bin", **env},
+    proc = subprocess.run([binary, *args, "--json"], env={"HOME": "/tmp", "PATH": "/opt/bin:/usr/local/bin:/usr/bin:/bin", **env},
                           input=text.encode(), capture_output=True, timeout=30)
     assert (proc.returncode != 0) == failure, f"unexpected exit from {args[0]}"
     for key, value in env.items():
@@ -82,7 +82,7 @@ def cli(binary, env, args, text="", failure=False):
 
 
 def org_cli(port, token, *args, text="", failure=False):
-    return cli(ORG, {"POD_ORG_URL": f"http://127.0.0.1:{port}", "POD_ORG_TOKEN": token},
+    return cli(BIN / "pod-ctl", {"POD_ORG_URL": f"http://127.0.0.1:{port}", "POD_ORG_TOKEN": token},
                args, text, failure)
 
 
@@ -107,11 +107,35 @@ def seed(port, bootstrap):
     return owner, token, grant
 
 
+def scripted_tool(root):
+    # This private PATH belongs only to the disposable Host. Its scripted
+    # backend launches sh, and the following fixture runs a real Host tool
+    # under exactly the environment the shim gave this turn.
+    directory = root / "fixture-bin"
+    directory.mkdir()
+    shell = directory / "sh"
+    shell.write_text(r"""#!/bin/sh
+if [ "$CLAUDE_PWA_SESSION" != desk-fixture ]; then exec /bin/sh "$@"; fi
+set -eu
+[ -n "$CLARP_TOOL_TOKEN" ] && [ -n "$CLARP_PROVIDER_TURN" ] || exit 31
+if env | grep -Eq '^(POD_ORG_TOKEN|CLARP_ORG_TOKEN|POD_ORG_HOST_TOKEN|CLARP_HOST_TOKEN)='; then
+    exit 32
+fi
+read -r message
+/opt/bin/clarp-host tool pod-admin front-desk ask help --question 'Release checklist?' --read-only --json > desk.tmp
+mv desk.tmp desk.json
+echo '{"reply":"Finished"}'
+""")
+    shell.chmod(0o700)
+    return f"{directory}:/usr/local/bin:/usr/bin:/bin"
+
+
 def exercise(root, port, owner, token, grant):
     local_token = secrets.token_hex(32)
     work = root / "work"
     work.mkdir()
     settings = {
+        "PATH": scripted_tool(root),
         "CLARP_HOST_TOKEN": local_token, "CLARP_HEARTBEATS_DISABLED": "1",
         "POD_ORG_URL": f"http://127.0.0.1:{port}", "POD_ORG_TOKEN": grant["host_token"],
         "POD_ORG_PUBLIC_KEY": grant["org_public_key"],
@@ -157,6 +181,18 @@ def exercise(root, port, owner, token, grant):
         assert "private-canary" not in json.dumps(reply)
         request(local, path, local_token, {**question, "session": "private"}, (400,))
 
+        agent = request(local, "/agents", local_token, {
+            "name": "Desk fixture", "session": "desk-fixture", "backend": "scripted", "cwd": str(work),
+        })
+        assert agent["session"] == "desk-fixture"
+        request(local, "/send", local_token, {
+            "session": agent["session"], "text": "lookup", "client_msg_id": "fixture-lookup",
+        }, (200, 201, 202))
+        captured = work / "desk.json"
+        until(host, captured.exists, "the scripted turn's signed tool request", 30)
+        assert json.loads(captured.read_text()) == reply
+        print("Verified a signed agent turn with no Org or administrator credential", flush=True)
+
         def admin(*args):
             return cli(HOST, {"POD_HOST_ADDR": f"127.0.0.1:{local}", "CLARP_HOST_TOKEN": local_token},
                        ["tool", "pod-admin", "front-desk", *args])
@@ -167,7 +203,7 @@ def exercise(root, port, owner, token, grant):
         assert request(port, "/v1/approvals", owner)["approvals"] == [card]
         assert request(port, "/v1/approvals", token)["approvals"] == []
         action = card["actions"][1]
-        assert request(port, action["path"], owner, action["body"])["status"] == "rejected"
+        assert request(port, action["path"], owner, {**action["body"], "approved": False})["status"] == "rejected"
         assert admin("status", "help", card["approval_id"])["status"] == "rejected"
         print("Verified Org and Host lookup, private exclusion, owner inbox and one-tap rejection", flush=True)
         rows = until(host, synced, "next signed skill sync", 90)

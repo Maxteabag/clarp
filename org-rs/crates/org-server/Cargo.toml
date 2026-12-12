@@ -25,7 +25,7 @@ http.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 ring.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["hooks"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
@@ -33,5 +33,4 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rusqlite = { workspace = true, features = ["hooks"] }
 tower.workspace = true

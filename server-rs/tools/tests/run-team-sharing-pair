@@ -22,6 +22,7 @@ image=$("${docker[@]}" image inspect --format '{{.Id}}' "$3")
     --mount "type=bind,src=$org,dst=/opt/bin/pod-org-host,readonly" \
     --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
     --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
+    --mount "type=bind,src=$(realpath -e "$tests/../../../scripts/pod-ctl"),dst=/opt/bin/pod-ctl,readonly" \
     --mount "type=bind,src=$tests/team_sharing_pair.py,dst=/opt/tests/pair.py,readonly" \
     --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin \
     python3 -IB /opt/tests/pair.py

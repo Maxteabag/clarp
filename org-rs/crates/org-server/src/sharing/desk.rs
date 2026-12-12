@@ -1,12 +1,12 @@
 //! A question selects a registered desk. It cannot supply a source, owner,
 //! destination, agent, query language, conversation or credential.
+mod publications;
 mod registration;
 use super::{check_text, member, Input};
 use axum::extract::{Path, State};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use org_core::{auth::Session, desk_cards, sha256_hex, ApiError, AppState, Principal};
-use org_desk::Publication;
+use org_core::{auth::Session, desk_cards, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -95,7 +95,7 @@ async fn ask(
         if judgment {
             return Ok(Vec::new());
         }
-        publications(&tx, &desk)
+        publications::read(&tx, &desk)
     })?;
     if judgment {
         return Ok(Json(json!({"status":"needs_review","desk_id":desk})));
@@ -107,31 +107,6 @@ async fn ask(
         "status":"answered", "desk_id":desk, "answer":hit.content,
         "source":{"artifact_id":hit.artifact_id,"title":hit.title,"sha256":hit.sha256}
     })))
-}
-
-fn publications(conn: &Connection, desk: &str) -> Result<Vec<Publication>, ApiError> {
-    let mut stmt = conn.prepare(
-        "SELECT artifact_id,sha256,title,content FROM desk_publications
-         WHERE desk_id=?1 ORDER BY artifact_id",
-    )?;
-    let mut rows = stmt.query([desk])?;
-    let mut articles = Vec::new();
-    while let Some(row) = rows.next()? {
-        let article = Publication {
-            artifact_id: row.get(0)?,
-            sha256: row.get(1)?,
-            title: row.get(2)?,
-            content: row.get(3)?,
-        };
-        if sha256_hex(article.content.as_bytes()) != article.sha256 {
-            return Err(ApiError::conflict(
-                "publication_changed",
-                "approved publication changed",
-            ));
-        }
-        articles.push(article);
-    }
-    Ok(articles)
 }
 
 async fn inbox(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {

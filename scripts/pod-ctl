@@ -300,6 +300,21 @@ def main():
     os.umask(0o077)
     cli = Parser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
+    # The compiled client and server share a single preflight scanner.
+    # Pass stdin through unchanged so draft text never needs a command argument.
+    sharing = {"skill-draft": "review and subscribe to proposed skills",
+               "front-desk": "ask a team or review a desk decision"}
+    if len(sys.argv) > 1 and sys.argv[1] in sharing:
+        try:
+            args = sys.argv[1:]
+            if "--json" not in args:
+                args.append("--json")
+            os.execvp("pod-org-host", ["pod-org-host", *args])
+        except OSError:
+            print(json.dumps({"error": "pod_org_host_unavailable"}))
+            return 1
+    for name, help_text in sharing.items():
+        commands.add_parser(name, help=help_text)
     routes = {"compliance-snapshot": "compliance/snapshot", "roi": "usage/roi",
               "feedback-events": "usage/value-feedback", "value-feedback": "usage/value-feedback"}
     for name in [*routes, "apply", "settings-schema", "settings-export", "settings-import"]:

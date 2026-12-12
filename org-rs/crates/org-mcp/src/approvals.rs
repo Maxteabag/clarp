@@ -60,7 +60,14 @@ pub(super) async fn resolve_approval(
     Json(req): Json<ResolveApprovalRequest>,
 ) -> Result<Json<Value>, ApiError> {
     if id.starts_with(desk_cards::PREFIX) {
-        if req.approved.is_some() || req.status.is_some() {
+        // The desktop console sends both fields for one tap. Require them
+        // to describe exactly the same decision if both are present.
+        let decision = req.decision.as_deref().unwrap_or_default();
+        if req.status.is_some()
+            || req
+                .approved
+                .is_some_and(|yes| yes != (decision == "approved"))
+        {
             return Err(ApiError::bad_request(
                 "invalid_decision",
                 "use one explicit decision",
@@ -68,8 +75,7 @@ pub(super) async fn resolve_approval(
         }
         return state.db.write(|conn| {
             let p = session.human(conn)?;
-            desk_cards::resolve(conn, &p, &id, req.decision.as_deref().unwrap_or_default())
-                .map(Json)
+            desk_cards::resolve(conn, &p, &id, decision).map(Json)
         });
     }
     let raw_decision = req
