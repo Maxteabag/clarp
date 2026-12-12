@@ -14,6 +14,8 @@ default = ["embedded-webview"]
 embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 # Headless software-rendered E2E driver and 43 check modules (only for tests/checks).
 e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
+# Retain element metadata for selector-driven checks in optimized builds.
+e2e-elements = ["e2e"]
 
 [dependencies]
 clarp-core = { path = "../core" }

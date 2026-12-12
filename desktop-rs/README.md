@@ -81,6 +81,18 @@ slint-app/tests/perf.sh [RUNS]           # launch-to-first-chat time and memory 
 net/tests/run-keyring-tests.sh           # keyring against a throwaway gnome-keyring
 ```
 
+For an optimized build that can locate and click controls, enable
+`e2e-elements`. It includes the headless driver and keeps Slint’s element
+metadata. Use plain `e2e` for release timing probes and the default features
+for distribution.
+
+```sh
+cargo build --release --locked -p clarp-slint --features e2e-elements
+CLARP_CHECK_PROFILE=release slint-app/tests/check.sh organization-first
+CLARP_CHECK_PROFILE=release slint-app/tests/check.sh organization-sso
+CLARP_CHECK_PROFILE=release slint-app/tests/check.sh organization-no-host
+```
+
 Run `slint-app/tests/check.sh settings` to check the two settings tabs,
 keyboard search and a Host disconnect and recovery. The standalone
 `preview-manager` check starts a temporary catalog helper. The `preview`
