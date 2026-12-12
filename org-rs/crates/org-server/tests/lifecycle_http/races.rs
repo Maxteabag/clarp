@@ -82,6 +82,7 @@ async fn auth_changes_during_provision_never_publish_or_enable_tokens() {
             .await;
         let uid = string(&member["user"], "id");
         let token = string(&member, "access_token");
+        s.enable_managed_routing(&owner).await;
         s.grant(&owner, &[uid]).await;
         hooks.mode("block");
         let status = if matches!(change, "device" | "offboard") {
@@ -259,4 +260,36 @@ async fn rejected_outputs_and_redirects_cannot_deliver_credentials() {
     missing.provision(&token, 502).await;
     assert_eq!(hooks.calls().len(), 9);
     s.audit();
+}
+
+#[tokio::test]
+async fn initial_activity_retries_only_during_registration() {
+    let hooks = Hooks::new().await;
+    let s = hooks.serve().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (uid, access) = s.account("member", Role::Member);
+    hooks.mode("boot-personal");
+    let activity = |active: bool| {
+        json!({
+            "active_turns": u8::from(active), "active_jobs": 0, "keep_awake": active
+        })
+    };
+    let path = "/v1/me/host/activity";
+    let (_, token) = tokio::join!(s.provision(&access, 200), async {
+        hooks.started().await;
+        let token = string(&hooks.calls()[0], "org_token").to_owned();
+        s.call(Method::POST, path, &token, activity(true), 409)
+            .await;
+        s.bundle(&token, 401).await;
+        assert_eq!(s.count("SELECT count(*) FROM host_activity"), 0);
+        hooks.release();
+        token
+    });
+    s.call(Method::POST, path, &token, activity(true), 204)
+        .await;
+    assert_eq!(s.count("SELECT count(*) FROM host_activity"), 1);
+    s.offboard(&owner, &uid, 200).await;
+    assert_eq!(s.count("SELECT count(*) FROM host_activity"), 0);
+    s.call(Method::POST, path, &token, activity(true), 401)
+        .await;
 }

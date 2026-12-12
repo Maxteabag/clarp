@@ -320,7 +320,8 @@ async fn only_bound_host_may_report_and_only_assignee_or_admin_may_wake() {
     f.exec(
         "UPDATE tokens SET user_id=(SELECT id FROM users WHERE role='org_admin') WHERE kind='host'",
     );
-    assert_eq!(post(f.app.clone(), REPORT, HOST, work(true)).await.0, 403);
+    // Rebinding invalidates the principal before the activity endpoint runs.
+    assert_eq!(post(f.app.clone(), REPORT, HOST, work(true)).await.0, 401);
     assert!(f.requests.try_recv().is_err());
 }
 
@@ -440,8 +441,28 @@ async fn cannot_retarget_or_send_owner_credential_to_invalid_origins() {
 #[tokio::test]
 async fn incomplete_provisioning_can_retry_but_an_org_credential_never_goes_to_the_host() {
     let mut f = Fixture::new().await;
+    let enroll = || {
+        let token = org_core::random_token_hex(32);
+        f.state
+            .db
+            .write(|c| {
+                c.execute(
+                    "INSERT INTO tokens(token_hash,kind,user_id,host_id,expires_at,created_at)
+                SELECT ?1,'host',user_id,id,?2,1 FROM managed_hosts WHERE id='mine'",
+                    params![sha256_hex(token.as_bytes()), now_ms() + 3_600_000],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        token
+    };
     f.exec("UPDATE managed_hosts SET host_token_enc=''");
-    assert_eq!(post(f.app.clone(), REPORT, HOST, work(true)).await.0, 409);
+    assert_eq!(post(f.app.clone(), REPORT, HOST, work(true)).await.0, 401);
+    let pending = enroll();
+    assert_eq!(
+        post(f.app.clone(), REPORT, &pending, work(true)).await.0,
+        409
+    );
     assert_eq!(f.due(), None);
     for value in [HOST, &f.member] {
         f.state
@@ -454,11 +475,12 @@ async fn incomplete_provisioning_can_retry_but_an_org_credential_never_goes_to_t
                 Ok(())
             })
             .unwrap();
+        let token = enroll();
         assert_eq!(
             post(f.app.clone(), WAKE, &f.member, Value::Null).await.0,
             502
         );
-        f.report(true).await;
+        assert_eq!(post(f.app.clone(), REPORT, &token, work(true)).await.0, 204);
         leases::check(f.state.clone(), "mine".into(), f.due().unwrap())
             .await
             .unwrap();

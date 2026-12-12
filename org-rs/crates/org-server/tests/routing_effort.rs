@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 #[tokio::test]
-async fn only_enabled_effort_changes_the_signed_profile_and_discovery() {
+async fn explicit_discovery_flags_keep_legacy_signed_bytes() {
     let state = AppState::new_in_memory("profiles").unwrap();
     let (_, token) = create_test_user_and_token(
         &state,
@@ -59,9 +59,16 @@ async fn only_enabled_effort_changes_the_signed_profile_and_discovery() {
             ));
             &body["routing"]["profiles"]
         };
-        assert_eq!(profiles[0], old);
-        assert_eq!(profiles[1]["id"], "legacy");
-        assert!(profiles[1].get("supports_effort").is_none());
+        if public {
+            let mut explicit = old.clone();
+            explicit["supports_effort"] = json!(false);
+            assert_eq!(profiles[0], explicit);
+            assert_eq!(profiles[1], off);
+        } else {
+            assert_eq!(profiles[0], old);
+            assert_eq!(profiles[1]["id"], "legacy");
+            assert!(profiles[1].get("supports_effort").is_none());
+        }
         assert_eq!(profiles[2]["supports_effort"], true);
     }
 }

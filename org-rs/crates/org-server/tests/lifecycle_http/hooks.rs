@@ -50,6 +50,11 @@ async fn create(
     let mut url = format!("{}/hosts/{slug}", m.url);
     match mode {
         "block" => m.proceed.notified().await,
+        "boot-personal" => {
+            // The wake manager only connects to a dedicated Host origin.
+            url = m.url.clone();
+            m.proceed.notified().await;
+        }
         "redirect" => return Redirect::temporary("/leak").into_response(),
         "failed" => return (StatusCode::BAD_GATEWAY, SECRET).into_response(),
         "private" => url = "https://169.254.169.254/metadata".into(),

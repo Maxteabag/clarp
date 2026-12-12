@@ -160,6 +160,17 @@ impl Server {
         .await
     }
 
+    async fn enable_managed_routing(&self, owner: &str) {
+        self.call(
+            Method::PUT,
+            "/v1/routing/org",
+            owner,
+            json!({"managed_mode":true, "allow_raw_models":false}),
+            200,
+        )
+        .await;
+    }
+
     async fn grant(&self, owner: &str, ids: &[&str]) {
         self.call(
             Method::PUT,

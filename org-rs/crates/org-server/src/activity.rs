@@ -20,15 +20,9 @@ use serde_json::json;
 pub use leases::run;
 
 pub(crate) fn initialize(state: &AppState) -> Result<(), ApiError> {
+    // The organization database creates the directory and lifecycle
+    // schema first, including hosts upgraded from prior versions.
     state.db.write(|conn| {
-        // Also support an existing directory upgraded before lifecycle migration.
-        let migrated: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('managed_hosts') WHERE name = 'disabled')",
-            [], |row| row.get(0),
-        )?;
-        if !migrated {
-            conn.execute("ALTER TABLE managed_hosts ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0", [])?;
-        }
         conn.execute_batch(include_str!("activity/schema.sql"))?;
         Ok(())
     })
@@ -127,14 +121,30 @@ async fn report(
     Json(activity): Json<Activity>,
 ) -> Result<StatusCode, ApiError> {
     state.db.write(|conn| {
+        // A provisioner can start the Host before it publishes its URL.
+        // Its credential cannot authenticate yet. Tell only that exact,
+        // active pending assignment to retry. Never create an early lease.
+        let hash = sha256_hex(bearer.as_bytes());
+        let starting: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tokens t
+             JOIN host_jobs j ON j.host_id=t.host_id AND j.user_id=t.user_id AND j.org_hash=t.token_hash
+             JOIN users u ON u.id=t.user_id
+             WHERE t.token_hash=?1 AND t.kind='host' AND t.device_id IS NULL
+               AND t.revoked=0 AND t.expires_at>?2 AND u.active=1 AND u.role!='external_guest'
+               AND j.org_id=?3 AND j.phase='pending')",
+            params![hash, now_ms(), state.org_id],
+            |row| row.get(0),
+        )?;
+        let incomplete = || ApiError::conflict("host_pending", "Host assignment is incomplete");
+        if starting {
+            return Err(incomplete());
+        }
         let p = authenticate_token(conn, &bearer)?;
         let id = p.host_id.as_deref().ok_or_else(denied)?;
         if p.is_runner || p.device_id.is_some() || p.is_external_guest() {
             return Err(denied());
         }
-        // The provisioner can start this Host before it returns the new
-        // origin and owner credential to the Org. A valid scoped bearer in
-        // that window may try again, but cannot create a lease yet.
+        // A manual assignment may still be missing the owner credential.
         let pending: bool = conn.query_row(
             "SELECT NOT EXISTS(SELECT 1 FROM managed_hosts WHERE id=?1)
              OR EXISTS(SELECT 1 FROM managed_hosts WHERE id=?1 AND org_id=?2
@@ -144,12 +154,8 @@ async fn report(
             |row| row.get(0),
         )?;
         if pending {
-            return Err(ApiError::conflict(
-                "host_pending",
-                "Host assignment is incomplete",
-            ));
+            return Err(incomplete());
         }
-        let hash = sha256_hex(bearer.as_bytes());
         let host = target(conn, &state, id, Some(&hash))?;
         if p.user_id != host.user {
             return Err(denied());
