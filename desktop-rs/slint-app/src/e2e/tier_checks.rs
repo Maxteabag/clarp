@@ -81,6 +81,11 @@ pub(super) fn run(out: String) {
                     label("row-tier:mike") == clarp_core::tr!("Tier").as_str(),
                     "legacy unknown tier has a neutral localized label",
                 );
+                let retired = window.get_chats().iter().find(|chat| chat.session == "mike");
+                check(
+                    retired.is_some_and(|chat| chat.preview == "Working"),
+                    "session row retains status without legacy service or raw model metadata",
+                );
                 shot(&initial, "tiers-01-chat");
                 check(press(&pill()), "open the rendered composer tier picker");
                 true

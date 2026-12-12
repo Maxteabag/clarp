@@ -41,5 +41,6 @@ if __name__ == "__main__":
     host.model_options = {"providers": {"gateway": {"label": "Pod Gateway", "models": tiers}}}
     host.agents[0].update(backend="gateway", model="desk", model_label="Atelier bleu",
                           status_text="Gateway · desk", effort="high")
-    host.agents[1].update(backend="gateway", model="missing-id")
+    host.agents[1].update(backend="gateway", model="missing-id", model_label="Pod Gateway",
+                          status_text="Working · Managed_Gateway · private/retired · high")
     host.main()
