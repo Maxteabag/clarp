@@ -2176,17 +2176,26 @@ fn desktop_check(out: String) {
             crate::settings_view::cancel_search(&app_now(), window);
             true
         })),
-        ("section", Box::new(|_, window, _| {
-            let rows: Vec<crate::SettingRow> = window.get_setting_rows().iter().collect();
+        ("section", Box::new(|app, window, _| {
             if !window.get_settings_query().is_empty() {
                 return false;
             }
-            let at = |id: &str| rows.iter().position(|r| r.id == id);
-            let section = rows.iter().position(|r| r.kind == "section" && r.label.to_uppercase().contains("NOTIFICATIONS"));
-            let ids = ["notify-reply", "notify-needs-you", "notify-job-done", "desktop-notifications", "notification-sound", "pause-mobile-push"];
-            let order: Vec<Option<usize>> = ids.iter().map(|id| at(id)).collect();
-            check(section.is_some() && order.iter().all(|i| i.is_some_and(|i| Some(i) > section)) && order.windows(2).all(|w| w[0] < w[1]),
-                  &format!("NOTIFICATIONS lists the Host's events, then this computer's switches: {order:?} after {section:?}"));
+            // Search spans both scopes. Clearing it returns to This Computer.
+            let local = ["desktop-notifications", "notification-sound", "pause-mobile-push"];
+            let host = ["notify-reply", "notify-needs-you", "notify-job-done"];
+            for (scope, expected, excluded) in [("client", local, host), ("host", host, local)] {
+                if scope == "host" {
+                    crate::settings_view::scope_chosen(app, window, scope);
+                }
+                let rows: Vec<_> = window.get_setting_rows().iter().collect();
+                let section = rows.iter().position(|r| r.kind == "section" && r.label.to_uppercase().contains("NOTIFICATIONS"));
+                let order = expected.map(|id| rows.iter().position(|r| r.id == id && r.scope == scope));
+                check(window.get_settings_scope() == scope && section.is_some_and(|start| {
+                    let end = (start + 1..rows.len()).find(|&i| rows[i].kind == "section").unwrap_or(rows.len());
+                    order.iter().all(|i| i.is_some_and(|i| start < i && i < end)) && order.windows(2).all(|w| w[0] < w[1])
+                }), &format!("NOTIFICATIONS lists the {scope} switches in order: {order:?} after {section:?}"));
+                check(!rows.iter().any(|r| excluded.contains(&r.id.as_str())), &format!("{scope} excludes the other scope's switches"));
+            }
             true
         })),
     ];
