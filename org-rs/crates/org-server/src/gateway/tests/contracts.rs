@@ -21,14 +21,17 @@ fn production_origins_and_private_pins_are_explicit_and_mutually_exclusive_with_
         "https://[::1]",
         "https://169.254.169.254",
         "https://10.0.0.1",
+        "https://100.100.0.204",
         "https://voice.example.invalid:0",
     ] {
         assert!(!valid(&production(origin)), "{origin}");
     }
     let mut settings = production("https://voice.example.invalid");
     assert!(valid(&settings));
-    settings["stt"]["private_ip"] = json!("10.2.3.4");
-    assert!(valid(&settings));
+    for addr in ["10.2.3.4", "100.100.0.204"] {
+        settings["stt"]["private_ip"] = json!(addr);
+        assert!(valid(&settings), "{addr}");
+    }
     for addr in ["127.0.0.1", "192.0.2.1", "169.254.169.254", "::1"] {
         settings["stt"]["private_ip"] = json!(addr);
         assert!(!valid(&settings));

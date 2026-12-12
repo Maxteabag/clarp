@@ -21,8 +21,9 @@ Only an operator can supply these environment variables to the Org server.
 - `HOST_PROVISIONER_TOKEN` holds an independent, high-entropy bearer used only
   between Org and those endpoints. Configure both endpoints for retirement.
 - `HOST_PROVISIONER_PRIVATE_IP` optionally binds the service DNS name to a
-  fixed RFC 1918 or IPv6 unique-local ingress IP. Use a certificate trusted
-  for that name. The address cannot override the member's Host URL.
+  fixed RFC 1918, RFC 6598 (100.64.0.0/10), or IPv6 unique-local ingress IP.
+  Use a certificate trusted for that name. The address cannot override the
+  member's Host URL.
   Without a pin, Org validates public DNS and pins the resulting addresses.
 
 Use trusted TLS, no redirects, no HTTP body or header logging, unique

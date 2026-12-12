@@ -68,7 +68,8 @@ Replace them with approved values for every enabled service.
   public DNS, all answers must pass organization outbound address checks and
   the HTTP client is pinned to the validated addresses for that request.
 - To reach a private service, specify a DNS name with a valid TLS certificate
-  and pin `private_ip` to one reviewed RFC 1918 or IPv6 unique local address.
+  and pin `private_ip` to one reviewed RFC 1918, RFC 6598
+  (100.64.0.0/10), or IPv6 unique-local address.
   The name must pass the usual outbound URL checks. DNS is overridden for
   this client only. Production `local_only` adapters require this pin. The
   operator must also enforce local processing and prevent onward cloud

@@ -12,7 +12,8 @@ pub(crate) fn valid(url: &reqwest::Url, ip: IpAddr) -> bool {
         && url.query().is_none()
         && url.fragment().is_none()
         && match ip {
-            IpAddr::V4(ip) => ip.is_private(),
+            // Internal ingress may use RFC 6598 shared space (100.64.0.0/10).
+            IpAddr::V4(ip) => ip.is_private() || matches!(ip.octets(), [100, 64..=127, _, _]),
             IpAddr::V6(ip) => ip.is_unique_local(),
         }
 }
@@ -37,6 +38,24 @@ pub(crate) fn pinned(raw: &str, ip: IpAddr) -> Option<PinnedOutboundTarget> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_ingress_requires_an_explicit_pin() {
+        let url = "https://gateway.example.test";
+        for ip in ["100.64.0.0", "100.100.0.204", "100.127.255.255"] {
+            assert!(pinned(url, ip.parse().unwrap()).is_some(), "{ip}");
+            assert!(validate_outbound_url(&format!("https://{ip}"), false).is_err());
+        }
+        for ip in [
+            "100.63.255.255",
+            "100.128.0.0",
+            "100.128.0.1",
+            "169.254.169.254",
+            "8.8.8.8",
+        ] {
+            assert!(pinned(url, ip.parse().unwrap()).is_none(), "{ip}");
+        }
+    }
 
     #[test]
     fn keep_private_transport_scoped_to_explicit_tls_names() {
