@@ -287,7 +287,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 #[derive(Clone)]
 pub struct Db {
-    conn: Arc<Mutex<Connection>>,
+    pub(crate) conn: Arc<Mutex<Connection>>,
 }
 
 impl Db {

@@ -79,6 +79,7 @@ async fn attempt(state: &AppState, user: &str, id: &str, manual: bool) -> Result
 // A stop that races a create is sent again by its completing request. The
 // hook contract also requires stop to win over a late or timed-out create.
 pub(crate) async fn flush(state: &AppState, user: &str) -> Result<usize, ApiError> {
+    state.connectors.flush().await.map_err(|_| ApiError::internal("connector outbox unavailable"))?;
     let ids = jobs(state, user)?;
     if state.host_hooks.deprovision.is_none() || ids.is_empty() {
         return Ok(ids.len());

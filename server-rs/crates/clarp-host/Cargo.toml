@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+pod-oauth = { path = "../../../org-rs/crates/pod-oauth" }
 clarp-child.workspace = true
 axum = { workspace = true, features = ["matched-path", "ws"] }
 bytes.workspace = true

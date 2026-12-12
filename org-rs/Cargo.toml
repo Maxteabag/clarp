@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/org-core",
     "crates/org-mcp",
+    "crates/pod-oauth",
     "crates/org-rooms",
     "crates/org-agents",
     "crates/org-server",

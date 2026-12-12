@@ -15,6 +15,7 @@ pub(crate) fn disable(
     if role == Role::OrgOwner && active {
         super::require_other_owner(conn, id)?;
     }
+    let connectors = pod_oauth::offboard(conn, id)?;
     let devices = conn.execute(
         "UPDATE devices SET revoked=1 WHERE user_id=?1 AND revoked=0",
         [id],
@@ -49,7 +50,7 @@ pub(crate) fn disable(
     let (hosts, pending) = retire::suspend(conn, state, id)?;
     conn.execute("UPDATE users SET active=0 WHERE id=?1", [id])?;
     let counts = json!({
-        "devices":devices,"tokens":tokens,"device_approvals":approvals,
+        "connectors":connectors,"devices":devices,"tokens":tokens,"device_approvals":approvals,
         "invites":invites,"raw_grants":grants,"hosts":hosts,"pending_hosts":pending,
         "groups":groups,"rooms":rooms,"artifact_grants":artifacts,
         "mcp_approvals":mcp,"scim_tokens":scim,

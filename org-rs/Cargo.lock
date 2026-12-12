@@ -694,6 +694,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "http",
+ "pod-oauth",
  "reqwest",
  "ring",
  "rusqlite",
@@ -750,6 +751,7 @@ dependencies = [
  "org-core",
  "org-mcp",
  "org-rooms",
+ "pod-oauth",
  "reqwest",
  "ring",
  "rusqlite",
@@ -789,6 +791,21 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "pod-oauth"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "reqwest",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

@@ -1,0 +1,125 @@
+//! A personal Host is one account. Paired devices share it. The request
+//! never supplies a user ID, and signed turns cannot substitute a session.
+use crate::edge::{App, Principal, ToolCaller};
+use axum::{
+    Extension, Router,
+    body::Bytes,
+    extract::{OriginalUri, State},
+    http::Method,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use pod_oauth::{Access, Broker, Error, Identity, Result};
+use serde_json::{Value, json};
+
+struct Owner<'a> {
+    app: &'a App,
+    session: Option<String>,
+}
+impl Access for Owner<'_> {
+    fn identify(&self, _: &rusqlite::Connection) -> Result<Identity> {
+        Ok(Identity {
+            user: "owner".into(),
+            manage: true,
+            agent: self.session.clone(),
+            org: false,
+        })
+    }
+    async fn request(
+        &self,
+        session: &str,
+        connector: &str,
+        tool: &str,
+        args: &Value,
+    ) -> Result<String> {
+        let question = json!({
+            "session":session,
+            "title":"Connector approval",
+            "question":format!("Allow {connector} to run {tool} once?"),
+            "context":serde_json::to_string_pretty(args)?,
+            "yes_label":"Allow once",
+            "no_label":"Deny",
+            "payload":{"connector":connector,"tool":tool},
+            "expires_at":self.app.clock.now_ms()+900_000,
+            "response_type":"approval",
+            "blocks_progress":true
+        });
+        let card = crate::library::request(self.app, question.as_object().ok_or(Error::Invalid)?)
+            .await
+            .map_err(|_| Error::Invalid)?;
+        card["decision"]["decision_id"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or(Error::Store)
+    }
+    fn accepted(&self, session: &str, id: &str) -> bool {
+        crate::library::decisions_of(self.app, session)
+            .iter()
+            .any(|v| {
+                let d = &v["decision"];
+                d["decision_id"] == id
+                    && d["resolved_choice"] == "accepted"
+                    && d["status"] == "accepted"
+                    && d["resolved_by"] == "user"
+                    && d["undo_until"]
+                        .as_i64()
+                        .is_none_or(|t| t <= self.app.clock.now_ms())
+            })
+    }
+}
+
+pub(crate) fn broker(app: &App) -> &Result<Broker> {
+    app.oauth_connectors.get_or_init(|| {
+        let loopback = app.config.listen.ip().is_loopback()
+            && std::env::var("POD_CONNECTOR_TEST_LOOPBACK").as_deref() == Ok("1");
+        let broker = Broker::personal(&app.config.data_dir, loopback)?;
+        let worker = broker.clone();
+        tokio::spawn(async move { worker.retry_revocations().await });
+        Ok(broker)
+    })
+}
+
+async fn dispatch(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    caller: Option<Extension<ToolCaller>>,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+    body: Bytes,
+) -> Response {
+    if app.config.auth_token.is_empty() {
+        return Error::Unauthorized.into_response();
+    }
+    let session = if let Some(Extension(turn)) = caller {
+        let directory = app.fleet.directory();
+        let Some(member) = directory.by_id(&turn.agent_id) else {
+            return Error::Forbidden.into_response();
+        };
+        Some(member.record.session.clone())
+    } else if principal == Principal::Tools {
+        return Error::Forbidden.into_response();
+    } else {
+        None
+    };
+    let broker = broker(&app);
+    let Ok(broker) = broker else {
+        return Error::Store.into_response();
+    };
+    let path = uri
+        .path()
+        .strip_prefix("/connectors")
+        .unwrap_or("")
+        .trim_start_matches('/');
+    broker
+        .respond(&Owner { app: &app, session }, method.as_str(), path, &body)
+        .await
+}
+pub fn routes() -> Router<App> {
+    Router::new()
+        .route("/connectors", get(dispatch))
+        .route(
+            "/connectors/{id}",
+            get(dispatch).put(dispatch).delete(dispatch).post(dispatch),
+        )
+        .route("/connectors/{id}/{action}", get(dispatch).post(dispatch))
+}

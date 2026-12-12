@@ -24,6 +24,8 @@ on:
     branches: [main]
     paths:
       - "server-rs/**"
+      - "org-rs/crates/pod-oauth/**"
+      - "org-rs/Cargo.toml"
       - "skills/**"
       - ".github/workflows/host-release.yml"
   workflow_dispatch:

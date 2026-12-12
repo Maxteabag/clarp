@@ -12,6 +12,7 @@ name = "pod-org-host"
 path = "src/main.rs"
 
 [dependencies]
+pod-oauth = { path = "../pod-oauth" }
 org-core.workspace = true
 org-mcp.workspace = true
 org-rooms.workspace = true

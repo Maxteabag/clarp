@@ -1,0 +1,232 @@
+use super::*;
+use crate::mcp::Session;
+
+struct Invocation<'a> {
+    id: &'a str,
+    user: String,
+    login: String,
+    revision: String,
+    session: String,
+    config: Config,
+}
+
+impl Invocation<'_> {
+    fn check(&self, db: &Connection, p: &Identity) -> Result<()> {
+        if p.user != self.user
+            || load(db, self.id)?.1 != self.revision
+            || !db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM connector_grants WHERE who=? AND id=? AND login=?)",
+                (&self.user, self.id, &self.login),
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(())
+    }
+    fn binding(&self, name: &str, args: &Value) -> Result<String> {
+        Ok(digest(&serde_json::to_vec(&(
+            &self.user,
+            self.id,
+            &self.revision,
+            &self.login,
+            &self.session,
+            name,
+            args,
+        ))?))
+    }
+}
+
+impl Broker {
+    fn lock(&self, who: &str, id: &str) -> Result<Arc<AsyncMutex<()>>> {
+        let mut locks = self.locks.lock().map_err(|_| Error::Store)?;
+        locks.retain(|_, v| v.strong_count() > 0);
+        let entry = locks.entry((who.into(), id.into())).or_default();
+        let lock = entry.upgrade().unwrap_or_default();
+        *entry = Arc::downgrade(&lock);
+        Ok(lock)
+    }
+    async fn token(
+        &self,
+        actor: &impl Access,
+        call: &Invocation<'_>,
+        failed: Option<&str>,
+    ) -> Result<Grant> {
+        let lock = self.lock(&call.user, call.id)?;
+        let _guard = lock.lock().await;
+        let (mut grant, _, old) = self.authorized(actor, |db, p| {
+            call.check(db, p)?;
+            self.grant(db, &p.user, call.id)
+        })?;
+        if grant.expires.is_none_or(|t| t > now() + 15) && failed != Some(&grant.access) {
+            return Ok(grant);
+        }
+        grant.refresh(self.net).await?;
+        let blob = self.key.seal(&call.user, call.id, "grant", &grant)?;
+        let saved = self.authorized(actor, |db, p| {
+            call.check(db, p)?;
+            if db.execute(
+                "UPDATE connector_grants SET secret=? WHERE who=? AND id=? AND secret=?",
+                (&blob, &p.user, call.id, old),
+            )? != 1
+            {
+                return Err(Error::Conflict);
+            }
+            audit(db, &p.user, call.id, "refreshed")
+        });
+        if let Err(e) = saved {
+            self.discard(&call.user, call.id, &blob)?;
+            self.flush().await?;
+            return Err(e);
+        }
+        Ok(grant)
+    }
+    pub(crate) async fn invoke(
+        &self,
+        actor: &impl Access,
+        id: &str,
+        action: &str,
+        body: &Value,
+    ) -> Result<Value> {
+        let (call, org) = self.authorized(actor, |db, p| {
+            let (config, revision) = load(db, id)?;
+            let (_, login, _) = self.grant(db, &p.user, id)?;
+            let session = p
+                .agent
+                .clone()
+                .or_else(|| body["session"].as_str().map(str::to_owned))
+                .unwrap_or_default();
+            Ok((
+                Invocation {
+                    id,
+                    user: p.user.clone(),
+                    login,
+                    revision,
+                    config,
+                    session,
+                },
+                p.org,
+            ))
+        })?;
+        let grant = self.token(actor, &call, None).await?;
+        // Only initialization is retried after an authentication failure. A
+        // tools/call may already have changed state, even if its reply is lost.
+        let rotated;
+        let mut rpc = match Session::open(self.net, &grant).await {
+            Err(Error::Reconnect) => {
+                rotated = self.token(actor, &call, Some(&grant.access)).await?;
+                Session::open(self.net, &rotated).await?
+            }
+            other => other?,
+        };
+        let tools = rpc.list().await?;
+        let names = tools.iter().map(|t| &t["name"]).collect::<Vec<_>>();
+        self.authorized(actor, |db, p| {
+            call.check(db, p)?;
+            db.execute(
+                "UPDATE connector_grants SET tools=? WHERE who=? AND id=?",
+                (serde_json::to_string(&names)?, &p.user, id),
+            )?;
+            audit(db, &p.user, id, "tools_listed")
+        })?;
+        if action == "tools" {
+            return Ok(json!({"tools":tools}));
+        }
+        let name = body["name"].as_str().ok_or(Error::Invalid)?;
+        let args = &body["arguments"];
+        if !args.is_object() {
+            return Err(Error::Invalid);
+        }
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .ok_or(Error::Forbidden)?;
+        // Remote annotations are untrusted. Only explicitly catalogued reads
+        // may skip a card, and a contradictory server hint always requires one.
+        let read = call.config.read_only_tools.iter().any(|r| r == name)
+            && tool["annotations"]["readOnlyHint"] != false
+            && tool["annotations"]["destructiveHint"] != true;
+        let guarded = call.config.require_approval_for_writes && !read;
+        let binding = call.binding(name, args)?;
+        let approval = body["approval_id"].as_str();
+        if guarded && approval.is_none() {
+            let approval_id = if org {
+                format!("oauth_{}", random()?)
+            } else {
+                if call.session.is_empty() {
+                    return Err(Error::Invalid);
+                }
+                actor.request(&call.session, id, name, args).await?
+            };
+            let arguments = if org {
+                serde_json::to_string(args)?
+            } else {
+                "{}".into()
+            };
+            self.authorized(actor, |db, p| {
+                call.check(db, p)?;
+                db.execute(
+                    "INSERT INTO connector_approvals(
+                        id,server_id,tool_name,arguments_json,requested_by_user_id,
+                        agent_id,status,expires_at,created_at,binding)
+                     VALUES(?,?,?,?,?,?,'pending',?,?,?)",
+                    rusqlite::params![
+                        approval_id,
+                        id,
+                        name,
+                        arguments,
+                        p.user,
+                        call.session,
+                        (now() + 900) * 1000,
+                        now() * 1000,
+                        binding
+                    ],
+                )?;
+                audit(db, &p.user, id, "approval_requested")
+            })?;
+            return Ok(json!({"status":"approval_required","approval_id":approval_id}));
+        }
+        if guarded && !org && !actor.accepted(&call.session, approval.ok_or(Error::Forbidden)?) {
+            return Err(Error::Forbidden);
+        }
+        self.authorized(actor, |db, p| {
+            call.check(db, p)?;
+            if guarded {
+                let status = if org { "approved" } else { "pending" };
+                if db.execute(
+                    "UPDATE connector_approvals SET status='consumed'
+                    WHERE id=? AND binding=? AND status=? AND expires_at>?",
+                    (approval, binding, status, now() * 1000),
+                )? != 1
+                {
+                    return Err(Error::Forbidden);
+                }
+            }
+            audit(
+                db,
+                &p.user,
+                id,
+                if guarded {
+                    "approved_call"
+                } else {
+                    "tool_call"
+                },
+            )
+        })?;
+        let result = rpc.call(name, args).await;
+        self.authorized(actor, |db, p| {
+            call.check(db, p)?;
+            audit(
+                db,
+                &p.user,
+                id,
+                if result.as_ref().is_ok_and(|v| v["isError"] != true) {
+                    "call_succeeded"
+                } else {
+                    "call_failed"
+                },
+            )
+        })?;
+        result
+    }
+}

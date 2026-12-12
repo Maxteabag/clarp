@@ -190,6 +190,7 @@ impl Place {
             sign_ins: Arc::default(),
             door: Arc::default(),
             calendar_receipts: Arc::default(),
+            oauth_connectors: Arc::default(),
             snapshot_cache: Arc::default(),
             library_cache: Arc::default(),
             log_cache: Arc::default(),

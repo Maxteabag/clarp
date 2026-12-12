@@ -343,6 +343,7 @@ async fn serve(config: Config) -> Result<(), String> {
         skill_links: Arc::default(),
         controller_actions: Arc::default(),
         calendar_receipts: Arc::default(),
+        oauth_connectors: Arc::default(),
         android_chip: Arc::default(),
         android,
         features,

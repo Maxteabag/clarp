@@ -367,7 +367,7 @@ class CallbackHandler(BaseHTTPRequestHandler):
         server = self.server
         # Use the original target. The HTTP parser normalizes leading slashes.
         target = self.requestline.split()[1]
-        if self.headers.get_all("Host") != [server.authority] or not target.startswith("/callback?"):
+        if self.headers.get_all("Host") != [server.authority] or not target.startswith("/connector-callback?"):
             return self.reply(404, "Unknown callback.")
         try:
             uri, query = callback_url("http://" + server.authority + target)
@@ -390,7 +390,7 @@ def listen(api, path, args):
     require(args.timeout > 0, "Use a positive callback timeout.")
     with CallbackServer(("127.0.0.1", 0), CallbackHandler) as server:
         server.authority = f"127.0.0.1:{server.server_port}"
-        server.redirect = f"http://{server.authority}/callback"
+        server.redirect = f"http://{server.authority}/connector-callback"
         auth = start_connect(api, path, server.redirect)
         server.state = auth["state"]
         server.exchange = lambda body: api.request("POST", path + "/callback", body)

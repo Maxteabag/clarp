@@ -114,7 +114,9 @@ async fn main() -> ExitCode {
         let _ = tokio::signal::ctrl_c().await;
     });
 
+    let connectors = state.connectors.clone();
     let result = tokio::select! {
+        () = connectors.retry_revocations() => return ExitCode::FAILURE,
         result = server => result,
         () = org_server::activity::run(state) => return ExitCode::FAILURE,
     };

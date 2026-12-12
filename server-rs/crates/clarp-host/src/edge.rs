@@ -98,7 +98,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 245;
+pub const HOST_CONTRACT: u64 = 246;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -130,6 +130,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
 }
 
 pub const FEATURES: &[(&str, u64)] = &[
+    ("oauth_connectors", 246),
     // What agents make and ask: the library, the inbox, requests and every way they end.
     // `GET /attention/inbox`: what agents made, a page at a time.
     ("attention_index", 2),

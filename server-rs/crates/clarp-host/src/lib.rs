@@ -93,6 +93,7 @@ mod loaded_skills_tests;
 pub mod logins;
 pub mod managed_skills;
 mod mcp;
+mod oauth_connectors;
 pub mod media;
 pub mod media_created;
 pub mod media_manage;

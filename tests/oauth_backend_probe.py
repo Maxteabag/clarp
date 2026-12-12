@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Substitute only the model executable. The Host, shim, signed turn,
+CLI, MCP stdio conversation, resource, and OAuth flow are real."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+if not (os.getenv("CLARP_PROVIDER_TURN") or os.getenv("CLARP_PROVIDER_TURN_FILE")):
+    sys.exit(0)
+base = Path(sys.argv[0]).parent
+backend = Path(sys.argv[0]).name
+rpc = [
+    dict(id=1, method="initialize", params={"protocolVersion": "2025-11-25"}),
+    dict(method="notifications/initialized"),
+    dict(id=2, method="tools/list"),
+    dict(id=3, method="tools/call", params={"name": "read", "arguments": {}}),
+]
+try:
+    assert not os.getenv("CLARP_HOST_TOKEN")
+    assert os.getenv("CLARP_TOOL_TOKEN")
+    result = subprocess.run([sys.executable, base / "pod-connectors", "mcp", "demo"],
+                            input="".join(json.dumps(dict(jsonrpc="2.0", **r)) + "\n" for r in rpc),
+                            text=True, capture_output=True, timeout=25, check=True)
+    replies = [json.loads(s) for s in result.stdout.splitlines()]
+    assert [r["id"] for r in replies] == [1, 2, 3]
+    assert replies[1]["result"]["tools"][0]["name"] == "read"
+    assert replies[2]["result"]["content"][0]["text"] == "ok"
+    receipt = "ok"
+except Exception as exc:
+    receipt = type(exc).__name__
+(base / (backend + ".receipt")).write_text(receipt)

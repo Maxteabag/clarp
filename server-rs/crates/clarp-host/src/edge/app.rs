@@ -30,6 +30,7 @@ pub struct App {
     pub client_events: Arc<crate::client_events::Desk>,
     pub controller_actions: Arc<crate::controller_actions::Desk>,
     pub calendar_receipts: Arc<crate::calendar::Receipts>,
+    pub oauth_connectors: Arc<std::sync::OnceLock<pod_oauth::Result<pod_oauth::Broker>>>,
     pub form_event_writer: Arc<tokio::sync::Mutex<()>>,
     /// Held while the owner's notification choices change, through any route that changes them
     /// (`crate::notify_settings`): one change at a time, each with a version of its own.
@@ -152,6 +153,10 @@ impl App {
 }
 
 pub fn router(app: App) -> Router {
+    // Resume unfinished revocations even if the owner never opens Settings again.
+    if app.config.data_dir.join("connectors.sqlite").is_file() {
+        let _ = crate::oauth_connectors::broker(&app);
+    }
     Router::new()
         .route("/server-info", get(server_info))
         .route("/host/start", get(host_start))
@@ -225,6 +230,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::router::routes())
         .merge(crate::past::routes())
         .merge(crate::connector::routes())
+        .merge(crate::oauth_connectors::routes())
         .merge(crate::personas::routes())
         .merge(crate::portrait_generation::routes())
         .merge(crate::managed_skills::routes())

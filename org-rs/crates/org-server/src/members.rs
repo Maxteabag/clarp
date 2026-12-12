@@ -192,6 +192,7 @@ async fn patch_user(
             result["counts"] = offboard::disable(conn, &state, &actor.user_id, &id)?;
             result["ok"] = json!(true);
         } else if guest {
+            pod_oauth::offboard(conn, &id)?;
             retire::suspend(conn, &state, &id)?;
         }
         if role != old_role {
