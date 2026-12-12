@@ -134,6 +134,7 @@ fn timed_post(address: &str, token: &str, path: &str, body: &Value) -> (Duration
 #[test]
 fn issue_848_awake_log_and_fleet_reads_do_not_block_behind_slow_commits() {
     let place = Place::new("issue-848-wal-reads");
+    let _lanes = codex_chat_lane::Lanes(place.root.clone());
     let codex = place.root.join("codex");
     program(&codex, CODEX_STANDIN);
     let config = place.root.join("config");

@@ -92,6 +92,7 @@ for line in sys.stdin:
 #[test]
 fn a_goal_whose_folder_is_gone_waits_without_a_turn_and_goes_on_once_it_is_back() {
     let place = Place::new("native-goal-folder");
+    let _lanes = codex_chat_lane::Lanes(place.root.clone());
     let codex = place.root.join("codex");
     program(&codex, CODEX);
     let world = [("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())];
@@ -144,5 +145,15 @@ fn a_goal_whose_folder_is_gone_waits_without_a_turn_and_goes_on_once_it_is_back(
 
     // The folder is back: the goal goes on by itself.
     std::fs::create_dir_all(&folder).unwrap();
-    wait_for("the goal's next turn", || turns_of_the_goal() == "2");
+    wait_for("the goal's next turn", || {
+        turns_of_the_goal() == "2" && host.state("ada") == "thinking"
+    });
+
+    // A running lane refuses retirement. Pause this fixture's goal and let
+    // the interrupted turn settle before the lane guard asks it to leave.
+    host.post("/stop", json!({"session": "ada"}));
+    wait_for("the resumed goal to pause", || {
+        host.get("/agent-goal?session=ada")["goal"]["status"] == "paused"
+            && host.state("ada") == "interrupted"
+    });
 }

@@ -134,6 +134,7 @@ fn listen_timed(host: &Host) -> Arc<Mutex<Vec<(Instant, Value)>>> {
 #[test]
 fn a_finished_reply_is_told_before_the_turn_after_it_starts_on_a_slow_disk() {
     let place = Place::new("publish-window");
+    let _lanes = codex_chat_lane::Lanes(place.root.clone());
     let codex = place.root.join("codex");
     program(&codex, CODEX);
     let config = place.root.join("config");
