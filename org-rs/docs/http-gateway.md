@@ -253,3 +253,47 @@ report, failed ledger write or timeout may leave a charge to reconcile
 against provider billing. Synthetic loopback checks establish protocol and
 ledger behavior only. Verify adapter rates, billing, TLS, locality and
 retention with the operator before enabling a deployment.
+
+## Check a spoken conversation offline
+
+Use a disposable Linux builder with a local Docker daemon. Build the Host,
+shim and Org integration test from one checkout for the same architecture.
+With the remote build wrapper, run these commands from the repository root.
+
+```sh
+buildbox-cargo server-rs build --locked -p clarp-host -p clarp-shim --bin clarp-host --bin clarp-shim
+buildbox-cargo org-rs test --locked -p org-server --test managed_voice --no-run
+```
+
+On the builder, set `ORG_TEST` to the exact executable printed by the
+second command and `HOST` to the matching `server-rs/target/debug/clarp-host`.
+Keep `clarp-shim` beside it. From the repository root on that machine run
+
+```sh
+set -eu
+image="pod-voice-check:$(date +%s)-$$"
+docker build --tag "$image" - < org-rs/tests/managed-voice.Dockerfile
+trap 'docker image rm "$image"' EXIT
+org-rs/tests/run-managed-voice "$ORG_TEST" "$HOST" "$image"
+```
+
+The image build fetches public packages. The [runner](../tests/run-managed-voice)
+starts with no external network, account files or provider keys. The test
+invites two members and checks the provisioner request for the speaker. It
+launches the matching Host with its own Org grant, pairs a simulated phone
+and sends Norwegian speech through transcription, the Europe tier and
+synthesis. The phone
+locates the completed message, downloads its MP3 and decodes it with FFmpeg.
+The test compares the owner's and speaker's summaries with the three SQLite
+charges. The second member must see an empty summary. A cached retry must
+avoid a second transcription. With the group cap set to zero, Org must
+receive a new request with the same Host grant and reject it with 429.
+
+The provisioner and upstream APIs are local fixtures. eSpeak NG produces
+the WAV and spoken reply. The adapters require the expected recording,
+model and answer before returning synthetic usage. The mock synthesis
+service reports a minimum of 24 billable characters for a 20-character
+reply. This makes the test sensitive to estimating cost from the text.
+It checks authentication, delivery, decoding and metering. The Host and
+Org share one isolated test container. This exercise does not measure
+model quality, verify deployment isolation or drive a client loudspeaker.

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run on the Linux build VM. No provider access, ambient account or persistent volume.
+set -euo pipefail
+umask 077
+if (( $# != 3 )); then
+  echo "Usage: run-managed-voice <managed_voice test executable> <clarp-host> <local fixture image>" >&2
+  exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+org=$(realpath -e "$1")
+host=$(realpath -e "$2")
+shim="$(dirname "$host")/clarp-shim"
+[[ $(basename "$org") =~ ^managed_voice-[[:xdigit:]]+$ && $(basename "$host") == clarp-host ]]
+for executable in "$org" "$host" "$shim"; do
+  [[ -f $executable && -x $executable ]]
+done
+docker=(docker --host unix:///var/run/docker.sock)
+image=$("${docker[@]}" image inspect --format '{{.Id}}' "$3")
+[[ $image =~ ^sha256:[[:xdigit:]]{64}$ ]]
+settings=$(cat "$root/crates/org-server/tests/managed_voice/gateway.json")
+"${docker[@]}" run --rm --init --pull=never --network none --read-only \
+  --cap-drop ALL --security-opt no-new-privileges --ulimit nofile=65536:65536 \
+  --tmpfs /tmp:rw,nodev,nosuid,mode=1777 --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$org,dst=/opt/bin/org-tests,readonly" \
+  --mount "type=bind,src=$host,dst=/opt/bin/clarp-host,readonly" \
+  --mount "type=bind,src=$shim,dst=/opt/bin/clarp-shim,readonly" \
+  --workdir /tmp --entrypoint /usr/bin/env "$image" -i HOME=/tmp PATH=/usr/bin:/bin \
+  POD_ORG_GATEWAY="$settings" /usr/bin/timeout 150 /opt/bin/org-tests \
+  --ignored --exact member_voice_to_voice --nocapture |
+  awk '{print} /^test result: ok[.] 1 passed;/ {ok=1} END {exit !ok}'

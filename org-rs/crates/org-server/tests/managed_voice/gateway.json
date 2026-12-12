@@ -1,0 +1,24 @@
+{
+  "mock_loopback": true,
+  "stt": {
+    "base_url": "http://127.0.0.1:19071",
+    "token_file": "/tmp/adapter-token",
+    "usd": 6000,
+    "nok": 60000
+  },
+  "tts": {
+    "base_url": "http://127.0.0.1:19071",
+    "token_file": "/tmp/adapter-token",
+    "model": "adapter-voice",
+    "usd": 15000000,
+    "nok": 150000000
+  },
+  "llm": [{
+    "base_url": "http://127.0.0.1:19071",
+    "token_file": "/tmp/adapter-token",
+    "profile": "europe",
+    "model": "model-eu",
+    "usd": {"input": 2000000, "output": 4000000, "cached": 500000},
+    "nok": {"input": 20000000, "output": 40000000, "cached": 5000000}
+  }]
+}
