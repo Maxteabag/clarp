@@ -1150,7 +1150,7 @@ async fn get_effective_catalog(
 
     let (revision, routing, skills, mcp_servers) = state.db.with_conn(|conn| {
         let revision = current_policy_revision_conn(conn)?;
-        let routing = resolve_effective_routing_conn(conn, &principal.groups)?;
+        let routing = resolve_effective_routing_conn(conn, &principal)?;
         let skills = resolve_effective_skills_conn(conn, &principal)?;
         let mcp_servers = resolve_effective_mcp_servers_conn(conn, &principal)?;
         Ok((revision, routing, skills, mcp_servers))
@@ -1264,7 +1264,7 @@ async fn get_bundle(
             require_local_stt = true;
         }
 
-        let routing = resolve_effective_routing_conn(conn, &principal.groups)?;
+        let routing = resolve_effective_routing_conn(conn, &principal)?;
         let skills = resolve_effective_skills_conn(conn, &principal)?;
         let mcp_servers = resolve_effective_mcp_servers_conn(conn, &principal)?;
 

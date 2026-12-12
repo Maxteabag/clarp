@@ -1,3 +1,5 @@
+mod raw_models;
+
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -12,6 +14,7 @@ use std::collections::BTreeSet;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(raw_models::router())
         .route("/.well-known/pod-org.json", get(org_discovery))
         .route("/v1/routing/org", get(get_org_routing).put(put_org_routing))
         .route(
@@ -29,7 +32,8 @@ pub(crate) fn load_org_routing_conn(conn: &Connection) -> Result<RoutingPolicy, 
         )
         .optional()?;
     match raw {
-        Some(s) => Ok(serde_json::from_str(&s).unwrap_or_default()),
+        Some(s) => serde_json::from_str(&s)
+            .map_err(|_| ApiError::internal("invalid stored routing policy")),
         None => Ok(RoutingPolicy::default()),
     }
 }
@@ -47,16 +51,23 @@ pub(crate) fn load_group_routing_conn(
         )
         .optional()?;
     match raw {
-        Some(s) => Ok(serde_json::from_str(&s).unwrap_or_default()),
+        Some(s) => serde_json::from_str(&s)
+            .map_err(|_| ApiError::internal("invalid stored routing policy")),
         None => Ok(GroupRoutingPolicy::default()),
     }
 }
 
 pub(crate) fn resolve_effective_routing_conn(
     conn: &Connection,
-    groups: &[String],
+    principal: &Principal,
 ) -> Result<RoutingPolicy, ApiError> {
-    let org = load_org_routing_conn(conn)?;
+    let mut org = load_org_routing_conn(conn)?;
+    let groups = &principal.groups;
+    // Only the owner's separate per-membership grant may opt in. Merging
+    // restrictions last still allows any of the member's groups to veto it.
+    if org.managed_mode && !org.allow_raw_models && raw_models::allowed(conn, principal)? {
+        org.allow_raw_models = true;
+    }
     let mut group_policies = Vec::with_capacity(groups.len());
     for slug in groups {
         let scope = format!("group:{slug}");
@@ -68,9 +79,9 @@ pub(crate) fn resolve_effective_routing_conn(
             )
             .optional()?;
         if let Some(s) = raw {
-            if let Ok(gp) = serde_json::from_str::<GroupRoutingPolicy>(&s) {
-                group_policies.push(gp);
-            }
+            let gp = serde_json::from_str::<GroupRoutingPolicy>(&s)
+                .map_err(|_| ApiError::internal("invalid stored group routing policy"))?;
+            group_policies.push(gp);
         }
     }
     Ok(merge_routing_policies(&org, &group_policies))

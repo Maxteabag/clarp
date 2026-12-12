@@ -37,6 +37,21 @@ CREATE TABLE IF NOT EXISTS group_members (
     PRIMARY KEY (group_id, user_id)
 );
 
+-- A grant expires with the membership. Rejoining does not restore it.
+CREATE TABLE IF NOT EXISTS raw_model_grants (
+    group_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (group_id, user_id),
+    FOREIGN KEY (group_id, user_id) REFERENCES group_members(group_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS raw_grants_by_user ON raw_model_grants(user_id);
+CREATE TRIGGER IF NOT EXISTS revoke_raw_models_on_disable
+AFTER UPDATE OF active, role ON users
+WHEN NEW.active = 0 OR NEW.role = 'external_guest'
+BEGIN
+    DELETE FROM raw_model_grants WHERE user_id = NEW.id;
+END;
+
 CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
