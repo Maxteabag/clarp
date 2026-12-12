@@ -69,6 +69,13 @@ fn start_now(headless: bool) {
     }
 }
 
+/// Join the watchdog while Windows worker threads can still run.
+#[cfg(windows)]
+pub fn stop() {
+    TIMER.take();
+    MONITOR.take();
+}
+
 /// The UI thread woke to work (an engine wake): a block is measured from
 /// here rather than from the last heartbeat.
 pub fn awake() {

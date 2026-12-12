@@ -324,10 +324,24 @@ pub(crate) fn run() {
         eprintln!("clarp-slint: {error}");
         std::process::exit(1);
     }
+    #[cfg(windows)]
+    platform::diagnostics::stop();
     platform::audio::stop();
     // exit() runs no destructors: save drafts and the layout first.
     if let Some(app) = crate::app() {
         app.engine.borrow_mut().shutdown();
+    }
+    // Windows tears down other threads before running thread-local
+    // destructors at process exit. Drop the engine here, while its Tokio
+    // runtime can still join its workers and finish pending I/O.
+    #[cfg(windows)]
+    {
+        #[cfg(feature = "e2e")]
+        eprintln!("clarp-slint: closing window and runtime");
+        drop(window);
+        drop(APP.take());
+        #[cfg(feature = "e2e")]
+        eprintln!("clarp-slint: shutdown complete");
     }
     #[cfg(feature = "e2e")]
     std::process::exit(crate::e2e::exit_code());
