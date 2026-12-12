@@ -450,7 +450,7 @@ fn every_variable_the_hosts_crates_read_is_one_the_harness_decided_on() {
             read.entry(name).or_insert_with(|| file.clone());
         }
         // A read that names a constant: the constant's text.
-        for mark in ["env::var(", "var_os("] {
+        for mark in ["env::var(", "var_os(", "env_nonempty("] {
             for after in text.split(mark).skip(1) {
                 let named: String = after
                     .chars()

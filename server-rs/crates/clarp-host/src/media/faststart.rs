@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use clarp_kernel::media::MAX_BYTES;
+#[cfg(test)]
 use tokio::process::Command;
 
 const REMUX_TIMEOUT: Duration = Duration::from_secs(15);
@@ -93,7 +94,7 @@ async fn remux(blob: Bytes, data_dir: &Path) -> Option<Bytes> {
     .ok()?
     .ok()?;
 
-    let mut child = Command::new("ffmpeg")
+    let mut child = crate::child::asynchronous("ffmpeg")
         .env_clear()
         .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
         .current_dir(&scratch.0)
