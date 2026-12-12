@@ -335,7 +335,7 @@ pub(in crate::edge) async fn agent_rows_typed(
             .unwrap_or_default()
     };
     let context = AgentRowContext {
-        routing: &crate::config::EffectiveGateway::for_app(&app),
+        routing: &crate::config::EffectiveGateway::for_app(app),
         directory,
         families,
         faces: &app.faces,
@@ -562,7 +562,7 @@ pub(in crate::edge) async fn agent_rows(
             .map_or(&[][..], Vec::as_slice)
     };
     let context = AgentRowContext {
-        routing: &crate::config::EffectiveGateway::for_app(&app),
+        routing: &crate::config::EffectiveGateway::for_app(app),
         directory,
         families,
         faces: &app.faces,

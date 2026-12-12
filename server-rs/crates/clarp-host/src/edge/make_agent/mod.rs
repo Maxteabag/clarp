@@ -504,7 +504,7 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
             agent_row(
                 member,
                 &AgentRowContext {
-                    routing: &crate::config::EffectiveGateway::for_app(&app),
+                    routing: &crate::config::EffectiveGateway::for_app(app),
                     directory: &directory,
                     families: &families,
                     faces: &app.faces,
