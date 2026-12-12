@@ -104,8 +104,8 @@ fn load_error(window: &AppWindow, error: String) {
     let studio = window.global::<Studio>();
     studio.set_save_failed(true);
     studio.set_valid(false);
-    // i18n: Settings, Theme Studio, a file could not be opened, {} is the reason
     studio.set_feedback(
+        // i18n: Settings, Theme Studio, a file could not be opened, {} is the reason
         clarp_core::tr!(
             "Could not open the file. Your draft is unchanged. Edit it to resume. {}",
             error

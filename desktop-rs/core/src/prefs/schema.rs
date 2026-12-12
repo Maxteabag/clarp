@@ -343,9 +343,9 @@ pub fn schema() -> Value {
         let property = match (spec.scope, spec.kind) {
             (Scope::Theme { .. }, _) => continue,
             (_, Kind::Toggle { default, inverted }) => json!({"type": "boolean", "default": default != inverted}),
-            (_, Kind::Number { default, min, max, zero, .. }) => {
+            (_, Kind::Number { min, max, zero, .. }) => {
                 let minimum = if zero.is_some() { 0.0 } else { min };
-                json!({"type": "number", "minimum": minimum, "maximum": max, "default": default})
+                json!({"type": "number", "minimum": minimum, "maximum": max, "default": default_value(spec, theme)})
             }
             (_, Kind::Choice { indexed: true, .. }) => {
                 json!({"type": "integer", "minimum": 0, "maximum": options_of(spec).len().saturating_sub(1), "default": encode(spec, &default_value(spec, theme))})
