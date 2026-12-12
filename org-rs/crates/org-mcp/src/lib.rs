@@ -1481,9 +1481,8 @@ async fn resolve_approval(
         )?;
         Ok(Some((server_id, tool_name)))
     })?;
-    let (server_id, tool_name) = resolution.ok_or_else(|| {
-        ApiError::gone("approval_expired", "approval request has expired")
-    })?;
+    let (server_id, tool_name) = resolution
+        .ok_or_else(|| ApiError::gone("approval_expired", "approval request has expired"))?;
 
     Ok(Json(json!({
         "approval_id": id,

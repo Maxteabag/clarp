@@ -71,6 +71,10 @@ active owner remains. Administrators can retire non-owners.
 One database transaction disables the account, revokes devices and tokens,
 cancels pending invitations for the member or issued by the member, revokes
 associated grants and memberships, and suspends personal Host assignments.
+The transaction also removes pending [connector](../docs/connectors.md) logins,
+approvals and every member grant. `counts.connectors` reports the number of
+grants removed. Encrypted provider revocation requests are queued in that same
+transaction and sent after commit when the issuer supports revocation.
 The append-only `user_offboarded` event records the actor, target and counts.
 A failed audit write rolls the transaction back. The account retains its
 historical charges. Shared Hosts remain available to their other members.

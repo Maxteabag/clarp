@@ -150,7 +150,13 @@ pub(super) fn of_the_oracle(request: &Request, path: &str) -> bool {
 /// Whether this caller is kept from this request by its device scope.
 pub(super) fn out_of_scope(principal: &Principal, method: &Method, path: &str) -> bool {
     if path == "/connectors" || path.starts_with("/connectors/") {
-        return matches!(principal, Principal::Device { scope: Scope::Limited, .. });
+        return matches!(
+            principal,
+            Principal::Device {
+                scope: Scope::Limited,
+                ..
+            }
+        );
     }
     // An agent's own tools are asked for from this machine, with the token a turn was given
     // or the administrator's. No device asks for them.

@@ -42,6 +42,7 @@ impl Access for Owner<'_> {
             "payload":{"connector":connector,"tool":tool},
             "expires_at":self.app.clock.now_ms()+900_000,
             "response_type":"approval",
+            "priority_reason":"The connector will not run this tool without your approval.",
             "blocks_progress":true
         });
         let card = crate::library::request(self.app, question.as_object().ok_or(Error::Invalid)?)

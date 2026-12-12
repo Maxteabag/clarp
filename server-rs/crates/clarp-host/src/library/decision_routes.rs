@@ -400,11 +400,17 @@ pub(crate) async fn decide(
     // as the user. Also cover agent commands that call this route internally.
     if action == "resolve"
         && (is_agent_token || principal.is_none() || turn.is_some())
-        && decisions_of(app, &member.record.session).iter().any(|card| {
-            card["decision"]["decision_id"] == decision_id && card["payload"]["connector"].is_string()
-        })
+        && decisions_of(app, &member.record.session)
+            .iter()
+            .any(|card| {
+                card["decision"]["decision_id"] == decision_id
+                    && card["payload"]["connector"].is_string()
+            })
     {
-        return Err(refused(StatusCode::FORBIDDEN, "connector approval requires the user"));
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "connector approval requires the user",
+        ));
     }
     // Authorize the same holder and decision id that the actor will use. A second
     // lookup could apply privacy to a different request or find no holder at all.

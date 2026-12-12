@@ -7,14 +7,16 @@ description: Register OAuth connectors, connect or disconnect an account, inspec
 
 Use `pod-connectors` on the agent's PATH. The Host needs `oauth_connectors` in
 `GET /server-info` (contract 246). This is a CLI workflow. No particular app
-or model integration is required to list or call tools. Use a client that
-handles the Pod callback for a deep link, or use a local browser with
-`--listen`. Only a user can grant consent or approve a pending write.
+or model integration is required to list or call tools. Desktop and iOS also
+offer Connectors in Settings and Organization. Desktop uses the system browser
+and iOS uses a system authentication session. For CLI consent, use a receiver
+that can forward the callback or a local browser with `--listen`. Only a user
+can grant consent or approve a pending write.
 
 Commands target the current Host. A turn supplies `CLARP_HOST_ADDR`,
-`CLARP_TOOL_TOKEN` and its signed turn identity. Outside a turn the installed
-tool uses the Host's `tools.toml`. An administrator can explicitly supply
-`CLARP_HOST_TOKEN`. Never change identity to bypass a refusal. Add `--org`
+`CLARP_TOOL_TOKEN` and its signed turn identity. Outside a turn, the operator supplies
+`CLARP_HOST_TOKEN` and `CLARP_HOST_ADDR`. The tool token on its own does
+not identify an agent. Never change identity to bypass a refusal. Add `--org`
 to target the organization instead, with `POD_ORG_URL` and `POD_ORG_TOKEN`
 in the environment. Keep tokens out of arguments, files you publish and logs.
 
@@ -40,9 +42,8 @@ on failure. Check the exit status and the result's status or `isError` field.
 Run `pod-connectors connect notes --json` only where its stdout can go directly
 to a trusted sign-in client. It returns a private `authorization_url` and
 `state` immediately, using `pod://connector-callback`. Never put the URL, state,
-callback, code or tokens in a transcript, log or shell history. Use
-`--redirect-uri URI` to specify the exact registered redirect for another
-receiver. The user signs in and consents in their browser.
+callback, code or tokens in a transcript, log or shell history. For an existing local receiver, use
+`--redirect-uri http://127.0.0.1:PORT/connector-callback` with its bound port. The user signs in and consents in their browser.
 
 A receiver completing this CLI's flow runs `pod-connectors callback notes --json`
 in the same user environment and target. Feed it a JSON string containing
@@ -59,7 +60,9 @@ on an ephemeral loopback port for up to 300 seconds (`--timeout SECONDS`),
 checks the callback address and state, submits it and exits. With `--json`
 it emits two JSON lines, the private sign-in request and the final receipt
 or error. Use `pod-connectors disconnect notes` to disconnect the account
-while keeping the registration.
+while keeping the registration. Disconnect denies local access immediately.
+Check `revocations_pending` and the audit for `revoked` or
+`revocation_unavailable` before claiming provider-side revocation.
 
 ## Discover and call tools
 
@@ -99,7 +102,10 @@ retry above. Keep the approval ID out of the tool's own arguments.
 Check `can_manage` in `list` before changing registrations or policy. Use
 `register` and `update` for complete configurations. Include every field to
 keep. To change only the write policy, use `policy`. Only designate tools
-as read-only if they cannot make changes.
+as read-only if they cannot make changes. Write approval defaults to on.
+Changing the resource URL, requested scopes or client ID disconnects existing
+accounts. A public client ID is optional if the issuer supports dynamic
+registration. No client secret is accepted.
 
 ```sh
 pod-connectors register notes --name Notes --url https://notes.example/mcp \
