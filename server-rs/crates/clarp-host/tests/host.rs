@@ -5656,7 +5656,7 @@ fn an_agent_writes_to_another_agent_with_its_own_tool() {
         (nobody.0, nobody.2.as_str()),
         (
             4,
-            "clarp-admin prompt: the Host refused it (HTTP 404): unknown forced agent\n"
+            "pod-admin prompt: the Host refused it (HTTP 404): unknown forced agent\n"
         )
     );
     assert_eq!(admin(&["prompt", "--to", &worker]).0, 2);
@@ -5673,7 +5673,7 @@ fn an_agent_writes_to_another_agent_with_its_own_tool() {
     let stranger = admin(&["prompt", "--to", &worker, "--text", "x", "--server", "work"]);
     assert_eq!(
         (stranger.0, stranger.2.as_str()),
-        (1, "clarp-admin prompt: unknown or disabled peer: work\n")
+        (1, "pod-admin prompt: unknown or disabled peer: work\n")
     );
     assert_eq!(shown(&host, &worker).len(), 4, "nothing else was sent");
 
@@ -5756,7 +5756,7 @@ fn an_agent_writes_to_another_agent_with_its_own_tool() {
         (lost.0, lost.2.as_str()),
         (
             4,
-            "clarp-admin prompt: the Host refused it (HTTP 404): unknown forced agent\n"
+            "pod-admin prompt: the Host refused it (HTTP 404): unknown forced agent\n"
         )
     );
     // A Host that is forgotten is no longer written to.
@@ -5825,7 +5825,7 @@ fn an_agent_asks_another_for_something_that_comes_back_to_its_goal() {
             (said.0, said.2.as_str()),
             (
                 4,
-                format!("clarp-admin request: {why}; nothing was sent\n").as_str()
+                format!("pod-admin request: {why}; nothing was sent\n").as_str()
             )
         );
     };
@@ -5926,7 +5926,7 @@ fn an_agent_asks_another_for_something_that_comes_back_to_its_goal() {
         (
             4,
             format!(
-                "clarp-admin reply: request {request_id} was not sent to {asker}; nothing was delivered\n"
+                "pod-admin reply: request {request_id} was not sent to {asker}; nothing was delivered\n"
             )
             .as_str()
         )
@@ -10434,6 +10434,8 @@ fn a_limited_device_is_refused_as_the_python_host_refuses_it_and_let_through_whe
         "server_id",
         "name",
         "deployment_mode",
+        "host_mode",
+        "routing_profiles",
         "version",
         "image_version",
         // The ids of the Hosts this one took over from (Rust contract 144).
@@ -12122,7 +12124,7 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
     assert_eq!(code, 1);
     assert_eq!(
         err,
-        "clarp-admin: HTTP 404: {\"error\": \"parent_not_found\", \"message\": \"No live agent matches parent 'nobody'.\"}"
+        "pod-admin: HTTP 404: {\"error\": \"parent_not_found\", \"message\": \"No live agent matches parent 'nobody'.\"}"
     );
     let (code, marked, err) = admin(&["helper-state", "tool-helper", "done", "--from", &maker]);
     assert_eq!(code, 0, "{err}");
@@ -12134,7 +12136,7 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
     assert_eq!(code, 1);
     assert_eq!(
         err,
-        "clarp-admin: HTTP 409: {\"error\": \"illegal_transition\", \"message\": \"tool-helper is done; cannot mark failed\"}"
+        "pod-admin: HTTP 409: {\"error\": \"illegal_transition\", \"message\": \"tool-helper is done; cannot mark failed\"}"
     );
     assert_eq!(admin(&["helper-state", "tool-helper", "sideways"]).0, 2);
     // A command of `agent` there is none of is not here, and says so.
@@ -13504,7 +13506,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     )));
     assert!(told.contains("\n\nCount the doors.\n\n"), "{told}");
     assert!(told.contains(&format!(
-        "clarp-admin janitor outcome {run_id} --status STATUS"
+        "pod-admin janitor outcome {run_id} --status STATUS"
     )));
     assert_eq!(spoken[1], said("assistant", "on it"));
     let events = heard.lock().unwrap().clone();
@@ -14329,7 +14331,7 @@ fn an_agent_forks_itself_into_helpers_that_start_from_its_conversation() {
     assert_eq!(
         said_of(&["x", "--task", "t", "--from", "nobody"]),
         refused(
-            "clarp-admin: HTTP 404: {\"error\": \"agent_not_found\", \"message\": \"No live agent: nobody\"}"
+            "pod-admin: HTTP 404: {\"error\": \"agent_not_found\", \"message\": \"No live agent: nobody\"}"
         )
     );
     assert_eq!(
@@ -17960,11 +17962,11 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
     let brief = rows[0]["text"].as_str().unwrap();
     assert!(
         brief
-            .starts_with("You are the Clarp helper agent `counter` (counter), working for `maker`"),
+            .starts_with("You are the Pod helper agent `counter` (counter), working for `maker`"),
         "{brief}"
     );
     assert!(brief.contains("Count the files here and report."));
-    assert!(brief.contains("clarp-admin prompt --to maker --from counter"));
+    assert!(brief.contains("pod-admin prompt --to maker --from counter"));
     assert_eq!(rows[1]["text"], "on it");
     assert_eq!(
         std::fs::read_to_string(kept.join("counter.session")).unwrap(),
@@ -21108,7 +21110,11 @@ fn a_clip_is_heard_by_an_engine_over_the_network_with_a_key_read_where_the_owner
         .map(|provider| provider["id"].as_str().unwrap())
         .collect();
     assert_eq!(usable, ["elevenlabs"]);
-    assert_eq!(settings["models"].as_array().unwrap().len(), 5);
+    let models = settings["models"].as_array().unwrap();
+    assert_eq!(models.len(), 7);
+    for model in &clarp_kernel::heard::GEMINI_TRANSCRIBE_MODELS {
+        assert!(models.iter().any(|item| item["id"] == model.id && item["available"] == false));
+    }
 
     // The owner takes the key away. Now this Host has nothing to listen with, and says so
     // to whatever is asked of it; nothing is sent anywhere.
@@ -23842,11 +23848,11 @@ fn an_agents_tool_is_told_who_the_agent_is_whose_turn_it_is_and_how_to_speak() {
     let mikes_way = identity.trim_start_matches("You are Mike. ").to_string();
     assert_eq!(words, "first");
     assert!(
-        said.starts_with("<system-reminder>\nYou are running inside Clarp."),
+        said.starts_with("<system-reminder>\nYou are running inside Pod."),
         "{said}"
     );
     assert!(said.ends_with("\n</system-reminder>"), "{said}");
-    let whose = format!("This turn belongs to Mike (Clarp session {mike}).");
+    let whose = format!("This turn belongs to Mike (Pod session {mike}).");
     assert!(said.contains(&whose), "{said}");
     assert!(
         !said.contains("<speak>"),
@@ -23959,7 +23965,7 @@ fn an_agents_tool_is_told_who_the_agent_is_whose_turn_it_is_and_how_to_speak() {
     );
     let (identity, _, said) = ask(&mike, "third", false);
     assert_eq!(identity, format!("You are Michael. {mikes_way}"));
-    let whose = format!("This turn belongs to Michael (Clarp session {mike}).");
+    let whose = format!("This turn belongs to Michael (Pod session {mike}).");
     assert!(said.contains(&whose), "{said}");
 
     // The owner turns the ways of speaking off: a name, and nothing more.
@@ -37891,7 +37897,7 @@ fn a_ring_is_held_as_a_live_voice_call_between_a_phone_and_a_voice() {
         ("latin.json", "invalid utf-8"),
     ] {
         let (code, said, err) = rings_live(file);
-        let begins = "clarp-admin call ring: cannot use --context-file: ";
+        let begins = "pod-admin call ring: cannot use --context-file: ";
         assert_eq!((code, said), (2, Value::Null), "{file}: {err}");
         assert!(
             err.starts_with(begins) && err.contains(why),
@@ -42624,7 +42630,7 @@ fn a_call_of_the_oracle_is_put_through_to_an_agent_and_back() {
         wrongly(&[]),
         (
             2,
-            "usage: clarp-admin oracle [-h] {connect} ...\nclarp-admin oracle: error: the following \
+            "usage: pod-admin oracle [-h] {connect} ...\npod-admin oracle: error: the following \
              arguments are required: oracle_command"
                 .to_string()
         )
@@ -42633,7 +42639,7 @@ fn a_call_of_the_oracle_is_put_through_to_an_agent_and_back() {
         wrongly(&["bogus"]),
         (
             2,
-            "usage: clarp-admin oracle [-h] {connect} ...\nclarp-admin oracle: error: argument \
+            "usage: pod-admin oracle [-h] {connect} ...\npod-admin oracle: error: argument \
              oracle_command: invalid choice: 'bogus' (choose from 'connect')"
                 .to_string()
         )
@@ -42642,7 +42648,7 @@ fn a_call_of_the_oracle_is_put_through_to_an_agent_and_back() {
         wrongly(&["connect"]),
         (
             2,
-            "usage: clarp-admin oracle connect [-h] [--principal PRINCIPAL] agent\nclarp-admin \
+            "usage: pod-admin oracle connect [-h] [--principal PRINCIPAL] agent\npod-admin \
              oracle connect: error: the following arguments are required: agent"
                 .to_string()
         )

@@ -322,6 +322,7 @@ fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() 
         "agent-bg",
         "agent-tasks",
         "agent-artifacts",
+        "connectors",
         "story",
         "sub-agent",
         "media-publish",
@@ -333,9 +334,9 @@ fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() 
             "missing legacy tool {legacy}"
         );
         assert_eq!(
-            std::fs::read_link(share.join("tools").join(&alias)).unwrap(),
-            std::path::PathBuf::from(&legacy),
-            "expected {alias} -> {legacy}"
+            std::fs::read_link(share.join("tools").join(&legacy)).unwrap(),
+            std::path::PathBuf::from(&alias),
+            "expected {legacy} -> {alias}"
         );
     }
 
