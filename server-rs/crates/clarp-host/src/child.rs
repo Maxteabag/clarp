@@ -53,6 +53,11 @@ mod tests {
             "CLARP_CACHE_DIR",
             "CLARP_DATA_DIR",
             "CLARP_HOST_TOKEN",
+            "CLARP_HOST_TOKEN_ALIASES",
+            "POD_HOST_TOKEN",
+            "CLARP_TOOL_TOKEN",
+            "POD_TOOL_TOKEN",
+            "CLARP_AUTH_TOKEN",
             "CLARP_PUSH_CREDENTIAL",
             "CLARP_SOURCE_TOKEN",
             "CLARP_PEER_TOKEN",
@@ -93,6 +98,16 @@ mod tests {
         );
         assert_eq!(env.get(OsStr::new("CLAUDE_PWA_CONFIG")), Some(&None));
         assert!(!env.contains_key(OsStr::new("CLARP_QA_PROVIDER_ROOT")));
+
+        // Verify the environment after exec, including our own scoped replacement.
+        let mut tool = command("/bin/sh");
+        tool.env("CLARP_TOOL_TOKEN", "fixture-scoped");
+        let check = r#"
+            test -z "${POD_HOST_TOKEN+set}${CLARP_HOST_TOKEN+set}${CLARP_HOST_TOKEN_ALIASES+set}" &&
+            test -z "${POD_TOOL_TOKEN+set}${CLARP_AUTH_TOKEN+set}" &&
+            test "$CLARP_TOOL_TOKEN" = fixture-scoped
+        "#;
+        assert!(tool.args(["-c", check]).status().unwrap().success());
 
         // An allowlisted startup path and ordinary variable survive. The
         // caller then supplies its own session and can override a startup path.

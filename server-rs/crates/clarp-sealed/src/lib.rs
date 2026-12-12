@@ -103,6 +103,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLAUDE_PWA_DB", "home"),
     ("CLAUDE_PWA_LOG_DIR", "home"),
     ("CLARP_CONFIG_DIR", "home"),
+    ("POD_CONFIG_DIR", "home"),
     ("CLARP_SHARE_DIR", "home"),
     ("CLARP_CACHE_DIR", "home"),
     ("CLARP_DATA_DIR", "home"),
@@ -118,10 +119,16 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_CLAUDE_SKILLS", "home"),
     ("CLARP_CODEX_SKILLS", "home"),
     ("CLARP_AGY_SKILLS", "home"),
+    ("POD_CLAUDE_SKILLS", "home"),
+    ("POD_CODEX_SKILLS", "home"),
+    ("POD_AGY_SKILLS", "home"),
     ("USER", "home"),
     ("LOGNAME", "home"),
     // Claude creation uses the test's settings unless it explicitly supplies a model override.
     ("ANTHROPIC_MODEL", "model"),
+    ("CLARP_AUDIO_CENTRAL_PROVIDER", "model"),
+    ("CLARP_AUDIO_CENTRAL_MODEL", "model"),
+    ("CLARP_AUDIO_CENTRAL_LANGUAGE", "model"),
     // Keep the default team leader quiet threshold unless the fixture chooses another.
     ("CLAUDE_PWA_TEAM_LEADER_QUIET_PERIOD_SEC", "timing"),
     // A provider's key or credential.
@@ -133,10 +140,15 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("ELEVEN_API_KEY", "key"),
     ("DEEPGRAM_API_KEY", "key"),
     ("CARTESIA_API_KEY", "key"),
+    ("FIREWORKS_API_KEY", "key"),
+    ("GROQ_API_KEY", "key"),
+    ("MISTRAL_API_KEY", "key"),
     ("TYPESAFE_API_KEY", "key"),
     ("GOOGLE_APPLICATION_CREDENTIALS", "key"),
     // Where a provider or an engine is: a stand-in only on this machine.
     ("CLARP_APNS_ENDPOINT", "endpoint"),
+    ("CLARP_AUDIO_CENTRAL_URL", "endpoint"),
+    ("CLARP_AUDIO_CENTRAL_TEST_URL", "endpoint"),
     ("CLARP_CARTESIA_ENDPOINT", "endpoint"),
     ("CLARP_DEEPGRAM_VOICE_ENDPOINT", "endpoint"),
     ("CLARP_ELEVEN_REALTIME_ENDPOINT", "endpoint"),
@@ -181,12 +193,16 @@ pub const ABSENT: &[(&str, &str)] = &[
     // Who is calling, and the tokens a caller presents: the test's own, or none.
     ("CLARP_HOST_ADDR", "caller"),
     ("CLARP_HOST_TOKEN", "caller"),
+    ("POD_HOST_ADDR", "caller"),
+    ("POD_HOST_TOKEN", "caller"),
+    ("POD_TOOL_TOKEN", "caller"),
     // Further administrator tokens the Host accepts: a test that wants one sets it.
     ("CLARP_HOST_TOKEN_ALIASES", "caller"),
     ("CLARP_PEER_TOKEN", "caller"),
     ("CLARP_SOURCE_TOKEN", "caller"),
     ("CLARP_FILES_TOKEN", "caller"),
     ("CLARP_TOOL_TOKEN", "caller"),
+    ("CLARP_AUTH_TOKEN", "caller"),
     ("CLARP_PUSH_CREDENTIAL", "caller"),
     ("CLARP_SESSION", "caller"),
     ("CLAUDE_PWA_SESSION", "caller"),
@@ -245,24 +261,14 @@ pub const ABSENT: &[(&str, &str)] = &[
 /// Names shaped like a variable in a file that reads the environment that are not read from it:
 /// a marker, a word of a protocol, a file's name.
 pub const NOT_READ: &[&str] = &[
-    "AGENT",
-    "AGY_OK",
-    "AGY_TOOL_OK",
     "ASKED_AS",
-    "CLARP",
     "CLARP_",
-    "CLARP_X",
-    "CLARP_Y",
     "CLAUDE_PWA_",
     "CLAUDE_PWA_EXTRA",
-    "DELETE",
     "DEPLOYED_VERSION",
-    "DISABLED",
-    "DONE",
-    "ENABLED",
     "GET",
-    "INGRID",
     "LS",
+    "POD_",
     // Set from the chosen cwd for the shim child, never read from the ambient environment.
     "PWD",
     // Looked up in an OpenCode turn's own environment, which names the file the lane's server
@@ -270,10 +276,5 @@ pub const NOT_READ: &[&str] = &[
     "OPENCODE_CONFIG",
     "POST",
     "SIGINT",
-    "SIGKILL",
-    "SIGTERM",
     "SIGUSR1",
-    "SUCCESS",
-    // Terminal test output marker printed by the fixture shell; never read from env.
-    "WHILE_DETACHED",
 ];
