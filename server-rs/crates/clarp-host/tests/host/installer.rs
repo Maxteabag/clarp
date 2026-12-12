@@ -824,6 +824,10 @@ fn the_host_lists_transcription_with_its_reference_contract() {
     };
     let mut expected = names(&reference["body"]);
     let mut listed = names(&info);
+    // Contract 242 added one engine after the reference was recorded.
+    assert_eq!(info["contract"]["features"]["transcription_gemini"], 242);
+    assert_eq!(listed.len(), 9);
+    listed.retain(|name| name != "transcription_gemini");
     expected.sort();
     listed.sort();
     assert_eq!(listed, expected);
