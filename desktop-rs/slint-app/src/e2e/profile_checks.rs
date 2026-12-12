@@ -762,7 +762,7 @@ pub(super) fn profile_keys_check(out: String) {
             headless::press(Key::RightArrow);
             true
         })),
-        ("model changed", Box::new(|_, window, _| {
+        ("model changed", Box::new(|_, _, _| {
             if posts("/agent-llm").is_empty() {
                 return false;
             }

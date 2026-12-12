@@ -315,6 +315,7 @@ component FormLeafView inherits VerticalLayout {
             vertical-alignment: center;
         }
         input := TextInput {
+            accessible-role: none;
             x: Grid.u4;
             y: root.leaf.multiline ? Grid.optical5 : 0px;
             width: parent.width - Grid.u8;

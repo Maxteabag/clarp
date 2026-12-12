@@ -12,14 +12,14 @@ export struct ThemeSample {
     accent: color,
     link: color,
     success: color,
-    radius: float,
+    radius: length,
 }
 
 export component ThemeSwatch inherits Rectangle {
     in property <ThemeSample> sample;
     width: Grid.u39;
     height: Grid.u17;
-    border-radius: Math.min(Grid.u5, root.sample.radius * Grid.optical0_65);
+    border-radius: Math.min(Grid.u5, root.sample.radius * 0.65);
     border-color: root.sample.edge;
     border-width: Grid.pixel;
     background: root.sample.paper;

@@ -215,6 +215,7 @@ export component StoryViewer inherits Rectangle {
                     }
                 }
                 if StoryViewerBridge.group-count > 1: HorizontalLayout {
+                    height: Grid.u16;
                     spacing: Space.tight;
                     y: (parent.height - Grid.u16) / 2;
                     Rectangle {

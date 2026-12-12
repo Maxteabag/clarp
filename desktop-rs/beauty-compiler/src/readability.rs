@@ -21,16 +21,14 @@ pub fn rgb(color: &str) -> Option<(f64, f64, f64)> {
     Some((channel(0)?, channel(2)?, channel(4)?))
 }
 
-fn luminance(color: &str) -> f64 {
-    let (r, g, b) = rgb(color).unwrap_or((0.0, 0.0, 0.0));
-    let linear = |v: f64| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+fn bytes(color: &str) -> crate::color::Rgb {
+    let (r, g, b) = rgb(color).unwrap_or((0., 0., 0.));
+    [r, g, b].map(|v| (v * 255.).round() as u8)
 }
 
 /// WCAG 2.x contrast ratio.
 pub fn contrast(foreground: &str, background: &str) -> f64 {
-    let (a, b) = (luminance(foreground), luminance(background));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    crate::color::contrast(bytes(foreground), bytes(background))
 }
 
 /// HSL lightness, as QColor::lightnessF.
@@ -71,23 +69,7 @@ pub fn over(top: &str, alpha: f64, under: &str) -> Option<String> {
 /// positive for dark text on light, negative for light on dark. Its
 /// magnitude is what the rules compare.
 pub fn apca(text: &str, background: &str) -> f64 {
-    let y = |c: &str| {
-        let (r, g, b) = rgb(c).unwrap_or((0.0, 0.0, 0.0));
-        let y = 0.212_672_9 * r.powf(2.4) + 0.715_152_2 * g.powf(2.4) + 0.072_175 * b.powf(2.4);
-        if y < 0.022 { y + (0.022 - y).powf(1.414) } else { y }
-    };
-    let (txt, bg) = (y(text), y(background));
-    if (bg - txt).abs() < 0.0005 {
-        return 0.0;
-    }
-    let lc = if bg > txt {
-        let sapc = (bg.powf(0.56) - txt.powf(0.57)) * 1.14;
-        if sapc < 0.1 { 0.0 } else { sapc - 0.027 }
-    } else {
-        let sapc = (bg.powf(0.65) - txt.powf(0.62)) * 1.14;
-        if sapc > -0.1 { 0.0 } else { sapc + 0.027 }
-    };
-    lc * 100.0
+    crate::color::apca(bytes(text), bytes(background))
 }
 
 fn linear(v: f64) -> f64 {
@@ -442,4 +424,3 @@ pub fn failures(theme: &Object) -> Vec<String> {
     }
     out
 }
-

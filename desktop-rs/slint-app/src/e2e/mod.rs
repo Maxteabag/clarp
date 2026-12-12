@@ -37,10 +37,11 @@ use platform_checks::{voice_check, desktop_check, instance_check, diagnostics_ch
 mod navigation_checks;
 use navigation_checks::{lifecycle_check, narration_check, select_text_check, sidebar_check};
 mod transcript_checks;
-use transcript_checks::{transcript_check};
+use transcript_checks::transcript_check;
 mod feed_checks;
 use feed_checks::{updates_check, teams_check};
 mod visual_matrix;
+mod studio_checks;
 // ---- startup with a real Host's roster
 mod startup_checks;
 // ---- live items
@@ -636,6 +637,7 @@ pub fn start_check(name: &str, out: String) {
         "layout-warning" => banner_checks::layout_warning_check(out),
         "themes" => theme_checks::themes_check(out),
         "visual-matrix" => visual_matrix::start(out),
+        "theme-studio" => studio_checks::start(out),
         "narrow" => narrow_checks::narrow_check(out),
         "codeblocks" => codeblock_checks::codeblocks_check(out),
         "fonts" => font_checks::fonts_check(out),

@@ -75,22 +75,32 @@ fn load(window: &AppWindow) {
     let epoch = studio.get_epoch().wrapping_add(1);
     studio.set_epoch(epoch);
     let before = studio.get_source().to_string();
-    let result = std::thread::Builder::new().name("theme-file".into()).spawn(move || {
-        let Some(path) = rfd::FileDialog::new().add_filter("Theme", &["json", "toml"]).pick_file() else { return };
-        let source = std::fs::read_to_string(&path);
-        let _ = slint::invoke_from_event_loop(move || {
-            with_window(|_, window| {
-                let studio = window.global::<Studio>();
-                if window.get_overlay() != OVERLAY || studio.get_epoch() != epoch || studio.get_source() != before {
-                    return;
-                }
-                match source {
-                    Ok(source) => set_source(window, source),
-                    Err(e) => studio.set_feedback(format!("{} · {e}", path.display()).into()),
-                }
+    let result = std::thread::Builder::new()
+        .name("theme-file".into())
+        .spawn(move || {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("Theme", &["json", "toml"])
+                .pick_file()
+            else {
+                return;
+            };
+            let source = std::fs::read_to_string(&path);
+            let _ = slint::invoke_from_event_loop(move || {
+                with_window(|_, window| {
+                    let studio = window.global::<Studio>();
+                    if window.get_overlay() != OVERLAY
+                        || studio.get_epoch() != epoch
+                        || studio.get_source() != before
+                    {
+                        return;
+                    }
+                    match source {
+                        Ok(source) => set_source(window, source),
+                        Err(e) => studio.set_feedback(format!("{} · {e}", path.display()).into()),
+                    }
+                });
             });
         });
-    });
     if let Err(e) = result {
         studio.set_feedback(e.to_string().into());
     }

@@ -146,7 +146,7 @@ wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 passes=(once); [ "$name" = startup ] && passes=(cold warm)
 # keymap saves its bindings (fonts its font) to a scratch settings file and
 # starts again (restart) to find them; the others keep settings in memory.
-settings=off; case $name in keymap|fonts) passes=(once restart); settings="$scratch/settings.json" ;; esac
+settings=off; case $name in keymap|fonts|theme-studio) passes=(once restart); settings="$scratch/settings.json" ;; esac
 # customize edits its settings file by hand, as a person would.
 [ "$name" = customize ] && settings="$scratch/settings.json"
 # chat-zoom zooms, then starts again (restart) to find the zoom kept.

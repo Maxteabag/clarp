@@ -1,8 +1,8 @@
 //! One replaceable Studio slot per desktop UI thread. Only validated values
 //! enter the slot. Editing a draft never changes the catalog.
-use std::{borrow::Cow, cell::RefCell};
-use beauty_compiler::{Verified, grammar::Grammar};
 use super::{Object, Value, builtin_grammar, default_theme_id, theme, themes};
+use beauty_compiler::{Verified, grammar::Grammar};
+use std::{borrow::Cow, cell::RefCell};
 
 pub const CUSTOM_KEY: &str = "appearance/studioTheme";
 pub const CUSTOM_ID: &str = "custom";
@@ -12,10 +12,12 @@ thread_local! {
 }
 
 pub fn restore(value: Option<&Value>) -> Result<(), String> {
-    let replacement = value.map(|v| {
-        let spec = v.as_object().ok_or("Studio theme must be an object")?;
-        beauty_compiler::validate(spec.clone())
-    }).transpose()?;
+    let replacement = value
+        .map(|v| {
+            let spec = v.as_object().ok_or("Studio theme must be an object")?;
+            beauty_compiler::validate(spec.clone())
+        })
+        .transpose()?;
     SLOT.with_borrow_mut(|slot| {
         *slot = replacement.map(|mut t| {
             t.spec.insert("id".into(), Value::from(CUSTOM_ID));
@@ -26,7 +28,11 @@ pub fn restore(value: Option<&Value>) -> Result<(), String> {
 }
 
 pub fn effective(id: &str) -> Cow<'static, Object> {
-    if id == CUSTOM_ID && let Some(t) = custom() { return Cow::Owned(t); }
+    if id == CUSTOM_ID
+        && let Some(t) = custom()
+    {
+        return Cow::Owned(t);
+    }
     Cow::Borrowed(theme(id))
 }
 
@@ -35,11 +41,18 @@ fn custom() -> Option<Object> {
 }
 
 pub fn available() -> impl Iterator<Item = Cow<'static, Object>> {
-    themes().iter().map(Cow::Borrowed).chain(custom().map(Cow::Owned))
+    themes()
+        .iter()
+        .map(Cow::Borrowed)
+        .chain(custom().map(Cow::Owned))
 }
 
 pub fn grammar(id: &str) -> Grammar {
-    if id == CUSTOM_ID && let Some(g) = SLOT.with_borrow(|s| s.as_ref().map(|t| t.grammar)) { return g; }
+    if id == CUSTOM_ID
+        && let Some(g) = SLOT.with_borrow(|s| s.as_ref().map(|t| t.grammar))
+    {
+        return g;
+    }
     builtin_grammar(id).unwrap_or_else(|| builtin_grammar(default_theme_id()).unwrap())
 }
 

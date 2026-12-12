@@ -293,6 +293,7 @@ export component Dashboards inherits Rectangle {
                                 clicked => { DashboardsBridge.request-delete(); }
                             }
                             if DashboardsBridge.confirm-delete: HorizontalLayout {
+                                height: Grid.u15;
                                 y: Grid.optical9;
                                 spacing: Space.small;
                                 TextButton {

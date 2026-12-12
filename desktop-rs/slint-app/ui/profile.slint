@@ -134,7 +134,7 @@ export component AgentProfile inherits Modal {
         Rectangle { height: Grid.pixel; background: Palette.rule; }
         // The chat's ⋯ menu opens the profile at its artifacts (#653).
         property <int> artifacts-request: ProfileBridge.artifacts-request;
-        changed artifacts-request => { profile-scroll.viewport-y = -artifacts-card.y; }
+        changed artifacts-request => { profile-scroll.content-y = -artifacts-card.y; }
         profile-scroll := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;

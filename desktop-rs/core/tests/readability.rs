@@ -48,28 +48,17 @@ fn alpha_tints_blend_over_their_surface() {
     assert_eq!(over("#123456", 0.0, "#abcdef").unwrap(), "#abcdef");
 }
 
-/// The themes kept as they were when the rules arrived (2026-10-02).
-/// They fail some rules (docs/readability.md lists them); every other
-/// theme, and any new one, must pass.
-const KEPT_AS_THEY_WERE: [&str; 4] = ["terminal", "paper", "dusk", "hyperlegible"];
-
 #[test]
-fn every_new_theme_meets_the_readability_rules() {
-    let failures: Vec<String> = all_failures()
-        .into_iter()
-        .filter(|f| !KEPT_AS_THEY_WERE.iter().any(|id| f.starts_with(&format!("{id}:"))))
-        .collect();
+fn every_theme_meets_the_readability_rules() {
+    let failures = all_failures();
     assert!(failures.is_empty(), "{} readability failures:\n{}", failures.len(), failures.join("\n"));
 }
 
 #[test]
-fn the_kept_themes_still_exist() {
-    let ids: Vec<String> = clarp_core::reading_theme::themes().iter().filter_map(|t| t.get("id").and_then(|v| v.as_str()).map(str::to_owned)).collect();
-    for id in KEPT_AS_THEY_WERE {
-        assert!(ids.iter().any(|i| i == id), "{id} is no longer a theme: drop it from KEPT_AS_THEY_WERE");
-    }
-    for id in ["sepia", "graphite", "night", "contrast", "studio"] {
-        assert!(ids.iter().any(|i| i == id), "the {id} theme is missing");
+fn the_saved_theme_ids_still_exist() {
+    let ids: Vec<_> = clarp_core::reading_theme::themes().iter().filter_map(|t| t["id"].as_str()).collect();
+    for id in ["terminal", "paper", "dusk", "hyperlegible", "sepia", "graphite", "night", "contrast", "studio"] {
+        assert!(ids.contains(&id), "the {id} theme is missing");
     }
 }
 
@@ -96,9 +85,6 @@ fn the_focused_frame_stands_out_from_the_others() {
     for theme in clarp_core::reading_theme::themes() {
         let get = |k: &str| theme.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
         let id = get("id");
-        if KEPT_AS_THEY_WERE.contains(&id.as_str()) {
-            continue;
-        }
         let focus = Some(get("focus")).filter(|f| !f.is_empty()).unwrap_or_else(|| get("accent"));
         for (other, against) in [("window", get("window")), ("border", get("border"))] {
             let r = ratio(&focus, &against);

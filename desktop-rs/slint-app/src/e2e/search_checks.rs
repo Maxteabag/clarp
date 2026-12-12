@@ -398,7 +398,6 @@ fn magnifier() -> Option<(f32, f32)> {
 }
 
 pub fn host_search_check(out: String) {
-    use slint::platform::Key;
     let (out1, out2, out3) = (out.clone(), out.clone(), out);
     let row = |id: &str, role: &str, text: &str, at: &str| json!({"id": id, "role": role, "text": text, "timestamp": at});
     let stages: Vec<Stage> = vec![

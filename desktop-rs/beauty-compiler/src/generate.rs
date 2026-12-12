@@ -86,7 +86,8 @@ pub fn slint(root: &Path, out: &Path) {
         writeln!(code, "    out property <color> {name}: {color};").unwrap();
     }
     // Neutral matte and content colours for photographs, video and PDF pages.
-    code.push_str(r#"
+    code.push_str(
+        r#"
     out property <color> media-black: #000000;
     out property <color> media-white: #ffffff;
     out property <color> media-base: #0e1217;
@@ -97,24 +98,39 @@ export global Grid {
     out property <length> pixel: 1px;
     out property <physical-length> device: 1phx;
     out property <length> unbounded: 100000px;
-"#);
+"#,
+    );
     // Logical grid units for layout extents. Odd glyph sizes and fractional
     // strokes are optical measurements, separate from spacing.
     for units in (1..=42).chain([
-        45, 48, 50, 55, 58, 60, 65, 66, 68, 70, 71, 75, 80, 82, 85, 88, 90, 95, 100, 102,
-        110, 112, 114, 115, 120, 124, 125, 128, 130, 135, 138, 140, 144, 146, 150, 155, 160,
-        165, 170, 172, 180, 190, 195, 200, 205, 210, 215, 220, 230, 240, 260, 270, 275, 280,
-        290, 295, 300, 305, 310, 320, 330, 340, 350, 360, 370, 380, 390, 410, 430, 490, 520,
-        530, 550, 620, 640, 660, 680, 1000,
+        45, 48, 50, 55, 58, 60, 65, 66, 68, 70, 71, 75, 80, 82, 85, 88, 90, 95, 100, 102, 110, 112,
+        114, 115, 120, 124, 125, 128, 130, 135, 138, 140, 144, 146, 150, 155, 160, 165, 170, 172,
+        180, 190, 195, 200, 205, 210, 215, 220, 230, 240, 260, 270, 275, 280, 290, 295, 300, 305,
+        310, 320, 330, 340, 350, 360, 370, 380, 390, 410, 430, 490, 520, 530, 550, 620, 640, 660,
+        680, 1000,
     ]) {
-        writeln!(code, "    out property <length> u{units}: {}px;", units*2).unwrap();
+        writeln!(code, "    out property <length> u{units}: {}px;", units * 2).unwrap();
     }
-    for size in ["0.5","0.6","0.65","0.7","0.8","0.9","1.2","1.5","2.5","3","5","5.5","7","9","11","13","15","17","19","21","27","29","37","41","135","355"] {
-        writeln!(code, "    out property <length> optical{}: {size}px;", size.replace('.', "_")).unwrap();
+    for size in [
+        "0.5", "0.6", "0.65", "0.7", "0.8", "0.9", "1.2", "1.5", "2.5", "3", "5", "5.5", "7", "9",
+        "11", "13", "15", "17", "19", "21", "27", "29", "37", "41", "135", "355",
+    ] {
+        writeln!(
+            code,
+            "    out property <length> optical{}: {size}px;",
+            size.replace('.', "_")
+        )
+        .unwrap();
     }
     code.push_str("}\nexport global Space {\n");
-    for (i, name) in ["pin","tight","small","normal","room","medium","gutter","large","inset","section","wide","panel","broad","stack","outer","page"].iter().enumerate() {
-        writeln!(code, "    out property <length> {name}: {}px;", (i+1)*2).unwrap();
+    for (i, name) in [
+        "pin", "tight", "small", "normal", "room", "medium", "gutter", "large", "inset", "section",
+        "wide", "panel", "broad", "stack", "outer", "page",
+    ]
+    .iter()
+    .enumerate()
+    {
+        writeln!(code, "    out property <length> {name}: {}px;", (i + 1) * 2).unwrap();
     }
     code.push_str("}\n");
     fs::write(out.join("tokens.slint"), code).unwrap();

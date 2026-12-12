@@ -32,30 +32,8 @@ pub fn inspect(source: &str) -> Result<(), String> {
                 }
                 K::Identifier
                     if node.kind() == K::QualifiedName
-                        && matches!(
-                            value,
-                            "red"
-                                | "green"
-                                | "blue"
-                                | "yellow"
-                                | "cyan"
-                                | "magenta"
-                                | "black"
-                                | "white"
-                                | "gray"
-                                | "grey"
-                                | "orange"
-                                | "purple"
-                                | "pink"
-                                | "silver"
-                                | "aqua"
-                                | "lime"
-                                | "maroon"
-                                | "navy"
-                                | "olive"
-                                | "teal"
-                                | "fuchsia"
-                        )
+                        && value != "transparent"
+                        && i_slint_compiler::lookup::named_colors().contains_key(value)
                         && node.text().to_string().trim() == value =>
                 {
                     "use a semantic palette role"
@@ -68,32 +46,59 @@ pub fn inspect(source: &str) -> Result<(), String> {
             let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
             problems.push(format!("{line}:{column} · {value} · {rule}"));
         }
-        if node.kind() == K::Binding
-            && node.child_text(K::Identifier).as_deref() == Some("duration")
+        if node.kind() == K::PropertyAnimation
+            && !node.children().any(|n| {
+                n.kind() == K::Binding && n.child_text(K::Identifier).as_deref() == Some("duration")
+            })
         {
-            let binding = node.text().to_string();
-            let allowed = [
-                "Look.t-fast",
-                "Look.t-normal",
-                "Look.t-panel",
-                "Design.duration",
-                "Design.feedback",
-            ];
-            let value = binding
-                .split_once(':')
-                .unwrap()
-                .1
-                .trim()
-                .trim_end_matches(';')
-                .trim();
-            let duration = value
-                .rsplit_once("? 0ms :")
-                .map_or(value, |(_, v)| v.trim());
-            if !allowed.contains(&duration) {
+            problems.push(format!(
+                "animation must declare a motion token · {}",
+                node.text()
+            ));
+        }
+        if node.kind() != K::Binding {
+            continue;
+        }
+        let Some(key) = node.child_text(K::Identifier) else {
+            continue;
+        };
+        let Some(expression) = node.child_node(K::BindingExpression) else {
+            continue;
+        };
+        let text = expression.text().to_string();
+        let value = text.trim().trim_end_matches(';').trim();
+        match key.as_str() {
+            "duration" => {
+                let duration = value.split_once("? 0ms :").map_or(value, |(condition, v)| {
+                    if condition.contains('?') {
+                        value
+                    } else {
+                        v.trim()
+                    }
+                });
+                if !matches!(
+                    duration,
+                    "Look.t-fast"
+                        | "Look.t-normal"
+                        | "Look.t-panel"
+                        | "Design.duration"
+                        | "Design.feedback"
+                ) {
+                    problems.push(format!("animation needs a reduced-motion token · {value}"));
+                }
+            }
+            "easing" if !monotonic(value) => {
                 problems.push(format!(
-                    "animation needs a reduced-motion token · {binding}"
+                    "use a monotone easing curve with bounded control points · {value}"
                 ));
             }
+            "spacing" | "padding" | "padding-left" | "padding-right" | "padding-top"
+            | "padding-bottom" | "border-radius" => {
+                if value.contains("Look.unit") || value.contains("Grid.pixel") {
+                    problems.push(format!("{key} must use a semantic length · {value}"));
+                }
+            }
+            _ => {}
         }
     }
     if problems.is_empty() {
@@ -101,6 +106,28 @@ pub fn inspect(source: &str) -> Result<(), String> {
     } else {
         Err(problems.join("\n"))
     }
+}
+
+// Ordered control points make both cubic coordinates nondecreasing for
+// t in [0,1] by the Bernstein form of the first derivative.
+fn monotonic(value: &str) -> bool {
+    if matches!(value, "linear" | "ease-out" | "ease-in" | "ease-in-out") {
+        return true;
+    }
+    let Some(points) = value
+        .strip_prefix("cubic-bezier(")
+        .and_then(|v| v.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let Ok(values) = points
+        .split(',')
+        .map(|v| v.trim().parse::<f64>())
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return false;
+    };
+    matches!(values.as_slice(), [x1, y1, x2, y2] if 0. <= *x1 && x1 <= x2 && *x2 <= 1. && 0. <= *y1 && y1 <= y2 && *y2 <= 1.)
 }
 
 fn raw_length(value: &str) -> bool {
@@ -145,6 +172,10 @@ mod tests {
             "background: #abc;",
             "color: #010203ff;",
             "color: red;",
+            "color: rebeccapurple;",
+            "padding: 7 * Look.unit;",
+            "animate x { duration: Design.duration; easing: cubic-bezier(0, -1, 1, 2); }",
+            "animate x { easing: ease-out; }",
             "color: rgb(0, 1, 2);",
             "spacing: Math.max(6px, root.width);",
             "padding-left: /* token */ 2pt;",
