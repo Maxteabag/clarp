@@ -81,6 +81,10 @@ If the response says `approval_required`, the action is pending. Wait for the
 user's affirmative answer to the native request. Do not create another card,
 approve it yourself or retry on a timeout, rejection, dismissal or expiry.
 Once the user approves, repeat the identical call with its `approval_id`.
+The operator can review complete arguments with
+`pod-connectors approvals notes --json` outside an agent turn and use
+`pod-connectors approve notes APPROVAL_ID` or `pod-connectors deny notes APPROVAL_ID`.
+An organization administrator adds `--org`. Keep approval details private.
 
 ```sh
 pod-connectors call notes save --args - --approval-id "$approval_id" --json < request.json

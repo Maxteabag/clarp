@@ -182,10 +182,14 @@ def exercise(home, env, base, org, log, restart=None):
         approval = card["approval_id"]
         retry = dict(write, approval_id=approval)
         api("/call", retry, (403,))
+        queue = cli("approvals", "demo")["approvals"]
+        assert len(queue) == 1 and queue[0]["approval_id"] == approval
+        assert queue[0]["arguments"] == write["arguments"]
         if org:
+            api("/approvals", status=(403,))
             queue = request(base + "/v1/approvals", token=admin)["approvals"]
             assert any(c["approval_id"] == approval for c in queue)
-            request(base + f"/v1/approvals/{approval}/resolve", {"decision": "approved"}, admin)
+            assert cli("approve","demo",approval)["status"] == "approved"
         else:
             answer = request(base + f"/decisions/{approval}/resolve",
                              {"choice": "accepted", "expected_revision": 1, "undo_ms": 1500}, admin)
@@ -201,6 +205,11 @@ def exercise(home, env, base, org, log, restart=None):
         cli("policy","demo","off")
         api("/call", retry, (403,))
         cli("policy","demo","on")
+        assert provider.writes == [write["arguments"]]
+        denied = api("/call", write)["approval_id"]
+        assert cli("deny","demo",denied)["status"] == "rejected"
+        api("/call", dict(write,approval_id=denied), (403,))
+        assert not cli("approvals","demo")["approvals"]
         assert provider.writes == [write["arguments"]]
         provider.modern = True
         assert cli("call", "demo", "read", token=user)["content"][0]["text"] == "modern"

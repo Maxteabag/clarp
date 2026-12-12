@@ -97,6 +97,9 @@ pub trait Access: Sync {
     ) -> impl Future<Output = Result<String>> + Send {
         async { Err(Error::Forbidden) }
     }
+    fn pending(&self, _session: &str, _id: &str) -> Option<(Value, i64)> {
+        None
+    }
     fn accepted(&self, _session: &str, _id: &str) -> bool {
         false
     }
@@ -161,6 +164,9 @@ impl Broker {
         } else {
             serde_json::from_slice(body).map_err(|_| Error::Invalid)?
         };
+        if method == "GET" && action == "approvals" {
+            return self.approvals(actor, id);
+        }
         if method == "POST" {
             match action {
                 "connect" => return self.begin(actor, id, &data).await,

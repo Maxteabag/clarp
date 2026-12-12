@@ -40,6 +40,44 @@ impl Invocation<'_> {
 }
 
 impl Broker {
+    // Only return actual pending connector calls. An unrelated decision
+    // with a similar title or a hand-written payload is never eligible.
+    pub(crate) fn approvals(&self, actor: &impl Access, id: &str) -> Result<Value> {
+        self.authorized(actor, |db, p| {
+            if !p.manage || p.agent.is_some() {
+                return Err(Error::Forbidden);
+            }
+            let mut query = db.prepare(
+                "SELECT id,agent_id,tool_name,arguments_json,requested_by_user_id,expires_at
+                FROM connector_approvals WHERE server_id=? AND status='pending' AND expires_at>?
+                ORDER BY created_at",
+            )?;
+            let mut rows = query.query((id, now() * 1000))?;
+            let mut cards = Vec::new();
+            while let Some(row) = rows.next()? {
+                let key: String = row.get(0)?;
+                let session: String = row.get(1)?;
+                let user: String = row.get(4)?;
+                let (args, revision) = if p.org {
+                    (serde_json::from_str::<Value>(&row.get::<_, String>(3)?)?, 1)
+                } else if p.user == user {
+                    let Some(card) = actor.pending(&session, &key) else {
+                        continue;
+                    };
+                    card
+                } else {
+                    continue;
+                };
+                cards.push(json!({
+                    "approval_id":key,"session":session,"tool":row.get::<_,String>(2)?,
+                    "arguments":args,"requested_by_user_id":user,"revision":revision,
+                    "expires_at_ms":row.get::<_,i64>(5)?,
+                }));
+            }
+            Ok(json!({"approvals":cards}))
+        })
+    }
+
     fn lock(&self, who: &str, id: &str) -> Result<Arc<AsyncMutex<()>>> {
         let mut locks = self.locks.lock().map_err(|_| Error::Store)?;
         locks.retain(|_, v| v.strong_count() > 0);

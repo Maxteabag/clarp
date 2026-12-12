@@ -158,7 +158,7 @@ class Api:
         self.base = prefix + "/connectors"
         self.token = token
 
-    def request(self, method="GET", path="", body=None):
+    def request(self, method="GET", path="", body=None, *, native=False):
         headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
         if self.owner:
             headers["X-Clarp-Owner-Mode"] = "1"
@@ -171,7 +171,8 @@ class Api:
         client = http.client.HTTPSConnection if self.url.scheme == "https" else http.client.HTTPConnection
         conn = client(self.url.hostname, self.url.port, timeout=90)
         try:
-            conn.request(method, self.base + path, body, headers)
+            base = self.base.removesuffix("/connectors") if native else self.base
+            conn.request(method, base + path, body, headers)
             response = conn.getresponse()
             if response.status != 200:
                 raise Failure("http_error", f"Connector API returned HTTP {response.status}.", response.status)
@@ -179,6 +180,10 @@ class Api:
             require(isinstance(result, dict), "Expected a JSON object from the connector API.", "bad_response")
             # MCP data belongs to the connector, including arbitrary schema
             # property names. Only connect explicitly returns a private URL.
+            if method == "GET" and path.endswith("/approvals"):
+                # The authorized operator must see the exact arguments,
+                # including ordinary fields named "code" or "state".
+                return {"approvals": result.get("approvals", [])}
             if method == "POST" and path.endswith("/connect"):
                 return result
             if method == "POST" and path.endswith(("/tools", "/call")):
@@ -516,6 +521,9 @@ def commands():
     command("scopes", "Show requested and granted scopes.")
     command("expiry", "Show expiry in Unix seconds, if known.")
     command("audit", "Read connector audit events.")
+    command("approvals", "Review pending writes with their complete arguments as the operator.")
+    for decision in ("approve", "deny"):
+        command(decision, "Resolve a pending write as the operator.").add_argument("approval_id")
     command("tools", "Discover the connector's MCP tool definitions.")
     command("disconnect", "Disconnect the account and keep the registration.")
     command("remove", "Remove the connector registration.")
@@ -601,6 +609,27 @@ def run(api, args):
     if cmd == "policy":
         enabled = args.require if args.require is not None else args.require_approval_for_writes
         return api.request("POST", path + "/policy", {POLICY: enabled})
+    if cmd in ("approvals", "approve", "deny"):
+        require((api.owner or api.org) and not turn_token(),
+                "Only an operator outside an agent turn may review or resolve approvals.", "forbidden")
+        pending = api.request("GET", path + "/approvals")
+        if cmd == "approvals":
+            return pending
+        card = next((c for c in pending["approvals"] if c["approval_id"] == args.approval_id), None)
+        require(card is not None, "No matching pending approval.", "not_pending")
+        key = quote(connector_id(args.approval_id), safe="")
+        accepted = cmd == "approve"
+        if api.org:
+            status = "approved" if accepted else "rejected"
+            reply = api.request("POST", f"/approvals/{key}/resolve", {"decision": status}, native=True)
+            require(reply.get("status") == status, "Check approval status.", "bad_response")
+        else:
+            status = "accepted" if accepted else "rejected"
+            reply = api.request("POST", f"/decisions/{key}/resolve",
+                                {"choice": status, "expected_revision": card["revision"]}, native=True)
+            require(reply.get("artifact", {}).get("decision", {}).get("status") == status,
+                    "Check approval status.", "bad_response")
+        return {"approval_id": args.approval_id, "status": status}
     if cmd == "audit":
         return api.request("GET", path + "/audit")
     if cmd in ("disconnect", "tools"):

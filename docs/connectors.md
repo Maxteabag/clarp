@@ -95,6 +95,13 @@ uses a native decision in the calling session. Supply `--session` outside
 a turn for a personal write. Organization requests appear in the existing
 `/v1/approvals` queue for administrators. After approval, repeat the exact
 call with `--approval-id`. The stdio equivalent is `_meta["pod/approval_id"]`.
+For a CLI-only review, the operator runs `pod-connectors approvals notes --json`
+outside an agent turn. This uses `GET /{id}/approvals`. Read the requester, tool
+and complete arguments before using `pod-connectors approve notes APPROVAL_ID`
+or `pod-connectors deny notes APPROVAL_ID`. The same commands accept `--org`
+for a signed-in organization administrator. They resolve the existing native
+decision. Resolution alone never sends the MCP request.
+
 The grant covers one call for the same account, login, catalog revision,
 session, tool and arguments, for at most 15 minutes. A lost reply requires
 checking the remote outcome before any new attempt.

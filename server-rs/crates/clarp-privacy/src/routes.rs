@@ -97,6 +97,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/connectors", NoWords),
     ("/connectors/{id}", NoWords),
     ("/connectors/{id}/{action}", NoWords),
+    ("/connectors/{id}/approvals", OwnerOnly(Nobody)),
     ("/controller-actions", Words(Query)),
     ("/controller-actions/audit", Words(Query)),
     ("/controller-narration", NoWords),

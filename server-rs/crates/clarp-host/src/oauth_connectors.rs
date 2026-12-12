@@ -63,6 +63,18 @@ impl Access for Owner<'_> {
             .map(str::to_string)
             .ok_or(Error::Store)
     }
+    fn pending(&self, session: &str, id: &str) -> Option<(Value, i64)> {
+        let view = self.app.member(session)?.agent.view();
+        let card = view.books.artifacts.of_decision(id)?;
+        let decision = card.decision.as_ref()?;
+        if decision.status != "pending" || card.deleted_at.is_some() {
+            return None;
+        }
+        Some((
+            serde_json::from_str(&decision.context).ok()?,
+            decision.revision,
+        ))
+    }
     fn accepted(&self, session: &str, id: &str) -> bool {
         let Some(member) = self.app.member(session) else {
             return false;
@@ -152,5 +164,6 @@ pub fn routes() -> Router<App> {
             "/connectors/{id}",
             get(dispatch).put(dispatch).delete(dispatch).post(dispatch),
         )
+        .route("/connectors/{id}/approvals", get(dispatch))
         .route("/connectors/{id}/{action}", get(dispatch).post(dispatch))
 }
