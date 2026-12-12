@@ -499,7 +499,7 @@ pub fn show(app: &App, window: &AppWindow) {
     {
         let engine = app.engine.borrow();
         window.set_settings_host_label(engine.server_name().into());
-        window.set_settings_host_connected(engine.connection_state() == "connected");
+        window.set_settings_host_connected(engine.connection_state() == "live");
     }
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();

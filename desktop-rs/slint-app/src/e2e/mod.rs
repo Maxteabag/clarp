@@ -52,6 +52,7 @@ mod playback_checks;
 mod search_checks;
 // ---- every preference (Ctrl+K, Settings, :set, the settings file)
 mod customize_checks;
+mod settings_checks;
 // ---- the chat's own zoom
 mod zoom_checks;
 mod codeblock_checks;
@@ -575,7 +576,7 @@ pub fn start_check(name: &str, out: String) {
         "composer" => composer_check(out),
         "panes" => panes_check(out),
         "switcher" => switcher_check(out),
-        "settings" => settings_check(out),
+        "settings" => settings_checks::settings_check(out),
         "language" => language_checks::language_check(out),
         "keymap" => keymap_check(out),
         "voice" => voice_check(out),
@@ -1392,175 +1393,6 @@ fn switcher_check(out: String) {
             }
             window.invoke_switcher_dismissed();
             check(!window.get_switcher_open(), "a click outside closes it");
-            true
-        })),
-    ];
-    run_stages(stages);
-}
-
-/// `--check settings --out DIR`: Ctrl+, opens the surface with the Host's
-/// status, the keyboard moves over the rows that do something, Space and
-/// Left/Right change them, and Escape goes back to the chat.
-fn settings_check(out: String) {
-    use slint::platform::Key;
-    let out2 = out.clone();
-    let out3 = out.clone();
-    fn row(window: &crate::AppWindow, label: &str) -> Option<crate::SettingRow> {
-        window.get_setting_rows().iter().find(|r| r.label == label)
-    }
-    fn current(window: &crate::AppWindow) -> String {
-        window.get_setting_rows().row_data(window.get_setting_current() as usize).map(|r| r.label.to_string()).unwrap_or_default()
-    }
-    let stages: Vec<Stage> = vec![
-        ("ready", Box::new(|app, _window, _| {
-            let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.rows().is_empty());
-            if !open || !report().composer_focused {
-                return false;
-            }
-            headless::press_with(&[Key::Control], ",");
-            true
-        })),
-        ("open", Box::new(move |app, window, _| {
-            if window.get_surface() != "settings" || !window.get_settings_focused() || app.engine.borrow().host_status_loading() {
-                return false;
-            }
-            check(window.get_keyboard_mode() == "SETTINGS", "Ctrl+, opens the settings with the keyboard in them");
-            // The fake Host's health has no `ready`, which QML also shows as needing attention.
-            check(row(window, "Diagnostics").is_some_and(|r| r.detail == "Needs attention"), &format!("the Host's diagnostics show: {:?}", row(window, "Diagnostics").map(|r| r.detail)));
-            check(row(window, "Voice provider").is_some_and(|r| r.detail == "elevenlabs"), "and its voice provider");
-            check(row(window, "TTS queue").is_some_and(|r| r.detail.contains("pending")), "and its speech queue");
-            check(current(window) == "Timestamps", &format!("the first row that does something is current: {}", current(window)));
-            let undescribed: Vec<String> = window
-                .get_setting_rows()
-                .iter()
-                .filter(|r| {
-                    r.kind != "section"
-                        && r.kind != "info"
-                        && (r.description.is_empty()
-                            || (!matches!(r.id.as_str(), "edit-keymap" | "switcher") && crate::catalogue::setting(&r.id).is_none()))
-                })
-                .map(|r| r.label.to_string())
-                .collect();
-            check(undescribed.is_empty(), &format!("every setting says what it does: {undescribed:?}"));
-            for id in ["nav-rail", "explorer", "shortcut-bar", "live-preview", "ui-scale", "double-press"] {
-                check(window.get_setting_rows().iter().any(|r| r.id == id), &format!("{id} is a setting"));
-            }
-            shot(&out2, "settings-01");
-            headless::press(" ");
-            true
-        })),
-        ("toggled", Box::new(|app, window, _| {
-            if !row(window, "Timestamps").is_some_and(|r| r.on) {
-                return false;
-            }
-            check(app.prefs.borrow().timestamps, "Space switches the current row");
-            headless::press(Key::DownArrow);
-            headless::press(Key::DownArrow);
-            headless::press(Key::DownArrow);
-            true
-        })),
-        ("moved", Box::new(|_, window, _| {
-            if current(window) != "Tool activity" {
-                return false;
-            }
-            check(true, "Down skips section titles");
-            headless::press(Key::RightArrow);
-            true
-        })),
-        ("stepped", Box::new(|app, window, _| {
-            if app.engine.borrow().activity_mode() != 1 {
-                return false;
-            }
-            check(row(window, "Tool activity").is_some_and(|r| r.detail == "Always visible"), "Right steps a choice");
-            headless::press("/");
-            true
-        })),
-        ("search", Box::new(|_, window, _| {
-            if !window.get_settings_search_focused() {
-                return false;
-            }
-            check(window.get_keyboard_mode() == "SETTINGS-SEARCH", "/ goes to the search");
-            headless::type_text("hide");
-            true
-        })),
-        ("found", Box::new(move |_, window, elapsed| {
-            if window.get_settings_query() != "hide" || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            let labels: Vec<String> = window.get_setting_rows().iter().map(|r| r.label.to_string()).collect();
-            check(labels.first().map(String::as_str) == Some("Activity bar"), &format!("\"hide\" puts the activity bar first: {labels:?}"));
-            check(labels.len() < 12, &format!("and leaves out what does not match: {} rows", labels.len()));
-            shot(&out3, "settings-02-search");
-            headless::press(Key::Return);
-            true
-        })),
-        ("results", Box::new(|_, window, _| {
-            if !window.get_settings_focused() {
-                return false;
-            }
-            check(current(window) == "Activity bar", &format!("Enter goes to the best match: {}", current(window)));
-            headless::press(" ");
-            true
-        })),
-        ("rail toggled", Box::new(|_, window, _| {
-            if !window.get_nav_rail_visible() {
-                return false;
-            }
-            check(row(window, "Activity bar").is_some_and(|r| r.on), "Space shows the activity bar, the search kept");
-            headless::press(Key::Delete);
-            true
-        })),
-        ("rail reset", Box::new(|_, window, _| {
-            if window.get_nav_rail_visible() {
-                return false;
-            }
-            check(row(window, "Activity bar").is_some_and(|r| !r.on), "Delete puts its default back: the activity bar hides");
-            window.invoke_focus_settings_search();
-            true
-        })),
-        ("clear", Box::new(|_, window, _| {
-            if !window.get_settings_search_focused() {
-                return false;
-            }
-            headless::press(Key::Escape);
-            true
-        })),
-        ("cleared", Box::new(|_, window, _| {
-            if !window.get_settings_query().is_empty() || !window.get_settings_focused() {
-                return false;
-            }
-            check(row(window, "Diagnostics").is_some(), "Escape in the search brings every row back");
-            headless::press("/");
-            true
-        })),
-        ("colapse", Box::new(|_, window, _| {
-            if !window.get_settings_search_focused() {
-                return false;
-            }
-            headless::type_text("colapse");
-            true
-        })),
-        ("forgiven", Box::new(|_, window, elapsed| {
-            if window.get_settings_query() != "colapse" || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            let labels: Vec<String> = window.get_setting_rows().iter().take(3).map(|r| r.label.to_string()).collect();
-            check(labels.iter().any(|l| l == "Activity bar"), &format!("the typo \"colapse\" finds it too: {labels:?}"));
-            headless::press(Key::Escape);
-            true
-        })),
-        ("list", Box::new(|_, window, _| {
-            if !window.get_settings_focused() {
-                return false;
-            }
-            headless::press(Key::Escape);
-            true
-        })),
-        ("back", Box::new(|_, window, _| {
-            if window.get_surface() != "chats" || !report().composer_focused {
-                return false;
-            }
-            check(true, "Escape goes back to the chat, ready to type");
             true
         })),
     ];
