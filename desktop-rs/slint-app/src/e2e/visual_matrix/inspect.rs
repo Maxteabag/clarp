@@ -253,6 +253,7 @@ impl Audit {
     fn paint(&mut self, image: &RgbImage, scale: f32, palette: &Palette<'_>) {
         let accent = palette.get_accent();
         let paper = palette.get_window();
+        let ink = palette.get_text();
         for (name, &(x, y, width, height)) in &self.boxes {
             let px = |n: f32| (n * scale).round() as u32;
             let (l, t) = (px(x), px(y));
@@ -263,6 +264,11 @@ impl Audit {
             // Trim the outermost pixel so a border alone cannot supply ink.
             let mut histogram = [0u32; 256];
             let (mut accent_pixels, mut paper_pixels) = (0, 0);
+            // Check both halves of the draft for glyphs in the theme's text
+            // colour, allowing for antialiasing. The runner also checks growth.
+            let check_ink =
+                name == "answer" || (name == "editor" && self.boxes.contains_key("send"));
+            let mut text_halves = [0u32; 2];
             for row in t.saturating_add(1)..b.saturating_sub(1) {
                 for col in l.saturating_add(1)..r.saturating_sub(1) {
                     let [red, green, blue] = image.get_pixel(col, row).0;
@@ -274,6 +280,13 @@ impl Audit {
                             && green.abs_diff(c.green()) <= 3
                             && blue.abs_diff(c.blue()) <= 3
                     };
+                    if check_ink
+                        && red.abs_diff(ink.red()) <= 24
+                        && green.abs_diff(ink.green()) <= 24
+                        && blue.abs_diff(ink.blue()) <= 24
+                    {
+                        text_halves[usize::from(row >= t + (b - t) / 2)] += 1;
+                    }
                     if near(accent) {
                         accent_pixels += 1;
                     }
@@ -288,7 +301,7 @@ impl Audit {
             let low = histogram
                 .iter()
                 .position(|count| {
-                    n += count;
+                    n += *count;
                     n >= 12
                 })
                 .unwrap_or(255);
@@ -296,12 +309,22 @@ impl Audit {
             let high = histogram
                 .iter()
                 .rposition(|count| {
-                    n += count;
+                    n += *count;
                     n >= 12
                 })
                 .unwrap_or(0);
             let range = high.saturating_sub(low);
-            self.pixels.insert(name.clone(), json!({"xyxy":[l,t,r,b], "lumaRange":range, "accent":accent_pixels, "window":paper_pixels}));
+            let mut stats = json!({"xyxy":[l,t,r,b], "lumaRange":range, "accent":accent_pixels, "window":paper_pixels});
+            if check_ink {
+                stats["textHalves"] = json!(text_halves);
+                if (name == "editor" && text_halves.iter().any(|&n| n < 24))
+                    || text_halves.iter().sum::<u32>() < 48
+                {
+                    self.errors
+                        .push(format!("{name} lacks body text pixels {text_halves:?}"));
+                }
+            }
+            self.pixels.insert(name.clone(), stats);
             if range < 24 {
                 self.errors
                     .push(format!("{name} lacks visible ink (luma range {range})"));

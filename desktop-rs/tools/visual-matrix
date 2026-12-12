@@ -109,6 +109,16 @@ def render(folder, axes, definitions, out):
             result["captures"].append(capture)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error) as exc:
             errors.append(f"{scene}: {exc}")
+    # Catch a clipped draft even if its caret and one line still have contrast.
+    boxes = {c["scene"]: c["logicalXYWH"] for c in result["captures"]}
+    if "workspace" in boxes and "composer" in boxes:
+        try:
+            empty = boxes["workspace"]["editor"][3]
+            filled = boxes["composer"]["editor"][3]
+            if filled <= empty + 1:
+                errors.append(f"editor did not grow for the multiline draft ({empty} -> {filled})")
+        except (KeyError, IndexError, TypeError) as exc:
+            errors.append(f"missing editor height ({exc})")
     return result
 
 
