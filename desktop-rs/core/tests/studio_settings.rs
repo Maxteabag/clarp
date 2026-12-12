@@ -247,3 +247,123 @@ fn failed_write_keeps_document_selection_overrides_revision_and_slot() {
     assert!(file.open().get(prefs::COLOR_OVERRIDES_KEY).is_none());
     reading_theme::restore(None).unwrap();
 }
+
+#[test]
+fn exported_document_and_dependents_import_together_on_clean_and_existing_destinations() {
+    let mut source = Settings::in_memory();
+    source.set(CUSTOM_KEY, draft("Incoming"));
+    source.set(prefs::THEME_KEY, CUSTOM_ID);
+    source.set(prefs::FONT_OVERRIDES_KEY, json!({"custom":{"size":17}}));
+    source.set(
+        prefs::COLOR_OVERRIDES_KEY,
+        json!({"custom":{"text":"#ffffff"}}),
+    );
+    let exported = prefs::export(&source);
+    assert_eq!(exported[CUSTOM_KEY], draft("Incoming"));
+    reading_theme::restore(None).unwrap();
+    let schema = prefs::schema();
+    assert_eq!(schema["properties"][CUSTOM_KEY]["type"], "object");
+    assert!(
+        schema["properties"][prefs::THEME_KEY]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(CUSTOM_ID))
+    );
+    let file = File::new();
+    let mut target = file.open();
+    for existing in [false, true] {
+        if existing {
+            target.set(CUSTOM_KEY, draft("Local"));
+            target.set(prefs::THEME_KEY, "terminal");
+            target.set(
+                prefs::FONT_OVERRIDES_KEY,
+                json!({"custom":{"family":"Mono"},"terminal":{"size":16}}),
+            );
+        }
+        let revision = target.revision();
+        let (count, errors) = prefs::import(&mut target, &exported);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(count, 4);
+        assert_eq!(target.revision(), revision + 1);
+        assert_eq!(prefs::theme_of(&target), CUSTOM_ID);
+        assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], "Incoming");
+        let reopened = file.open();
+        assert_eq!(reopened.values(), target.values());
+        assert_eq!(reopened.get(CUSTOM_KEY), Some(&draft("Incoming")));
+        assert_eq!(prefs::number_of(&reopened, "fontsize"), 17.0);
+        assert_eq!(
+            reopened.get(prefs::COLOR_OVERRIDES_KEY),
+            source.get(prefs::COLOR_OVERRIDES_KEY)
+        );
+        if existing {
+            let fonts = reopened.get(prefs::FONT_OVERRIDES_KEY).unwrap();
+            assert_eq!(fonts["terminal"]["size"], 16);
+            assert_eq!(fonts["custom"]["family"], "Mono");
+        }
+    }
+    reading_theme::restore(None).unwrap();
+}
+
+#[test]
+fn missing_or_invalid_document_never_binds_imported_preferences_to_a_local_slot() {
+    let mut target = Settings::in_memory();
+    target.set(CUSTOM_KEY, draft("Local"));
+    target.set(prefs::THEME_KEY, "terminal");
+    target.set(prefs::FONT_OVERRIDES_KEY, json!({"custom":{"size":16}}));
+    let mut incoming = json!({
+        "appearance/readingTheme":"custom",
+        "appearance/fontOverrides":{"custom":{"size":18},"terminal":{"size":19}},
+        "appearance/colorOverrides":{"custom":{"link":"#ababab"}},
+        "layout/radius":3
+    });
+    for invalid in [false, true] {
+        if invalid {
+            let mut bad = draft("Invalid");
+            bad["text"] = bad["window"].clone();
+            incoming[CUSTOM_KEY] = bad;
+        }
+        let (count, errors) = prefs::import(&mut target, &incoming);
+        assert_eq!(count, 2);
+        assert_eq!(errors.len(), if invalid { 4 } else { 3 });
+        assert_eq!(target.get(CUSTOM_KEY), Some(&draft("Local")));
+        assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], "Local");
+        assert_eq!(prefs::theme_of(&target), "terminal");
+        let fonts = target.get(prefs::FONT_OVERRIDES_KEY).unwrap();
+        assert_eq!(fonts["custom"]["size"], 16);
+        assert_eq!(fonts["terminal"]["size"].as_f64(), Some(19.0));
+        assert!(target.get(prefs::COLOR_OVERRIDES_KEY).is_none());
+    }
+    target.set(CUSTOM_KEY, json!({}));
+    target.set(prefs::THEME_KEY, CUSTOM_ID);
+    let exported = prefs::export(&target);
+    assert!(exported.get(CUSTOM_KEY).is_none());
+    assert!(exported.get(prefs::THEME_KEY).is_none());
+    assert!(exported[prefs::FONT_OVERRIDES_KEY].get(CUSTOM_ID).is_none());
+    assert!(
+        exported[prefs::FONT_OVERRIDES_KEY]
+            .get("terminal")
+            .is_some()
+    );
+    reading_theme::restore(None).unwrap();
+}
+
+#[test]
+fn failed_import_reports_zero_and_does_not_publish_the_document() {
+    let file = File::new();
+    let mut target = file.open();
+    target.set(CUSTOM_KEY, draft("Local"));
+    let before = target.values().clone();
+    std::fs::write(&file.0, "[]").unwrap();
+    let incoming = json!({
+        "appearance/readingTheme":"custom",
+        "appearance/studioTheme":draft("Incoming"),
+        "layout/radius":3
+    });
+    let (count, errors) = prefs::import(&mut target, &incoming);
+    assert_eq!(count, 0);
+    assert!(!errors.is_empty());
+    assert_eq!(target.values(), &before);
+    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "[]");
+    assert_eq!(reading_theme::effective(CUSTOM_ID)["label"], "Local");
+    reading_theme::restore(None).unwrap();
+}

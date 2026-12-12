@@ -1,11 +1,11 @@
 use serde_json::{Map, Value, json};
 
-use crate::reading_theme;
+use crate::reading_theme::{self, CUSTOM_ID, CUSTOM_KEY};
 use crate::settings::Settings;
 use crate::tr;
 
 use super::{
-    COLOR_OVERRIDES_KEY, FONT_OVERRIDES_KEY, Kind, SECTIONS, Scope, Spec, default_value, display,
+    COLOR_OVERRIDES_KEY, FONT_OVERRIDES_KEY, Kind, SECTIONS, Scope, Spec, THEME_KEY, default_value, display,
     display_local, section, set, specs, stored, theme_of, validate,
 };
 use super::io::{decode, encode, options_of, plain};
@@ -15,7 +15,7 @@ use super::io::{decode, encode, options_of, plain};
 pub fn problems(settings: &Settings) -> Vec<String> {
     let theme = theme_of(settings);
     let mut out = Vec::new();
-    if let Some(document) = settings.get(reading_theme::CUSTOM_KEY)
+    if let Some(document) = settings.get(CUSTOM_KEY)
         && let Err(error) = Settings::validate_studio(document)
     {
         out.push(error);
@@ -88,6 +88,7 @@ fn leak_field(field: &str) -> &'static str {
 /// state: drafts, layouts, key bindings, the connection).
 pub fn keys() -> Vec<&'static str> {
     let mut keys: Vec<&'static str> = specs().iter().map(|s| s.key).collect();
+    keys.push(CUSTOM_KEY);
     keys.sort_unstable();
     keys.dedup();
     keys
@@ -105,15 +106,36 @@ pub fn is_portable_key(key: &str) -> bool {
 pub fn export(settings: &Settings) -> Value {
     let mut out = Map::new();
     out.insert("clarpSettingsVersion".into(), json!(1));
+    // Never share a dangling selection or attach an orphaned override to
+    // an unrelated custom theme on the destination.
+    if let Some(document) = settings.get(CUSTOM_KEY)
+        && let Ok(verified) = Settings::validate_studio(document)
+    {
+        out.insert(CUSTOM_KEY.into(), Value::Object(verified.spec));
+    }
     for key in keys() {
-        if !is_portable_key(key) {
+        if !is_portable_key(key) || key == CUSTOM_KEY {
             continue;
         }
-        if let Some(value) = settings.get(key) {
-            out.insert(key.to_owned(), value.clone());
+        let Some(mut value) = settings.get(key).cloned() else { continue };
+        if !out.contains_key(CUSTOM_KEY) {
+            if key == THEME_KEY && is_custom(&value) {
+                continue;
+            }
+            if matches!(key, FONT_OVERRIDES_KEY | COLOR_OVERRIDES_KEY)
+                && let Some(themes) = value.as_object_mut()
+                && themes.remove(CUSTOM_ID).is_some() && themes.is_empty()
+            {
+                continue;
+            }
         }
+        out.insert(key.to_owned(), value);
     }
     Value::Object(out)
+}
+
+fn is_custom(value: &Value) -> bool {
+    value.as_str().is_some_and(|id| id.eq_ignore_ascii_case(CUSTOM_ID))
 }
 
 /// Applies an exported file: its keys this registry owns that hold valid
@@ -126,9 +148,22 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
         return (0, vec![tr!("the file is not a JSON object of settings")]);
     };
     let mut problems = Vec::new();
-    let mut applied = 0;
+    // Stage the incoming document first. Validation must never consult or
+    // temporarily replace the destination slot for a custom dependency.
+    let mut updates = Map::new();
+    let mut overrides = Vec::new();
+    if let Some(document) = object.get(CUSTOM_KEY) {
+        match Settings::validate_studio(document) {
+            Ok(verified) => {
+                updates.insert(CUSTOM_KEY.into(), Value::Object(verified.spec));
+            }
+            Err(error) => problems.push(tr!("{}; skipped", error)),
+        }
+    }
+    let has_studio = updates.contains_key(CUSTOM_KEY);
+    let known = keys();
     for (key, value) in object {
-        if key == "clarpSettingsVersion" || key == "$schema" {
+        if key == "clarpSettingsVersion" || key == "$schema" || key == CUSTOM_KEY {
             continue;
         }
         if !is_portable_key(key) {
@@ -136,7 +171,7 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
             problems.push(tr!("{} cannot be imported for security; skipped", key));
             continue;
         }
-        if !keys().contains(&key.as_str()) {
+        if !known.contains(&key.as_str()) {
             // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is a key in the file (code) that is no setting
             problems.push(tr!("{} is not a setting; skipped", key));
             continue;
@@ -147,9 +182,13 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
                 problems.push(tr!("{} must be an object of themes; skipped", key));
                 continue;
             };
-            let mut merged = settings.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
             for (theme_id, entry) in themes {
-                if reading_theme::normalized_theme_id(theme_id) != *theme_id {
+                let known_theme = if theme_id == CUSTOM_ID {
+                    has_studio
+                } else {
+                    reading_theme::normalized_theme_id(theme_id) == *theme_id
+                };
+                if !known_theme {
                     // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {0} a settings-file key (code), {1} a reading theme's id that does not exist
                     problems.push(tr!("{0}: there is no reading theme called {1}; skipped", key, theme_id));
                     continue;
@@ -159,10 +198,6 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
                     problems.push(tr!("{} must be an object; skipped", format!("{key}.{theme_id}")));
                     continue;
                 };
-                let target = merged.entry(theme_id.clone()).or_insert_with(|| Value::Object(Map::new()));
-                if !target.is_object() {
-                    *target = Value::Object(Map::new());
-                }
                 for (field, raw) in entry {
                     let spec = specs().iter().find(|s| s.key == key && s.scope == Scope::Theme { field: leak_field(field) });
                     let checked = match spec {
@@ -172,12 +207,7 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
                         None => Err(tr!("{0}: unknown entry {1}", format!("{key}.{theme_id}"), field)),
                     };
                     match checked {
-                        Ok(valid) => {
-                            if let Some(target) = target.as_object_mut() {
-                                target.insert(field.clone(), valid);
-                                applied += 1;
-                            }
-                        }
+                        Ok(valid) => overrides.push((key, theme_id, field, valid)),
                         Err(error) => {
                             // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is the problem (one of the "must be" lines); that value was not applied
                             problems.push(tr!("{}; skipped", error))
@@ -185,17 +215,24 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
                     }
                 }
             }
-            merged.retain(|_, entry| entry.as_object().is_some_and(|e| !e.is_empty()));
-            if !merged.is_empty() {
-                settings.set(key, Value::Object(merged));
+            continue;
+        }
+        if key == THEME_KEY && is_custom(value) {
+            if has_studio {
+                updates.insert(key.clone(), Value::from(CUSTOM_ID));
+            } else {
+                problems.push(tr!("The custom selection needs a valid Studio theme in the same file."));
             }
             continue;
         }
         let spec = specs().iter().find(|s| s.key == key && s.scope == Scope::Global);
         match spec.map(|spec| decode(spec, value)) {
+            // A local custom label is not a portable theme identifier.
+            Some(Ok(decoded)) if key == THEME_KEY && is_custom(&decoded) => {
+                problems.push(tr!("Use the custom theme id with its Studio theme document."));
+            }
             Some(Ok(_)) => {
-                settings.set(key, value.clone());
-                applied += 1;
+                updates.insert(key.clone(), value.clone());
             }
             Some(Err(error)) => {
                 // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is the problem (one of the "must be" lines); that value was not applied
@@ -205,7 +242,33 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
             None => problems.push(tr!("{} is not a setting; skipped", key)),
         }
     }
+    let applied = updates.len() + overrides.len();
+    if applied == 0 {
+        return (0, problems);
+    }
+    // Merge only imported fields into the latest file under the writer
+    // lock. No intermediate state can select the wrong Studio document.
+    let result = settings.update(has_studio, |_, current| {
+        current.extend(updates);
+        for (key, theme, field, value) in overrides {
+            let themes = object_at(current, key);
+            object_at(themes, theme).insert(field.clone(), value);
+        }
+        Ok(())
+    });
+    if let Err(error) = result {
+        problems.push(error);
+        return (0, problems);
+    }
     (applied, problems)
+}
+
+fn object_at<'a>(map: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<String, Value> {
+    let value = map.entry(key).or_insert_with(|| Value::Object(Map::new()));
+    if !value.is_object() {
+        *value = Value::Object(Map::new());
+    }
+    value.as_object_mut().expect("object initialized above")
 }
 
 /// A JSON Schema of the settings file, so an editor that reads
@@ -226,7 +289,11 @@ pub fn schema() -> Value {
                 json!({"type": "integer", "minimum": 0, "maximum": options_of(spec).len().saturating_sub(1), "default": encode(spec, &default_value(spec, theme))})
             }
             (_, Kind::Choice { .. }) => {
-                json!({"type": "string", "enum": options_of(spec).into_iter().map(|(id, _)| id).collect::<Vec<_>>(), "default": default_value(spec, theme)})
+                let mut ids = options_of(spec).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+                if spec.key == THEME_KEY && !ids.iter().any(|id| id == CUSTOM_ID) {
+                    ids.push(CUSTOM_ID.to_owned());
+                }
+                json!({"type": "string", "enum": ids, "default": default_value(spec, theme)})
             }
             (_, Kind::Color { .. }) => json!({"type": "string", "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"}),
             (_, Kind::Text { default }) if default.is_empty() => json!({"type": "string", "default": default}),
@@ -238,6 +305,10 @@ pub fn schema() -> Value {
         }
         properties.insert(spec.key.to_owned(), property);
     }
+    properties.insert(CUSTOM_KEY.into(), json!({
+        "type": "object",
+        "description": "Theme Studio document validated before the custom reading theme can be selected."
+    }));
     let roles: Map<String, Value> = specs()
         .iter()
         .filter_map(|s| match s.kind {
@@ -277,6 +348,7 @@ pub fn reference() -> String {
         "# Pod desktop settings\n\nEvery setting is in Ctrl+K and in Settings (Ctrl+,), and can be set by name with `:set name=value`. \
          The settings file (`settings.json`) holds only what you changed; delete a key to go back to its default. \
          The window reloads the file when it changes and reports invalid values instead of applying them.\n\n\
+         Theme Studio stores its custom theme under `appearance/studioTheme`. Include it when importing a custom selection or overrides.\n\n\
          Colours and the font size belong to the reading theme: they are kept per theme under `appearance/colorOverrides` and `appearance/fontOverrides`.\n",
     );
     for section_name in SECTIONS {
