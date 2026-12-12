@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Render the desktop visual matrix against an isolated fake Host.
+
+From desktop-rs with a prebuilt target/debug/clarp-slint (feature e2e):
+    tools/visual-matrix OUT
+    tools/visual-matrix OUT --theme studio-dark --layout compact --scale 1.25
+
+CLARP_CHECK_PROFILE=release selects target/release. Each invocation publishes
+OUT/manifest.json with paths relative to OUT, preserving previous run folders.
+The interface scales within a fixed physical viewport, as on the desktop.
+"""
+import argparse
+import hashlib
+import itertools
+import json
+import os
+import re
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENES = ["workspace", "composer", "settings", "keymap", "connection", "members", "budgets"]
+SCALES = ["1", "1.25"]
+LAYOUTS = ["compact", "narrow", "wide"]
+SIZE = [1440, 1000]
+
+
+def run_binary(command):
+    # check.sh judges by the E2E marker. Also require the actual process
+    # status, even if it crashes during shutdown after printing E2E_PASS.
+    status = subprocess.run(command, check=False).returncode
+    Path(os.environ["CLARP_VISUAL_EXIT"]).write_text(str(status))
+    return status
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def publish(path, value):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def inspect_scene(folder, scene, axes, out):
+    info = read(folder / f"{scene}.json")
+    if any(info[k] != v for k, v in dict(axes, scene=scene, file=f"{scene}.png", physical=SIZE).items()):
+        raise ValueError("wrong scene, axes, filename or frame size")
+    if not info["logicalXYWH"] or info["logicalXYWH"].keys() != info["pixels"].keys():
+        raise ValueError("missing geometry or pixel probes")
+    path = folder / info["file"]
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != tuple(SIZE):
+        raise ValueError("invalid PNG header or size")
+    info["file"] = str(path.relative_to(out))
+    info["sha256"] = hashlib.sha256(data).hexdigest()
+    return info
+
+
+def render(folder, axes, definitions, out):
+    folder.mkdir()
+    result = dict(axes, folder=str(folder.relative_to(out)), errors=[], captures=[])
+    errors = result["errors"]
+    env = dict(os.environ,
+               CLARP_VISUAL_THEME=axes["theme"], CLARP_VISUAL_LAYOUT=axes["layout"],
+               CLARP_VISUAL_SCALE=format(axes["scale"], "g"), CLARP_LANGUAGE="en",
+               CLARP_HEADLESS_SIZE="x".join(map(str, SIZE)) + "@1",
+               CLARP_VISUAL_EXIT=str(folder / "exit"),
+               CLARP_CHECK_WRAP="python3 tools/visual-matrix --run-binary")
+    with (folder / "runner.log").open("w") as log:
+        check = subprocess.run(["bash", "slint-app/tests/check.sh", "visual-matrix", str(folder)],
+                               cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
+    result["harnessExit"] = check.returncode
+    if check.returncode:
+        errors.append(f"check.sh exited {check.returncode}, see runner.log")
+    try:
+        result["appExit"] = int((folder / "exit").read_text())
+        if result["appExit"]:
+            errors.append(f"app exited {result['appExit']}, see app.log")
+    except (OSError, ValueError) as exc:
+        errors.append(f"no app exit status ({exc})")
+
+    try:
+        case = read(folder / "case.json")
+        if case["themes"] != list(definitions) or case["definition"] != definitions[axes["theme"]]:
+            errors.append("compiled reading themes differ from source, check binary")
+        if case["scenes"] != SCENES or any(case[k] != v for k, v in axes.items()):
+            errors.append("unexpected scene list or case identity")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"invalid case.json ({exc})")
+
+    seen = {}
+    last_frame = 0
+    for scene in SCENES:
+        try:
+            capture = inspect_scene(folder, scene, axes, out)
+            if capture["frame"] <= last_frame:
+                errors.append(f"{scene} has no new frame")
+            last_frame = capture["frame"]
+            other = seen.setdefault(capture["sha256"], scene)
+            if other != scene:
+                errors.append(f"{scene} repeats {other} PNG")
+            errors.extend(f"{scene}: {reason}" for reason in capture["errors"])
+            result["captures"].append(capture)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error) as exc:
+            errors.append(f"{scene}: {exc}")
+    return result
+
+
+def main():
+    themes = read(ROOT / "core/src/reading_themes.json")
+    definitions = {entry["id"]: entry for entry in themes}
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("out", type=Path)
+    for axis, choices in [("theme", list(definitions)), ("layout", LAYOUTS), ("scale", SCALES)]:
+        parser.add_argument("--" + axis, action="append", choices=choices, help="repeat to select several")
+    args = parser.parse_args()
+    if not definitions or len(definitions) != len(themes):
+        parser.error("reading themes must be nonempty with unique IDs")
+    profile = os.environ.get("CLARP_CHECK_PROFILE", "debug")
+    binary = ROOT / "target" / profile / "clarp-slint"
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        parser.error(f"missing executable {binary} (prebuild with feature e2e)")
+    for program in ("dbus-run-session", "timeout", "bash"):
+        if not shutil.which(program):
+            parser.error(f"the headless harness requires {program}")
+
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="matrix-", dir=out))
+    selected = list(dict.fromkeys(args.theme or definitions))
+    layouts = list(dict.fromkeys(args.layout or LAYOUTS))
+    scales = list(dict.fromkeys(args.scale or SCALES))
+    cases = list(itertools.product(selected, layouts, scales))
+    manifest = {
+        "version": 1, "status": "running", "profile": profile, "physical": SIZE,
+        "themes": [definitions[key] for key in selected], "layouts": layouts,
+        "scales": [float(n) for n in scales], "scenes": SCENES,
+        "expected": len(cases) * len(SCENES), "captured": 0, "failedCases": 0, "cases": [],
+        "data": "Fake Host itinerary and synthetic organization bridge data. English UI.",
+    }
+    path = out / "manifest.json"
+
+    def save():
+        # Preserve each run's evidence and atomically publish the current
+        # status so an interruption cannot leave the previous green index.
+        publish(run / "manifest.json", manifest)
+        index = run / "index.json"
+        shutil.copyfile(run / "manifest.json", index)
+        index.replace(path)
+
+    save()
+    print(f"Writing {path}", flush=True)
+    for i, (theme, layout, scale) in enumerate(cases, 1):
+        print(f"[{i}/{len(cases)}] {theme} {layout} @{scale}", flush=True)
+        axes = dict(theme=theme, layout=layout, scale=float(scale))
+        slug = re.sub(r"[^a-zA-Z0-9_-]", "-", theme)[:80]
+        result = render(run / f"{i:03}-{slug}-{layout}-{scale}x", axes, definitions, out)
+        manifest["cases"].append(result)
+        manifest["captured"] += len(result["captures"])
+        if result["errors"]:
+            manifest["failedCases"] += 1
+            print(f"FAIL {result['folder']}: {', '.join(result['errors'])}", flush=True)
+        save()
+
+    passed = manifest["failedCases"] == 0 and manifest["captured"] == manifest["expected"]
+    manifest["status"] = "passed" if passed else "failed"
+    save()
+    print(f"{manifest['status']}: {manifest['captured']}/{manifest['expected']} PNGs, "
+          f"{manifest['failedCases']} failed cases. {out / 'manifest.json'}")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--run-binary"]:
+        sys.exit(run_binary(sys.argv[2:]))
+    sys.exit(main())
