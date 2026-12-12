@@ -45,6 +45,17 @@ impl Engine {
         &self.loaded_skills.host_mode_info.routing_profiles
     }
 
+    pub fn connector_client(&self) -> Option<clarp_net::connectors::Client> {
+        // The API endpoint may outlive a forgotten key or a URL change
+        // while the next credential is being looked up.
+        if self.token.is_empty() || self.server_contract.is_none()
+            || !self.server_info_loaded || !self.host_mode_info().oauth_connectors
+        {
+            return None;
+        }
+        self.api.connectors()
+    }
+
     pub fn loaded_skills_offered(&self) -> bool {
         self.loaded_skills.host_mode_info.loaded_skills_offered
     }
@@ -244,5 +255,47 @@ impl Engine {
             self.changes.push(Change::LoadedSkills);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod connector_tests {
+    use super::*;
+    use crate::Config;
+    use clarp_core::settings::Settings;
+    use serde_json::json;
+
+    #[test]
+    fn connectors_unavailable_before_handshake_after_switch_or_after_forget() {
+        for forget in [true, false] {
+            let mut engine = Engine::new(
+                Config {
+                    base_url: "https://host.test".into(),
+                    token: "fixture".into(),
+                    settings: Settings::in_memory(),
+                    workspace_store: None,
+                    keyring: false,
+                    transcript_cache: None,
+                    form_events: None,
+                },
+                || {},
+            ).unwrap();
+            engine.api.set_endpoint(engine.base_url.parse().unwrap(), &engine.token);
+            assert!(engine.connector_client().is_none());
+            let info = json!({
+                "contract": {"host": 246},
+                "capabilities": {"features": ["oauth_connectors"]},
+            });
+            engine.server_contract = Some(246);
+            engine.server_info_loaded = true;
+            engine.loaded_skills_server_info(info.as_object().unwrap());
+            assert!(engine.connector_client().is_some());
+            if forget {
+                engine.forget_credential();
+            } else {
+                engine.set_base_url("https://another.test");
+            }
+            assert!(engine.connector_client().is_none());
+        }
     }
 }

@@ -14,6 +14,7 @@ pub mod probe;
 mod sse;
 pub mod terminal;
 
+pub use api::connectors;
 pub use api::{ApiClient, ApiReply, MediaRange, CLIENT_HEADER, TRAFFIC_ROUTES, Traffic, client_header};
 pub use sse::{HEALTHY_STREAM_UPTIME, SseClient, SseSignal, should_reset_backoff};
 

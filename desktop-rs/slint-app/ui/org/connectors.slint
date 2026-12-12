@@ -1,0 +1,57 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { OrgBridge, OrgCard } from "models.slint";
+
+export component ConnectorsTab inherits VerticalLayout {
+    min-width: 0px;
+    ScrollView {
+        vertical-stretch: 1;
+        min-width: 0px;
+        VerticalLayout {
+            padding-right: 8px;
+            padding-bottom: 20px;
+            OrgCard {
+                for row in OrgBridge.connector-rows: VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 4px;
+                            Text {
+                                text: row.label;
+                                color: Palette.text;
+                                font-size: 14 * Look.unit;
+                                font-weight: row.kind == "action" ? 600 : 400;
+                                wrap: word-wrap;
+                            }
+                            if row.description != "": Text {
+                                text: row.description;
+                                color: Palette.muted;
+                                font-size: 12 * Look.unit;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if row.kind == "info": Text {
+                            text: row.detail;
+                            color: Palette.muted;
+                            font-size: 12 * Look.unit;
+                            vertical-alignment: center;
+                        }
+                        if row.kind != "info": TextButton {
+                            accessible-id: row.id;
+                            y: (parent.height - self.height) / 2;
+                            text: row.detail;
+                            primary: row.kind == "toggle" && row.on;
+                            accessible-label: row.label + " · " + row.detail;
+                            clicked => { OrgBridge.connector-action(row.id); }
+                        }
+                    }
+                    if row.kind != "action": Rectangle { height: 1px; background: Palette.rule; }
+                }
+            }
+        }
+    }
+}

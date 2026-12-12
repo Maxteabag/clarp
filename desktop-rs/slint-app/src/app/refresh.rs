@@ -368,6 +368,9 @@ impl App {
         }
         whole.lap("switcher");
         self.voice(changes);
+        if changes.iter().any(|c| matches!(c, Change::Endpoint)) {
+            crate::connectors::reset_host();
+        }
         if plan.settings_page {
             settings_view::show(self, &window);
         }

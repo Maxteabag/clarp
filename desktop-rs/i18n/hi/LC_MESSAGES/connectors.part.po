@@ -1,0 +1,44 @@
+msgid "Connectors"
+msgstr "कनेक्टर"
+
+msgid "MCP Connectors"
+msgstr "MCP कनेक्टर"
+
+msgid "Finish signing in using your browser."
+msgstr "अपने ब्राउज़र में साइन इन पूरा करें।"
+
+msgid "Connector request failed. Refresh and try again."
+msgstr "कनेक्टर का अनुरोध विफल रहा। रीफ़्रेश करके फिर से कोशिश करें।"
+
+msgid "Could not start browser sign-in."
+msgstr "ब्राउज़र में साइन इन शुरू नहीं हो सका।"
+
+msgid "Sign-in was declined."
+msgstr "साइन इन का अनुरोध अस्वीकार कर दिया गया।"
+
+msgid "Sign-in timed out. Try again."
+msgstr "साइन इन का समय समाप्त हो गया। फिर से कोशिश करें।"
+
+msgid "No connectors configured."
+msgstr "कोई कनेक्टर कॉन्फ़िगर नहीं किया गया है।"
+
+msgid "Disconnect"
+msgstr "डिस्कनेक्ट करें"
+
+msgid "Connected"
+msgstr "कनेक्ट है"
+
+msgid "Require approval for writes to {}"
+msgstr "{} में लिखने के लिए मंज़ूरी ज़रूरी है"
+
+msgid "Scopes: {}"
+msgstr "अनुमति के दायरे: {}"
+
+msgid "Expires {0} at {1}"
+msgstr "{0} को {1} बजे समाप्त होगा"
+
+msgid "Return to the desktop app to check the connection."
+msgstr "कनेक्शन जाँचने के लिए डेस्कटॉप ऐप पर वापस जाएँ।"
+
+msgid "Invalid sign-in response."
+msgstr "साइन इन का जवाब अमान्य है।"

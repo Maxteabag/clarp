@@ -111,6 +111,7 @@ pub struct HostModeInfo {
     pub routing_profiles: Vec<RoutingProfile>,
     pub tiers: Vec<crate::catalog::Tier>,
     pub loaded_skills_offered: bool,
+    pub oauth_connectors: bool,
 }
 
 impl HostModeInfo {
@@ -133,6 +134,13 @@ impl HostModeInfo {
             routing_profiles,
             tiers: crate::catalog::tiers(&json::array(info, "routing_profiles")),
             loaded_skills_offered,
+            oauth_connectors: info.get("contract")
+                .and_then(|c| c.get("host").unwrap_or(c).as_u64())
+                .is_some_and(|n| n >= 246)
+                && info.get("capabilities")
+                    .and_then(|c| c.get("features"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|features| features.iter().any(|v| v == "oauth_connectors")),
         }
     }
 
@@ -167,6 +175,17 @@ fn has_server_info_feature(info: &Object, name: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn oauth_connectors_require_contract_and_advertised_feature() {
+        for (contract, advertised, expected) in [(245, true, false), (246, false, false), (246, true, true), (247, true, true)] {
+            let info = json!({
+                "contract": {"host":contract, "features":{"oauth_connectors":246}},
+                "capabilities":{"features":if advertised { vec!["oauth_connectors"] } else { vec![] }},
+            });
+            assert_eq!(HostModeInfo::from_server_info(info.as_object().unwrap()).oauth_connectors, expected);
+        }
+    }
 
     #[test]
     fn older_server_info_defaults_to_self_hosted() {

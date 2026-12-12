@@ -148,6 +148,12 @@ fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttp
     Some((runtime, client, cfg))
 }
 
+pub(crate) fn connector_client(window: &AppWindow) -> Option<clarp_net::connectors::Client> {
+    let (_, client, cfg) = current_client(window)?;
+    if !cfg.has_session() { return None; }
+    client.connectors()
+}
+
 fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     console::reset(window);
     let bridge = window.global::<OrgBridge>();
@@ -222,6 +228,7 @@ fn apply_bundle_to_bridge(window: &AppWindow, bundle: &OrgSignedBundle) {
 /// Wires all `OrgBridge` callbacks once at startup.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<OrgBridge>();
+    bridge.on_connector_action(|key| crate::connectors::org_action(&key));
     bridge.on_link_clicked(|url| crate::open_link(&url));
 
     bridge.on_select_tab(|tab| {
@@ -244,6 +251,7 @@ pub fn wire(window: &AppWindow) {
         }
         match tab_str.as_str() {
             "connect" => run_check_health(&window),
+            "connectors" => crate::connectors::refresh_org(&window),
             "rooms" => run_refresh_rooms(&window),
             "agents" => run_refresh_agents(&window),
             "artifacts" => run_refresh_artifacts(&window),
@@ -291,6 +299,7 @@ pub fn refresh_active(window: &AppWindow) {
     }
     match window.global::<OrgBridge>().get_active_tab().as_str() {
         "members" | "budgets" => console::select(window),
+        "connectors" => crate::connectors::refresh_org(window),
         "rooms" => run_refresh_rooms(window),
         "agents" => run_refresh_agents(window),
         "artifacts" => run_refresh_artifacts(window),

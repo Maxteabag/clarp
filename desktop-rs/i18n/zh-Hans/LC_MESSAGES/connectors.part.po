@@ -1,0 +1,44 @@
+msgid "Connectors"
+msgstr "连接器"
+
+msgid "MCP Connectors"
+msgstr "MCP 连接器"
+
+msgid "Finish signing in using your browser."
+msgstr "请在浏览器中完成登录。"
+
+msgid "Connector request failed. Refresh and try again."
+msgstr "连接器请求失败。请刷新后重试。"
+
+msgid "Could not start browser sign-in."
+msgstr "无法在浏览器中启动登录。"
+
+msgid "Sign-in was declined."
+msgstr "登录请求被拒绝。"
+
+msgid "Sign-in timed out. Try again."
+msgstr "登录超时。请重试。"
+
+msgid "No connectors configured."
+msgstr "尚未配置连接器。"
+
+msgid "Disconnect"
+msgstr "断开连接"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Require approval for writes to {}"
+msgstr "向 {} 写入时需要审批"
+
+msgid "Scopes: {}"
+msgstr "权限范围：{}"
+
+msgid "Expires {0} at {1}"
+msgstr "有效期至 {0} {1}"
+
+msgid "Return to the desktop app to check the connection."
+msgstr "请返回桌面应用查看连接状态。"
+
+msgid "Invalid sign-in response."
+msgstr "登录响应无效。"

@@ -15,6 +15,7 @@ import {
 import { OrgConnectTab } from "org/connect_tab.slint";
 import { OrgRoomsTab, OrgAgentsTab, OrgArtifactsTab } from "org/workspace_tabs.slint";
 import { OrgPoliciesTab, OrgAuditTab } from "org/governance_tabs.slint";
+import { ConnectorsTab } from "org/connectors.slint";
 import { OrgSkillsTab } from "org/skills_tab.slint";
 import { OrgMcpGovTab } from "org/mcp_gov_tab.slint";
 import { OrgRoutingTab } from "org/routing_tab.slint";
@@ -211,6 +212,14 @@ export component OrgView inherits Rectangle {
                             active: OrgBridge.active-tab == self.tab-id;
                             picked(t) => { OrgBridge.select-tab(t); }
                         }
+                        if OrgBridge.signed-in: TabButton {
+                            accessible-id: "org-connectors";
+                            // i18n: Organization navigation, tab for browser-authorized MCP connections.
+                            label: @tr("Connectors");
+                            tab-id: "connectors";
+                            active: OrgBridge.active-tab == self.tab-id;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
                         // i18n: Organization navigation, tab for shared conversations
                         TabButton { label: @tr("Rooms"); tab-id: "rooms"; active: OrgBridge.active-tab == "rooms"; picked(t) => { OrgBridge.select-tab(t); } }
                         // i18n: Organization navigation, tab for agents shared with the member's groups
@@ -237,6 +246,7 @@ export component OrgView inherits Rectangle {
             if OrgBridge.active-tab == "connect": OrgConnectTab { vertical-stretch: 1; }
             if OrgConsole.allowed && OrgBridge.active-tab == "members": MembersTab { vertical-stretch: 1; }
             if OrgConsole.allowed && OrgBridge.active-tab == "budgets": BudgetsTab { vertical-stretch: 1; }
+            if OrgBridge.signed-in && OrgBridge.active-tab == "connectors": ConnectorsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "rooms": OrgRoomsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "agents": OrgAgentsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "artifacts": OrgArtifactsTab { vertical-stretch: 1; }

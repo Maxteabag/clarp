@@ -1,0 +1,44 @@
+msgid "Connectors"
+msgstr "Koblinger"
+
+msgid "MCP Connectors"
+msgstr "MCP-koblinger"
+
+msgid "Finish signing in using your browser."
+msgstr "Fullfør innloggingen i nettleseren."
+
+msgid "Connector request failed. Refresh and try again."
+msgstr "Forespørselen til koblingen mislyktes. Oppdater og prøv igjen."
+
+msgid "Could not start browser sign-in."
+msgstr "Kunne ikke starte innloggingen i nettleseren."
+
+msgid "Sign-in was declined."
+msgstr "Innloggingen ble avvist."
+
+msgid "Sign-in timed out. Try again."
+msgstr "Tiden for innlogging gikk ut. Prøv igjen."
+
+msgid "No connectors configured."
+msgstr "Ingen koblinger er konfigurert."
+
+msgid "Disconnect"
+msgstr "Koble fra"
+
+msgid "Connected"
+msgstr "Tilkoblet"
+
+msgid "Require approval for writes to {}"
+msgstr "Krev godkjenning for skriving til {}"
+
+msgid "Scopes: {}"
+msgstr "Tilgangsområder: {}"
+
+msgid "Expires {0} at {1}"
+msgstr "Utløper {0} kl. {1}"
+
+msgid "Return to the desktop app to check the connection."
+msgstr "Gå tilbake til skrivebordsappen for å sjekke tilkoblingen."
+
+msgid "Invalid sign-in response."
+msgstr "Ugyldig svar på innloggingen."

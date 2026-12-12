@@ -1060,9 +1060,11 @@ version = "0.1.0"
 dependencies = [
  "clarp-core",
  "futures-util",
+ "httparse",
  "libc",
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-rustls",

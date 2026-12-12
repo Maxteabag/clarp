@@ -495,3 +495,78 @@ pub fn start(out: String) {
     thread_local! {static DRIVER:std::cell::RefCell<Option<slint::Timer>>=const {std::cell::RefCell::new(None)};}
     DRIVER.set(Some(timer));
 }
+
+/// Exercise the actual Slint event bindings with an isolated window. The
+/// authenticated requests and callback server are covered in clarp-net.
+#[test]
+fn connectors_settings_and_org_controls_dispatch_the_displayed_row() {
+    // Use a main-thread-sized stack to construct the full generated window.
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(check_connector_controls)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(test)]
+fn check_connector_controls() {
+    use crate::SettingRow;
+    use std::{cell::RefCell, rc::Rc};
+    use slint::{ModelRc, VecModel};
+
+    let (width, height, scale) = headless::size_from_env();
+    headless::install(width, height, scale).unwrap();
+    let w = AppWindow::new().unwrap();
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let events = actions.clone();
+    w.on_setting_changed(move |id, delta| events.borrow_mut().push((id.to_string(), delta)));
+    let events = actions.clone();
+    let b = w.global::<OrgBridge>();
+    b.on_connector_action(move |id| events.borrow_mut().push((id.to_string(), 0)));
+    let rows = ModelRc::new(VecModel::from(vec![
+        SettingRow {
+            kind: "action".into(),
+            id: "connector:sample:connect:0".into(),
+            label: "Notes".into(),
+            detail: "Connect".into(),
+            ..Default::default()
+        },
+        SettingRow {
+            kind: "toggle".into(),
+            id: "connector:sample:policy:0".into(),
+            label: "Approval".into(),
+            detail: "Off".into(),
+            ..Default::default()
+        },
+    ]));
+    w.set_setting_rows(rows.clone());
+    w.set_settings_scope("host".into());
+    w.set_setting_current(0);
+    w.set_surface("settings".into());
+    w.show().unwrap();
+    w.window().set_size(slint::LogicalSize::new(width as f32, height as f32));
+    headless::set_active(true);
+    w.invoke_focus_settings();
+    headless::press(slint::platform::Key::Return);
+    headless::press(slint::platform::Key::DownArrow);
+    headless::press(slint::platform::Key::Return);
+
+    w.set_surface("organization".into());
+    b.set_signed_in(true);
+    b.set_active_tab("connectors".into());
+    b.set_connector_rows(rows);
+    headless::after_draw(Some(Box::new(|| slint::quit_event_loop().unwrap())));
+    slint::run_event_loop().unwrap();
+    headless::after_draw(None);
+    center(&w, "org-connectors");
+    click(&w, "connector:sample:connect:0");
+    click(&w, "connector:sample:policy:0");
+    assert_eq!(*actions.borrow(), [
+        ("connector:sample:connect:0".into(), 0),
+        ("connector:sample:policy:0".into(), 0),
+        ("connector:sample:connect:0".into(), 0),
+        ("connector:sample:policy:0".into(), 0),
+    ]);
+    w.hide().unwrap();
+}

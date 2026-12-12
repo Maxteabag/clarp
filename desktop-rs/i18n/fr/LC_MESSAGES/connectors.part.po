@@ -1,0 +1,44 @@
+msgid "Connectors"
+msgstr "Connecteurs"
+
+msgid "MCP Connectors"
+msgstr "Connecteurs MCP"
+
+msgid "Finish signing in using your browser."
+msgstr "Terminez la connexion dans votre navigateur."
+
+msgid "Connector request failed. Refresh and try again."
+msgstr "La requête du connecteur a échoué. Actualisez et réessayez."
+
+msgid "Could not start browser sign-in."
+msgstr "Impossible de lancer la connexion dans le navigateur."
+
+msgid "Sign-in was declined."
+msgstr "La connexion a été refusée."
+
+msgid "Sign-in timed out. Try again."
+msgstr "Le délai de connexion a expiré. Réessayez."
+
+msgid "No connectors configured."
+msgstr "Aucun connecteur configuré."
+
+msgid "Disconnect"
+msgstr "Déconnecter"
+
+msgid "Connected"
+msgstr "Connecté"
+
+msgid "Require approval for writes to {}"
+msgstr "Exiger une approbation pour écrire dans {}"
+
+msgid "Scopes: {}"
+msgstr "Autorisations : {}"
+
+msgid "Expires {0} at {1}"
+msgstr "Expire le {0} à {1}"
+
+msgid "Return to the desktop app to check the connection."
+msgstr "Revenez à l’application de bureau pour vérifier la connexion."
+
+msgid "Invalid sign-in response."
+msgstr "Réponse de connexion invalide."

@@ -18,6 +18,7 @@ mod catalogue;
 mod chat_menu;
 mod commands;
 mod composition;
+mod connectors;
 #[cfg(feature = "e2e")]
 mod e2e;
 mod explorer_nav;
