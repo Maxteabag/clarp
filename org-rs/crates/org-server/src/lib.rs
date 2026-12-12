@@ -11,6 +11,7 @@ mod operator_target;
 pub mod policy;
 pub mod routing;
 pub mod scim;
+pub mod sharing;
 mod usage;
 
 use axum::extract::State;
@@ -34,6 +35,7 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
         .merge(managed_hosts::router())
         .merge(activity::router())
         .merge(policy::router())
+        .merge(sharing::router())
         .merge(usage::router())
         .merge(gateway::router())
         .merge(artifacts::router())

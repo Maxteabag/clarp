@@ -1,5 +1,6 @@
 use crate::members::{account, protect_owner, Session};
 use org_core::Role;
+mod skill_catalog;
 mod skills;
 use crate::routing::resolve_effective_routing_conn;
 use axum::extract::{Path, State};
@@ -18,6 +19,7 @@ use org_core::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use skill_catalog::resolve_effective_skills_conn;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn router() -> Router<AppState> {
@@ -354,87 +356,6 @@ fn scope_applies_to_principal(principal: &Principal, scope: &str) -> bool {
         .is_some_and(|slug| !slug.is_empty() && principal.is_member_of(slug))
 }
 
-fn pick_strictest_skill(candidates: Vec<SkillSummary>) -> Option<SkillSummary> {
-    candidates
-        .into_iter()
-        .max_by_key(|s| governance_policy_rank(&s.policy))
-}
-
-fn resolve_effective_skills_conn(
-    conn: &Connection,
-    principal: &Principal,
-) -> Result<Vec<SkillSummary>, ApiError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, name, version, scope, description, policy, enabled, tags_json, content, sha256
-         FROM skills
-         WHERE enabled != 0
-         ORDER BY scope ASC, name ASC, version DESC, created_at DESC, id ASC",
-    )?;
-    let mut rows = stmt.query([])?;
-    let mut grouped: BTreeMap<String, (Vec<SkillSummary>, Vec<SkillSummary>)> = BTreeMap::new();
-
-    while let Some(row) = rows.next()? {
-        let scope: String = row.get(3)?;
-        if !scope_applies_to_principal(principal, &scope) {
-            continue;
-        }
-        let policy: String = row.get(5)?;
-        let tags_json: String = row.get(7)?;
-        let skill = SkillSummary {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            version: row.get(2)?,
-            scope: scope.clone(),
-            description: row.get(4)?,
-            policy: policy.clone(),
-            enabled: true,
-            locked: is_policy_locked(&policy),
-            tags: serde_json::from_str(&tags_json).unwrap_or_default(),
-            content: row.get(8)?,
-            sha256: row.get(9)?,
-        };
-        let key = skill.name.to_ascii_lowercase();
-        let entry = grouped.entry(key).or_default();
-        if scope == "org" {
-            entry.0.push(skill);
-        } else {
-            entry.1.push(skill);
-        }
-    }
-
-    let mut resolved = Vec::with_capacity(grouped.len());
-    for (_key, (org_list, group_list)) in grouped {
-        let best_org = pick_strictest_skill(org_list);
-        let best_group = pick_strictest_skill(group_list);
-        let chosen = match (best_org, best_group) {
-            (Some(mut org_s), Some(mut grp_s)) => {
-                if org_s.policy == "denied" || org_s.policy == "required" {
-                    org_s.locked = true;
-                    org_s
-                } else if grp_s.policy == "denied" || grp_s.policy == "required" {
-                    grp_s.locked = true;
-                    grp_s
-                } else {
-                    org_s.locked = false;
-                    org_s
-                }
-            }
-            (Some(mut org_s), None) => {
-                org_s.locked = is_policy_locked(&org_s.policy);
-                org_s
-            }
-            (None, Some(mut grp_s)) => {
-                grp_s.locked = is_policy_locked(&grp_s.policy);
-                grp_s
-            }
-            (None, None) => continue,
-        };
-        resolved.push(chosen);
-    }
-
-    Ok(resolved)
-}
-
 fn pick_strictest_mcp(candidates: Vec<McpServerPublic>) -> Option<McpServerPublic> {
     candidates
         .into_iter()
@@ -526,21 +447,23 @@ fn resolve_effective_mcp_servers_conn(
 
 async fn get_effective_catalog(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
 ) -> Result<Json<Value>, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "external guests cannot fetch the effective organization catalog",
-        ));
-    }
-
-    let (revision, routing, skills, mcp_servers) = state.db.with_conn(|conn| {
+    let (principal, revision, routing, skills, mcp_servers) = state.db.with_conn(|db| {
+        let tx = db.unchecked_transaction()?;
+        let conn = &tx;
+        let principal = session.principal(conn)?;
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "external guests cannot fetch the effective organization catalog",
+            ));
+        }
         let revision = current_policy_revision_conn(conn)?;
         let routing = resolve_effective_routing_conn(conn, &principal)?;
         let skills = resolve_effective_skills_conn(conn, &principal)?;
         let mcp_servers = resolve_effective_mcp_servers_conn(conn, &principal)?;
-        Ok((revision, routing, skills, mcp_servers))
+        Ok((principal, revision, routing, skills, mcp_servers))
     })?;
 
     Ok(Json(json!({
@@ -584,28 +507,33 @@ struct BundleData {
 
 async fn get_bundle(
     State(state): State<AppState>,
-    principal: Principal,
+    session: Session,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "forbidden",
-            "external guests cannot fetch organization policy bundles",
-        ));
-    }
-
-    let BundleData {
-        revision,
-        effective_classification,
-        require_local_stt,
-        org_rules,
-        group_rules,
-        denied_tools,
-        denied_domains,
-        routing,
-        skills,
-        mcp_servers,
-    } = state.db.with_conn(|conn| {
+    let (
+        principal,
+        BundleData {
+            revision,
+            effective_classification,
+            require_local_stt,
+            org_rules,
+            group_rules,
+            denied_tools,
+            denied_domains,
+            routing,
+            skills,
+            mcp_servers,
+        },
+    ) = state.db.with_conn(|db| {
+        let tx = db.unchecked_transaction()?;
+        let conn = &tx;
+        let principal = session.principal(conn)?;
+        if principal.is_external_guest() {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "external guests cannot fetch organization policy bundles",
+            ));
+        }
         let revision = current_policy_revision_conn(conn)?;
         let org_policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -655,18 +583,21 @@ async fn get_bundle(
         let skills = resolve_effective_skills_conn(conn, &principal)?;
         let mcp_servers = resolve_effective_mcp_servers_conn(conn, &principal)?;
 
-        Ok(BundleData {
-            revision,
-            effective_classification: effective_class,
-            require_local_stt,
-            org_rules: org_policy.rules,
-            group_rules,
-            denied_tools: denied_tools.into_iter().collect(),
-            denied_domains: denied_domains.into_iter().collect(),
-            routing,
-            skills,
-            mcp_servers,
-        })
+        Ok((
+            principal,
+            BundleData {
+                revision,
+                effective_classification: effective_class,
+                require_local_stt,
+                org_rules: org_policy.rules,
+                group_rules,
+                denied_tools: denied_tools.into_iter().collect(),
+                denied_domains: denied_domains.into_iter().collect(),
+                routing,
+                skills,
+                mcp_servers,
+            },
+        ))
     })?;
 
     // Compute deterministic ETag over the stable bundle content (excluding issued_at).

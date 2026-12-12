@@ -459,6 +459,7 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         )?;
     }
     tx.execute_batch(include_str!("lifecycle.sql"))?;
+    tx.execute_batch(include_str!("promotion.sql"))?;
     tx.commit()?;
     Ok(())
 }

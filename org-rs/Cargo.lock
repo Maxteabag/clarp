@@ -750,6 +750,7 @@ dependencies = [
  "org-core",
  "org-mcp",
  "org-rooms",
+ "regex",
  "reqwest",
  "ring",
  "rusqlite",
