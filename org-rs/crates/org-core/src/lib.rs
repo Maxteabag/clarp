@@ -39,6 +39,7 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 pub struct HostHooks {
     pub provision: Option<String>,
+    pub private_ip: Option<String>,
     pub deprovision: Option<String>,
     pub token: Option<String>,
 }
@@ -48,6 +49,7 @@ impl HostHooks {
         let setting = |name| std::env::var(name).ok().filter(|s| !s.trim().is_empty());
         Self {
             provision: setting("HOST_PROVISIONER_URL"),
+            private_ip: setting("HOST_PROVISIONER_PRIVATE_IP"),
             deprovision: setting("HOST_DEPROVISIONER_URL"),
             token: setting("HOST_PROVISIONER_TOKEN"),
         }

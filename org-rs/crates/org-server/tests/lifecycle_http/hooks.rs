@@ -144,6 +144,7 @@ impl Hooks {
 
     pub fn configured(&self, mut state: AppState) -> AppState {
         state.host_hooks = org_core::HostHooks {
+            private_ip: None,
             provision: Some(format!("{}/create", self.mock.url)),
             deprovision: Some(format!("{}/stop", self.mock.url)),
             token: Some(SECRET.into()),

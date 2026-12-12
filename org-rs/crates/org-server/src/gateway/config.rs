@@ -5,7 +5,7 @@ use org_core::{resolve_and_pin_outbound_url, validate_outbound_url, PinnedOutbou
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::Read;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -121,12 +121,7 @@ impl Adapter {
                 && literal.is_some_and(|ip| ip.is_loopback());
         }
         if let Some(pin) = self.private_ip {
-            // A literal URL would bypass reqwest's DNS override.
-            return literal.is_none()
-                && match pin {
-                    IpAddr::V4(ip) => ip.is_private(),
-                    IpAddr::V6(ip) => ip.is_unique_local(),
-                };
+            return crate::operator_target::valid(&url, pin);
         }
         !self.local_only
     }
@@ -143,16 +138,7 @@ impl Adapter {
             .ok()?
             .ok();
         };
-        let address = SocketAddr::new(pin, url.port_or_known_default()?);
-        let client = reqwest::Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .retry(reqwest::retry::never())
-            .resolve(url.host_str()?, address)
-            .build()
-            .ok()?;
-        Some(PinnedOutboundTarget { url, client })
+        crate::operator_target::pinned(url.as_str(), pin)
     }
 
     // Rotate by replacing a private regular file. Never include its path or

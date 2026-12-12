@@ -29,9 +29,13 @@ async fn post(state: &AppState, url: &str, body: Value) -> Result<reqwest::Respo
         .as_deref()
         .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic()))
         .ok_or_else(failure)?;
-    let target = resolve_and_pin_outbound_url(url, state.allow_loopback_outbound)
-        .await
-        .map_err(|_| failure())?;
+    let target = match &state.host_hooks.private_ip {
+        Some(pin) => crate::operator_target::pinned(url, pin.parse().map_err(|_| failure())?)
+            .ok_or_else(failure)?,
+        None => resolve_and_pin_outbound_url(url, state.allow_loopback_outbound)
+            .await
+            .map_err(|_| failure())?,
+    };
     let response = target
         .client
         .post(target.url)

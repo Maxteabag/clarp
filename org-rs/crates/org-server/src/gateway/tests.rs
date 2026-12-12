@@ -207,6 +207,7 @@ impl Lab {
         let (provider, peer) = serve(mock).await;
         let raw = settings(&provider, file.to_str().unwrap()).to_string();
         state.host_hooks = org_core::HostHooks {
+            private_ip: None,
             provision: Some(format!("{provider}/provision")),
             deprovision: Some(format!("{provider}/stop")),
             token: Some("fixture-hook-credential".into()),
