@@ -2,6 +2,7 @@ use super::*;
 use org_core::{canonical_json_bytes, sha256_hex, OrgSigningKey};
 use rusqlite::params;
 
+mod cli;
 mod front_desk;
 mod promotion;
 

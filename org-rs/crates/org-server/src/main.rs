@@ -1,3 +1,5 @@
+mod cli;
+
 use org_core::AppState;
 use org_server::try_build_app;
 use std::path::PathBuf;
@@ -7,7 +9,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  pod-org-host --version\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
+        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]"
     );
 }
 
@@ -17,6 +19,10 @@ async fn main() -> ExitCode {
     if args.is_empty() {
         print_usage();
         return ExitCode::from(2);
+    }
+
+    if cli::handles(&args) {
+        return cli::run(&args).await;
     }
 
     if args.iter().any(|a| a == "--version" || a == "-V") {
