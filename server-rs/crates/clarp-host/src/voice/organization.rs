@@ -37,7 +37,7 @@ impl Mouth {
     ) -> Option<clarp_kernel::voice_profile::Organization> {
         let bundle = self.org.bundle();
         let effective = self.org.gateway_for_bundle(&self.gateway, bundle.as_ref());
-        let ready = match service(&self.gateway, &effective, bundle.as_ref()) {
+        let ready = match service(&self.org, &self.gateway, &effective, bundle.as_ref()) {
             Route::Personal => return None,
             Route::Managed(_) => true,
             Route::LocalOnly | Route::Unavailable => false,
@@ -72,13 +72,14 @@ impl Mouth {
 fn resolve(config: &GatewayConfig, org: &OrgState, record: Option<&AgentRecord>) -> Route {
     let bundle = org.bundle();
     let effective = org.gateway_for_bundle(config, bundle.as_ref());
-    match service(config, &effective, bundle.as_ref()) {
+    match service(org, config, &effective, bundle.as_ref()) {
         Route::Managed(_) if !permitted(&effective, record) => Route::LocalOnly,
         route => route,
     }
 }
 
 fn service(
+    org: &OrgState,
     config: &GatewayConfig,
     effective: &EffectiveGateway,
     bundle: Option<&clarp_org::PolicyBundle>,
@@ -101,6 +102,7 @@ fn service(
         return Route::Unavailable;
     }
     Route::Managed(Endpoint {
+        agent: org.speech_http.clone(),
         origin: pinned,
         token: effective.api_key.clone(),
     })
@@ -143,6 +145,7 @@ fn origin(raw: &str) -> Option<String> {
 // No Debug or serialization: the only destination for the token is the
 // Authorization header. Redirects, proxies and upstream error text stay out.
 pub(crate) struct Endpoint {
+    agent: std::sync::Arc<std::sync::OnceLock<ureq::Agent>>,
     origin: String,
     token: String,
 }
@@ -182,7 +185,9 @@ impl Endpoint {
                 text: String,
             }
             let start = Instant::now();
-            let response = client()
+            let response = self
+                .agent
+                .get_or_init(client)
                 .post(format!("{}/v1/audio/transcriptions", self.origin))
                 .header("Authorization", format!("Bearer {}", self.token))
                 .header("Content-Type", content_type)
@@ -202,7 +207,9 @@ impl Endpoint {
     }
 
     fn synthesize(&self, input: &str) -> Result<Vec<u8>, StatusCode> {
-        let response = client()
+        let response = self
+            .agent
+            .get_or_init(client)
             .post(format!("{}/v1/audio/speech", self.origin))
             .header("Authorization", format!("Bearer {}", self.token))
             .send_json(json!({
@@ -325,5 +332,59 @@ mod tests {
         ));
         config.set_api_key("");
         assert!(matches!(resolve(&config, &org, None), Route::Unavailable));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_warm_transport_rechecks_the_route_and_uses_the_current_bearer() {
+        use axum::extract::ConnectInfo;
+        use axum::http::HeaderMap;
+        use axum::routing::post;
+        use std::net::SocketAddr;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut config = gateway();
+        config.enabled = true;
+        config.base_url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let app =
+            axum::Router::new().route(
+                "/v1/audio/transcriptions",
+                post(
+                    move |ConnectInfo(peer): ConnectInfo<SocketAddr>,
+                          headers: HeaderMap,
+                          _: Bytes| async move {
+                        tx.send((peer, headers["authorization"].clone())).unwrap();
+                        axum::Json(json!({"text":"hello"}))
+                    },
+                ),
+            );
+        let task = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        let org = OrgState::new();
+        let mut first = None;
+        for bearer in ["original", "rotated"] {
+            config.set_api_key(bearer);
+            let Route::Managed(endpoint) = resolve(&config, &org, None) else {
+                panic!("missing managed endpoint");
+            };
+            endpoint
+                .transcribe(Bytes::from_static(b"RIFF"), "audio/wav".into())
+                .await
+                .unwrap();
+            let (peer, auth) = rx.recv().await.unwrap();
+            assert_eq!(auth, format!("Bearer {bearer}"));
+            assert_eq!(peer, *first.get_or_insert(peer));
+        }
+        org.require_bundle();
+        assert!(matches!(resolve(&config, &org, None), Route::Unavailable));
+        assert!(rx.try_recv().is_err());
+        assert!(OrgState::new().speech_http.get().is_none());
+        task.abort();
     }
 }

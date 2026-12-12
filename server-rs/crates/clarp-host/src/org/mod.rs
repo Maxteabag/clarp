@@ -29,6 +29,9 @@ pub struct OrgState {
     inner: Arc<RwLock<Option<PolicyBundle>>>,
     generation: Arc<AtomicU64>,
     requires_bundle: Arc<AtomicBool>,
+    // Reuse only the speech transport. The current route and bearer are
+    // resolved separately for each upload and spoken line.
+    pub(crate) speech_http: Arc<std::sync::OnceLock<ureq::Agent>>,
 }
 
 impl OrgState {
