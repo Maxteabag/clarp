@@ -290,7 +290,9 @@ fn an_agent_finds_what_its_turn_may_read_of_log_and_no_more() {
     // Ada is bound to a provider of her own; Ben and Cid run on the machine's tools. Each of
     // them says "customer", Ada in words only she says.
     let home = own_home(&place, "home-a");
-    let ada = bound_agent(&host, "Ada", &home);
+    // The serialized response must not contain the private session. Use a
+    // marker that cannot occur inside another agent's hexadecimal ID.
+    let ada = bound_agent(&host, "AdaPrivate", &home);
     let ben = host.new_agent("Ben");
     let cid = host.new_agent("Cid");
     host.send(&ada, "hello", "b-1");
