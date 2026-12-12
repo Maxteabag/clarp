@@ -22,16 +22,19 @@ pub(super) struct Link {
     pub disconnecting: bool,
 }
 
+pub(super) fn valid_computer(computer: &str) -> bool {
+    (3..=128).contains(&computer.len())
+        && computer
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 impl Link {
     pub fn valid(&self, origin: &str, computer: &str) -> bool {
         let mut parts = self.credential.split('.');
         self.origin == origin
             && self.computer == computer
-            && !matches!(computer, "." | "..")
-            && (3..=128).contains(&computer.len())
-            && computer
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && valid_computer(computer)
             && self.account.len() == 36
             && self.account.bytes().enumerate().all(|(i, b)| match i {
                 8 | 13 | 18 | 23 => b == b'-',
@@ -54,14 +57,18 @@ impl Link {
 pub(super) fn read(dir: &Path) -> Result<Option<Link>> {
     let file = match OpenOptions::new()
         .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
         .open(dir.join(RECORD))
     {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         other => other.map_err(|_| Error::Storage)?,
     };
     let meta = file.metadata().map_err(|_| Error::Storage)?;
-    if !meta.is_file() || meta.mode() & 0o077 != 0 || meta.len() > 8192 {
+    if !meta.is_file()
+        || meta.uid() != nix::unistd::geteuid().as_raw()
+        || meta.mode() & 0o077 != 0
+        || meta.len() > 8192
+    {
         return Err(Error::Storage);
     }
     serde_json::from_reader(file)

@@ -316,15 +316,17 @@ async fn serve(config: Config) -> Result<(), String> {
         direct: direct.clone(),
         runtime: tokio::runtime::Handle::current(),
     })?;
-    let mouth = to_speak.run_for_host(
-        clarp_host::voice::Works {
-            config: config.clone(),
-            fleet: fleet.clone(),
-            hub: hub.clone(),
-            clock: clock.clone(),
-        },
-        server_id.clone(),
-    );
+    let mouth = to_speak
+        .run_for_host(
+            clarp_host::voice::Works {
+                config: config.clone(),
+                fleet: fleet.clone(),
+                hub: hub.clone(),
+                clock: clock.clone(),
+            },
+            server_id.clone(),
+        )
+        .await?;
     let ears = Arc::new(clarp_host::heard::Ears::new(&config, &fleet).await?);
     steps.mark("ears");
     let client_events =

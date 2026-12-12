@@ -164,7 +164,10 @@ impl Mouth {
             (None, None)
         };
         let primary = if provider == super::central::ENGINE {
-            if self.central.model() != Some(voice) || !self.central.available() {
+            if self.central.model() != Some(voice) {
+                return Err("audio_central_invalid_voice".into());
+            }
+            if !self.central.available() {
                 return Err("audio_central_unavailable".into());
             }
             self.central.speaker(format!("preview:{session}"))

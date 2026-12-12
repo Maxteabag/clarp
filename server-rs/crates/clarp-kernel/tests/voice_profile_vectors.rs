@@ -494,3 +494,43 @@ fn the_providers_and_voices_are_named_as_the_python_host_names_them() {
         .collect();
     assert_eq!(sets, &ours);
 }
+
+#[test]
+fn managed_speech_never_uses_a_personal_voice_or_crosses_a_fallback() {
+    use voice_profile::{CENTRAL, DEEPGRAM, NOT_CONFIGURED, unspeakable};
+
+    let agent = Agent {
+        who: Who::default(),
+        stored: Some(r#"{"deepgram":"flux-private","audio-central":"unapproved"}"#),
+    };
+    let mut view = HostView {
+        central_model: Some("nb-NO-PernilleNeural".into()),
+        voices: Voices {
+            provider: CENTRAL.into(),
+            fallback: DEEPGRAM.into(),
+            ..Voices::default()
+        },
+        keys: vec![DEEPGRAM.into()],
+        ..HostView::default()
+    };
+    assert!(unspeakable(&view, agent));
+    assert_eq!(speech(&view, agent).silent_reason, Some(NOT_CONFIGURED));
+    assert!(speaking_order(&view, agent).is_err());
+    view.keys.push(CENTRAL.into());
+    assert!(!unspeakable(&view, agent));
+    assert_eq!(
+        speaking_order(&view, agent).unwrap(),
+        [(CENTRAL.into(), "nb-NO-PernilleNeural".into())]
+    );
+    assert_eq!(speech(&view, agent).voice_id, view.central_model);
+    assert!(!speech(&view, agent).streaming);
+
+    view.voices.provider = DEEPGRAM.into();
+    view.voices.fallback = CENTRAL.into();
+    assert_eq!(
+        speaking_order(&view, agent).unwrap(),
+        [(DEEPGRAM.into(), "flux-private".into())]
+    );
+    view.keys.remove(0);
+    assert!(speaking_order(&view, agent).is_err());
+}

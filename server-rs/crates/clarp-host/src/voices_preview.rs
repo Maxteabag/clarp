@@ -70,12 +70,14 @@ pub(super) async fn preview(
     };
     let said = clarp_voice::preview::preview_prompt(&name);
     // What can change the sound is in the name the preview is kept under.
-    let kept_as: String = Sha256::digest(
-        clarp_voice::preview::catalogue_preview_hash_input(&provider, voice, &said).as_bytes(),
-    )
-    .iter()
-    .map(|byte| format!("{byte:02x}"))
-    .collect();
+    let mut cache_key = clarp_voice::preview::catalogue_preview_hash_input(&provider, voice, &said);
+    if provider == crate::voice::central::ENGINE {
+        cache_key.push_str(&app.mouth.central.preview_scope());
+    }
+    let kept_as: String = Sha256::digest(cache_key.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let range = header_text(&headers, "range");
     let cartesia_lang = (provider == said::CARTESIA)
         .then(|| app.mouth.cartesia_preview_language(&directory, &owners));

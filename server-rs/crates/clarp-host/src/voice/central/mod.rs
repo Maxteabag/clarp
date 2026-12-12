@@ -7,7 +7,7 @@ mod store;
 mod worker;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use clarp_speech::speak::{Line, Mute, Speaker};
@@ -65,6 +65,7 @@ pub(crate) struct Central {
     // but no credential replacement or revocation races an in-flight charge.
     fence: RwLock<()>,
     available: AtomicBool,
+    revision: AtomicU64,
 }
 
 impl Central {
@@ -75,6 +76,7 @@ impl Central {
             dir,
             fence: RwLock::new(()),
             available: AtomicBool::new(false),
+            revision: AtomicU64::new(0),
         };
         let active = this
             .link()
@@ -89,6 +91,18 @@ impl Central {
 
     pub(crate) fn model(&self) -> Option<&str> {
         self.settings().ok().map(|s| s.model.as_str())
+    }
+
+    pub(crate) fn preview_scope(&self) -> String {
+        self.settings().map_or_else(
+            |_| String::new(),
+            |settings| {
+                format!(
+                    "{}:{}:{}",
+                    settings.origin, settings.provider, settings.language
+                )
+            },
+        )
     }
 
     pub(crate) fn available(&self) -> bool {
@@ -115,9 +129,10 @@ impl Central {
     }
 
     pub(crate) fn project(&self, mut result: Value) -> Value {
-        let Some(model) = self.model() else {
+        let Ok(settings) = self.settings() else {
             return result;
         };
+        let model = &settings.model;
         let selected = result["provider"] == ENGINE;
         let available = self.available();
         if selected && result.get("voice_available").is_some() {
@@ -128,7 +143,12 @@ impl Central {
                 "id": ENGINE, "name":"Clarp Voice", "description":model, "kind":"cloud",
                 "custom":false, "supports_preview":true, "allows_custom_voice":false,
                 "available":available, "installed":true, "selected":selected, "fallback":false,
-                "voices":[{"id":model, "name":model}], "error":null
+                "can_fallback":false, "streaming":false, "error":null,
+                "voices":[{
+                    "id":model, "name":model, "provider":ENGINE, "current":selected,
+                    "language":settings.language, "description":settings.provider, "taken_by":null,
+                    "preview_url":format!("/voice-preview?provider={ENGINE}&id={model}")
+                }]
             }));
         }
         result
@@ -146,6 +166,7 @@ impl Central {
     }
 
     fn persist(&self, link: Option<&Link>) -> Result<()> {
+        self.revision.fetch_add(1, Ordering::AcqRel);
         self.available.store(false, Ordering::Release);
         store::save(&self.dir, link)?;
         self.available
@@ -157,6 +178,9 @@ impl Central {
         let settings = self.settings()?;
         if !settings.matches(origin) {
             return Err(Error::Origin);
+        }
+        if !store::valid_computer(&self.computer) {
+            return Err(Error::Storage);
         }
         if code.len() > 1024 || !code.starts_with("clm1.") || !code.is_ascii() {
             return Err(Error::Claim);
@@ -201,10 +225,13 @@ impl Central {
 
     fn status(&self, selected: bool) -> Result<Value> {
         let _exclusive = self.fence.write().map_err(|_| Error::Storage)?;
-        let checked = self.link().and_then(|link| match link {
-            Some(link) => self.check(&link),
-            None => Ok(()),
-        });
+        let checked = match self.link() {
+            Ok(Some(link)) => self.check(&link),
+            other => {
+                self.available.store(false, Ordering::Release);
+                other.map(|_| ())
+            }
+        };
         Ok(json!({
             "configured": self.available(), "selected": selected,
             "url": self.settings().map_or("", |s| s.origin.as_str()),
@@ -227,17 +254,22 @@ impl Central {
     pub(super) fn speaker(self: &Arc<Self>, purpose: String) -> Box<dyn Speaker> {
         Box::new(Managed {
             central: self.clone(),
+            revision: self.revision.load(Ordering::Acquire),
             purpose,
         })
     }
 
-    fn synthesize(&self, purpose: &str, line: Line<'_>) -> Result<Vec<u8>> {
+    fn synthesize(&self, revision: u64, purpose: &str, line: Line<'_>) -> Result<Vec<u8>> {
         let settings = self.settings()?;
         if line.voice != settings.model || line.text.is_empty() || line.text.chars().count() > 40000
         {
             return Err(Error::Voice);
         }
         let guard = self.fence.read().map_err(|_| Error::Storage)?;
+        // A queued speaker must never charge an account claimed after it was created.
+        if !self.available() || revision != self.revision.load(Ordering::Acquire) {
+            return Err(Error::Revoked);
+        }
         let link = self
             .link()?
             .filter(|link| !link.disconnecting)
@@ -275,6 +307,7 @@ impl Central {
 
 struct Managed {
     central: Arc<Central>,
+    revision: u64,
     purpose: String,
 }
 
@@ -282,7 +315,7 @@ impl Speaker for Managed {
     fn speak(&self, line: Line<'_>, sink: &mut dyn FnMut(&[u8])) -> std::result::Result<u64, Mute> {
         let bytes = self
             .central
-            .synthesize(&self.purpose, line)
+            .synthesize(self.revision, &self.purpose, line)
             .map_err(|error| Mute::Failed {
                 why: error.code().to_owned(),
                 begun: false,

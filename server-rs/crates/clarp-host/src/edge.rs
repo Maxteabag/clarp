@@ -133,7 +133,6 @@ pub const FEATURES: &[(&str, u64)] = &[
     // What agents make and ask: the library, the inbox, requests and every way they end.
     // `GET /attention/inbox`: what agents made, a page at a time.
     ("attention_index", 2),
-    ("audio_central", 244),
     // A failed turn says itself as every app draws it: `error` on the `/log` row that tells
     // it, on the live turn and on `agent-activity`, with a stable code, one sentence in
     // Norwegian and English, the actions that fit and the tool's raw words
@@ -730,6 +729,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("host_mode_managed", 243),
     ("gateway_backend", 243),
     ("loaded_skills", 243),
+    ("audio_central", 244),
     ("teams", 1),
 ];
 

@@ -382,6 +382,11 @@ async fn agent_voice(
     raw_provider: String,
 ) -> Result<Response, ApiError> {
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
+    if raw_provider.eq_ignore_ascii_case(crate::voice::central::ENGINE)
+        && app.mouth.central.model() != Some(voice.as_str())
+    {
+        return Err(bad("audio_central_invalid_voice"));
+    }
     let inferred = said::infer_provider(&voice);
     let needs_google = raw_provider.eq_ignore_ascii_case("google")
         || (raw_provider.is_empty() && inferred == Some("google"));

@@ -1,22 +1,47 @@
 //! Only the configured origin ever receives credentials or speech. Never
 //! forward a Worker error body, request, or transport diagnostic to logs.
 
-use std::io::Read;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use super::{Error, Result, Settings, store::Link};
 
+// Check the actual addresses returned to the connector, without a second DNS
+// lookup. Only TEST_URL can produce an HTTP origin, always a loopback literal.
+#[derive(Debug)]
+struct WorkerResolver;
+
+impl Resolver for WorkerResolver {
+    fn resolve(
+        &self,
+        uri: &http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+        let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
+        let test = uri.scheme_str() == Some("http");
+        if addresses.iter().any(|addr| {
+            let ip = addr.ip().to_canonical();
+            ip.is_unspecified() || ip.is_loopback() != test || ip.is_multicast()
+        }) {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(addresses)
+    }
+}
+
 fn client() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into()
+        .build();
+    ureq::Agent::with_parts(config, DefaultConnector::default(), WorkerResolver)
 }
 
 type Reply = http::Response<ureq::Body>;
@@ -34,8 +59,13 @@ fn accepted(reply: Reply) -> Result<Reply> {
 }
 
 fn json_body<T: serde::de::DeserializeOwned>(mut reply: Reply) -> Result<T> {
-    let reader = reply.body_mut().as_reader().take(65536);
-    serde_json::from_reader(reader).map_err(|_| Error::Upstream)
+    let bytes = reply
+        .body_mut()
+        .with_config()
+        .limit(65536)
+        .read_to_vec()
+        .map_err(|_| Error::Upstream)?;
+    serde_json::from_slice(&bytes).map_err(|_| Error::Upstream)
 }
 
 #[derive(Deserialize)]
@@ -68,7 +98,9 @@ pub(super) fn claim(
         claim_hash,
         disconnecting: false,
     };
-    if !link.valid(&settings.origin, computer) || code.split('.').nth(1) != Some(&link.account) {
+    if !link.valid(&settings.origin, computer)
+        || code.split('.').nth(1) != Some(link.account.as_str())
+    {
         return Err(Error::Upstream);
     }
     Ok(link)
@@ -111,7 +143,7 @@ pub(super) fn speak(link: &Link, voice: &Settings, text: &str, key: &str) -> Res
         }))
         .map_err(|_| Error::Upstream)?;
     let mut reply = accepted(reply)?;
-    let header = |name| {
+    let header = |name: &str| {
         reply
             .headers()
             .get(name)
@@ -132,7 +164,12 @@ pub(super) fn speak(link: &Link, voice: &Settings, text: &str, key: &str) -> Res
         .limit(32 * 1024 * 1024)
         .read_to_vec()
         .map_err(|_| Error::Upstream)?;
-    if bytes.is_empty() {
+    // The legacy local Worker mock returns a sentinel. Do not mistake
+    // arbitrary success bodies for MPEG audio from a deployed Worker.
+    let mock = link.origin.starts_with("http://") && bytes == b"mock-audio";
+    let mp3 =
+        bytes.starts_with(b"ID3") || matches!(bytes.as_slice(), [0xff, b, ..] if b & 0xe0 == 0xe0);
+    if !mock && !mp3 {
         return Err(Error::Upstream);
     }
     Ok(bytes)

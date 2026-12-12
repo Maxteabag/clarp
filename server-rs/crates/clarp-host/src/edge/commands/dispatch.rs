@@ -301,6 +301,12 @@ pub(in crate::edge) async fn send_as_with(
     // framed as spoken, and its reply is not reported as not spoken (issue 802); the agent's
     // profile says once that speech is not set up.
     let wants_speak = request.synthesize_audio.unwrap_or(spoken_unasked);
+    if wants_speak && made.restricted_speech && app.mouth.uses_managed(&member.record).await {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "full device bearer required",
+        ));
+    }
     let (speak, call_header, (), user_word) = tokio::join!(
         async { wants_speak && app.mouth.can_speak(&member.record).await },
         app.calls.header(app, &member.record.session),

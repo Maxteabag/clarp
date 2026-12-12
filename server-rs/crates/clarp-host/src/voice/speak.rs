@@ -351,6 +351,14 @@ impl Mouth {
         add_opening_tag(event, &tag);
     }
 
+    pub(crate) async fn uses_managed(self: &Arc<Self>, record: &AgentRecord) -> bool {
+        if self.central.model().is_none() {
+            return false;
+        }
+        let (_, view) = self.speech_snapshot(&self.fleet.directory()).await;
+        view.voices.route(speaker(record).who).provider == super::central::ENGINE
+    }
+
     async fn speech_snapshot(
         self: &Arc<Self>,
         directory: &Arc<Directory>,

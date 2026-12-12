@@ -164,7 +164,7 @@ pub(crate) fn phrase_voices(
         session: &record.session,
     };
     let route = voices.route(who);
-    if route.provider == "none" {
+    if route.provider == "none" || route.provider == super::central::ENGINE {
         return Vec::new();
     }
     let stored = Some(record.voice_id.as_str()).filter(|voice| !voice.is_empty());

@@ -460,10 +460,16 @@ enum SpeechUse {
 impl Waiting {
     /// Starts the one that speaks, on the Host's runtime, and answers the way to its clips.
     pub fn run(self, works: Works) -> Arc<Mouth> {
-        self.run_for_host(works, String::new())
+        self.start(works, String::new())
     }
 
-    pub fn run_for_host(mut self, works: Works, computer: String) -> Arc<Mouth> {
+    pub async fn run_for_host(self, works: Works, computer: String) -> Result<Arc<Mouth>, String> {
+        tokio::task::spawn_blocking(move || self.start(works, computer))
+            .await
+            .map_err(|_| "speech initialization failed".to_owned())
+    }
+
+    fn start(mut self, works: Works, computer: String) -> Arc<Mouth> {
         let audio = works.config.data_dir.join("audio");
         let mouth = Arc::new(Mouth {
             central: central::Central::open(works.config.data_dir.clone(), computer),
