@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pod Desktop · The theme collection</title>
+<style>
+:root{color-scheme:light;--paper:#f4f3ef;--ink:#1c2131;--muted:#525968;--line:#cfcfcb;--blue:#3634a4}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.48 system-ui,sans-serif}
+main,nav,footer{width:min(1560px,92vw);margin:auto}nav,footer,.line,.tabs,.bar,.swatches,.counts{display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+nav{padding:22px 0;border-bottom:1px solid var(--line);font-weight:630;font-size:14px}nav strong{margin-right:auto;letter-spacing:-.03em;font-size:18px}
+.mark{display:inline-grid;grid-template-columns:repeat(3,6px);gap:3px;margin-right:10px;vertical-align:middle}
+.mark i{height:24px;background:#3634a4;border-radius:8px}.mark i:nth-child(2){background:#e56c4e;transform:translateY(-4px)}.mark i:last-child{background:#088174}
+a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:4px}
+header{padding:clamp(28px,5vw,75px) 0 30px;display:grid;grid-template-columns:1.7fr 1fr;align-items:end;gap:20px}
+.kicker,small,.tag{font:600 11px/1.45 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+.kicker{color:var(--blue)}h1,h2,h3,p,figure{margin:0}h1,h2{letter-spacing:-.055em;line-height:1.07;font-weight:580}
+h1{font-size:clamp(40px,5.15vw,84px);margin-top:12px}h1 em{font-family:Georgia,serif;letter-spacing:-.04em;font-weight:400;color:var(--blue)}
+h2{font-size:clamp(28px,3.1vw,48px)}h3{font-size:21px;letter-spacing:-.035em;line-height:1.18}p{color:var(--muted);max-width:70ch}
+p+p{margin-top:12px}.intro{padding-bottom:5px}.counts{margin-top:18px;gap:8px}
+.tag{padding:6px 10px;border-radius:6px;background:#e2e1dc;letter-spacing:.025em}.ok{color:#135446;background:#d4ebde}
+button,select,input{font:inherit;color:inherit;background:white;border:1px solid var(--line);border-radius:9px;padding:9px 12px;cursor:pointer;max-width:100%}
+button:hover,select:hover{border-color:var(--blue)}:focus-visible{outline:3px solid #625be0;outline-offset:3px}
+button[aria-pressed=true]{color:white;background:var(--blue);border-color:var(--blue)}
+section{border-top:1px solid var(--line);padding:36px 0 54px;scroll-margin-top:12px}
+#compare{border:0;padding-top:4px}.compare,.study,.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.pane{padding:14px;border:1px solid var(--line);background:#fff;border-radius:18px;min-width:0}
+.pane .line{margin-bottom:13px;flex-wrap:nowrap}.line select{flex:1;min-width:0;font-weight:620}
+.pane p{font-size:14px;margin:12px 2px 3px}.pane small{color:var(--muted);display:block;margin:10px 2px 0;letter-spacing:.03em}
+.shot{display:block;width:100%;padding:0;background:transparent;border:0;border-radius:8px;overflow:hidden;cursor:zoom-in}
+img{display:block;max-width:100%;width:100%;height:auto}.shot img{aspect-ratio:1.44;object-fit:contain}
+.swatches{gap:3px;flex-wrap:nowrap}.swatches i{width:16px;height:26px;border-radius:4px;border:1px solid #0001}
+.bar{justify-content:space-between;margin-bottom:22px}.tabs{gap:6px;font-size:14px}.tabs button{padding:7px 13px}
+.gallery{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr))}
+.tile{text-align:left;border:1px solid #0002;padding:10px 10px 15px;display:flex;flex-direction:column;gap:12px;border-radius:13px;transition:transform 150ms ease}
+.tile:hover{transform:translateY(-3px)}.tile img{border-radius:7px;box-shadow:0 1px 10px #0001;aspect-ratio:1.44;object-fit:contain}
+.tile strong,.tile span{padding:0 6px}.tile strong{font-size:19px;letter-spacing:-.03em}.tile span{font-size:13px;line-height:1.45}
+.tile[hidden]{display:none}.helper{font-size:14px;margin:-8px 0 20px}.study{padding:26px;background:#17192a;color:#fbf8ef;border-radius:18px;gap:32px}
+.study p{color:#d0d0dc}.study select{background:#292d43;border-color:#565a69;width:100%}
+.study small{color:#c1bffc}.numbers{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:24px 0}
+.numbers strong{font-weight:500;font-variant-numeric:tabular-nums;display:block;font-size:clamp(24px,3vw,48px);letter-spacing:-.04em}
+#sample{font-size:26px;padding:30px 18px;margin:14px 0;text-align:center;border:1px solid #ffffff33}
+#pair{margin-top:10px}.rail{margin-top:16px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.rail div{padding:12px 4px;text-align:center;border-radius:6px;border:1px solid #ffffff26;font:13px/1.75 ui-monospace,monospace}
+.pipeline{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin:28px 0}
+.node{background:#fff;border:1px solid var(--line);padding:20px;border-radius:13px;position:relative}
+.node b{display:block;margin:8px 0;font-size:19px;letter-spacing:-.03em}.node p{font-size:14px}
+.node:not(:last-child)::after{content:"→";position:absolute;right:-22px;top:40%;font-size:19px}
+.node:nth-child(2){background:#e3e2fa;border-color:#c3bff1}.node:nth-child(4){background:#d7ece3;border-color:#a9cebe}
+.scene{border:1px solid var(--line);background:#fff;padding:10px;border-radius:14px;max-width:1080px;margin:auto}
+.scene figcaption{font-size:14px;margin:10px 4px}.split h3{margin-bottom:12px}footer{padding:18px 0 44px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+dialog{border:none;background:#151827;color:white;padding:12px;border-radius:15px;max-width:97vw;max-height:97vh}
+dialog::backdrop{background:#080815ce}dialog img{max-height:85vh;object-fit:contain;width:auto}dialog .bar{margin-bottom:8px}dialog button{background:#2e344a;border-color:#63687d}
+@media(max-width:900px){header,.study,.split{grid-template-columns:1fr}.pipeline{grid-template-columns:1fr 1fr}.node:nth-child(2)::after{display:none}.swatches{display:none}}
+@media(max-width:680px){.compare,.pipeline{grid-template-columns:1fr}.node::after{display:none}.study{padding:18px}.pane{padding:9px}nav strong{width:100%}.swatches{display:flex}.rail div{font-size:11px}nav{gap:10px}section{padding:28px 0}.bar select{width:100%}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;transform:none!important}}
+</style>
+<nav><strong><span class="mark"><i></i><i></i><i></i></span>Pod Desktop</strong>
+<a href="#collection">Collection</a><a href="#proof">Proofs</a><a href="#architecture">Architecture</a><a href="#scenes">Scenes</a></nav>
+<main>
+<header><div><div class="kicker">Design study &nbsp; / &nbsp; Rust + Slint</div><h1>One workspace.<br><em id="voices"></em></h1></div>
+<div class="intro"><p>Compare the same conversation in different themes. Follow the shapes, line lengths and spacing from the sidebar down to the composer.</p><div class="counts" id="counts"></div></div></header>
+<section id="compare"><div class="compare" id="panes"></div></section>
+<section id="collection"><div class="bar"><h2>The collection</h2><div class="tabs" id="filters"></div></div>
+<p class="helper">Pick a frame to place it on the left. Use either menu above to change its partner. Select a large frame to zoom.</p><div class="gallery" id="gallery"></div></section>
+<section id="proof"><div class="bar"><h2>Inspect the numbers</h2><select aria-label="Theme to measure" id="measured"></select></div>
+<div class="study"><div><small>Foreground / background</small><select id="pair" aria-label="Color pair"></select><div id="sample">Aa &nbsp; Friday morning</div><div class="numbers" id="numbers"></div><p id="limits"></p></div>
+<div><small>Elevation · OKLab lightness</small><div class="rail" id="levels"></div><div class="numbers" id="checks"></div><p id="description"></p><p id="motion"></p></div></div>
+<p style="margin-top:18px">APCA uses a signed lightness contrast. Negative values indicate light text on a darker surface. The compiler checks the absolute value and the WCAG ratio independently, before rounding for display. The sample above illustrates the selected pair in your browser.</p></section>
+<section id="architecture"><div class="kicker">From source to screen</div><h2>How a theme reaches the window</h2>
+<div class="pipeline">
+<div class="node"><small>01 · Source</small><b>Theme documents</b><p>Two JSON catalogs ship with the desktop. Studio reads a single JSON or TOML document.</p></div>
+<div class="node"><small>02 · Validate</small><b>Beauty compiler</b><p>Validate gamut, contrast, hierarchy, geometry and motion. A failed field stops the build or keeps the draft in Studio.</p></div>
+<div class="node"><small>03 · Compile</small><b>Typed tokens</b><p>Build scripts emit Rust grammar, normalized colors and Slint defaults. A syntax tree audit scans every UI file.</p></div>
+<div class="node"><small>04 · Render</small><b>Shared primitives</b><p>Palette, Design and Look drive the same panels, rows, bubbles and buttons. Selecting a theme updates the running window.</p></div>
+</div>
+<div class="split"><div><h3>Try a different reading rhythm</h3><p>Open Settings → Appearance → Theme, or search for “reading theme” with Ctrl+K. Use Theme Studio to edit a copy. An invalid draft leaves the active theme in place.</p></div>
+<div><h3>What the proofs cover</h3><p>Color tests cover declared pairs and selected blends. Layout inequalities cover the sidebar header and filter targets. Live probes check selected boxes and pixel regions at two text scales. Font fallback, arbitrary content and personal overrides can change the result.</p></div></div>
+</section>
+<section id="scenes"><div class="bar"><h2>Inside the app</h2><select id="scene" aria-label="Rendered scene"></select></div>
+<figure class="scene"><button class="shot" id="view"></button><figcaption id="caption"></figcaption></figure></section>
+<section><h2>Render notes</h2><p id="notes" style="margin-top:15px"></p><p>These are headless Slint frames with a fake Host, sample conversations and synthetic organization data. The checks use the original PNG files. This report embeds compressed WebP copies. It does not test sign-in, operating-system font availability or a production Host.</p></section>
+</main>
+<footer id="source"></footer>
+<dialog id="zoom"><div class="bar"><strong id="zoomtitle"></strong><button onclick="document.getElementById('zoom').close()">Close</button></div><img id="large" alt=""></dialog>
+<script>
+const data=/*__VERIFIED_DATA__*/;
+const $=id=>document.getElementById(id), themes=data.catalog;
+function add(parent,tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;parent.append(el);return el}
+function choice(el,labels){el.replaceChildren();labels.forEach((label,i)=>el.add(new Option(label,String(i))))}
+function picture(el,source,title){el.replaceChildren();const img=add(el,'img');img.src=source;img.alt=title;el.setAttribute('aria-label','Zoom '+title);el.onclick=()=>{$('zoomtitle').textContent=title;$('large').src=source;$('large').alt=title;$('zoom').showModal()}}
+$('voices').textContent=themes.length+' voices.';
+for(const [n,v] of [[themes.filter(t=>t.fresh).length,'new themes'],[data.count,'captures'],[data.cases,'cases']])add($('counts'),'span',n.toLocaleString()+' '+v,'tag'+(v==='captures'?' ok':''));
+const labels=themes.map(t=>t.theme.label),panes=[];
+for(let side=0;side<2;side++){
+ const pane=add($('panes'),'div',undefined,'pane'),line=add(pane,'div',undefined,'line');
+ const select=add(line,'select');select.setAttribute('aria-label',side?'Right theme':'Left theme');choice(select,labels);
+ const colors=add(line,'div',undefined,'swatches'),shot=add(pane,'button',undefined,'shot'),desc=add(pane,'p'),meta=add(pane,'small');
+ const draw=i=>{select.selectedIndex=i;const {theme:t,image}=themes[i],g=t.grammar;colors.replaceChildren();
+ for(const role of ['window','control','accent','success','warning']){let swatch=add(colors,'i');swatch.style.background=t[role];swatch.title=role+' '+t[role]}
+ picture(shot,image,t.label+' · workspace');desc.textContent=t.detail;meta.textContent=[g.material,g.stream,g.rhythm,t.radius+'px corners',g.duration+'ms'].join('   ·   ')};
+ panes.push(draw);draw(side);select.onchange=()=>{draw(select.selectedIndex);if(!side)measure(select.selectedIndex)};
+}
+for(const [i,{theme:t,image,fresh}] of themes.entries()){
+ const card=add($('gallery'),'button',undefined,'tile');card.style.background=t.raised;card.style.color=t.chromeText;
+ const thumb=add(card,'img');thumb.src=image;thumb.alt=t.label+' desktop';thumb.loading='lazy';add(card,'strong',t.label);add(card,'span',t.detail);
+ card.dataset.mode=t.light?'Light':'Dark';card.dataset.new=String(fresh);
+ card.onclick=()=>{panes[0](i);measure(i);$('compare').scrollIntoView()};
+}
+for(const title of ['All','New','Light','Dark']){
+ const btn=add($('filters'),'button',title);btn.setAttribute('aria-pressed',title==='All');
+ btn.onclick=()=>{for(const b of $('filters').children)b.setAttribute('aria-pressed',b===btn);
+ for(const card of $('gallery').children)card.hidden=!(title==='All'||title===card.dataset.mode||(title==='New'&&card.dataset.new==='true'))}
+}
+function metric(el,value,title){const block=add(el,'div');add(block,'strong',value);add(block,'small',title)}
+choice($('measured'),labels);
+function measure(i){
+ $('measured').selectedIndex=i;const {theme:t,proof:p}=themes[i],g=t.grammar;
+ const prev=$('pair').selectedIndex;choice($('pair'),p.pairs.map(([a,b])=>a+' / '+b));$('pair').selectedIndex=Math.max(0,prev);
+ const pair=()=>{const [fg,bg,ratio,lc,wr,al]=p.pairs[$('pair').selectedIndex];$('sample').style.cssText='background:'+t[bg]+';color:'+t[fg]+';border-radius:'+t.radius+'px';
+ $('numbers').replaceChildren();metric($('numbers'),ratio.toFixed(2)+':1','WCAG ratio');metric($('numbers'),lc.toFixed(1),'APCA Lc');
+ $('limits').textContent='Required ≥ '+wr+':1 and |Lc| ≥ '+al+'. All '+p.pairs.length+' primary pairs passed.'};
+ $('pair').onchange=pair;pair();$('levels').replaceChildren();
+ ['sunken','window','raised','control'].forEach((k,j)=>{const x=add($('levels'),'div',k);add(x,'br');x.append(p.levels[j].toFixed(3));x.style.background=t[k];x.style.color=t.text});
+ $('checks').replaceChildren();metric($('checks'),p.minimumStep.toFixed(3),'Smallest ΔL');metric($('checks'),p.signal[3].toFixed(1),'Smallest signal ΔE00');
+ $('description').textContent='Floor ΔL 0.018. The closest signal pair is '+p.signal[1]+' / '+p.signal[2]+' under '+p.signal[0]+' vision. The minimum distance is 12.';
+ $('motion').textContent='Corners  '+g.inner+' + '+g.inset+' = '+t.radius+' px. Body leading '+g.leading+'×. Motion '+g.duration+' ms, reduced to '+p.reduced+' ms.';
+}
+$('measured').onchange=()=>measure($('measured').selectedIndex);measure(0);
+choice($('scene'),data.views.map(v=>v[0]));$('scene').onchange=()=>{const [label,src]=data.views[$('scene').selectedIndex];picture($('view'),src,label);$('caption').textContent=label};$('scene').onchange();
+$('notes').textContent=themes.length+' themes × 3 sidebar modes × 2 text scales × 7 scenes. '+data.probes.toLocaleString()+' regions checked in '+data.count.toLocaleString()+' frames at 1440 × 1000. The comparison uses the wide sidebar at 100%. The other runs use compact and 200px sidebars and include 125% chrome size and chat zoom.';
+$('source').textContent='Pod Desktop  ·  '+data.revision.slice(0,12)+'  ·  Binary SHA-256  '+data.binary;
+</script>
+</html>

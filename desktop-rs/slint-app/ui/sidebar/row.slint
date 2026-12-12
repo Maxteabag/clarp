@@ -76,7 +76,13 @@ export global RowMenu {
 export component ScopePill inherits Button {
     in property <string> label;
     in property <image> icon;
-    property <bool> icon-only: self.width < (root.words.length * 0.64 * ChromeText.note + Grid.u5);
+    property <bool> icon-only: self.width < measured.preferred-width + Grid.u5;
+    measured := ChromeLabel {
+        visible: false;
+        text: root.words;
+        font-size: ChromeText.note;
+        font-weight: Design.weight;
+    }
     in property <bool> on;
     in property <int> count;
     property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;

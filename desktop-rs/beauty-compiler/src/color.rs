@@ -278,8 +278,28 @@ pub fn validate(theme: &Map<String, Value>) -> Result<(), String> {
     harmony(&colors)
 }
 
+/// The same semantic pairs drive validation and the published proof record.
+/// Values are (foreground, background, minimum ratio, minimum |Lc|).
+pub fn pair_rules() -> impl Iterator<Item = (&'static str, &'static str, f64, f64)> {
+    SURFACES
+        .into_iter()
+        .flat_map(|surface| {
+            BODY.into_iter()
+                .map(move |fg| (fg, surface, 7., 75.))
+                .chain(CONTENT.into_iter().map(move |fg| (fg, surface, 4.5, 60.)))
+                .chain([("focus", surface, 3., 45.)])
+        })
+        .chain([
+            ("selectedText", "selection", 4.5, 60.),
+            ("accentText", "accent", 4.5, 60.),
+            ("danger", "dangerSurface", 4.5, 60.),
+            ("focus", "dangerSurface", 3., 45.),
+            ("focus", "selection", 3., 45.),
+        ])
+}
+
 fn check_pairs(theme: &Map<String, Value>, colors: &Palette) -> Result<(), String> {
-    let pair = |fg: &str, bg: &str, ratio: f64, lc: f64| -> Result<(), String> {
+    for (fg, bg, ratio, lc) in pair_rules() {
         let measured = contrast(colors[fg], colors[bg]);
         let signed = apca(colors[fg], colors[bg]);
         if measured < ratio || signed.abs() < lc {
@@ -288,20 +308,8 @@ fn check_pairs(theme: &Map<String, Value>, colors: &Palette) -> Result<(), Strin
                 theme[fg], theme[bg]
             ));
         }
-        Ok(())
-    };
-    for surface in SURFACES {
-        for role in BODY {
-            pair(role, surface, 7.0, 75.0)?;
-        }
-        for role in CONTENT {
-            pair(role, surface, 4.5, 60.0)?;
-        }
-        pair("focus", surface, 3.0, 45.0)?;
     }
-    pair("selectedText", "selection", 4.5, 60.0)?;
-    pair("accentText", "accent", 4.5, 60.0)?;
-    pair("danger", "dangerSurface", 4.5, 60.0)
+    Ok(())
 }
 
 #[cfg(test)]

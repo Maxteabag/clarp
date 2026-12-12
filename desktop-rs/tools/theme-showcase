@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Build an offline comparison from a completed visual-matrix and theme_proofs.
+
+The PNGs are real frames. Re-encode copies to WebP to fit the report in the
+desktop artifact viewer. Refuse partial, failed or inconsistent evidence.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def frame(path, quality):
+    data = subprocess.check_output([
+        "ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(path),
+        "-frames:v", "1", "-c:v", "libwebp", "-quality", str(quality),
+        "-compression_level", "6", "-f", "webp", "pipe:1",
+    ])
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        raise ValueError(f"no WebP image for {path}")
+    return "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
+
+
+def report(manifest, proofs, studio, quality):
+    index = json.loads(manifest.read_text())
+    measurements = {t["id"]: t for t in json.loads(proofs.read_text())}
+    ids = [t["id"] for t in index["themes"]]
+    if set(ids) != set(measurements) or len(ids) != len(measurements):
+        raise ValueError("the render and proof catalogs differ")
+    expected = {(t, l, s, scene) for t in ids for l in ("wide", "compact", "narrow")
+                for s in (1, 1.25) for scene in index["scenes"]}
+    if (index["status"] != "passed" or index["failedCases"] or
+            index["captured"] != index["expected"] or index["expected"] != len(expected)):
+        raise ValueError("a full passing matrix is required")
+    frames = {}
+    probes = 0
+    for case in index["cases"]:
+        if case["errors"] or case["harnessExit"] or case["appExit"]:
+            raise ValueError(case["folder"])
+        for shot in case["captures"]:
+            key = (case["theme"], case["layout"], case["scale"], shot["scene"])
+            expected.remove(key)
+            png = manifest.parent / shot["file"]
+            if shot["errors"] or hashlib.sha256(png.read_bytes()).hexdigest() != shot["sha256"]:
+                raise ValueError(f"failed or changed capture {png}")
+            probes += len(shot["pixels"])
+            frames[key] = png
+    if expected:
+        raise ValueError(f"missing {len(expected)} scenes")
+    new = [t["id"] for t in json.loads((ROOT / "core/src/personalities.json").read_text())]
+    catalog = []
+    for theme in sorted(index["themes"], key=lambda t: t["id"] not in new):
+        key = theme["id"]
+        proof = measurements[key]
+        shot = frames[key, "wide", 1, "workspace"]
+        catalog.append(dict(theme=theme, proof=proof, image=frame(shot, quality),
+                            fresh=key in new, hash=hashlib.sha256(shot.read_bytes()).hexdigest()))
+    views = []
+    for theme, layout, scale, scene in [
+        ("obsidian-aurora", "compact", 1.25, "workspace"),
+        ("cyber-terminal", "narrow", 1.25, "composer"),
+        ("nordic-paper", "wide", 1, "settings"),
+        ("swiss-editorial", "compact", 1, "keymap"),
+        ("midnight-jazz-noir", "wide", 1.25, "connection"),
+        ("arctic-glass", "narrow", 1, "members"),
+        ("teenage-tactile", "wide", 1.25, "budgets"),
+    ]:
+        label = next(t["label"] for t in index["themes"] if t["id"] == theme)
+        views.append([f"{label} · {scene} · {layout} · {scale:g}×", frame(frames[theme, layout, scale, scene], quality)])
+    if studio:
+        for title, name in [("Quick switcher", "theme-picker"), ("Theme Studio", "theme-studio"), ("Rejected draft", "theme-rejected")]:
+            views.append([title, frame(studio / (name + ".png"), quality)])
+    return dict(catalog=catalog, views=views, count=index["captured"], probes=probes,
+                binary=index["binarySha256"], revision=index["revision"], cases=len(index["cases"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("proofs", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--studio", type=Path)
+    parser.add_argument("--quality", type=int, default=85)
+    args = parser.parse_args()
+    data = report(args.manifest, args.proofs, args.studio, args.quality)
+    template = (ROOT / "docs/theme-showcase.html").read_text()
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    page = template.replace("/*__VERIFIED_DATA__*/", payload)
+    if len(page.encode()) > 4 * 1024 * 1024:
+        parser.error("report exceeds 4 MiB, use a lower --quality")
+    args.output.write_text(page, encoding="utf-8")
+    print(f"{args.output} · {len(data['catalog'])} themes · {data['count']} verified captures · {len(page.encode())} bytes")
+
+
+if __name__ == "__main__":
+    main()
