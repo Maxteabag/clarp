@@ -14,6 +14,7 @@ use tokio_tungstenite::{
 };
 
 type Vertex = WebSocketStream<MaybeTlsStream<TcpStream>>;
+const RECHECK: Duration = Duration::from_secs(1);
 const HANDSHAKE: Duration = Duration::from_secs(10);
 const WRITE: Duration = Duration::from_secs(5);
 const CLOSE: Duration = Duration::from_millis(250);
@@ -25,7 +26,21 @@ pub(super) async fn run(
     auth: HeaderValue,
 ) {
     let deadline = Instant::now() + config.duration();
-    let start = open(&mut client, &account, &config, auth);
+    // Authenticated sockets can sit idle before setup or stall while the
+    // provider upgrades. Poll the same opening future on every tick, so a
+    // slow handshake is never restarted and a revoked one releases its hold.
+    let start = async {
+        let handshake = open(&mut client, &account, &config, auth);
+        tokio::pin!(handshake);
+        let mut recheck = tokio::time::interval_at(Instant::now() + RECHECK, RECHECK);
+        recheck.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                result = &mut handshake => break result,
+                _ = recheck.tick() => account.check().await?,
+            }
+        }
+    };
     if let Ok(Ok((mut vertex, session))) =
         timeout_at(deadline.min(Instant::now() + HANDSHAKE), start).await
     {
@@ -115,7 +130,7 @@ async fn pump(
     mut oracle: Oracle,
 ) -> Result<(), ()> {
     let mut meter = Meter::new();
-    let mut recheck = interval(Duration::from_secs(1));
+    let mut recheck = interval(RECHECK);
     recheck.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut ready = false;
     let setup_deadline = Instant::now() + HANDSHAKE;

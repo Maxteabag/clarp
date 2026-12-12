@@ -572,3 +572,82 @@ async fn oracle_rejects_extra_capabilities_before_opening_provider() {
         lab.no_dial().await;
     }
 }
+
+async fn offboard_member(lab: &Lab) {
+    let endpoint = lab
+        .url
+        .strip_prefix("ws://")
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    let response = lab
+        .state
+        .http_client
+        .post(format!(
+            "http://{endpoint}/v1/users/{}/offboard",
+            lab.member
+        ))
+        .bearer_auth(&lab.owner)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let result: Value = response.json().await.unwrap();
+    assert_eq!(result["user"]["active"], false);
+    assert_eq!(result["counts"]["sessions"], 1);
+    assert_eq!(lab.rejected(lab.request()).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn offboard_closes_live_before_client_setup_without_contacting_a_provider() {
+    let lab = Lab::new(60).await;
+    let mut client = lab.client().await;
+    offboard_member(&lab).await;
+    closed(&mut client).await;
+    lab.no_dial().await;
+}
+
+#[tokio::test]
+async fn offboard_closes_live_during_a_stalled_provider_handshake() {
+    let lab = Lab::new(60).await;
+    let mut client = lab.client().await;
+    client.send(Message::text(r#"{"setup":{}}"#)).await.unwrap();
+    // Accept the TCP socket but never complete the WebSocket handshake.
+    let (pending, _) = timeout(WAIT, lab.mock.accept()).await.unwrap().unwrap();
+    offboard_member(&lab).await;
+    closed(&mut client).await;
+    drop(pending);
+    timeout(WAIT, async {
+        loop {
+            let held: i64 = lab
+                .state
+                .db
+                .with_conn(|db| {
+                    Ok(db.query_row("SELECT count(*) FROM usage_inflight", [], |row| row.get(0))?)
+                })
+                .unwrap();
+            if held == 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the abandoned connection kept its budget reservation");
+}
+
+#[tokio::test]
+async fn offboard_closes_both_live_peers_and_suppresses_late_output() {
+    let lab = Lab::new(60).await;
+    let (mut client, mut vertex) = lab.connected().await;
+    offboard_member(&lab).await;
+    // The idle check may already have won. Otherwise the very next provider
+    // frame must end the session without delivering its contents.
+    let _ = vertex
+        .send(Message::text(r#"{"serverContent":{"turnComplete":true}}"#))
+        .await;
+    closed(&mut client).await;
+    closed(&mut vertex).await;
+}
