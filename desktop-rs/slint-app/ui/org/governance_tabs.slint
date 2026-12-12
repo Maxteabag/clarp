@@ -21,16 +21,19 @@ export component OrgPoliciesTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
+                // i18n: Organization profile, heading for the signed-in member's identity and memberships
                 title: @tr("Your Profile & Groups");
                 HorizontalLayout {
                     alignment: space-between;
                     Text {
+                        // i18n: Organization profile, status shown when there is no current member
                         text: OrgBridge.user-display-name != "" ? OrgBridge.user-display-name + " · " + OrgBridge.user-email : @tr("Not signed in");
                         color: Palette.text;
                         font-size: 13 * Look.unit;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
+                    // i18n: Organization profile, button to reload the current member and groups
                     TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-policies(); } }
                 }
                 Text { text: "Role: " + OrgBridge.user-role + " · ID: " + OrgBridge.user-id; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
@@ -41,12 +44,14 @@ export component OrgPoliciesTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
+                // i18n: Organization profile, heading for policies that apply to the signed-in member
                 title: @tr("Active Policies");
                 HorizontalLayout {
                     spacing: 8px;
                     Badge { label: "v" + (OrgBridge.bundle-revision != "" ? OrgBridge.bundle-revision : "0"); tone: "accent"; }
                     Badge { label: OrgBridge.bundle-classification != "" ? OrgBridge.bundle-classification : "internal"; tone: OrgBridge.bundle-classification == "confidential_local" ? "warn" : "good"; }
                     if OrgBridge.bundle-local-stt != "": Badge { label: OrgBridge.bundle-local-stt; tone: "muted"; }
+                    // i18n: Organization profile, button to reload the effective policies
                     TextButton { text: @tr("Refresh"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.fetch-bundle(); } }
                 }
                 if OrgBridge.bundle-summary != "": Text {
@@ -64,6 +69,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
+                // i18n: Organization group administration, heading for the new group form
                 title: @tr("Create Group");
                 HorizontalLayout {
                     spacing: 8px;
@@ -78,6 +84,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                 }
                 HorizontalLayout {
                     alignment: end;
+                    // i18n: Organization group administration, button that saves a new group
                     TextButton { text: @tr("Create Group"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.create-group(); } }
                 }
             }
@@ -85,24 +92,30 @@ export component OrgPoliciesTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
+                // i18n: Organization group administration, heading for adding an existing member to a group
                 title: @tr("Add Group Member");
                 HorizontalLayout {
                     spacing: 8px;
+                    // i18n: Organization group administration, hint for the group's short URL identifier
                     Field { text <=> OrgBridge.member-group-slug; placeholder-text: @tr("Group slug"); }
+                    // i18n: Organization group administration, hint for the existing member's unique identifier
                     Field { text <=> OrgBridge.member-user-id; placeholder-text: @tr("User ID"); }
                 }
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: space-between;
                     Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                        // i18n: Organization group administration, switch showing whether the member will administer this group
                         label: OrgBridge.member-is-admin ? @tr("Group Admin: Yes") : @tr("Group Admin: No");
                         active: OrgBridge.member-is-admin;
                         clicked => { OrgBridge.member-is-admin = !OrgBridge.member-is-admin; }
                     }
+                    // i18n: Organization group administration, button to confirm the new group membership
                     TextButton { text: @tr("Add Member"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.add-group-member(); } }
                 }
                 if OrgBridge.directory-users.length > 0: VerticalLayout {
                     spacing: 4px;
+                    // i18n: Organization group administration, label explaining that selecting an entry sets the member ID field
                     FormLabel { text: @tr("Directory (click a member to fill User ID)"); }
                     for u in OrgBridge.directory-users: Rectangle {
                         border-radius: Look.r-chip;
@@ -124,12 +137,17 @@ export component OrgPoliciesTab inherits VerticalLayout {
 
         // Policy Rules Editor (Org & Group)
         OrgCard {
+            // i18n: Organization policy editor, heading for the rules applied to members
             title: @tr("Policy Rules");
+            // i18n: Organization policy editor, description of the scope of tool, domain and data restrictions
             subtitle: @tr("Set organization or group rules for blocked tools, blocked domains, and data handling.");
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Organization policy editor, option to edit rules for the entire organization
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Org Policy"); active: OrgBridge.policy-target == "org"; clicked => { OrgBridge.policy-target = "org"; } }
+                // i18n: Organization policy editor, option to edit rules for one group
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Group Policy"); active: OrgBridge.policy-target == "group"; clicked => { OrgBridge.policy-target = "group"; } }
+                // i18n: Organization policy editor, field hint for the target group's short identifier
                 if OrgBridge.policy-target == "group": Field { text <=> OrgBridge.policy-group-slug; placeholder-text: @tr("Group slug"); }
             }
             HorizontalLayout {
@@ -138,6 +156,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "internal"; active: OrgBridge.policy-classification == "internal"; clicked => { OrgBridge.policy-classification = "internal"; } }
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "confidential_local"; active: OrgBridge.policy-classification == "confidential_local"; clicked => { OrgBridge.policy-classification = "confidential_local"; } }
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                    // i18n: Organization policy editor, switch indicating whether transcription must happen locally, STT means speech to text
                     label: OrgBridge.policy-require-local-stt ? @tr("Local STT: Required") : @tr("Local STT: Optional");
                     active: OrgBridge.policy-require-local-stt;
                     clicked => { OrgBridge.policy-require-local-stt = !OrgBridge.policy-require-local-stt; }
@@ -145,12 +164,15 @@ export component OrgPoliciesTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Organization policy editor, hint for a list of disallowed tools, keep the comma delimiter
                 Field { text <=> OrgBridge.policy-denied-tools; placeholder-text: @tr("Denied tools (comma-separated)"); }
+                // i18n: Organization policy editor, hint for a list of disallowed domain names, keep the comma delimiter
                 Field { text <=> OrgBridge.policy-denied-domains; placeholder-text: @tr("Denied domains (comma-separated)"); }
             }
             HorizontalLayout {
                 spacing: 8px;
                 Field { width: 170px; horizontal-stretch: 0; text <=> OrgBridge.policy-rule-id; placeholder-text: "no-external-email"; }
+                // i18n: Organization policy editor, optional field for a rule that becomes mandatory once specified
                 Field { text <=> OrgBridge.policy-rule-text; placeholder-text: @tr("Mandatory rule text (optional)"); }
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "deny"; active: OrgBridge.policy-rule-enforcement == "deny"; clicked => { OrgBridge.policy-rule-enforcement = "deny"; } }
                 Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "approval_required"; active: OrgBridge.policy-rule-enforcement == "approval_required"; clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; } }
@@ -158,13 +180,16 @@ export component OrgPoliciesTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: end;
+                // i18n: Organization policy editor, button applying rules at the selected scope
                 TextButton { text: @tr("Save Policy"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.save-policy(); } }
             }
         }
 
         // Shared Skills
         OrgCard {
+            // i18n: Organization skills, heading for reusable instructions available to members
             title: @tr("Shared Skills");
+            // i18n: Organization skills, help describing who can use a published skill
             subtitle: @tr("Publish reusable skills for your organization or group.");
             HorizontalLayout {
                 spacing: 8px;
@@ -181,6 +206,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: end;
+                // i18n: Organization skills, button that shares a skill with the chosen audience
                 TextButton { text: @tr("Publish Skill"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.publish-skill(); } }
             }
             for sk in OrgBridge.skills: Rectangle {
@@ -212,14 +238,19 @@ export component OrgMcpTab inherits VerticalLayout {
 
         // Pending Approvals
         OrgCard {
+            // i18n: Organization approvals, heading for requests awaiting a decision
             title: @tr("Pending Approvals");
+            // i18n: Organization approvals, help describing the available decisions on tool use
             subtitle: @tr("Approve or deny gated tool requests.");
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Organization approvals, field hint for a comment to accompany the decision
                 Field { text <=> OrgBridge.approval-note; placeholder-text: @tr("Optional note"); }
+                // i18n: Organization approvals, button to reload requests awaiting review
                 TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-mcp(); } }
             }
             if OrgBridge.approvals.length == 0: Text {
+                // i18n: Organization approvals, empty state when no tool requests need a decision
                 text: @tr("No pending approvals.");
                 color: Palette.muted;
                 font-size: 12 * Look.unit;
@@ -255,7 +286,9 @@ export component OrgMcpTab inherits VerticalLayout {
                     if apr.status == "pending": HorizontalLayout {
                         spacing: 8px;
                         alignment: end;
+                        // i18n: Organization approvals, button refusing the selected tool request
                         TextButton { text: @tr("Deny"); danger: true; clicked => { OrgBridge.resolve-approval(apr.approval-id, false); } }
+                        // i18n: Organization approvals, button authorizing the selected tool request
                         TextButton { text: @tr("Approve"); primary: true; clicked => { OrgBridge.resolve-approval(apr.approval-id, true); } }
                     }
                 }
@@ -264,9 +297,12 @@ export component OrgMcpTab inherits VerticalLayout {
 
         // Connected Apps
         OrgCard {
+            // i18n: Organization connected apps, heading for integrations supplied to members
             title: @tr("Connected Apps");
+            // i18n: Organization connected apps, description of shared integrations managed centrally
             subtitle: @tr("Shared integrations managed by your organization.");
             if OrgBridge.mcp-servers.length == 0: Text {
+                // i18n: Organization connected apps, empty state when there are no configured integrations
                 text: @tr("No connected apps yet.");
                 color: Palette.muted;
                 font-size: 12 * Look.unit;
@@ -291,8 +327,11 @@ export component OrgMcpTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Organization connected apps, field hint for the identifier of the server to test
                 Field { text <=> OrgBridge.mcp-test-server-id; placeholder-text: @tr("Server ID to test via gateway"); }
+                // i18n: Organization connected apps, hint for a test tool name, the empty value requests the literal tools/list method
                 Field { text <=> OrgBridge.mcp-test-tool-name; placeholder-text: @tr("Tool name (empty = tools/list)"); }
+                // i18n: Organization connected apps, button to run a test request against the selected integration
                 TextButton { text: @tr("Call Gateway"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.test-mcp-gateway(); } }
             }
             if OrgBridge.mcp-test-result != "": Rectangle {
@@ -309,6 +348,7 @@ export component OrgMcpTab inherits VerticalLayout {
 
         // Add App Form
         OrgCard {
+            // i18n: Organization connected apps, heading for registering a new integration
             title: @tr("Add Connected App");
             HorizontalLayout {
                 spacing: 8px;
@@ -326,16 +366,21 @@ export component OrgMcpTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Organization connected apps, hint for the remote URL, preserve the protocol identifier
                 Field { text <=> OrgBridge.mcp-url; placeholder-text: @tr("Upstream URL (for streamable_http)"); }
+                // i18n: Organization connected apps, hint for a command to start a local process, preserve stdio
                 Field { text <=> OrgBridge.mcp-command; placeholder-text: @tr("Command (for stdio)"); }
             }
             HorizontalLayout {
                 spacing: 8px;
+                // i18n: Organization connected apps, field hint listing tools that need authorization, separated by commas
                 Field { text <=> OrgBridge.mcp-approval-tools; placeholder-text: @tr("Tools requiring approval (comma-separated)"); }
+                // i18n: Organization connected apps, field hint for the HTTP Authorization header, the saved value stays hidden
                 Field { text <=> OrgBridge.mcp-auth-header; input-type: password; placeholder-text: @tr("Upstream Authorization header (write-only)"); }
             }
             HorizontalLayout {
                 alignment: end;
+                // i18n: Organization connected apps, button that registers the configured integration
                 TextButton { text: @tr("Register Server"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.register-mcp-server(); } }
             }
         }
@@ -353,7 +398,9 @@ export component OrgAuditTab inherits VerticalLayout {
         HorizontalLayout {
             spacing: 8px;
             Field { width: 110px; horizontal-stretch: 0; text <=> OrgBridge.audit-limit; placeholder-text: "100"; }
+            // i18n: Organization activity log, button reloading recent activity
             TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-audit(); } }
+            // i18n: Organization activity log, button checking the integrity of the audit chain
             TextButton { text: @tr("Verify Integrity"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.verify-audit-chain(); } }
         }
         if OrgBridge.audit-verify-status != "": Badge {
@@ -378,11 +425,17 @@ export component OrgAuditTab inherits VerticalLayout {
                 spacing: 8px;
                 padding-left: 8px;
                 padding-right: 8px;
+                // i18n: Organization activity log, narrow column heading for ascending sequence numbers
                 Text { width: 46px; text: @tr("Seq"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                // i18n: Organization activity log, column heading for the time an event occurred
                 Text { width: 120px; text: @tr("Time"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                // i18n: Organization activity log, column heading for the member who took the action
                 Text { width: 140px; text: @tr("Member"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                // i18n: Organization activity log, column heading for the operation recorded
                 Text { width: 170px; text: @tr("Action"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                // i18n: Organization activity log, column heading for the item affected by an action
                 Text { horizontal-stretch: 1; text: @tr("Resource"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                // i18n: Organization activity log, column heading indicating how the operation ended
                 Text { width: 100px; text: @tr("Outcome"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
             }
             Rectangle { height: 1px; background: Palette.rule; }
@@ -392,6 +445,7 @@ export component OrgAuditTab inherits VerticalLayout {
                 VerticalLayout {
                     spacing: 4px;
                     if OrgBridge.audit-rows.length == 0: Text {
+                        // i18n: Organization activity log, empty state before any activity has been recorded
                         text: @tr("No activity recorded yet.");
                         color: Palette.muted;
                         font-size: 12 * Look.unit;

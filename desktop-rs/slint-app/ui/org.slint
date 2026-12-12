@@ -63,6 +63,7 @@ export component OrgView inherits Rectangle {
                     Text {
                         min-width: 0px;
                         overflow: elide;
+                        // i18n: Organization header, fallback title when the organization has no display name
                         text: OrgBridge.org-name != "" ? OrgBridge.org-name : @tr("Organization");
                         color: Palette.text;
                         font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
@@ -74,11 +75,13 @@ export component OrgView inherits Rectangle {
                         label: OrgBridge.signed-in
                             // i18n: Organization, signed-in status badge when the member role has not loaded yet.
                             ? (OrgConsole.role-label != "" ? OrgConsole.role-label : @tr("Connected"))
+                            // i18n: Organization header, badge for the most recent server connection check
                             : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
                         tone: OrgBridge.signed-in ? "good" : OrgBridge.server-healthy ? "accent" : "muted";
                     }
                     if OrgBridge.busy: Badge {
                         y: (parent.height - self.height) / 2;
+                        // i18n: Organization header, transient status during an organization request
                         label: @tr("Working...");
                         tone: "warn";
                     }
@@ -88,6 +91,7 @@ export component OrgView inherits Rectangle {
                     if OrgBridge.signed-in: TextButton {
                         y: (parent.height - self.height) / 2;
                         height: Look.keyboard-focus ? 24px : 30px;
+                        // i18n: Organization header, button ending this device's organization session
                         text: @tr("Sign out");
                         clicked => { OrgBridge.sign-out(); }
                     }
@@ -95,6 +99,7 @@ export component OrgView inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         size: Look.keyboard-focus ? 26px : 30px;
                         icon: @image-url("icons/close.svg");
+                        // i18n: Organization header, navigation button returning to conversations
                         tip: @tr("Back to chats");
                         clicked => { root.close(); }
                     }
@@ -141,6 +146,7 @@ export component OrgView inherits Rectangle {
                         vertical-alignment: center;
                     }
                     TextButton {
+                        // i18n: Organization header, button hiding the error banner
                         text: @tr("Dismiss");
                         clicked => { OrgBridge.dismiss-banner(); }
                     }
@@ -163,6 +169,7 @@ export component OrgView inherits Rectangle {
                         vertical-alignment: center;
                     }
                     TextButton {
+                        // i18n: Organization header, button hiding the informational banner
                         text: @tr("Dismiss");
                         clicked => { OrgBridge.dismiss-banner(); }
                     }
@@ -186,6 +193,7 @@ export component OrgView inherits Rectangle {
                     tabs-row := HorizontalLayout {
                         height: parent.height;
                         spacing: 4px;
+                        // i18n: Organization navigation, tab for the member's profile and current policies
                         TabButton { label: @tr("Overview"); tab-id: "connect"; active: OrgBridge.active-tab == "connect"; picked(t) => { OrgBridge.select-tab(t); } }
                         if OrgConsole.allowed: TabButton {
                             accessible-id: "org-members";
@@ -203,9 +211,13 @@ export component OrgView inherits Rectangle {
                             active: OrgBridge.active-tab == self.tab-id;
                             picked(t) => { OrgBridge.select-tab(t); }
                         }
+                        // i18n: Organization navigation, tab for shared conversations
                         TabButton { label: @tr("Rooms"); tab-id: "rooms"; active: OrgBridge.active-tab == "rooms"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization navigation, tab for agents shared with the member's groups
                         TabButton { label: @tr("Agents"); tab-id: "agents"; active: OrgBridge.active-tab == "agents"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization navigation, tab for shared files and publications
                         TabButton { label: @tr("Artifacts"); tab-id: "artifacts"; active: OrgBridge.active-tab == "artifacts"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization navigation, tab for administration of organization and group rules
                         TabButton { label: @tr("Policies"); tab-id: "policies"; active: OrgBridge.active-tab == "policies"; picked(t) => { OrgBridge.select-tab(t); } }
                         // i18n: Organization navigation tab for Org & Group Skills governance (noun)
                         if OrgGovBridge.is-governance-admin: TabButton { label: @tr("Skills"); tab-id: "skills"; active: OrgBridge.active-tab == "skills"; picked(t) => { OrgBridge.select-tab(t); } }
@@ -215,6 +227,7 @@ export component OrgView inherits Rectangle {
                         if OrgGovBridge.is-governance-admin: TabButton { label: @tr("Model Routing"); tab-id: "routing"; active: OrgBridge.active-tab == "routing"; picked(t) => { OrgBridge.select-tab(t); } }
                         // i18n: Organization navigation tab for Managed Hosts registry (noun phrase)
                         if OrgGovBridge.is-org-admin: TabButton { label: @tr("Managed Hosts"); tab-id: "managed-hosts"; active: OrgBridge.active-tab == "managed-hosts"; picked(t) => { OrgBridge.select-tab(t); } }
+                        // i18n: Organization navigation, tab for reviewing the audit log
                         TabButton { label: @tr("Activity"); tab-id: "audit"; active: OrgBridge.active-tab == "audit"; picked(t) => { OrgBridge.select-tab(t); } }
                     }
                 }
