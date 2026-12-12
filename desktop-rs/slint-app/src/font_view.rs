@@ -91,7 +91,7 @@ pub(crate) fn dismiss_stale(app: &Rc<App>, window: &AppWindow) {
 pub fn previewed() -> Option<FontOverride> {
     PICKER.with(|p| {
         let p = p.borrow();
-        if p.edit.is_none() || stale(&p, &crate::app()?) {
+        if p.edit.is_none() || stale(&p, crate::app().as_deref()?) {
             return None;
         }
         let family = match p.shown.get(p.current) {

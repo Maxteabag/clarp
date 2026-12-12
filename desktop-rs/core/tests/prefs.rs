@@ -349,7 +349,11 @@ fn invalid_values_in_the_file_are_reported_and_read_as_defaults() {
     assert_eq!(prefs::number_of(&settings, "radius"), 10.0);
     assert_eq!(prefs::number_of(&settings, "fontsize"), 15.0);
     assert!(!prefs::flag(&settings, "timestamps"));
-    assert_eq!(prefs::shown(&settings, prefs::find("color.text").unwrap()), "#eeece6");
+    let text = prefs::find("color.text").unwrap();
+    let default = clarp_core::reading_theme::theme("studio-dark");
+    assert_eq!(prefs::shown(&settings, text), default["text"].as_str().unwrap());
+    let terminal = clarp_core::reading_theme::theme("terminal");
+    assert_eq!(prefs::current(&settings, text, "terminal"), terminal["text"]);
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 
