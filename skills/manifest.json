@@ -24,6 +24,7 @@
     {"id": "pod-audio", "pack": "artifacts", "default_enabled": false, "description": "Publish playable audio deliverables"},
     {"id": "pod-video", "pack": "artifacts", "default_enabled": false, "description": "Publish embedded video deliverables"},
     {"id": "pod-files", "pack": "core", "description": "Publish previewable downloadable files"},
+    {"id": "pod-desktop-themes", "pack": "optional", "default_enabled": false, "description": "Author and validate a local theme document for the Rust desktop Theme Studio"},
     {"id": "pod-releases", "pack": "artifacts", "default_enabled": false, "description": "Publish verified software releases"},
     {"id": "pod-directories", "pack": "artifacts", "default_enabled": false, "description": "Publish safe file-explorer directory shortcuts"},
     {"id": "pod-github-actions", "pack": "artifacts", "default_enabled": false, "description": "Track GitHub Actions workflow runs", "requires": ["gh"]},
