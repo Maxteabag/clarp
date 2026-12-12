@@ -1,0 +1,391 @@
+//! Measure the live item tree in logical pixels, then inspect the exact PNG
+//! written by the headless software renderer in physical pixels.
+use std::{collections::BTreeMap, fs};
+
+use i_slint_core::{
+    accessibility::AccessibleStringProperty,
+    item_tree::{ItemRc, ParentItemTraversalMode},
+    items::{Clip, ComplexText, SimpleText},
+    window::WindowInner,
+};
+use image::RgbImage;
+use serde_json::{Value, json};
+use slint::ComponentHandle;
+
+use super::{Case, DRAFT};
+use crate::e2e::{Rect, check, explorer_row, labelled, row_overlap_checks, within};
+use crate::{App, AppWindow, Palette, headless};
+
+fn bounds(item: &ItemRc) -> Rect {
+    let g = item.geometry();
+    let p = item.map_to_window(g.origin);
+    (p.x, p.y, g.size.width, g.size.height)
+}
+
+// Reading the containing clip also works without Slint debug element names.
+fn enclosing_clip(item: &ItemRc) -> Option<Rect> {
+    let mut parent = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+    while let Some(p) = parent {
+        if p.downcast::<Clip>()
+            .is_some_and(|clip| clip.as_pin_ref().clip())
+        {
+            return Some(bounds(&p));
+        }
+        parent = p.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    None
+}
+
+#[derive(Default)]
+struct Tree {
+    ids: BTreeMap<String, ItemRc>,
+    text: BTreeMap<String, ItemRc>,
+}
+
+impl Tree {
+    fn visit(&mut self, item: ItemRc) {
+        if !item.is_visible() {
+            return;
+        }
+        if let Some(id) = item.accessible_string_property(AccessibleStringProperty::Id)
+            && !id.is_empty()
+        {
+            self.ids.insert(id.to_string(), item.clone());
+        }
+        let words = if let Some(t) = item.downcast::<SimpleText>() {
+            Some(t.as_pin_ref().text().to_string())
+        } else {
+            item.downcast::<ComplexText>()
+                .map(|t| t.as_pin_ref().text().to_string())
+        };
+        if let Some(text) = words {
+            self.text.insert(text, item.clone());
+        }
+        let mut child = item.first_child();
+        while let Some(current) = child {
+            child = current.next_sibling();
+            self.visit(current);
+        }
+    }
+}
+
+struct Audit {
+    screen: Rect,
+    boxes: BTreeMap<String, Rect>,
+    errors: Vec<String>,
+    pixels: BTreeMap<String, Value>,
+}
+
+impl Audit {
+    fn require(&mut self, ok: bool, reason: impl Into<String>) {
+        if !ok {
+            self.errors.push(reason.into());
+        }
+    }
+
+    fn add(&mut self, name: &str, r: Option<Rect>) -> Rect {
+        let Some(r) = r else {
+            self.errors.push(format!("missing {name}"));
+            return Rect::default();
+        };
+        self.require(
+            r.2 > 1. && r.3 > 1. && within(&r, &self.screen),
+            format!("{name} {r:?} empty or outside window {:?}", self.screen),
+        );
+        self.boxes.insert(name.into(), r);
+        r
+    }
+
+    fn inside(&mut self, name: &str, r: Rect, outer: Rect) {
+        self.require(
+            within(&r, &outer),
+            format!("{name} {r:?} escapes {outer:?}"),
+        );
+    }
+
+    fn above(&mut self, a: Rect, b: Rect, what: &str) {
+        self.require(
+            a.1 + a.3 <= b.1 + 1.,
+            format!("{what} overlap vertically {a:?} {b:?}"),
+        );
+    }
+
+    fn left(&mut self, a: Rect, b: Rect, what: &str) {
+        self.require(
+            a.0 + a.2 <= b.0 + 1.,
+            format!("{what} overlap horizontally {a:?} {b:?}"),
+        );
+    }
+
+    fn geometry(&mut self, case: &Case, scene: &str, app: &App, w: &AppWindow, tree: &Tree) {
+        let id = |key: &str| tree.ids.get(key).map(bounds);
+        let text = |key: &str| tree.text.get(key).map(bounds);
+        let surface = w.get_surface();
+        let overlay = w.get_overlay();
+        let expected = match scene {
+            "settings" => "settings",
+            "members" | "budgets" => "organization",
+            _ => "chats",
+        };
+        let modal = matches!(scene, "keymap" | "connection");
+        self.require(
+            surface == expected && overlay.as_str() == (if modal { scene } else { "" }),
+            format!("unexpected surface {surface} or overlay {overlay}"),
+        );
+        if modal {
+            let (heading, action) = if scene == "keymap" {
+                ("Key bindings", "Reset defaults")
+            } else {
+                ("Connect to Pod Host", "Connect")
+            };
+            let title = self.add("title", text(heading));
+            let button = self.add("action", labelled(action));
+            let card = self.add("dialog", tree.text.get(heading).and_then(enclosing_clip));
+            self.inside("title", title, card);
+            self.inside("action", button, card);
+            self.above(title, button, "dialog title and action");
+            self.require(
+                (card.0 * 2. + card.2 - self.screen.2).abs() <= 2.
+                    && (card.1 * 2. + card.3 - self.screen.3).abs() <= 2.,
+                "off-centre dialog",
+            );
+            return;
+        }
+
+        let sidebar = self.add(
+            "sidebar",
+            tree.ids.get("sidebar-new-chat").and_then(enclosing_clip),
+        );
+        let new_chat = self.add("new-chat", id("sidebar-new-chat"));
+        let rachel = self.add("rachel", explorer_row("Rachel"));
+        let mike = self.add("mike", explorer_row("Mike"));
+        let expected_width = case
+            .width
+            .map_or_else(|| w.get_explorer_compact_width(), |n| n as f32);
+        self.require(
+            w.get_sidebar_visible()
+                && w.get_explorer_compact() == case.width.is_none()
+                && (sidebar.2 - expected_width).abs() <= 1.,
+            format!(
+                "{} sidebar {:?}, expected {expected_width}px",
+                case.layout, sidebar
+            ),
+        );
+        for child in [new_chat, rachel, mike] {
+            self.inside("sidebar child", child, sidebar);
+        }
+        self.require(
+            rachel.1 + rachel.3 <= mike.1 + 1. || mike.1 + mike.3 <= rachel.1 + 1.,
+            "sidebar rows overlap",
+        );
+        self.above(new_chat, rachel, "new chat and agent");
+        self.above(new_chat, mike, "new chat and agent");
+
+        match scene {
+            "workspace" | "composer" => {
+                let pane = app.active_id();
+                let chat = self.add("transcript", id(&format!("chat:{pane}")));
+                let composer = self.add("composer", id(&format!("composer-box:{pane}")));
+                let editor = self.add("editor", id("composer-editor"));
+                self.left(sidebar, chat, "sidebar and transcript");
+                self.left(sidebar, composer, "sidebar and composer");
+                self.above(chat, composer, "transcript and composer");
+                self.inside("editor", editor, composer);
+                self.require(
+                    app.active_draft() == if scene == "composer" { DRAFT } else { "" },
+                    "wrong draft",
+                );
+                if scene == "composer" {
+                    let send = self.add("send", id("composer-send"));
+                    self.inside("send", send, composer);
+                    self.left(editor, send, "editor and send");
+                }
+                if let Err(details) = row_overlap_checks::tiling() {
+                    self.errors.push(details);
+                }
+                // The last question and answer must both fit, even if earlier
+                // history is clipped at the top of the scroll viewport.
+                let q = self.add("question", id("row:trip-back"));
+                let a = self.add("answer", id("row:trip-end"));
+                self.inside("question", q, chat);
+                self.inside("answer", a, chat);
+                self.above(q, a, "question and answer");
+            }
+            "settings" => {
+                let local = self.add("local", labelled("This Computer"));
+                let host = self.add("host", labelled("Connected Host"));
+                let search = self.add("search", labelled("Search settings"));
+                let setting = self.add("setting", text("Timestamps"));
+                self.left(sidebar, local, "sidebar and settings");
+                self.left(local, host, "settings tabs");
+                self.above(local, search, "tabs and search");
+                self.above(search, setting, "search and first setting");
+            }
+            "members" | "budgets" => {
+                self.require(
+                    w.global::<crate::OrgConsole>().get_allowed()
+                        && w.global::<crate::OrgBridge>().get_active_tab() == scene,
+                    "wrong organization tab",
+                );
+                let members = self.add("members", id("org-members"));
+                let budgets = self.add("budgets", id("org-budgets"));
+                self.left(sidebar, members, "sidebar and organization");
+                self.left(members, budgets, "organization tabs");
+                let (field, button) = if scene == "members" {
+                    let email = self.add("email", id("invite-email"));
+                    let name = self.add("name", id("invite-name"));
+                    self.left(email, name, "invite fields");
+                    (email, self.add("invite", id("invite-create")))
+                } else {
+                    (
+                        self.add("target", id("budget-target")),
+                        self.add("save", id("budget-save")),
+                    )
+                };
+                self.above(budgets, field, "tabs and form");
+                self.above(field, button, "form and submit");
+                self.left(sidebar, field, "sidebar and form");
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn paint(&mut self, image: &RgbImage, scale: f32, palette: &Palette<'_>) {
+        let accent = palette.get_accent();
+        let paper = palette.get_window();
+        for (name, &(x, y, width, height)) in &self.boxes {
+            let px = |n: f32| (n * scale).round() as u32;
+            let (l, t) = (px(x), px(y));
+            let (r, b) = (
+                px(x + width).min(image.width()),
+                px(y + height).min(image.height()),
+            );
+            // Trim the outermost pixel so a border alone cannot supply ink.
+            let mut histogram = [0u32; 256];
+            let (mut accent_pixels, mut paper_pixels) = (0, 0);
+            for row in t.saturating_add(1)..b.saturating_sub(1) {
+                for col in l.saturating_add(1)..r.saturating_sub(1) {
+                    let [red, green, blue] = image.get_pixel(col, row).0;
+                    histogram
+                        [(54 * red as usize + 183 * green as usize + 19 * blue as usize) / 256] +=
+                        1;
+                    let near = |c: slint::Color| {
+                        red.abs_diff(c.red()) <= 3
+                            && green.abs_diff(c.green()) <= 3
+                            && blue.abs_diff(c.blue()) <= 3
+                    };
+                    if near(accent) {
+                        accent_pixels += 1;
+                    }
+                    if near(paper) {
+                        paper_pixels += 1;
+                    }
+                }
+            }
+            // Require at least twelve pixels at either end of the range.
+            // A lone cursor pixel or a corrupt speck cannot pass the check.
+            let mut n = 0u32;
+            let low = histogram
+                .iter()
+                .position(|count| {
+                    n += count;
+                    n >= 12
+                })
+                .unwrap_or(255);
+            n = 0;
+            let high = histogram
+                .iter()
+                .rposition(|count| {
+                    n += count;
+                    n >= 12
+                })
+                .unwrap_or(0);
+            let range = high.saturating_sub(low);
+            self.pixels.insert(name.clone(), json!({"xyxy":[l,t,r,b], "lumaRange":range, "accent":accent_pixels, "window":paper_pixels}));
+            if range < 24 {
+                self.errors
+                    .push(format!("{name} lacks visible ink (luma range {range})"));
+            }
+            if name == "send" && accent_pixels < 24 {
+                self.errors
+                    .push(format!("send lacks theme accent ({accent_pixels} pixels)"));
+            }
+            if name == "transcript" && paper_pixels < 100 {
+                self.errors.push(format!(
+                    "transcript lacks theme window colour ({paper_pixels} pixels)"
+                ));
+            }
+        }
+    }
+}
+
+pub(super) fn capture(case: &Case, scene: &str, app: &App, w: &AppWindow) {
+    let scale = w.window().scale_factor();
+    let size = w.window().size();
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let screen = bounds(&root);
+    let mut tree = Tree::default();
+    tree.visit(root);
+    let mut audit = Audit {
+        screen,
+        boxes: BTreeMap::new(),
+        errors: vec![],
+        pixels: BTreeMap::new(),
+    };
+    let palette = w.global::<Palette>();
+    let theme = clarp_core::reading_theme::theme(&case.theme);
+    audit.require(
+        app.engine.borrow().reading_theme() == case.theme,
+        "theme selection mismatch",
+    );
+    for (role, color) in [
+        ("window", palette.get_window()),
+        ("accent", palette.get_accent()),
+        ("text", palette.get_text()),
+    ] {
+        audit.require(
+            theme[role].as_str().and_then(crate::view::color) == Some(color),
+            format!("wrong palette {role}"),
+        );
+    }
+    audit.require(
+        (scale - case.scale).abs() < 0.001
+            && (screen.2 * scale - size.width as f32).abs() <= 1.
+            && (screen.3 * scale - size.height as f32).abs() <= 1.,
+        format!(
+            "window {screen:?} at {scale} does not match {:?} at {}",
+            size, case.scale
+        ),
+    );
+    audit.geometry(case, scene, app, w, &tree);
+    let file = format!("{scene}.png");
+    let path = format!("{}/{file}", case.out);
+    match headless::save_frame(&path).and_then(|_| image::open(&path).map_err(|e| e.to_string())) {
+        Ok(frame) => {
+            audit.require(
+                (frame.width(), frame.height()) == (size.width, size.height),
+                "PNG size differs from window",
+            );
+            audit.paint(&frame.to_rgb8(), scale, &palette);
+        }
+        Err(error) => audit.errors.push(error),
+    }
+    let report = json!({
+        "scene":scene, "file":file, "surface":w.get_surface().to_string(), "overlay":w.get_overlay().to_string(),
+        "theme":case.theme, "layout":case.layout, "scale":scale, "screen":screen, "physical":[size.width,size.height],
+        "frame":headless::frames_drawn(), "logicalXYWH":audit.boxes, "pixels":audit.pixels, "errors":audit.errors,
+    });
+    if let Err(e) = fs::write(format!("{}/{scene}.json", case.out), report.to_string()) {
+        audit.errors.push(e.to_string());
+    }
+    check(
+        audit.errors.is_empty(),
+        &format!(
+            "{} {} @{} {scene} {}",
+            case.theme,
+            case.layout,
+            case.scale,
+            audit.errors.join(", ")
+        ),
+    );
+}

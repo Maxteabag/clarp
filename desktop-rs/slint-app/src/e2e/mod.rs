@@ -28,6 +28,7 @@ mod buttons_checks;
 // ---- link hints
 mod link_hint_checks;
 mod theme_checks;
+mod visual_matrix;
 // ---- startup with a real Host's roster
 mod startup_checks;
 // ---- live items
@@ -622,6 +623,7 @@ pub fn start_check(name: &str, out: String) {
         "vim" => vim_checks::vim_check(out),
         "layout-warning" => banner_checks::layout_warning_check(out),
         "themes" => theme_checks::themes_check(out),
+        "visual-matrix" => visual_matrix::start(out),
         "narrow" => narrow_checks::narrow_check(out),
         "codeblocks" => codeblock_checks::codeblocks_check(out),
         "fonts" => font_checks::fonts_check(out),
