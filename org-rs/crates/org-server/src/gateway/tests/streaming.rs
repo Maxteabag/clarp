@@ -169,7 +169,7 @@ async fn completion_after_the_client_disconnects_is_still_settled() {
 #[tokio::test]
 async fn revoked_stream_stops_delivery_but_accounts_for_the_final_provider_report() {
     let mut lab = Lab::new().await;
-    let (feed, response) = begin(&mut lab).await;
+    let (feed, mut response) = begin(&mut lab).await;
     lab.state
         .db
         .write(|conn| {
@@ -179,7 +179,13 @@ async fn revoked_stream_stops_delivery_but_accounts_for_the_final_provider_repor
         .unwrap();
     feed.data(&json!({"choices":[{"delta":{"content":"withheld"}}]}))
         .await;
-    expect_incomplete(response).await;
+    // begin drained the first event. Reading the entire remaining body would
+    // discard any bytes delivered before a later transport error.
+    let next = timeout(WAIT, response.chunk()).await.unwrap();
+    assert!(
+        next.is_err(),
+        "expected an immediate stream error after revocation"
+    );
     feed.data(&report()).await;
     feed.done().await;
     lab.wait_for_charge().await;
