@@ -14,8 +14,13 @@ pub(crate) mod check;
 mod enterprise_gov;
 mod governance;
 mod managed_host;
+mod oidc_callback;
+mod rooms;
 
 pub(crate) fn sign_in(window: &AppWindow) {
+    if window.global::<OrgGovBridge>().get_managed_host_busy() {
+        return;
+    }
     let url = STATE.with_borrow(|state| state.config.base_url.clone());
     if !url.starts_with("https://") {
         set_error(window, "Configure your organization HTTPS address before starting SSO.");
@@ -23,7 +28,6 @@ pub(crate) fn sign_in(window: &AppWindow) {
     }
     managed_host::run_oidc_login(window, url, true);
 }
-mod rooms;
 
 pub use managed_host::add_managed_host_from_connection;
 

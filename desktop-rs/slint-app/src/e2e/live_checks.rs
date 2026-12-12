@@ -133,6 +133,12 @@ pub(super) fn set_reduced_motion(on: bool) {
 }
 
 /// The process's CPU time so far (user and system).
+#[cfg(windows)]
+fn cpu_time() -> Duration {
+    Duration::from_nanos(crate::platform::diagnostics::cpu_time(false).unwrap_or_default() as u64 * 100)
+}
+
+#[cfg(unix)]
 fn cpu_time() -> Duration {
     // SAFETY: getrusage fills the zeroed struct it is given.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };

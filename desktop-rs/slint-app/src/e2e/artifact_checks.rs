@@ -1405,6 +1405,9 @@ fn directory_stages(out: &str) -> Vec<Stage> {
     let folder = std::env::var("CLARP_TEST_HOST_LOG").ok().and_then(|l| std::path::Path::new(&l).parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let made = std::fs::create_dir_all(folder.join("build/out"));
     // A link inside the agent's folder to a folder outside it.
+    #[cfg(windows)]
+    let outside = std::os::windows::fs::symlink_dir(std::env::temp_dir(), folder.join("build/outside"));
+    #[cfg(unix)]
     let outside = std::fs::create_dir_all(folder.join("elsewhere")).and_then(|()| std::os::unix::fs::symlink("/usr", folder.join("build/outside")));
     let workspace = folder.to_string_lossy().into_owned();
     let workspace2 = workspace.clone();

@@ -36,6 +36,7 @@ mod observe_checks;
 mod a2a_checks;
 mod row_overlap_checks;
 mod quiet_checks;
+#[cfg(target_os = "linux")]
 mod notify_checks;
 mod conversation_checks;
 // ---- the keyboard after the window loses and regains it
@@ -84,6 +85,7 @@ mod render_spec_checks;
 // ---- Settings → Language switches the window's language at once
 mod language_checks;
 // ---- what animating costs the UI thread
+#[cfg(target_os = "linux")]
 mod budget_checks;
 
 pub const PROMPT: &str = "Hello from the Slint desktop end-to-end run, please answer";
@@ -579,7 +581,9 @@ pub fn start_check(name: &str, out: String) {
         "keymap" => keymap_check(out),
         "voice" => voice_check(out),
         "desktop" => desktop_check(out),
+        #[cfg(target_os = "linux")]
         "notify-restart" => notify_checks::restart_check(),
+        #[cfg(target_os = "linux")]
         "notify-daemon" => notify_checks::notify_daemon_check(out),
         "instance" => instance_check(out),
         "diagnostics" => diagnostics_check(out),
@@ -653,6 +657,7 @@ pub fn start_check(name: &str, out: String) {
         "roster-stale" => roster_checks::roster_stale_check(out),
         "roster-rows" => roster_checks::roster_rows_check(out),
         "explorer" => explorer_checks::explorer_check(out),
+        #[cfg(target_os = "linux")]
         "frame-budget" => budget_checks::frame_budget_check(out),
         "a2a" => {
             row_overlap_checks::watch();

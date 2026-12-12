@@ -55,12 +55,12 @@ fn the_terminal_opens_this_desktop_as_the_bridge_to_the_hosts_terminal() {
     }
     #[cfg(unix)]
     {
-    assert_eq!(opened[0]["program"], "xdg-terminal-exec");
-    assert_eq!(opened[0]["directory"], directory);
-    assert_eq!(
-        opened[0]["arguments"],
-        json!([format!("--dir={directory}"), "--title=Rachel · claude", "--", bridge, "--agent-terminal", "rachel", "--host", host.base])
-    );
+        assert_eq!(opened[0]["program"], "xdg-terminal-exec");
+        assert_eq!(opened[0]["directory"], directory);
+        assert_eq!(
+            opened[0]["arguments"],
+            json!([format!("--dir={directory}"), "--title=Rachel · claude", "--", bridge, "--agent-terminal", "rachel", "--host", host.base])
+        );
 
     }
 

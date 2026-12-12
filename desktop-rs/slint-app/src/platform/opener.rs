@@ -62,23 +62,23 @@ pub fn open(target: &str, own_window: bool) {
         }
         #[cfg(unix)]
         {
-        let window = if own_window { browser_window(&target) } else { None };
-        let mut command = window.unwrap_or_else(|| {
-            let mut command = Command::new(super::OPENER);
-            command.arg(&target);
-            command
-        });
-        if own_window {
-            eprintln!("clarp-slint: opening {target} with {}", command.get_program().to_string_lossy());
-        }
-        match command.spawn() {
-            Ok(mut child) => match child.wait() {
-                Ok(status) if !status.success() => eprintln!("clarp-slint: the opener of {target} exited with {status}"),
-                Ok(_) => {}
-                Err(error) => eprintln!("clarp-slint: the opener of {target}: {error}"),
-            },
-            Err(error) => eprintln!("clarp-slint: could not open {target}: {error}"),
-        }
+            let window = if own_window { browser_window(&target) } else { None };
+            let mut command = window.unwrap_or_else(|| {
+                let mut command = Command::new(super::OPENER);
+                command.arg(&target);
+                command
+            });
+            if own_window {
+                eprintln!("clarp-slint: opening {target} with {}", command.get_program().to_string_lossy());
+            }
+            match command.spawn() {
+                Ok(mut child) => match child.wait() {
+                    Ok(status) if !status.success() => eprintln!("clarp-slint: the opener of {target} exited with {status}"),
+                    Ok(_) => {}
+                    Err(error) => eprintln!("clarp-slint: the opener of {target}: {error}"),
+                },
+                Err(error) => eprintln!("clarp-slint: could not open {target}: {error}"),
+            }
         }
     });
     if let Err(error) = spawned {

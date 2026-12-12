@@ -4,7 +4,6 @@
 //! 3. Calls `POST /v1/me/host` to provision the user's assigned Managed Host
 //! 4. Connects Desktop to the provisioned Host with `host_mode = "managed"`
 
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,7 +13,6 @@ use clarp_core::org_client::{
 };
 use clarp_net::org::OrgHttpClient;
 use slint::{ComponentHandle, SharedString};
-use url::Url;
 
 use crate::{App, AppWindow, ConnectionBridge, OrgBridge, OrgGovBridge, pump_now};
 
@@ -139,59 +137,6 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: 
     ASSIGNMENT.set(Some((id, task)));
 }
 
-/// Waits for a single OAuth/OIDC redirect request on `listener` and extracts `(code, state)`.
-fn wait_for_oidc_callback(listener: TcpListener) -> Result<(String, String), String> {
-    listener
-        .set_nonblocking(false)
-        .map_err(|e| format!("Callback listener error: {e}"))?;
-    let (mut stream, _) = listener
-        .accept()
-        .map_err(|e| format!("OIDC callback listener failed: {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut buf = [0u8; 4096];
-    let n = stream
-        .read(&mut buf)
-        .map_err(|e| format!("Could not read OIDC callback request: {e}"))?;
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let target = req
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or("/");
-    let parsed = Url::parse(&format!("http://127.0.0.1{target}"))
-        .map_err(|_| "Malformed OIDC callback URL".to_owned())?;
-    let mut code = String::new();
-    let mut state = String::new();
-    let mut error = String::new();
-    for (k, v) in parsed.query_pairs() {
-        match k.as_ref() {
-            "code" => code = v.into_owned(),
-            "state" => state = v.into_owned(),
-            "error" => error = v.into_owned(),
-            _ => {}
-        }
-    }
-    let body = if !error.is_empty() || code.is_empty() {
-        "<html><body><h3>Sign-in was not completed.</h3><p>You can close this tab and return to Pod Desktop.</p></body></html>"
-    } else {
-        "<html><body><h3>Signed in to Pod.</h3><p>You can close this tab and return to Pod Desktop.</p></body></html>"
-    };
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-    if !error.is_empty() {
-        return Err(format!("Identity provider returned error: {error}"));
-    }
-    if code.is_empty() || state.is_empty() {
-        return Err("OIDC callback did not include authorization code and state.".to_owned());
-    }
-    Ok((code, state))
-}
-
 /// Launches OIDC/PKCE sign-in against `base_url` and, on completion, saves the
 /// Org session and automatically calls `POST /v1/me/host` when `provision_after` is true.
 pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_after: bool) {
@@ -246,24 +191,16 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
 
         let callback_res = tokio::time::timeout(
             Duration::from_secs(180),
-            tokio::task::spawn_blocking(move || wait_for_oidc_callback(listener)),
+            super::oidc_callback::receive(listener, &expected_state),
         )
         .await;
 
         let (code, state) = match callback_res {
-            Ok(Ok(Ok(pair))) => pair,
-            Ok(Ok(Err(err))) => {
+            Ok(Ok(pair)) => pair,
+            Ok(Err(err)) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = crate::window() {
                         set_managed_error(&window, err);
-                    }
-                });
-                return;
-            }
-            Ok(Err(_)) => {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = crate::window() {
-                        set_managed_error(&window, "SSO sign-in task was interrupted.");
                     }
                 });
                 return;
@@ -277,15 +214,6 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
                 return;
             }
         };
-
-        if !expected_state.is_empty() && state != expected_state {
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) = crate::window() {
-                    set_managed_error(&window, "SSO state mismatch; sign-in aborted.");
-                }
-            });
-            return;
-        }
 
         let session_res = client.oidc_callback(&state, &code, &verifier).await;
         let _ = slint::invoke_from_event_loop(move || {
