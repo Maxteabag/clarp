@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Pair two disposable Hosts to one real Org server and exercise signed agent turns.
 The stand-in program only supplies model behavior. The Org and personal service
 routers, authorization server, resource and Pod CLI are all real processes.

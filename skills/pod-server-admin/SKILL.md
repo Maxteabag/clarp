@@ -244,6 +244,10 @@ every flash:
 pod-admin client-log --event scroll_flash --since 1d
 ```
 
+Hosts with `oauth_connectors` (contract 246) also enforce owner authority for
+full-access pairing codes over HTTP. An agent's own tool token cannot issue
+one. Only request full pairing when the owner explicitly asks.
+
 The owner's `pod-admin pair list` also works on the Rust Host. Use
 `--all` to include revoked devices. The full MetricKit payloads are the files
 the `metrickit_report` events name, beside the state database in `crashes/`.
