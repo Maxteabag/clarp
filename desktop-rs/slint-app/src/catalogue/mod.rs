@@ -22,6 +22,7 @@ pub mod lanes;
 mod language;
 mod prefs;
 mod settings;
+pub(crate) mod themes;
 pub use settings::COORDINATION_LINE;
 mod entries;
 mod search;

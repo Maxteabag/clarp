@@ -69,13 +69,24 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
         state.query.clear();
         state.selected.clear();
         state.picker = id.to_owned();
+        // Settings can open this directly after a message or contact search.
+        state.messages_only = false;
+        state.contacts_only = false;
+        state.recent_only = false;
+        state.tab = 0;
     }
+    window.set_switcher_tabs(ModelRc::default());
     // i18n: Ctrl+K, placeholder while a setting's options are listed; {} is the setting's name
     window.set_switcher_placeholder(tr!("{}: choose one", label).into());
     // i18n: Ctrl+K, shown when none of a setting's options matches the search
     window.set_switcher_empty(tr!("No matching choice").into());
-    // i18n: Ctrl+K, the key hint line while a setting's options are listed; key names stay, the words say what each key does
-    window.set_switcher_hint(tr!("↑↓ move · Enter chooses · Esc back to everything").into());
+    window.set_switcher_hint(if id == "reading-theme" && window.get_surface() == "settings" {
+        // i18n: Settings theme picker, the keys below the list
+        tr!("↑↓ move · Enter chooses · Esc close").into()
+    } else {
+        // i18n: Ctrl+K, the key hint line while a setting's options are listed
+        tr!("↑↓ move · Enter chooses · Esc back to everything").into()
+    });
     window.set_switcher_open(true);
     window.invoke_show_switcher();
     refresh_switcher(app, window);
@@ -89,8 +100,13 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
     }
 }
 
-/// Escape in a picker: back to the whole list.
+/// The Settings theme picker dismisses to its page. Other pickers go
+/// back to the whole command list.
 pub(super) fn close_picker(app: &App, window: &AppWindow) {
+    if window.get_surface() == "settings" && app.switcher.borrow().picker == "reading-theme" {
+        close_switcher(app, window, None);
+        return;
+    }
     app.switcher.borrow_mut().picker.clear();
     // i18n: Ctrl+K command palette, placeholder of the search field: what it finds
     window.set_switcher_placeholder(tr!("Agent, contact, setting or command").into());
@@ -125,10 +141,6 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         let state = app.switcher.borrow();
         (state.query.clone(), state.contacts_only, state.picker.clone())
     };
-    let settings: Vec<switcher::SettingRow> = crate::settings_view::rows(app)
-        .into_iter()
-        .map(|r| (r.kind.to_string(), r.id.to_string(), r.label.to_string(), r.detail.to_string(), r.on))
-        .collect();
     let (recent_only, messages_only) = (app.switcher.borrow().recent_only, app.switcher.borrow().messages_only);
     let mut note = String::new();
     let items = if !picker.is_empty() {
@@ -159,6 +171,10 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
             // i18n: command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
             note = clarp_core::tr!("Ctrl+Shift+F searches the messages of every chat.");
         }
+        let settings: Vec<switcher::SettingRow> = crate::settings_view::rows(app)
+            .into_iter()
+            .map(|r| (r.kind.to_string(), r.id.to_string(), r.label.to_string(), r.detail.to_string(), r.on))
+            .collect();
         switcher::results(&app.engine.borrow(), &query, toggles, contacts_only, switcher::settings(&settings))
     };
     // Agents and contacts come from the roster: say when it is stale.
@@ -200,6 +216,14 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
             },
             snippet: if item.kind == switcher::Kind::Message { crate::view::styled(&item.detail, false) } else { slint::StyledText::default() },
             label: item.label.clone().into(),
+            sample: match item.kind {
+                switcher::Kind::Command if item.target == "settingpicker:reading-theme" => {
+                    crate::catalogue::themes::sample(&app.engine.borrow().reading_theme())
+                }
+                switcher::Kind::Command => item.target.strip_prefix("settingpick:reading-theme:")
+                    .map(crate::catalogue::themes::sample).unwrap_or_default(),
+                _ => Default::default(),
+            },
             // Under the label: an agent's state, else what it does.
             detail: if item.detail.is_empty() { item.description.clone() } else { item.detail.clone() }.into(),
             key: item.key.clone().into(),
@@ -328,6 +352,13 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             window.set_switcher_open(true);
             crate::search_view::load_more(app);
             refresh_switcher(app, window);
+            return;
+        }
+        // Picking over Settings returns the keyboard to the same row.
+        switcher::Kind::Command if item.target.starts_with("settingpick:reading-theme:") && window.get_surface() == "settings" => {
+            run(app, window, &item.target);
+            window.invoke_focus_settings();
+            show_hints(app, window);
             return;
         }
         // The picker keeps the keyboard in its search.

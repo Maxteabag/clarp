@@ -1,9 +1,11 @@
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
+import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
 
 export struct SwitcherRow {
     kind: string,
+    sample: ThemeSample,
     label: string,
     detail: string,
     key: string,
@@ -47,7 +49,10 @@ export component Switcher inherits Rectangle {
     in property <int> tab;
     callback tab-chosen(int);
     out property <string> query: search.text;
-    property <length> row-height: 46px;
+    // The theme picker contains only previews. Keep its rows uniformly
+    // sized so the keyboard scroll calculation also works far down the list.
+    property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].adjustable;
+    property <length> row-height: root.theme-picker ? Math.max(62px, 58 * Look.unit) : 46px;
     callback edited(string);
     callback chosen(int);
     callback moved(int);
@@ -58,6 +63,7 @@ export component Switcher inherits Rectangle {
         search.text = "";
         search.focus();
         root.claim-ticks = 10;
+        root.reveal-current();
     }
     public function focus-field() {
         search.focus();
@@ -213,7 +219,11 @@ export component Switcher inherits Rectangle {
                             // font on the machine, and the window stood still
                             // for a second after the first letter typed into
                             // message search (#852).
-                            Text {
+                            if row.sample.present: ThemeSwatch {
+                                y: (parent.height - self.height) / 2;
+                                sample: row.sample;
+                            }
+                            if !row.sample.present: Text {
                                 font-size: ChromeText.body;
                                 text: row.kind == "agent" ? "●" : row.kind == "contact" ? "+" : row.kind == "message" ? "“" : row.kind == "host" ? "↔" : "›";
                                 color: row.kind == "agent" ? Palette.success : Palette.faint;
@@ -237,16 +247,25 @@ export component Switcher inherits Rectangle {
                                         default-font-size: 12 * Look.unit;
                                     }
                                 }
-                                if row.detail != "" && row.kind != "message": Text { text: row.detail; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                                if row.detail != "" && row.kind != "message": Text {
+                                    text: row.sample.tagline != "" ? row.sample.tagline : row.detail;
+                                    color: Palette.muted;
+                                    font-size: 11 * Look.unit;
+                                    wrap: root.theme-picker ? word-wrap : no-wrap;
+                                    max-height: root.theme-picker ? 30 * Look.unit : 18 * Look.unit;
+                                    overflow: elide;
+                                }
                             }
                             if row.value != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 height: 20px;
-                                width: value-text.preferred-width + 14px;
+                                width: row.sample.present ? Math.min(value-text.preferred-width + 14px, panel.width * 0.3)
+                                    : value-text.preferred-width + 14px;
                                 border-radius: 10px;
                                 background: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent : Palette.sunken;
                                 value-text := Text {
                                     text: row.value;
+                                    overflow: elide;
                                     color: row.value == "On" || row.value == "Current" || row.value == root.on-text || row.value == root.current-text ? Palette.accent-text : Palette.text;
                                     font-size: 11 * Look.unit;
                                     horizontal-alignment: center;
@@ -305,8 +324,10 @@ export component Switcher inherits Rectangle {
         }
         FocusRing { shown: Focus.mode == "modal"; }
     }
-    // Keep the chosen row in view as Up/Down move it.
-    changed current => {
+    // Switching lists can keep the same index while changing row height.
+    changed current => { root.reveal-current(); }
+    changed row-height => { root.reveal-current(); }
+    function reveal-current() {
         if (root.current >= 0) {
             list.content-y = Math.min(Math.max(list.content-y, -root.current * root.row-height), list.visible-height - (root.current + 1) * root.row-height);
         }

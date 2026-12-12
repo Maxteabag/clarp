@@ -1,4 +1,5 @@
 import { AboutSlint, ListView } from "std-widgets.slint";
+import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton } from "kit/buttons.slint";
@@ -9,6 +10,7 @@ export struct SettingRow {
     // "section", "disclosure", "toggle", "choice", "number", "color", "text",
     // "action" or "info".
     kind: string,
+    sample: ThemeSample,
     id: string,
     label: string,
     // The current value (or an action's or information's detail).
@@ -458,6 +460,10 @@ export component Settings inherits Rectangle {
                         padding-left: 12px;
                         padding-right: 12px;
                         spacing: 14px;
+                        if row.sample.present: ThemeSwatch {
+                            y: (parent.height - self.height) / 2;
+                            sample: row.sample;
+                        }
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
@@ -491,7 +497,7 @@ export component Settings inherits Rectangle {
                                 }
                             }
                             if row.description != "": Text {
-                                text: row.warning != "" ? "⚠ " + row.warning : row.description;
+                                text: row.warning != "" ? "⚠ " + row.warning : row.sample.tagline != "" ? row.sample.tagline : row.description;
                                 color: row.warning != "" ? Palette.warning : Palette.muted;
                                 font-size: 12 * Look.unit;
                                 overflow: elide;
@@ -520,7 +526,8 @@ export component Settings inherits Rectangle {
                         if row.kind == "choice" || row.kind == "number": Rectangle {
                             y: (parent.height - self.height) / 2;
                             height: 30px;
-                            width: stepper-row.preferred-width;
+                            width: row.sample.present ? Math.min(stepper-row.preferred-width, Math.max(136px, root.width * 0.36))
+                                : stepper-row.preferred-width;
                             border-radius: Look.keyboard-focus ? 3px : 8px;
                             background: Palette.control;
                             border-width: 1px;
@@ -550,7 +557,8 @@ export component Settings inherits Rectangle {
                                     min-width: 56px;
                                     font-size: 12.5 * Look.unit;
                                     font-weight: 500;
-                                    text: row.detail;
+                                    text: row.sample.present ? row.detail + " ▾" : row.detail;
+                                    overflow: elide;
                                     color: Palette.text;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;

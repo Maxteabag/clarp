@@ -425,18 +425,11 @@ fn appearance() -> Vec<Setting> {
         Setting::choice(
             entry::READING_THEME,
             "APPEARANCE",
-            |_| {
-                reading_theme::themes()
-                    .iter()
-                    .map(|theme| {
-                        let text = |key: &str| theme.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-                        Choice::new(text("id"), format!("{} · {}", reading_theme::local(&text("label")), crate::view::theme_font(theme))).about(reading_theme::local(&text("detail")))
-                    })
-                    .collect()
-            },
+            super::themes::choices,
             |app| app.engine.borrow().reading_theme(),
             |app, _, value| app.engine.borrow_mut().set_reading_theme(value),
         )
+        .detail(super::themes::current_label)
         .default(reading_theme::default_theme_id()),
         Setting::action(entry::THEME_STUDIO, "APPEARANCE", crate::studio::open),
         // The picker shows the font in the chat, so it opens over the chats.

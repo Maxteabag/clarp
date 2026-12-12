@@ -1,0 +1,60 @@
+// A miniature of the candidate palette. All sample colours and the typeface
+// belong to the preset even when the surrounding page uses a different one.
+export struct ThemeSample {
+    present: bool,
+    tagline: string,
+    family: string,
+    paper: color,
+    raised: color,
+    edge: color,
+    ink: color,
+    accent: color,
+    link: color,
+    success: color,
+    radius: float,
+}
+
+export component ThemeSwatch inherits Rectangle {
+    in property <ThemeSample> sample;
+    width: 78px;
+    height: 34px;
+    border-radius: Math.min(10px, root.sample.radius * 0.65px);
+    border-color: root.sample.edge;
+    border-width: 1px;
+    background: root.sample.paper;
+    clip: true;
+    Text {
+        x: 3px;
+        width: 34px;
+        height: root.height;
+        text: "Aa";
+        font-family: root.sample.family;
+        font-size: 17px;
+        color: root.sample.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 38px;
+        y: 3px;
+        width: 37px;
+        height: 28px;
+        border-radius: root.border-radius * 0.75;
+        background: root.sample.raised;
+        Rectangle {
+            x: 4px; y: 4px; width: 29px; height: 9px;
+            border-radius: root.border-radius * 0.45;
+            background: root.sample.accent;
+        }
+        Rectangle {
+            x: 4px; y: 16px; width: 13px; height: 8px;
+            border-radius: root.border-radius * 0.4;
+            background: root.sample.link;
+        }
+        Rectangle {
+            x: 20px; y: 16px; width: 13px; height: 8px;
+            border-radius: root.border-radius * 0.4;
+            background: root.sample.success;
+        }
+    }
+}

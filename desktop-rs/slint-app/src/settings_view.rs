@@ -88,6 +88,11 @@ fn row(app: &App, setting: &crate::catalogue::Setting, scope: SettingScope) -> S
     let row = SettingRow {
         kind: kind.into(),
         id: setting.id().into(),
+        sample: if setting.id() == "reading-theme" {
+            crate::catalogue::themes::sample(&setting.current(app))
+        } else {
+            Default::default()
+        },
         label: setting.label(app).into(),
         description: setting.description(app).into(),
         detail: if kind == "toggle" { String::new() } else { setting.value(app) }.into(),
@@ -646,8 +651,14 @@ pub fn pick(app: &Rc<App>, window: &AppWindow, id: &str, value: &str) {
     show(app, window);
 }
 
-/// Space/Enter (delta 1) or Left/Right on a row.
+/// Space/Enter or click (delta 0), or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    // Browse the full collection on Enter or click. Arrows still apply
+    // the previous or next theme immediately, without opening a modal.
+    if id == "reading-theme" && delta == 0 {
+        crate::commands::open_picker(app, window, id);
+        return;
+    }
     if id.starts_with("disclosure:") {
         toggle_disclosure(id);
         show(app, window);
