@@ -134,6 +134,33 @@ struct TokenRow {
     expires_at: i64,
 }
 
+// Enrolled Hosts can also exist independently of the managed directory.
+// For a managed Host, check the current assignment as well as token revocation.
+fn managed_scope(
+    conn: &Connection,
+    host: &str,
+    user: &str,
+    hash: &str,
+) -> Result<bool, ApiError> {
+    let (managed, eligible): (bool, bool) = conn.query_row(
+        "SELECT m.id IS NOT NULL OR j.host_id IS NOT NULL,
+                m.disabled=0 AND (m.user_id IS NULL OR m.user_id=?2)
+                AND (m.group_slug IS NULL OR EXISTS(
+                    SELECT 1 FROM group_members gm JOIN groups g ON g.id=gm.group_id
+                    WHERE gm.user_id=?2 AND g.slug=m.group_slug))
+                AND (j.host_id IS NULL OR (j.phase='ready' AND j.org_hash=?3
+                     AND j.user_id=?2 AND j.org_id=m.org_id AND m.user_id=?2))
+         FROM (SELECT ?1 AS id) h LEFT JOIN managed_hosts m ON m.id=h.id
+         LEFT JOIN host_jobs j ON j.host_id=h.id",
+        params![host, user, hash],
+        |row| Ok((row.get(0)?, row.get::<_, Option<bool>>(1)?.unwrap_or(false))),
+    )?;
+    if managed && !eligible {
+        return Err(ApiError::unauthorized("host_inactive", "Host is not assigned"));
+    }
+    Ok(managed)
+}
+
 pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principal, ApiError> {
     let token_hash = sha256_hex(raw_token.as_bytes());
     let now = now_ms();
@@ -209,9 +236,22 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
             if active == 0 {
                 return Err(ApiError::unauthorized("user_inactive", "user is inactive"));
             }
-            let role = Role::from_str_role(&role_str)
+            let mut role = Role::from_str_role(&role_str)
                 .ok_or_else(|| ApiError::unauthorized("invalid_role", "invalid user role"))?;
-            let (groups, admin_groups) = load_user_groups(conn, &uid)?;
+            let (groups, mut admin_groups) = load_user_groups(conn, &uid)?;
+            if kind == "host" {
+                let id = host_id.as_deref().ok_or_else(|| {
+                    ApiError::unauthorized("invalid_token", "missing Host binding")
+                })?;
+                if managed_scope(conn, id, &uid, &token_hash)? {
+                    if role == Role::ExternalGuest {
+                        return Err(ApiError::unauthorized("host_inactive", "Host is not assigned"));
+                    }
+                    // An owner's personal Host cannot administer the organization.
+                    role = Role::Member;
+                    admin_groups.clear();
+                }
+            }
             Ok(Principal {
                 user_id: uid,
                 email,

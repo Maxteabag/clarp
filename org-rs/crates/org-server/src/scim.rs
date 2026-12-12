@@ -29,7 +29,11 @@ struct ScimAuth(String);
 impl ScimAuth {
     fn check(&self, conn: &Connection) -> Result<(), ApiError> {
         let expected = get_meta_conn(conn, "scim_token_hash")?;
-        if !expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), self.0.as_bytes())) {
+        let issuer_active: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id=(SELECT value FROM org_meta WHERE key='scim_issuer')
+             AND active=1 AND role='org_owner')", [], |r| r.get(0),
+        )?;
+        if !issuer_active || !expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), self.0.as_bytes())) {
             return Err(ApiError::unauthorized(
                 "invalid_scim_token",
                 "invalid SCIM bearer token",
@@ -69,6 +73,7 @@ async fn create_scim_token(
             ));
         }
         set_meta_conn(conn, "scim_token_hash", &hash)?;
+        set_meta_conn(conn, "scim_issuer", &principal.user_id)?;
         record_audit(
             conn,
             Some(&principal.user_id),
@@ -353,10 +358,11 @@ async fn patch_scim_user(
 
         if let Some(new_active) = active_update {
             active = new_active;
-            conn.execute(
-                "UPDATE users SET active = ?1 WHERE id = ?2",
-                params![i64::from(new_active), user_id],
-            )?;
+            if active {
+                conn.execute("UPDATE users SET active=1 WHERE id=?1", [&user_id])?;
+            } else {
+                crate::members::offboard::disable(conn, &state, "scim", &user_id)?;
+            }
             if active != was_active {
                 bump_policy_revision_conn(conn)?;
             }
@@ -380,6 +386,9 @@ async fn patch_scim_user(
         ))
     })?;
 
+    if active_update.is_some() {
+        crate::managed_hosts::retire::flush(&state, &user_id).await?;
+    }
     Ok(Json(updated))
 }
 

@@ -1,3 +1,5 @@
+mod hooks;
+pub(crate) mod retire;
 use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -66,7 +68,7 @@ async fn list_managed_hosts(
             "SELECT id, org_id, user_id, group_slug, host_name, host_url, host_token_enc != '',
                     host_mode, created_at_ms, updated_at_ms
              FROM managed_hosts
-             WHERE org_id = ?1
+             WHERE org_id = ?1 AND disabled=0
              ORDER BY created_at_ms ASC, id ASC",
         )?;
         let mut rows = stmt.query(params![state.org_id])?;
@@ -135,6 +137,9 @@ async fn create_managed_host(
     }
 
     let validated_url = validate_outbound_url(&req.host_url, state.allow_loopback_outbound)?;
+    if validated_url.query().is_some() || validated_url.fragment().is_some() {
+        return Err(ApiError::bad_request("invalid_host_url", "expected a Host base URL"));
+    }
     let host_url = validated_url.as_str().trim_end_matches('/').to_string();
 
     let user_id = clean_opt(req.user_id);
@@ -167,6 +172,27 @@ async fn create_managed_host(
     let created_at_ms = state.db.write(|conn| {
         let principal = session.admin(conn)?;
         check_owner_assignment(conn, &principal, &id, user_id.as_deref())?;
+        if let Some(uid) = &user_id {
+            let (role, active) = crate::members::account(conn, uid)?;
+            if !active || role == org_core::Role::ExternalGuest {
+                return Err(ApiError::forbidden("invalid_assignment", "active internal member required"));
+            }
+        }
+        let protected: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM host_jobs WHERE host_id=?1 OR owner_hash=?6)
+             OR EXISTS(SELECT 1 FROM managed_hosts WHERE id=?1 AND
+                 (disabled!=0 OR org_id!=?2 OR (host_token_enc!='' AND ?7=0 AND
+                  (user_id IS NOT ?3 OR group_slug IS NOT ?4 OR host_url!=?5))))
+             OR EXISTS(SELECT 1 FROM managed_hosts h JOIN host_jobs j ON j.host_id=h.id
+                       WHERE h.host_url=?5)
+             OR EXISTS(SELECT 1 FROM tokens WHERE kind='host' AND host_id=?1
+                       AND NOT EXISTS(SELECT 1 FROM managed_hosts WHERE id=?1))",
+            params![id,state.org_id,user_id,group_slug,host_url,sha256_hex(raw_token.as_bytes()),has_token],
+            |r| r.get(0),
+        )?;
+        if protected {
+            return Err(ApiError::conflict("protected_host", "cannot reuse a managed Host or credential"));
+        }
         let existing_created: Option<i64> = conn
             .query_row(
                 "SELECT created_at_ms FROM managed_hosts WHERE id = ?1",
@@ -247,9 +273,13 @@ async fn delete_managed_host(
     session: Session,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.write(|conn| {
+    let retired = state.db.write(|conn| {
         let principal = session.admin(conn)?;
         check_owner_assignment(conn, &principal, &id, None)?;
+        let retired: Option<String> = conn.query_row(
+            "UPDATE host_jobs SET phase='stopping' WHERE host_id=?1 AND org_id=?2 AND phase='ready'
+             RETURNING user_id", params![id,state.org_id], |r| r.get(0),
+        ).optional()?;
         let deleted = conn.execute(
             "DELETE FROM managed_hosts WHERE id = ?1 AND org_id = ?2",
             params![id, state.org_id],
@@ -268,9 +298,11 @@ async fn delete_managed_host(
             "success",
             &json!({ "host_id": id }),
         )?;
-        Ok(())
+        Ok(retired)
     })?;
-
+    if let Some(user) = retired {
+        retire::flush(&state, &user).await?;
+    }
     Ok(Json(json!({ "ok": true, "id": id })))
 }
 
@@ -292,7 +324,7 @@ impl Assignments {
     pub(crate) fn load(conn: &rusqlite::Connection, org: &str) -> Result<Self, ApiError> {
         let mut result = Self::default();
         let mut stmt = conn.prepare(
-            "SELECT user_id, group_slug, id, host_name FROM managed_hosts WHERE org_id = ?1
+            "SELECT user_id, group_slug, id, host_name FROM managed_hosts WHERE org_id = ?1 AND disabled=0
              ORDER BY updated_at_ms DESC, created_at_ms DESC, rowid ASC",
         )?;
         let mut rows = stmt.query([org])?;
@@ -337,7 +369,7 @@ async fn provision_my_host(
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     state.db.write(|conn| {
-        let principal = session.principal(conn)?;
+        let principal = session.human(conn)?;
         if principal.is_external_guest() {
             return Err(ApiError::forbidden(
                 "forbidden",
@@ -352,7 +384,7 @@ async fn provision_my_host(
             ));
         };
         let (url, token, mode): (String, String, String) = conn.query_row(
-            "SELECT host_url, host_token_enc, host_mode FROM managed_hosts WHERE id = ?1 AND org_id = ?2",
+            "SELECT host_url, host_token_enc, host_mode FROM managed_hosts WHERE id = ?1 AND org_id = ?2 AND disabled=0",
             params![host.id, state.org_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         )?;
         let session_token = if !token.is_empty() {

@@ -1,7 +1,9 @@
 mod directory;
+pub(crate) mod offboard;
+use crate::managed_hosts::retire;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use directory::directory;
 use org_core::{
@@ -16,6 +18,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/users", get(list_users))
         .route("/v1/users/{id}", patch(patch_user))
+        .route("/v1/users/{id}/offboard", post(offboard_user))
 }
 
 // Authenticate inside the transaction, after receiving the entire request.
@@ -127,13 +130,26 @@ pub(crate) fn require_other_owner(conn: &Connection, id: &str) -> Result<(), Api
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offboard {}
+
+async fn offboard_user(
+    state: State<AppState>,
+    session: Session,
+    id: Path<String>,
+    Json(_): Json<Offboard>,
+) -> Result<Json<Value>, ApiError> {
+    patch_user(state, session, id, Json(UserPatch { role: None, active: Some(false) })).await
+}
+
 async fn patch_user(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
     Json(req): Json<UserPatch>,
 ) -> Result<Json<Value>, ApiError> {
-    state.db.write(|conn| {
+    let (mut result, flush) = state.db.write(|conn| {
         let actor = session.admin(conn)?;
         let (old_role, was_active) = account(conn, &id)?;
         protect_owner(&actor, &old_role)?;
@@ -152,6 +168,14 @@ async fn patch_user(
         let active = req.active.unwrap_or(was_active);
         if was_active && old_role == Role::OrgOwner && (!active || role != Role::OrgOwner) {
             require_other_owner(conn, &id)?;
+        }
+        let mut result = json!({});
+        let guest = role != old_role && role == Role::ExternalGuest;
+        if req.active == Some(false) {
+            result["counts"] = offboard::disable(conn, &state, &actor.user_id, &id)?;
+            result["ok"] = json!(true);
+        } else if guest {
+            retire::suspend(conn, &state, &id)?;
         }
         if role != old_role {
             update_memberships(conn, &id, &role)?;
@@ -179,8 +203,13 @@ async fn patch_user(
         let user = directory(conn, &state.org_id, Some(&id), true)?
             .pop()
             .ok_or_else(|| ApiError::internal("updated user missing"))?;
-        Ok(Json(json!({"user":user})))
-    })
+        result["user"] = user;
+        Ok((result, req.active == Some(false) || guest || !was_active))
+    })?;
+    if flush {
+        result["pending_stops"] = json!(retire::flush(&state, &id).await?);
+    }
+    Ok(Json(result))
 }
 
 pub(crate) fn update_memberships(conn: &Connection, id: &str, role: &Role) -> Result<(), ApiError> {

@@ -39,7 +39,7 @@ pub(super) fn directory(
             let groups = by_user.remove(&id).unwrap_or_default();
             let host = assignments
                 .resolve(&id, &groups)
-                .filter(|_| role != "external_guest");
+                .filter(|_| role != "external_guest" && user["active"] == true);
             user["groups"] = json!(groups);
             user["created_at"] = json!(row.get::<_, i64>(5)?);
             user["managed_host_id"] = json!(host.map(|(h, _)| &h.id));

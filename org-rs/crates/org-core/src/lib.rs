@@ -35,12 +35,32 @@ pub use net::{
 use std::path::Path;
 use std::sync::Arc;
 
+/// Server-side hook configuration. Keep secrets out of Debug, SQL and client responses.
+#[derive(Clone, Default)]
+pub struct HostHooks {
+    pub provision: Option<String>,
+    pub deprovision: Option<String>,
+    pub token: Option<String>,
+}
+
+impl HostHooks {
+    fn from_env() -> Self {
+        let setting = |name| std::env::var(name).ok().filter(|s| !s.trim().is_empty());
+        Self {
+            provision: setting("HOST_PROVISIONER_URL"),
+            deprovision: setting("HOST_DEPROVISIONER_URL"),
+            token: setting("HOST_PROVISIONER_TOKEN"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
     pub org_id: String,
     pub org_name: String,
     pub signing_key: Arc<OrgSigningKey>,
+    pub host_hooks: HostHooks,
     pub http_client: reqwest::Client,
     pub room_events: Arc<RoomEventHub>,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
@@ -145,6 +165,7 @@ impl AppState {
             org_id,
             org_name,
             signing_key,
+            host_hooks: HostHooks::from_env(),
             http_client,
             room_events: Arc::new(RoomEventHub::new()),
             allow_loopback_outbound: false,

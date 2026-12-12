@@ -444,6 +444,18 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         )?;
     }
     tx.execute_batch(MEMBERSHIP_INVARIANTS)?;
+    let has_disabled: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('managed_hosts') WHERE name='disabled')",
+        [], |r| r.get(0),
+    )?;
+    if !has_disabled {
+        tx.execute_batch(
+            "ALTER TABLE managed_hosts ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+             UPDATE managed_hosts SET disabled=1,host_token_enc=''
+             WHERE group_slug IS NULL AND user_id IN (SELECT id FROM users WHERE active=0);",
+        )?;
+    }
+    tx.execute_batch(include_str!("lifecycle.sql"))?;
     tx.commit()?;
     Ok(())
 }
