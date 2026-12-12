@@ -13,7 +13,7 @@ fn label(theme: &Object) -> String {
 }
 
 pub(super) fn current_label(app: &App) -> String {
-    label(reading_theme::theme(&app.engine.borrow().reading_theme()))
+    label(&reading_theme::effective(&app.engine.borrow().reading_theme()))
 }
 
 fn tagline(theme: &Object) -> String {
@@ -28,7 +28,7 @@ fn tagline(theme: &Object) -> String {
 
 // Keep the richer description searchable even when a shorter tagline is shown.
 pub(super) fn choices(_: &App) -> Vec<Choice> {
-    reading_theme::themes().iter().map(choice).collect()
+    reading_theme::available().map(|t| choice(&t)).collect()
 }
 
 fn choice(theme: &Object) -> Choice {
@@ -61,7 +61,10 @@ fn choice(theme: &Object) -> Choice {
 }
 
 pub(crate) fn sample(id: &str) -> ThemeSample {
-    let theme = reading_theme::theme(id);
+    preview(&reading_theme::effective(id))
+}
+
+pub(crate) fn preview(theme: &Object) -> ThemeSample {
     let color = |key: &str| {
         theme
             .get(key)

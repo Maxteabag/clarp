@@ -302,9 +302,9 @@ fn startup() -> Vec<Setting> {
 fn font(app: &App) -> (String, Option<FontOverride>, reading_theme::ResolvedFont, f64) {
     let engine = app.engine.borrow();
     let theme_id = engine.reading_theme();
-    let theme = reading_theme::theme(&theme_id);
+    let theme = reading_theme::effective(&theme_id);
     let chosen = engine.font_override(&theme_id);
-    let resolved = crate::view::resolved_font(theme, chosen.as_ref());
+    let resolved = crate::view::resolved_font(&theme, chosen.as_ref());
     let theme_size = theme.get("fontPixelSize").and_then(Value::as_f64).unwrap_or(15.0);
     (theme_id, chosen, resolved, theme_size)
 }
@@ -471,8 +471,8 @@ fn appearance() -> Vec<Setting> {
         )
         .detail(|app| {
             let (theme_id, chosen, _, theme_size) = font(app);
-            let theme = reading_theme::theme(&theme_id);
-            presenter::format_reset_font_detail(chosen.is_some(), &crate::view::theme_font(theme), theme_size)
+            let theme = reading_theme::effective(&theme_id);
+            presenter::format_reset_font_detail(chosen.is_some(), &crate::view::theme_font(&theme), theme_size)
         }),
         // The whole window's scale (the chats with it): a number from where
         // it is, Ctrl+Alt+PageUp / PageDown a step, kept as a preference.

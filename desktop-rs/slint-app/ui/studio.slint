@@ -1,0 +1,89 @@
+import { Modal } from "dialogs.slint";
+import { PlainEditor } from "fields.slint";
+import { TextButton } from "kit/buttons.slint";
+import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
+import { Palette, Look } from "theme.slint";
+import { SectionHeader } from "primitives.slint";
+
+export global Studio {
+    in-out property <string> source;
+    in property <int> epoch;
+    in property <string> feedback;
+    in property <string> name;
+    in property <bool> valid;
+    in property <ThemeSample> sample;
+    callback edited(string);
+    callback apply();
+    callback load();
+    callback cancel();
+}
+
+export component ThemeStudio inherits Modal {
+    card-width: 740px;
+    card-height: 680px;
+    dismissed => { Studio.cancel(); }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            SectionHeader { text: @tr("Theme Studio"); font-size: 19 * Look.unit; horizontal-stretch: 1; }
+            TextButton { text: @tr("Open JSON or TOML…"); clicked => { Studio.load(); } }
+        }
+        Text {
+            text: @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme.");
+            font-size: 13 * Look.unit;
+            color: Palette.muted;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-radius: Look.r-control;
+            border-color: Studio.valid ? Palette.border : Palette.danger;
+            background: Palette.sunken;
+            PlainEditor {
+                x: 12px; y: 10px; width: parent.width - 24px; height: parent.height - 20px;
+                accessible-id: "studio-source";
+                accessible-label: @tr("Theme source");
+                text <=> Studio.source;
+                font-family: Palette.code-family;
+                font-size: 13 * Look.unit;
+                wrap: word-wrap;
+                init => { self.focus(); }
+                edited(source) => { Studio.edited(source); }
+            }
+        }
+        if Studio.valid: Rectangle {
+            height: Math.max(76px, 58 * Look.unit);
+            background: Studio.sample.paper;
+            border-radius: Studio.sample.radius * 1px;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                alignment: start;
+                ThemeSwatch { sample: Studio.sample; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: Studio.name; color: Studio.sample.ink; font-family: Studio.sample.family; font-size: 16 * Look.unit; overflow: elide; }
+                    Text { text: Studio.sample.tagline; color: Studio.sample.link; font-family: Studio.sample.family; font-size: 12 * Look.unit; overflow: elide; }
+                }
+            }
+        }
+        Text {
+            accessible-id: "studio-feedback";
+            text: Studio.feedback;
+            color: Studio.valid ? Palette.success : Palette.danger;
+            font-size: 13 * Look.unit;
+            wrap: word-wrap;
+            overflow: elide;
+            height: 60 * Look.unit;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 10px;
+            TextButton { text: @tr("Cancel"); clicked => { Studio.cancel(); } }
+            TextButton { text: @tr("Apply theme"); primary: true; enabled: Studio.valid; clicked => { Studio.apply(); } }
+        }
+    }
+}
