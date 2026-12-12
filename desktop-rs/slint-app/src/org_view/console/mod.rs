@@ -58,6 +58,7 @@ fn hide_receipt(b: &OrgBridge<'_>) {
 
 pub(super) fn reset(w: &AppWindow) {
     EPOCH.set(epoch().wrapping_add(1));
+    super::managed_host::cancel_provision(w);
     if let Some(task) = DATA.replace(Data::default()).task {
         task.abort();
     }

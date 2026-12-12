@@ -103,12 +103,32 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     );
 }
 
-/// Runs `POST /v1/me/host` with `client` and connects Desktop to the provisioned Managed Host.
+thread_local! {
+    static ASSIGNMENT: std::cell::RefCell<Option<(uuid::Uuid, tokio::task::JoinHandle<()>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn cancel_provision(window: &AppWindow) {
+    if let Some((_, task)) = ASSIGNMENT.take() {
+        task.abort();
+        set_managed_busy(window, false);
+        window.global::<OrgGovBridge>().set_managed_host_status("".into());
+    }
+}
+
+/// Only the current assignment may complete. An aborted network task may
+/// already have queued a result for the UI when the user signs out.
 fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
+    cancel_provision(window);
     set_managed_busy(window, true);
-    runtime.spawn(async move {
+    let id = uuid::Uuid::new_v4();
+    let task = runtime.spawn(async move {
         let res = client.provision_my_host().await;
         let _ = slint::invoke_from_event_loop(move || {
+            if !ASSIGNMENT.with_borrow(|task| task.as_ref().is_some_and(|(key, _)| *key == id)) {
+                return;
+            }
+            ASSIGNMENT.take();
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
             match res {
                 Ok(prov) => connect_provisioned_host(&app, &window, prov),
@@ -116,6 +136,7 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: 
             }
         });
     });
+    ASSIGNMENT.set(Some((id, task)));
 }
 
 /// Waits for a single OAuth/OIDC redirect request on `listener` and extracts `(code, state)`.

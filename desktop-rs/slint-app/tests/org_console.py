@@ -55,6 +55,10 @@ class Fixture:
             return 200, dict(access_token="test-" + key, device_id="fixture", user=self.users[key])
         assert token and token.startswith("Bearer test-")
         key = token.removeprefix("Bearer test-")
+        if (verb, path) == ("POST", "/v1/me/host"):
+            assert body == {} and key == "owner" and self.calls[verb, path] == 1
+            (self.scratch / "preparing").touch()
+            return 503, {"error": "host_preparing"}
         if path == "/v1/me":
             if (self.scratch / "demote").exists() and key == "admin":
                 self.users[key]["role"] = "member"
@@ -120,6 +124,7 @@ class Fixture:
     def verify(self):
         assert not self.errors, self.errors
         assert self.calls["POST", "/v1/invites"] == 1
+        assert self.calls["POST", "/v1/me/host"] == 1
         assert self.calls["DELETE", "/v1/invites/fresh"] == 1
         assert self.calls["PUT", "/v1/usage/budgets"] == 2
         assert self.calls["PATCH", "/v1/users/sky"] == 3

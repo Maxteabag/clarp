@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::{AppWindow, OrgBridge, OrgConsole, headless};
+use crate::{AppWindow, OrgBridge, OrgConsole, OrgGovBridge, headless};
 use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
@@ -391,15 +391,20 @@ impl Check {
             21 => self.shot("services"),
             22 => {
                 self.mark("hold");
+                w.global::<OrgGovBridge>().invoke_provision_managed_host();
                 click(&w, "org-members");
             }
             23 => {
-                if !self.control.join("waiting").exists() {
+                if !self.control.join("waiting").exists()
+                    || !self.control.join("preparing").exists()
+                {
                     return;
                 }
                 assert!(c.get_loading());
                 b.set_invite_email("draft@example.test".into());
+                assert!(w.global::<OrgGovBridge>().get_managed_host_busy());
                 b.invoke_sign_out();
+                assert!(!w.global::<OrgGovBridge>().get_managed_host_busy());
                 state_cleared(&w);
                 // The model clears synchronously. Slint removes the conditional
                 // tab elements when it next lays out and paints the window.
