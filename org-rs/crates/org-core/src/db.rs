@@ -304,6 +304,7 @@ impl Db {
         conn.execute_batch(SCHEMA_SQL)?;
         run_migrations(&conn)?;
         conn.execute_batch(include_str!("usage.sql"))?;
+        crate::control::install(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -318,6 +319,7 @@ impl Db {
         conn.execute_batch(SCHEMA_SQL)?;
         run_migrations(&conn)?;
         conn.execute_batch(include_str!("usage.sql"))?;
+        crate::control::install(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })

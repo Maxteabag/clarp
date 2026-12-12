@@ -31,3 +31,11 @@ CREATE TABLE IF NOT EXISTS usage_monthly_spend (
     spent_usd_micros INTEGER NOT NULL CHECK (spent_usd_micros >= 0),
     PRIMARY KEY (month, kind, target_id)
 ) STRICT;
+
+-- One optional member estimate per metered event. Attribution and currency
+-- always come from the immutable ledger.
+CREATE TABLE IF NOT EXISTS usage_feedback (
+    event_id TEXT PRIMARY KEY REFERENCES usage_ledger(event_id) ON DELETE CASCADE,
+    minutes_saved INTEGER NOT NULL CHECK(minutes_saved BETWEEN 0 AND 1440),
+    submitted_ms INTEGER NOT NULL
+) STRICT;

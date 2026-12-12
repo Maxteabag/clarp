@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod auth;
+pub mod control;
 pub mod crypto;
 pub mod db;
 pub mod error;

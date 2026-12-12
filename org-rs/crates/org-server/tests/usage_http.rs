@@ -524,3 +524,144 @@ async fn service_and_optional_group_are_independent_summary_keys() {
     assert_eq!(rows.len(), expected.len());
     assert!(expected.iter().all(|row| rows.contains(row)));
 }
+
+#[tokio::test]
+async fn feedback_is_owned_idempotent_and_never_multiplies_charges() {
+    let state = AppState::new_in_memory("value").unwrap();
+    let (uid, access) = user(&state, Role::Member, &[]);
+    let (_, other) = user(&state, Role::Member, &[]);
+    let (_, owner) = user(&state, Role::OrgOwner, &[]);
+    let client = state.http_client.clone();
+    let url = serve(state).await;
+    let host = enroll(&client, &url, &access).await;
+    for id in ["paired", "unpaired"] {
+        send(
+            client
+                .post(format!("{url}/events"))
+                .bearer_auth(&host)
+                .json(&event(id, &uid)),
+            201,
+        )
+        .await;
+    }
+    let feedback = |token: &str, n: u16| {
+        client
+            .post(format!("{url}/value-feedback"))
+            .bearer_auth(token)
+            .json(&json!({"event_id":"paired","minutes_saved":n}))
+    };
+    send(feedback(&other, 90), 404).await;
+    send(feedback(&host, 90), 403).await;
+    send(feedback(&access, 1441), 400).await;
+    assert_eq!(send(feedback(&access, 90), 200).await["duplicate"], false);
+    assert_eq!(send(feedback(&access, 90), 200).await["duplicate"], true);
+    send(feedback(&access, 91), 409).await;
+    let list = |token: &str| {
+        client
+            .get(format!("{url}/value-feedback"))
+            .bearer_auth(token)
+    };
+    assert_eq!(send(list(&other), 200).await["events"], json!([]));
+    assert_eq!(
+        send(list(&access), 200).await["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let roi = |token: &str| client.get(format!("{url}/roi")).bearer_auth(token);
+    send(roi(&access), 403).await;
+    assert_eq!(
+        send(roi(&owner), 200).await["rows"],
+        json!([{"service":"llm","events":2,"estimates":1,
+        "cost_usd":0.2,"cost_nok":2.05,"minutes_saved":90,"hours_saved":1.5}])
+    );
+}
+
+#[tokio::test]
+async fn snapshot_records_revocation_and_detects_broken_chain_and_stale_writes() {
+    let state = AppState::new_in_memory("controls").unwrap();
+    let (uid, access) = user(&state, Role::Member, &[]);
+    let (_, owner) = user(&state, Role::OrgOwner, &[]);
+    let client = state.http_client.clone();
+    let api = serve(state.clone()).await.replace("/usage", "");
+    let snapshot = |token: &str| {
+        client
+            .get(format!("{api}/compliance/snapshot"))
+            .bearer_auth(token)
+    };
+    send(snapshot(&access), 403).await;
+    let tag = client
+        .get(format!("{api}/groups"))
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .headers()["etag"]
+        .clone();
+    let put = |slug: &str| {
+        client
+            .post(format!("{api}/groups"))
+            .header("If-Match", tag.clone())
+            .bearer_auth(&owner)
+            .json(&json!({"slug":slug,"name":"Group"}))
+    };
+    let (a, b) = tokio::join!(put("alpha").send(), put("beta").send());
+    let mut status = [a.unwrap().status().as_u16(), b.unwrap().status().as_u16()];
+    status.sort();
+    assert_eq!(status, [201, 412]);
+    send(
+        client
+            .put(format!("{api}/usage/budgets"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":uid,"monthly_usd":7,"enforcement":"hard"})),
+        200,
+    )
+    .await;
+    send(client.put(format!("{api}/routing/org")).bearer_auth(&owner)
+        .json(&json!({"managed_mode":true,"profiles":[{"id":"europe","label":"Europe","upstream_model":"private-model"}]})),200).await;
+    send(
+        client
+            .patch(format!("{api}/users/{uid}"))
+            .bearer_auth(&owner)
+            .json(&json!({"active":false})),
+        200,
+    )
+    .await;
+    let evidence = send(snapshot(&owner), 200).await;
+    let row = evidence["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["user_id"] == uid)
+        .unwrap();
+    assert_eq!(row["active"], false);
+    assert!(row["last_offboarded_ms"].is_number());
+    assert_eq!(row["unrevoked_unexpired_tokens"], 0);
+    assert_eq!(row["unrevoked_devices"], 0);
+    assert_eq!(evidence["audit_chain"]["ok"], true);
+    assert_eq!(evidence["monthly_caps"]["budgets"][0]["monthly_usd"], 7.0);
+    assert_eq!(
+        evidence["routing"][0]["tiers"][0]["declared_region"],
+        "europe"
+    );
+    assert_eq!(
+        evidence["signing_key_id"],
+        format!(
+            "sha256:{}",
+            sha256_hex(state.signing_key.public_key_bytes())
+        )
+    );
+    assert!(!evidence.to_string().contains("private-model"));
+    state
+        .db
+        .with_conn(|c| {
+            c.execute("UPDATE audit_log SET outcome='changed' WHERE seq=1", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        send(snapshot(&owner), 200).await["audit_chain"]["ok"],
+        false
+    );
+}

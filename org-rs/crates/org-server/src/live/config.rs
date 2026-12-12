@@ -102,3 +102,15 @@ impl Config {
         Some(auth)
     }
 }
+
+pub(crate) fn credentials() -> Option<Vec<String>> {
+    if std::env::var_os("POD_ORG_LIVE_GEMINI").is_none() {
+        return Some(Vec::new());
+    }
+    let auth = Config::from_env()?.authorization()?;
+    Some(vec![auth
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")?
+        .to_owned()])
+}

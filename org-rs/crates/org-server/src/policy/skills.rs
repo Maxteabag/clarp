@@ -113,6 +113,7 @@ fn check_org_skill_lock(
 async fn create_skill(
     State(state): State<AppState>,
     principal: Principal,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CreateSkillRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let name = req.name.trim().to_string();
@@ -158,7 +159,8 @@ async fn create_skill(
     let new_skill_id = format!("skl_{}", uuid::Uuid::new_v4().simple());
     let tags_json = serde_json::to_string(&req.tags)?;
 
-    let (skill_id, rev) = state.db.with_conn(|conn| {
+    let (skill_id, rev) = state.db.write(|conn| {
+        org_core::control::recheck(conn, &headers, &principal)?;
         if let Some(slug) = scope.strip_prefix("group:") {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM groups WHERE slug = ?1",

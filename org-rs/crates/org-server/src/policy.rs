@@ -24,7 +24,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/me", get(get_me))
         .merge(crate::members::router())
-        .route("/v1/groups", post(create_group))
+        .route("/v1/groups", post(create_group).get(groups))
         .route("/v1/groups/{slug}/members", post(add_group_member))
         .route("/v1/policies/org", put(put_org_policy))
         .route("/v1/groups/{slug}/policy", put(put_group_policy))
@@ -76,6 +76,7 @@ fn default_internal_classification() -> String {
 async fn create_group(
     State(state): State<AppState>,
     session: Session,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CreateGroupRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let slug = req.slug.trim();
@@ -97,6 +98,7 @@ async fn create_group(
 
     state.db.write(|conn| {
         let principal = session.admin(conn)?;
+        org_core::control::check(conn, &headers)?;
 
         let dup: i64 = conn.query_row(
             "SELECT COUNT(1) FROM groups WHERE slug = ?1",
@@ -712,4 +714,30 @@ async fn get_bundle(
         resp.headers_mut().insert(ETAG, hv);
     }
     Ok(resp)
+}
+
+async fn groups(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
+    state.db.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        session.admin(&tx)?;
+        let (revision, tag) = org_core::control::revision(&tx)?;
+        let mut stmt =
+            tx.prepare("SELECT slug,name,data_classification FROM groups ORDER BY slug")?;
+        let groups = stmt
+            .query_map([], |r| {
+                Ok(
+                    json!({"slug":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,
+            "data_classification":r.get::<_,String>(2)?}),
+                )
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((
+            [
+                (ETAG, tag),
+                (axum::http::header::CACHE_CONTROL, "no-store".into()),
+            ],
+            Json(json!({"groups":groups,"revision":revision,"org_id":state.org_id})),
+        )
+            .into_response())
+    })
 }

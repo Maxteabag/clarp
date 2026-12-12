@@ -2,6 +2,7 @@
 //! private adapter protocol and the boundaries of post-call settlement.
 mod access;
 mod config;
+pub(crate) use config::credentials;
 mod meter;
 mod request;
 mod response;

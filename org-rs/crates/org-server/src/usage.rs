@@ -1,9 +1,11 @@
 //! Organization metering. Authentication, authorization and the operation share
 //! one SQLite snapshot, including when several server processes use the file.
 mod budgets;
+mod evidence;
 mod ledger;
 mod money;
 mod summary;
+mod value;
 
 use axum::extract::{FromRequestParts, Query, State};
 use axum::http::{header, request::Parts, StatusCode};
@@ -22,6 +24,12 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/usage/events", post(ingest).layer(Extension(gateway)))
         .route("/v1/usage/summary", get(summary))
+        .route(
+            "/v1/usage/value-feedback",
+            post(value::submit).get(value::recent),
+        )
+        .route("/v1/usage/roi", get(value::roi))
+        .route("/v1/compliance/snapshot", get(evidence::snapshot))
         .route("/v1/usage/budgets", get(budgets).put(update))
         .layer(axum::middleware::map_response(
             |mut response: axum::response::Response| async move {
@@ -157,6 +165,17 @@ fn admin(conn: &Connection, bearer: &Bearer) -> Result<Principal, ApiError> {
     Ok(principal)
 }
 
+fn signed_admin(conn: &Connection, bearer: &Bearer) -> Result<(), ApiError> {
+    let principal = admin(conn, bearer)?;
+    if principal.is_runner || principal.host_id.is_some() || principal.device_id.is_none() {
+        return Err(ApiError::forbidden(
+            "device_required",
+            "sign in as an administrator",
+        ));
+    }
+    Ok(())
+}
+
 async fn budgets(
     State(state): State<AppState>,
     bearer: Bearer,
@@ -170,10 +189,12 @@ async fn budgets(
 async fn update(
     State(state): State<AppState>,
     bearer: Bearer,
+    headers: axum::http::HeaderMap,
     Json(body): Json<budgets::Update>,
 ) -> Result<Json<budgets::Updated>, ApiError> {
     transaction(&state, TransactionBehavior::Immediate, |conn, now| {
         let principal = admin(conn, &bearer)?;
+        org_core::control::check(conn, &headers)?;
         budgets::upsert(conn, now, &principal.user_id, body).map(Json)
     })
 }

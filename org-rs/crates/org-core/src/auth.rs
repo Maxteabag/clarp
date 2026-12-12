@@ -84,8 +84,11 @@ impl Principal {
 }
 
 pub fn extract_bearer_token(parts: &Parts) -> Result<String, ApiError> {
-    let header = parts
-        .headers
+    bearer_from_headers(&parts.headers)
+}
+
+pub fn bearer_from_headers(headers: &axum::http::HeaderMap) -> Result<String, ApiError> {
+    let header = headers
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| {

@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Reconcile Pod Org configuration and portable Desktop preferences."""
+import argparse
+from decimal import Decimal
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import ssl
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlsplit
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # Avoid echoing invalid arguments, which may include a pasted credential.
+        print(json.dumps({"error": "invalid_arguments", "usage": self.format_usage().strip()}))
+        self.exit(2)
+
+
+class Failure(Exception):
+    pass
+
+
+def require(ok, reason):
+    if not ok:
+        raise Failure(reason)
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate_field")
+    return obj
+
+
+def load(raw):
+    return json.loads(raw, parse_float=Decimal, object_pairs_hook=unique, parse_constant=lambda _: require(False, "invalid_number"))
+
+
+def encode(value):
+    """Keep microcurrency lexemes exact, including sums beyond float precision."""
+    if isinstance(value, Decimal):
+        require(value.is_finite(), "invalid_number")
+        return str(value)
+    if isinstance(value, dict):
+        return "{" + ",".join(json.dumps(k) + ":" + encode(v) for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(map(encode, value)) + "]"
+    return json.dumps(value, allow_nan=False)
+
+
+class Org:
+    def __init__(self):
+        url = urlsplit(os.environ.get("POD_ORG_URL", ""))
+        require(url.scheme == "https" and url.hostname and not url.username and not url.password
+                and url.path in ("", "/") and not url.query and not url.fragment, "invalid_POD_ORG_URL")
+        self.connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=30,
+                                                      context=ssl.create_default_context())
+        self.token = os.environ.get("POD_ORG_TOKEN")
+        require(self.token, "missing_POD_ORG_TOKEN")
+
+    def request(self, path, method="GET", body=None, tag=None):
+        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        if tag:
+            headers["If-Match"] = tag
+        self.connection.request(method, "/v1/" + path, None if body is None else encode(body), headers)
+        response = self.connection.getresponse()
+        raw = response.read()
+        require(200 <= response.status < 300, "stale_revision" if response.status == 412 else f"http_{response.status}")
+        return load(raw), response.getheader("ETag")
+
+    def generation(self):
+        body, tag = self.request("groups")
+        require(tag and type(body.get("revision")) is int and body.get("org_id"), "revision_unavailable")
+        return {"etag": tag, "revision": body["revision"], "org_id": body["org_id"]}
+
+
+# Ordered dependencies. The primary keys match the server's uniqueness constraints.
+RESOURCES = {
+    "groups": ("groups", "groups", ("slug",), "name data_classification"),
+    "members": ("users", "users", ("id",), "active role"),
+    "invites": ("invites", "invites", ("email",), "display_name role groups"),
+    "tiers": ("routing/org", None, (), "profiles managed_mode gateway_url allow_raw_models dlp_fallback_profile"),
+    "budgets": ("usage/budgets", "budgets", ("user_id", "group_slug"), "monthly_usd enforcement"),
+    "skills": ("skills", "skills", ("name", "version", "scope"), "description content policy tags enabled"),
+    "mcps": ("mcp/servers", "servers", ("id",), "name scope description policy enabled url transport auth_mode allowed_tools requires_approval_tools"),
+}
+
+
+def validate(kind, item):
+    _, _, keys, fields = RESOURCES[kind]
+    require(isinstance(item, dict) and not set(item).difference(keys, fields.split()), "unknown_field")
+    for name in ("name", "display_name", "description", "content", "gateway_url", "url"):
+        if name in item:
+            require(isinstance(item[name], str), "invalid_text")
+    if kind == "budgets":
+        require(sum(k in item for k in keys) == 1 and item.get("enforcement") in ("soft", "hard")
+                and type(item.get("monthly_usd")) in (int, Decimal)
+                and 0 <= item["monthly_usd"] <= Decimal("9223372036854.775807")
+                and Decimal(item["monthly_usd"]) == Decimal(item["monthly_usd"]).quantize(Decimal("0.000001")), "invalid_budget")
+    else:
+        require(all(k in item for k in keys), "missing_identity")
+    for k in keys:
+        if k in item:
+            require(isinstance(item[k], str) and item[k] and item[k].strip() == item[k], "invalid_identity")
+    if kind == "members":
+        require(re.fullmatch(r"usr_[0-9a-f]{32}", item["id"]) and len(item) > 1, "invalid_member")
+    if kind == "tiers":
+        require(isinstance(item.get("profiles"), list) and "gateway_url" in item, "invalid_tiers")
+        ids = [p["id"] for p in item["profiles"]]
+        require(len(ids) == len(set(ids)) and sum(p.get("default", False) for p in item["profiles"]) <= 1,
+                "invalid_profiles")
+        for profile in item["profiles"]:
+            require(all(isinstance(profile.get(k), str) and profile[k].strip()
+                        and profile[k].strip() == profile[k] for k in ("id", "label"))
+                    and set(profile) <= {
+                "id", "label", "description", "default", "local_only", "supports_effort", "upstream_model"}, "invalid_profile")
+            for flag in ("default", "local_only", "supports_effort"):
+                profile.setdefault(flag, False)
+                require(type(profile[flag]) is bool, "invalid_profile_flag")
+            profile.setdefault("description", "")
+        require(type(item.get("managed_mode")) is bool, "explicit_managed_mode_required")
+        item.setdefault("allow_raw_models", False)
+        item.setdefault("dlp_fallback_profile", None)
+    if kind in ("groups", "mcps"):
+        require(item.get("name") and item["name"].strip() == item["name"], "missing_name")
+    if kind == "groups":
+        item.setdefault("data_classification", "internal")
+        require(item["data_classification"] in ("public", "internal", "confidential_local"), "invalid_classification")
+    if kind == "invites":
+        require(item.get("display_name") and item["display_name"].strip() == item["display_name"], "missing_display_name")
+        item.setdefault("groups", [])
+        item.setdefault("role", "member")
+    if "role" in item:
+        require(item["role"] in ("org_admin", "member", "group_admin", "external_guest")
+                or (kind == "members" and item["role"] == "org_owner"), "invalid_role")
+    if kind in ("skills", "mcps"):
+        item.setdefault("enabled", True)
+        item.setdefault("description", "")
+        item.setdefault("policy", "approved")
+        require(item["policy"] in ("approved", "required", "denied"), "invalid_policy")
+        require(item.get("scope") == "org" or re.fullmatch(r"group:.+", item.get("scope", "")), "invalid_scope")
+        if kind == "skills":
+            require(item.get("content"), "missing_content")
+            item.setdefault("tags", [])
+        else:
+            require(item.get("scope") and item.get("url") and item.get("auth_mode"), "invalid_mcp")
+            item.setdefault("transport", "streamable_http")
+            require(item["transport"] == "streamable_http" and item["auth_mode"] in ("none", "bearer", "obo_entra"),
+                    "invalid_mcp_transport")
+            item.setdefault("allowed_tools", [])
+            item.setdefault("requires_approval_tools", [])
+    for field in ("tags", "groups", "allowed_tools", "requires_approval_tools"):
+        if field in item:
+            require(isinstance(item[field], list) and all(isinstance(v, str) and v for v in item[field]), "invalid_list")
+    for field in ("active", "managed_mode", "allow_raw_models", "enabled"):
+        require(field not in item or type(item[field]) is bool, "invalid_boolean")
+
+
+def identity(kind, item):
+    return tuple(item.get(k) if k != "email" else item[k].casefold() for k in RESOURCES[kind][2])
+
+
+def current(org, kind, desired):
+    path, collection, _, _ = RESOURCES[kind]
+    body, _ = org.request(path)
+    if collection is None:
+        # Membership changes earlier in this plan also advance the bundle.
+        # If-Match guards the write. Compare just the stored routing policy.
+        body.pop("policy_revision", None)
+        for p in body["profiles"]:
+            p.setdefault("supports_effort", False)
+        return body
+    rows = body[collection]
+    require(isinstance(rows, list), "invalid_collection")
+    matches = [r for r in rows if identity(kind, r) == identity(kind, desired)
+               and (kind != "invites" or r["status"] == "pending")]
+    require(len(matches) <= 1, "ambiguous_resource")
+    if matches and kind == "budgets":
+        # Charges between reads are not changes to the desired budget.
+        matches[0].pop("spent_usd", None)
+        matches[0].pop("exceeded", None)
+    if not matches and kind == "invites":
+        # An accepted invitation fulfils the request. Never reissue its code on retry.
+        for row in rows:
+            if identity(kind, row) == identity(kind, desired) and row["status"] == "accepted":
+                require(all(row[k] == v for k, v in desired.items()), "accepted_invite_conflict")
+                return row
+    return matches[0] if matches else None
+
+
+def matches(row, desired):
+    return row is not None and all(k in row and row[k] == value for k, value in desired.items())
+
+
+def write(org, kind, desired, tag, destination):
+    path = RESOURCES[kind][0]
+    method = "PUT" if kind in ("tiers", "budgets") else "POST"
+    body = desired.copy()
+    if kind == "members":
+        path += "/" + body.pop("id")
+        method = "PATCH"
+    result, _ = org.request(path, method, body, tag)
+    if kind == "invites":
+        require(re.fullmatch(r"inv_[a-f0-9]{32}", result["invite_id"]), "invalid_invitation")
+        with (destination / result["invite_id"]).open("x") as secret:
+            json.dump(result, secret)
+    return result
+
+
+def apply(org, args, receipts):
+    doc = load(args.file.read_bytes())
+    require(isinstance(doc, dict) and doc.get("schema") == "pod.apply/1" and
+            set(doc) <= set(RESOURCES) | {"schema", "org_id", "revision", "etag"}, "invalid_manifest")
+    require("revision" not in doc or type(doc["revision"]) is int, "invalid_revision")
+    start = org.generation()
+    for field in start:
+        require(field not in doc or doc[field] == start[field], "stale_" + field)
+    plan = []
+    seen = set()
+    for kind in RESOURCES:
+        items = doc.get(kind, [])
+        if kind == "tiers" and kind in doc:
+            items = [items]
+        require(isinstance(items, list), "expected_array")
+        for index, item in enumerate(items):
+            validate(kind, item)
+            key = (kind, identity(kind, item))
+            require(key not in seen, "duplicate_resource")
+            seen.add(key)
+            old = current(org, kind, item)
+            change = not matches(old, item)
+            require(kind != "members" or old, "unknown_member")
+            require(kind != "groups" or not (old and change), "group_conflict")
+            if kind == "invites" and change and not args.dry_run:
+                require(args.invite_dir and args.invite_dir.is_dir() and not args.invite_dir.is_symlink()
+                        and args.invite_dir.stat().st_mode & 0o077 == 0, "private_invite_dir_required")
+            receipt = {"kind": kind, "index": index, "action": "write" if change else "unchanged"}
+            receipts.append(receipt)
+            plan.append((kind, item, old, receipt))
+    require(plan, "empty_manifest")
+    require(start == org.generation(), "stale_revision")
+    generation = start
+    if not args.dry_run:
+        for kind, item, old, receipt in plan:
+            if receipt["action"] == "unchanged":
+                continue
+            require(current(org, kind, item) == old, "concurrent_change")
+            result = write(org, kind, item, generation["etag"], args.invite_dir)
+            receipt["action"] = "written"
+            generation = org.generation()
+            actual = current(org, kind, item)
+            require(matches(actual, item), "readback_mismatch")
+            if kind == "invites":
+                require(actual["id"] == result["invite_id"], "invite_mismatch")
+                receipt["invite_id"] = actual["id"]
+            receipt["verified"] = True
+        for kind, item, _, receipt in plan:
+            require(matches(current(org, kind, item), item), "final_readback_mismatch")
+            receipt["verified"] = True
+        require(generation == org.generation(), "concurrent_change")
+    return {**generation, "dry_run": args.dry_run, "operations": receipts}
+
+
+def desktop(args):
+    op = args.command.removeprefix("settings-")
+    path = args.settings
+    require(not path or not path.is_symlink(), "symlink_settings")
+    require(op != "export" or path.is_file(), "settings_missing")
+    raw = path.read_bytes() if path and path.exists() else b"{}"
+    request = {"operation": op, "current": load(raw)}
+    if op == "import":
+        request["file"] = load(args.file.read_bytes())
+    proc = subprocess.run(["pod-settings"], input=encode(request).encode(), capture_output=True)
+    require(proc.returncode == 0, "invalid_settings")
+    output = load(proc.stdout)
+    if op != "import":
+        return output
+    changed = output != request["current"] or not path.exists()
+    if changed and not args.dry_run:
+        tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+        try:
+            with tmp:
+                tmp.write(proc.stdout)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            require(not path.is_symlink() and (path.read_bytes() if path.exists() else b"{}") == raw, "settings_changed")
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    if not args.dry_run:
+        require(load(path.read_bytes()) == output, "readback_mismatch")
+    return {"changed": changed, "dry_run": args.dry_run, "verified": not args.dry_run}
+
+
+def main():
+    os.umask(0o077)
+    cli = Parser(description=__doc__)
+    commands = cli.add_subparsers(dest="command", required=True)
+    routes = {"compliance-snapshot": "compliance/snapshot", "roi": "usage/roi",
+              "feedback-events": "usage/value-feedback", "value-feedback": "usage/value-feedback"}
+    for name in [*routes, "apply", "settings-schema", "settings-export", "settings-import"]:
+        sub = commands.add_parser(name)
+        sub.add_argument("--json", action="store_true", help="emit JSON (the default)")
+        sub.set_defaults(settings=None)
+        if name == "value-feedback":
+            sub.add_argument("--event-id", required=True)
+            sub.add_argument("--minutes-saved", type=int, required=True)
+        if name == "apply":
+            sub.add_argument("--invite-dir", type=Path)
+        if name in ("apply", "settings-import"):
+            sub.add_argument("-f", "--file", required=True, type=Path)
+            sub.add_argument("--dry-run", action="store_true")
+        if name in ("settings-import", "settings-export"):
+            sub.add_argument("--settings", required=True, type=Path)
+    args = cli.parse_args()
+    receipts = []
+    try:
+        if args.command.startswith("settings-"):
+            result = desktop(args)
+        elif args.command == "apply":
+            result = apply(Org(), args, receipts)
+        else:
+            params = ("POST", {"event_id": args.event_id, "minutes_saved": args.minutes_saved}) if args.command == "value-feedback" else ()
+            result, _ = Org().request(routes[args.command], *params)
+        print(encode(result))
+        return 0
+    except (Failure, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, http.client.HTTPException) as error:
+        print(json.dumps({"error": str(error) if isinstance(error, Failure) else type(error).__name__,
+                          "operations": receipts}))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

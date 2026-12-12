@@ -490,3 +490,22 @@ do). Never run `npm ci` or `npm install` inside a toolchain the Host runs from:
 it replaces packages under running turns. Keep running processes, credentials
 and unrelated CLI versions intact, and verify an actual resumed response or
 tool call afterwards, in the exact conversation.
+
+## Organization configuration and evidence
+
+With the Org release supporting `GET /v1/groups` and its configuration
+ETag, use the checkout's `scripts/pod-ctl` with `POD_ORG_URL` (HTTPS)
+and `POD_ORG_TOKEN` (signed-in administrator). Preview a `pod.apply/1`
+manifest with `pod-ctl apply -f desired.json --dry-run --json`. Check the
+target, revision and operations before applying. Use a private
+`--invite-dir` for new invitations. Never display tokens or join codes.
+A partial failure can leave verified writes in place. Preview again.
+
+`pod-ctl compliance-snapshot --json` reports configured controls and audit
+integrity. Check unverified fields before drawing conclusions. Members
+can list their own `feedback-events` and submit
+`value-feedback --event-id ID --minutes-saved N`. Administrators can read
+`roi --json` for actual charges and reported savings. The offline
+`settings-schema`, `settings-export` and `settings-import` commands need
+the matching desktop `pod-settings` helper on PATH. See
+`org-rs/docs/pod-ctl.md` for the manifest, permissions and readback limits.

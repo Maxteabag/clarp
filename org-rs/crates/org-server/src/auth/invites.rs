@@ -102,6 +102,7 @@ fn validate_groups(role: &Role, groups: &[String]) -> Result<(), ApiError> {
 async fn create_invite(
     State(state): State<AppState>,
     session: Session,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CreateInviteRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let invite_id = format!("inv_{}", uuid::Uuid::new_v4().simple());
@@ -109,6 +110,7 @@ async fn create_invite(
     let code_hash = sha256_hex(code.as_bytes());
     state.db.write(|conn| {
         let principal = session.admin(conn)?;
+        org_core::control::check(conn, &headers)?;
         let role = Role::from_str_role(&req.role)
             .filter(|role| *role != Role::OrgOwner)
             .ok_or_else(|| ApiError::bad_request("invalid_role", "unsupported invitation role"))?;

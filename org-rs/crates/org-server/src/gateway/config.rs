@@ -186,3 +186,16 @@ impl Credential {
             .trim_start_matches("Bearer ")
     }
 }
+
+pub(crate) fn credentials() -> Option<Vec<String>> {
+    if std::env::var_os("POD_ORG_GATEWAY").is_none() {
+        return Some(Vec::new());
+    }
+    let cfg = Config::parse(&std::env::var("POD_ORG_GATEWAY").ok()?)?;
+    cfg.llm
+        .iter()
+        .chain(cfg.stt.iter())
+        .chain(cfg.tts.iter())
+        .map(|a| Some(a.credential()?.secret().to_owned()))
+        .collect()
+}

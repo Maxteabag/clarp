@@ -327,6 +327,7 @@ fn load_server_by_id(
 async fn register_server(
     State(state): State<AppState>,
     principal: Principal,
+    headers: axum::http::HeaderMap,
     Json(req): Json<RegisterServerRequest>,
 ) -> Result<(StatusCode, Json<McpServerPublic>), ApiError> {
     if req.id.trim().is_empty() || req.name.trim().is_empty() {
@@ -402,7 +403,23 @@ async fn register_server(
     let requires_approval_json = serde_json::to_string(&req.requires_approval_tools)?;
     let upstream_headers_json = serde_json::to_string(&req.upstream_headers)?;
 
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        org_core::control::recheck(conn, &headers, &principal)?;
+        // A declarative caller cannot read back private headers. Refuse
+        // replacement if it would silently discard a private binding.
+        if headers.contains_key(axum::http::header::IF_MATCH)
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM mcp_servers WHERE id=?1 AND
+                (upstream_headers_json!='{}' OR command IS NOT NULL OR args_json!='[]'))",
+                [&req.id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(ApiError::conflict(
+                "private_mcp_binding",
+                "review private server configuration",
+            ));
+        }
         let existing_scope: Option<String> = conn
             .query_row(
                 "SELECT scope FROM mcp_servers WHERE id = ?1",

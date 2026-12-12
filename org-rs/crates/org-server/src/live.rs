@@ -1,5 +1,6 @@
 //! Native, bearer-authenticated organization gateway for regional Live sessions.
 mod config;
+pub(crate) use config::credentials;
 mod meter;
 mod oracle;
 mod protocol;

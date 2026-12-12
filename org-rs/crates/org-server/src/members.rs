@@ -142,12 +142,14 @@ async fn offboard_user(
     state: State<AppState>,
     session: Session,
     id: Path<String>,
+    headers: axum::http::HeaderMap,
     Json(_): Json<Offboard>,
 ) -> Result<Json<Value>, ApiError> {
     patch_user(
         state,
         session,
         id,
+        headers,
         Json(UserPatch {
             role: None,
             active: Some(false),
@@ -160,10 +162,12 @@ async fn patch_user(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<UserPatch>,
 ) -> Result<Json<Value>, ApiError> {
     let (mut result, flush) = state.db.write(|conn| {
         let actor = session.admin(conn)?;
+        org_core::control::check(conn, &headers)?;
         let (old_role, was_active) = account(conn, &id)?;
         protect_owner(&actor, &old_role)?;
         if req.active.is_none() && req.role.is_none() {

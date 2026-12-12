@@ -217,6 +217,7 @@ async fn get_org_routing(
 async fn put_org_routing(
     State(state): State<AppState>,
     principal: Principal,
+    headers: axum::http::HeaderMap,
     Json(mut policy): Json<RoutingPolicy>,
 ) -> Result<Json<Value>, ApiError> {
     if !principal.is_org_admin() {
@@ -239,7 +240,8 @@ async fn put_org_routing(
     let policy_json = serde_json::to_string(&policy)?;
     let now = now_ms();
 
-    let rev = state.db.with_conn(|conn| {
+    let rev = state.db.write(|conn| {
+        org_core::control::recheck(conn, &headers, &principal)?;
         conn.execute(
             "INSERT INTO routing_policies (scope, policy_json, updated_by, updated_at_ms)
              VALUES ('org', ?1, ?2, ?3)
