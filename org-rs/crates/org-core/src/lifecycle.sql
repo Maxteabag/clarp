@@ -83,3 +83,24 @@ INSERT OR IGNORE INTO login_issuers(user_id,issuer)
     WHERE m.key='oidc_config' AND json_valid(m.value) AND u.external_id IS NOT NULL
     AND EXISTS(SELECT 1 FROM audit_log a WHERE a.actor_user_id=u.id
                AND a.action='oidc.login' AND a.outcome='success');
+
+-- The existing chain detects tampering. Keep the member retirement receipt
+-- immutable even through maintenance SQL, including replacement by sequence.
+CREATE TRIGGER IF NOT EXISTS offboarding_no_update
+BEFORE UPDATE ON audit_log
+WHEN OLD.action='user_offboarded' OR EXISTS(
+    SELECT 1 FROM audit_log WHERE seq=NEW.seq AND action='user_offboarded')
+BEGIN
+    SELECT RAISE(ABORT, 'offboarding history is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS offboarding_no_delete
+BEFORE DELETE ON audit_log WHEN OLD.action='user_offboarded'
+BEGIN
+    SELECT RAISE(ABORT, 'offboarding history is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS offboarding_no_replace
+BEFORE INSERT ON audit_log WHEN EXISTS(
+    SELECT 1 FROM audit_log WHERE seq=NEW.seq AND action='user_offboarded')
+BEGIN
+    SELECT RAISE(ABORT, 'offboarding history is append-only');
+END;

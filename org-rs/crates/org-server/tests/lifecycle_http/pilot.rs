@@ -290,3 +290,26 @@ async fn only_the_assigned_member_can_bind_a_precreated_host_for_gateway_and_wak
     .await;
     s.audit();
 }
+
+#[tokio::test]
+async fn offboarding_evidence_is_append_only() {
+    let s = Server::start(AppState::new_in_memory("Example").unwrap()).await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (uid, _) = s.account("member", Role::Member);
+    s.offboard(&owner, &uid, 200).await;
+    assert_eq!(
+        s.count("SELECT count(*) FROM audit_log WHERE action='user_offboarded'"),
+        1
+    );
+    s.state.db.with_conn(|conn| {
+        for statement in [
+            "UPDATE audit_log SET metadata_json='{}' WHERE action='user_offboarded'",
+            "DELETE FROM audit_log WHERE action='user_offboarded'",
+            "INSERT OR REPLACE INTO audit_log SELECT * FROM audit_log WHERE action='user_offboarded'",
+        ] {
+            assert!(conn.execute(statement, []).is_err(), "expected write rejection");
+        }
+        Ok(())
+    }).unwrap();
+    s.audit();
+}
