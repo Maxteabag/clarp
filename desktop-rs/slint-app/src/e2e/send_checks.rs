@@ -203,14 +203,6 @@ fn send_and_sample(queue: bool, shots: &[(u64, &str)]) {
             MID_WANTED.with(|m| m.set(false));
             MID.with(|m| *m.borrow_mut() = Some((reported, drawn)));
         }
-        // The frame it landed on: its last report beside the bubble as
-        // drawn then.
-        let was_flying = SAMPLES.with(|s| s.borrow().last().is_some_and(|l| l.phase == "flight"));
-        if was_flying && sample.phase != "flight" {
-            let report = (flight.get_x(), flight.get_y(), flight.get_width(), flight.get_height());
-            let bubble = element(&format!("row:{}", sample.id));
-            LANDING.with(|l| *l.borrow_mut() = Some((report, flight.get_progress(), bubble)));
-        }
         watch_reveal(&flight, &sample.id);
         SAMPLES.with(|s| s.borrow_mut().push(sample));
         let due: Vec<String> = SHOTS.with(|s| {
@@ -511,15 +503,29 @@ pub fn send_check(out: String) {
             LANDING.with(|l| l.borrow_mut().take());
             MID_WANTED.with(|m| m.set(true));
             send_and_sample(false, &[(60, "send-04-flight-early"), (140, "send-05-flight-mid"), (220, "send-06-flight-late")]);
+            // A timer can see the copy's previous y while the compositor
+            // finishes shrinking the editor. Read both elements after the
+            // same repaint, on the first frame that reaches the target.
+            headless::after_draw(Some(Box::new(|| {
+                if LANDING.with_borrow(Option::is_some) {
+                    return;
+                }
+                let Some(window) = crate::window() else { return };
+                let flight = window.global::<crate::SendFlight>();
+                if flight.get_phase() == "settle" {
+                    let copy = element("send-flight").unwrap_or_default();
+                    let row = element(&format!("row:{}", flight.get_id()));
+                    LANDING.set(Some((copy, flight.get_progress(), row)));
+                }
+            })));
             true
         })),
         ("landed", Box::new(move |_, window, _| {
             let flight = window.global::<crate::SendFlight>();
-            // Landed, and the frame after it sampled.
-            let sampled = LANDING.with(|l| l.borrow().is_some());
-            if flight.get_landed() < flight.get_started() || flight.get_started() <= STARTED.with(Cell::get) || since_send() < Duration::from_millis(500) || !sampled {
+            if flight.get_landed() < flight.get_started() || flight.get_started() <= STARTED.with(Cell::get) || since_send() < Duration::from_millis(500) {
                 return false;
             }
+            headless::after_draw(None);
             let samples = stop_sampling();
             let frames = flight_frames(frames_from.get());
             let flying: Vec<&Sample> = samples.iter().filter(|s| s.phase == "flight" && s.flight.is_some()).collect();
