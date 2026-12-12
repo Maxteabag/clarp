@@ -25,7 +25,7 @@ fn proc_metric(pid: u32, key: &str) -> usize {
         .unwrap()
 }
 
-fn agent_thread_count(pid: u32) -> usize {
+fn threads_named(pid: u32, prefix: &str) -> usize {
     let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
         return 0;
     };
@@ -33,10 +33,14 @@ fn agent_thread_count(pid: u32) -> usize {
         .flatten()
         .filter(|entry| {
             std::fs::read_to_string(entry.path().join("comm"))
-                .map(|comm| comm.starts_with("agent-"))
+                .map(|comm| comm.starts_with(prefix))
                 .unwrap_or(false)
         })
         .count()
+}
+
+fn agent_thread_count(pid: u32) -> usize {
+    threads_named(pid, "agent-")
 }
 
 #[test]
@@ -83,6 +87,13 @@ fn archived_agents_spawn_no_threads_at_startup_retire_on_archive_and_wake_lazily
 
     let host = place.start();
     let pid = host.process.id();
+
+    // Listening can precede the two active workers. Establish that baseline before
+    // attributing any increase in thread count to a read of the archive.
+    wait_for("both active workers to start", || {
+        threads_named(pid, "agent-active-") == 2
+    });
+    assert_eq!(threads_named(pid, "agent-archived-"), 0);
 
     // Startup must not spawn OS threads for the 60 archived agents.
     let total_threads = proc_metric(pid, "Threads:");
@@ -147,17 +158,7 @@ fn archived_agents_spawn_no_threads_at_startup_retire_on_archive_and_wake_lazily
 }
 
 fn idle_agent_thread_count(pid: u32) -> usize {
-    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter(|entry| {
-            std::fs::read_to_string(entry.path().join("comm"))
-                .map(|comm| comm.starts_with("agent-idle-"))
-                .unwrap_or(false)
-        })
-        .count()
+    threads_named(pid, "agent-idle-")
 }
 
 #[test]
@@ -187,6 +188,10 @@ fn idle_active_agents_retire_after_window_and_wake_transparently() {
     let host = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid = host.process.id();
 
+    // Zero threads before startup is not evidence that the idle timer fired.
+    wait_for("all four idle workers to start", || {
+        idle_agent_thread_count(pid) == 4
+    });
     // Once idle past the 1s window, all 4 idle active agents retire their OS threads.
     wait_for("idle active agents to retire", || {
         idle_agent_thread_count(pid) == 0
@@ -252,6 +257,7 @@ fn dormant_idle_agents_answer_queue_and_log_without_waking_and_retire_under_read
     let host = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
     let pid = host.process.id();
 
+    wait_for("the idle worker to start", || idle_agent_thread_count(pid) == 1);
     wait_for("idle active agent to retire", || {
         idle_agent_thread_count(pid) == 0
     });
@@ -289,17 +295,7 @@ fn dormant_idle_agents_answer_queue_and_log_without_waking_and_retire_under_read
 }
 
 fn compact_agent_thread_count(pid: u32) -> usize {
-    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter(|entry| {
-            std::fs::read_to_string(entry.path().join("comm"))
-                .map(|comm| comm.starts_with("agent-compact-"))
-                .unwrap_or(false)
-        })
-        .count()
+    threads_named(pid, "agent-compact-")
 }
 
 fn deterministic_incompressible_text(seed: u64, len: usize) -> String {
@@ -699,17 +695,7 @@ fn dormant_retirement_compacts_legacy_log_db_and_preserves_goals_ledger_and_arti
 }
 
 fn slim_agent_thread_count(pid: u32) -> usize {
-    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter(|entry| {
-            std::fs::read_to_string(entry.path().join("comm"))
-                .map(|comm| comm.starts_with("agent-slim-"))
-                .unwrap_or(false)
-        })
-        .count()
+    threads_named(pid, "agent-slim-")
 }
 
 fn strip_volatile_fields(value: &mut Value) {
