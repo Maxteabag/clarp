@@ -474,3 +474,83 @@ pub fn first_run_check(out: String) {
     ];
     run_stages(stages);
 }
+
+/// Policy data belongs to a matching profile and to the most recent read.
+/// The fixture holds a manual request while a newer group refresh finishes.
+pub fn policies_check() {
+    use slint::Model;
+    let stages: Vec<Stage> = vec![
+        ("member account", Box::new(|_, window, _| {
+            crate::org_view::open(&super::app_now(), window);
+            start_join(window);
+            true
+        })),
+        ("policy overview", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if !bridge.get_signed_in() || !bridge.get_server_healthy() || bridge.get_busy() {
+                return false;
+            }
+            bridge.invoke_select_tab("policies".into());
+            true
+        })),
+        ("loaded bundle", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_busy() || bridge.get_bundle_revision() != "3" { return false; }
+            check(bridge.get_directory_users().row_count() == 1 && bridge.get_skills().row_count() == 1,
+                "member can see the directory and skills");
+            bridge.invoke_select_tab("policies".into());
+            true
+        })),
+        ("repeat visit", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_busy() { return false; }
+            check(bridge.get_bundle_revision() == "3" && marker("policy-unchanged").exists(),
+                "a second visit revalidates and keeps the current policy");
+            signal("hold-policy");
+            bridge.invoke_fetch_bundle();
+            true
+        })),
+        ("refresh overtakes earlier request", Box::new(|_, window, _| {
+            if !marker("policy-requested").exists() { return false; }
+            window.global::<OrgBridge>().invoke_select_tab("policies".into());
+            true
+        })),
+        ("new policy", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_bundle_revision() != "5" { return false; }
+            signal("return-policy");
+            true
+        })),
+        ("late policy", Box::new(|_, window, elapsed| {
+            if !marker("policy-returned").exists() || elapsed < Duration::from_millis(400) { return false; }
+            let bridge = window.global::<OrgBridge>();
+            check(bridge.get_bundle_revision() == "5" && bridge.get_bundle_etag() == "\"r5\"",
+                "a late manual read cannot replace a newer policy or its validator");
+            signal("guest");
+            bridge.invoke_select_tab("policies".into());
+            true
+        })),
+        ("viewer becomes guest", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_user_role() != "external_guest" || bridge.get_busy() { return false; }
+            check(bridge.get_directory_users().row_count() == 0 && bridge.get_skills().row_count() == 0,
+                "the new guest no longer sees the previous account directory or skills");
+            check(bridge.get_bundle_revision().is_empty() && bridge.get_bundle_summary().is_empty()
+                && bridge.get_bundle_etag().is_empty(), "the new guest keeps no previous policy");
+            check(!marker("unexpected-membership-read").exists(), "guest refresh omits member requests");
+            std::fs::remove_file(marker("guest")).unwrap();
+            let _ = std::fs::remove_file(marker("unexpected-membership-read"));
+            signal("profile-unavailable");
+            bridge.invoke_select_tab("policies".into());
+            true
+        })),
+        ("profile failure", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_busy() || bridge.get_error_message().is_empty() { return false; }
+            check(!marker("unexpected-membership-read").exists(),
+                "a failed profile cannot trigger member requests");
+            true
+        })),
+    ];
+    run_stages(stages);
+}

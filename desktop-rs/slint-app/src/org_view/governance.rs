@@ -27,21 +27,24 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
         return;
     }
     set_busy(window, true);
+    let request = super::session::begin_profile_read();
+    let (bundle_read, etag) = super::session::begin_bundle_read();
     super::session::spawn(runtime, move |login| async move {
-        let me_res = client.me().await;
-        let users_res = client.list_users().await;
-        let skills_res = client.list_skills().await;
-        let bundle_res = client.get_bundle(None).await;
+        let result = client.policy_overview(etag.as_deref()).await;
         login.deliver(move |window| {
+            if STATE.with(|s| s.borrow().profile_read != request) {
+                return;
+            }
             let bridge = window.global::<OrgBridge>();
-            match me_res {
-                Ok(profile) => apply_profile_to_bridge(&window, &profile),
+            let overview = match result {
+                Ok(page) => page,
                 Err(err) => {
                     set_error(&window, err);
                     return;
                 }
-            }
-            if let Ok(users) = users_res {
+            };
+            apply_profile_to_bridge(&window, &overview.profile);
+            if let Some(users) = overview.users {
                 let rows: Vec<OrgDirectoryUserItem> = users
                     .into_iter()
                     .map(|u| OrgDirectoryUserItem {
@@ -56,7 +59,7 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
                     bridge.set_directory_users(m)
                 });
             }
-            if let Ok(skills) = skills_res {
+            if let Some(skills) = overview.skills {
                 let rows: Vec<OrgSkillItem> = clarp_presenter::org::project_skills(skills)
                     .into_iter()
                     .map(|sk| OrgSkillItem {
@@ -68,11 +71,15 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
                     .collect();
                 model_sync::sync_model_rc(&bridge.get_skills(), rows, |m| bridge.set_skills(m));
             }
-            if let Ok(OrgBundleFetch::Updated(bundle)) = bundle_res {
-                STATE.with(|s| s.borrow_mut().bundle_etag = bundle.etag.clone());
-                apply_bundle_to_bridge(&window, &bundle);
+            if STATE.with(|s| s.borrow().bundle_read == bundle_read) {
+                if let Some(OrgBundleFetch::Updated(bundle)) = overview.bundle {
+                    STATE.with(|s| s.borrow_mut().bundle_etag = bundle.etag.clone());
+                    apply_bundle_to_bridge(&window, &bundle);
+                }
+                set_busy(&window, false);
+            } else if overview.profile.role == "external_guest" {
+                set_busy(&window, false);
             }
-            set_busy(&window, false);
         });
     });
 }
@@ -356,11 +363,17 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let Some((runtime, client, _)) = current_client(&window) else {
             return;
         };
-        let etag = STATE.with(|s| s.borrow().bundle_etag.clone());
+        if STATE.with(|s| s.borrow().config.role == "external_guest") {
+            return;
+        }
+        let (request, etag) = super::session::begin_bundle_read();
         set_busy(&window, true);
         super::session::spawn(runtime, move |login| async move {
             let res = client.get_bundle(etag.as_deref()).await;
             login.deliver(move |window| {
+                if STATE.with(|s| s.borrow().bundle_read != request) {
+                    return;
+                }
                 match res {
                     Ok(OrgBundleFetch::NotModified { .. }) => {
                         set_status(&window, "Signed policy bundle is up to date (unchanged).");

@@ -65,9 +65,11 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def reply(self, payload, status=200):
+    def reply(self, payload, status=200, *, etag=None):
         data = json.dumps(payload).encode()
         self.send_response(status)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -96,7 +98,33 @@ class Fixture(BaseHTTPRequestHandler):
         event("message", id="second", seq=2, body="Second row")
         await_marker("room-checked")
 
+    def policy(self):
+        if (scratch / "guest").exists() or (scratch / "profile-unavailable").exists():
+            (scratch / "unexpected-membership-read").touch()
+            return self.reply({}, 403)
+        if self.path == "/v1/users":
+            return self.reply({"users": [profile]})
+        if self.path == "/v1/skills":
+            return self.reply({"skills": [{"id": "guide", "name": "Guide", "version": "1"}]})
+        if (scratch / "hold-policy").exists() and not (scratch / "policy-requested").exists():
+            (scratch / "policy-requested").touch()
+            await_marker("return-policy")
+            self.reply({"revision": 4, "signature": "sample"}, etag='"r4"')
+            (scratch / "policy-returned").touch()
+            return
+        revision = 5 if (scratch / "hold-policy").exists() else 3
+        etag = f'"r{revision}"'
+        if self.headers.get("If-None-Match") == etag:
+            (scratch / "policy-unchanged").touch()
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+        self.reply({"revision": revision, "signature": "sample"}, etag=etag)
+
     def do_GET(self):
+        if self.path in ("/v1/users", "/v1/skills", "/v1/bundle"):
+            return self.policy()
         if self.path == "/v1/rooms":
             return self.reply({"rooms": [{"room_id": "design", "name": "Design", "stopped": False}]})
         if self.path.startswith("/v1/rooms/design/history"):
@@ -121,6 +149,10 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == "/healthz":
             return self.reply({"ok": True, "org_id": "example", "org_name": "Example Studio"})
         if self.path == "/v1/me":
+            if (scratch / "guest").exists():
+                return self.reply(dict(profile, role="external_guest", groups=[], admin_groups=[]))
+            if (scratch / "profile-unavailable").exists():
+                return self.reply({"message": "Profile temporarily unavailable"}, 503)
             if (scratch / "hold-profile").exists():
                 (scratch / "profile-requested").touch()
                 await_marker("send-profile")

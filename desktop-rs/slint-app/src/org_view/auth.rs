@@ -20,6 +20,7 @@ pub(super) fn run_check_health(window: &AppWindow) {
     };
     set_busy(window, true);
     let has_session = cfg.has_session();
+    let request = session::begin_profile_read();
     super::session::spawn(runtime, move |login| async move {
         let health_res = client.healthz().await;
         let me_res = if health_res.is_ok() && has_session {
@@ -28,6 +29,9 @@ pub(super) fn run_check_health(window: &AppWindow) {
             None
         };
         login.deliver(move |window| {
+            if STATE.with(|s| s.borrow().profile_read != request) {
+                return;
+            }
             match health_res {
                 Ok(h) => {
                     let bridge = window.global::<OrgBridge>();

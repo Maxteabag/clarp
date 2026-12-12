@@ -62,6 +62,8 @@ struct OrgState {
     artifact_request: u64,
     artifacts: Vec<OrgArtifactSummary>,
     selected_artifact: Option<OrgArtifactDetail>,
+    profile_read: u64,
+    bundle_read: u64,
     bundle_etag: Option<String>,
     gov_skills: Vec<OrgSkill>,
     gov_mcp_servers: Vec<OrgMcpServer>,
@@ -147,6 +149,9 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
 }
 
 fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
+    if profile.role == "external_guest" {
+        session::clear_member_data(window);
+    }
     let bridge = window.global::<OrgBridge>();
     bridge.set_user_id(profile.id.clone().into());
     bridge.set_user_display_name(profile.display_name.clone().into());

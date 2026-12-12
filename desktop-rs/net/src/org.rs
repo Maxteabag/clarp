@@ -31,6 +31,15 @@ pub enum OrgRoomStreamSignal {
     Error(String),
 }
 
+/// A policy page is meaningful only with a current profile. Independent
+/// sections can be unavailable on older servers or during a partial outage.
+pub struct OrgPolicyOverview {
+    pub profile: OrgUserProfile,
+    pub users: Option<Vec<OrgUserProfile>>,
+    pub skills: Option<Vec<OrgSkill>>,
+    pub bundle: Option<OrgBundleFetch>,
+}
+
 /// Async client talking to one `pod-org-host` server.
 #[derive(Clone)]
 pub struct OrgHttpClient {
@@ -314,6 +323,24 @@ impl OrgHttpClient {
     pub async fn me(&self) -> Result<OrgUserProfile, String> {
         let (_, _, obj) = self.send_object(self.api.me()).await?;
         Ok(org_client::parse_user_profile(&obj))
+    }
+
+    pub async fn policy_overview(&self, etag: Option<&str>) -> Result<OrgPolicyOverview, String> {
+        let profile = self.me().await?;
+        if profile.role == "external_guest" {
+            return Ok(OrgPolicyOverview { profile, users: None, skills: None, bundle: None });
+        }
+        let (users, skills, bundle) = tokio::join!(
+            self.list_users(),
+            self.list_skills(),
+            self.get_bundle(etag),
+        );
+        Ok(OrgPolicyOverview {
+            profile,
+            users: users.ok(),
+            skills: skills.ok(),
+            bundle: bundle.ok(),
+        })
     }
 
     pub async fn list_users(&self) -> Result<Vec<OrgUserProfile>, String> {

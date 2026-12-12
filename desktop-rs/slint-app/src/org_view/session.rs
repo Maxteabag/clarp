@@ -38,6 +38,37 @@ impl Session {
     }
 }
 
+/// Health and policy refreshes can both publish a profile. The more recent
+/// request owns the result even when both were made by the same login.
+pub(super) fn begin_profile_read() -> u64 {
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.profile_read = state.profile_read.wrapping_add(1);
+        state.profile_read
+    })
+}
+
+pub(super) fn begin_bundle_read() -> (u64, Option<String>) {
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.bundle_read = state.bundle_read.wrapping_add(1);
+        (state.bundle_read, state.bundle_etag.clone())
+    })
+}
+
+pub(super) fn clear_member_data(window: &AppWindow) {
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.bundle_read = state.bundle_read.wrapping_add(1);
+        state.bundle_etag = None;
+        state.gov_skills.clear();
+        state.gov_mcp_servers.clear();
+        state.routing_profiles.clear();
+    });
+    clear_administration(&window.global::<OrgBridge>());
+    clear_governance(&window.global::<OrgGovBridge>());
+}
+
 pub(super) fn reset(window: &AppWindow) {
     ACTIVE.with(|active| active.set(Session(active.get().0.wrapping_add(1))));
     cancel_managed_login(window);
