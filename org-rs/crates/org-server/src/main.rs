@@ -73,6 +73,13 @@ async fn main() -> ExitCode {
     };
     let listen_addr = listen_addr.unwrap_or_else(|| "127.0.0.1:8080".to_string());
 
+    // Keep platform-injected credentials out of process arguments and logs.
+    // The CLI flag remains available for existing deployments.
+    let bootstrap_token = bootstrap_token.or_else(|| {
+        std::env::var("POD_ORG_BOOTSTRAP_TOKEN")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    });
     let (state, plain_bootstrap) =
         match AppState::open(&data_dir, org_name.as_deref(), bootstrap_token.as_deref()) {
             Ok(pair) => pair,
@@ -82,7 +89,7 @@ async fn main() -> ExitCode {
             }
         };
 
-    if let Some(token) = plain_bootstrap {
+    if let (None, Some(token)) = (bootstrap_token, plain_bootstrap) {
         println!("BOOTSTRAP_TOKEN={token}");
     }
 

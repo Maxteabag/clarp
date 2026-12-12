@@ -45,9 +45,8 @@ services:
       - 0.0.0.0:8787
       - --org-name
       - ${POD_ORG_NAME:-Acme Enterprise}
-      - --bootstrap-token
-      - ${POD_ORG_BOOTSTRAP_TOKEN:-change-me-before-first-boot}
     environment:
+      POD_ORG_BOOTSTRAP_TOKEN: ${POD_ORG_BOOTSTRAP_TOKEN:?supply a private initial owner token}
       RUST_LOG: ${RUST_LOG:-info}
     networks:
       - org_ingress
