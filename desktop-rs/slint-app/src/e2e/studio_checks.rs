@@ -1,10 +1,35 @@
 //! Open both real pickers, choose a late catalog entry and keep a valid
 //! draft across a restart. The fake Host never receives theme documents.
-use super::{Stage, app_now, check, run_stages, shot};
-use crate::{ChatLook, Design, Look, Palette, Studio, headless};
+use super::{Stage, check, run_stages, shot};
+use crate::{AppWindow, ChatLook, Design, Look, Palette, Studio, headless};
 use clarp_core::reading_theme::{self, CUSTOM_ID, CUSTOM_KEY};
 use slint::{ComponentHandle, Model, platform::Key};
 use std::time::Duration;
+
+// Re-read the cursor after each key. Results may be re-ranked while typing,
+// and Settings skips section headings when moving between rows.
+fn activate_row(current: i32, target: Option<usize>) -> bool {
+    let Some(target) = target else { return false };
+    let target = target as i32;
+    if current == target {
+        headless::press(Key::Return);
+        return true;
+    }
+    headless::press(if current < target {
+        Key::DownArrow
+    } else {
+        Key::UpArrow
+    });
+    false
+}
+
+fn activate_setting(w: &AppWindow, id: &str) -> bool {
+    if w.get_surface() != "settings" || !w.get_settings_focused() || w.get_switcher_open() {
+        return false;
+    }
+    let target = w.get_setting_rows().iter().position(|row| row.id == id);
+    activate_row(w.get_setting_current(), target)
+}
 
 pub(super) fn start(out: String) {
     if std::env::var("CLARP_CHECK_PASS").as_deref() == Ok("restart") {
@@ -59,12 +84,11 @@ pub(super) fn start(out: String) {
                 if w.get_switcher_query() != "reading theme" {
                     return false;
                 }
-                let rows = w.get_switcher_rows();
-                let Some(index) = rows.iter().position(|row| row.sample.present) else {
-                    return false;
-                };
-                w.invoke_switcher_chosen(index as i32);
-                true
+                let target = w
+                    .get_switcher_rows()
+                    .iter()
+                    .position(|row| row.adjustable && row.sample.present);
+                activate_row(w.get_switcher_current(), target)
             }),
         ),
         (
@@ -83,6 +107,11 @@ pub(super) fn start(out: String) {
                         .all(|r| r.sample.present && !r.sample.tagline.is_empty()),
                     "each preset has a swatch and tagline",
                 );
+                check(
+                    rows.row_data(w.get_switcher_current() as usize)
+                        .is_some_and(|r| !r.value.is_empty()),
+                    "Ctrl+K opens on the current preset",
+                );
                 shot(&picker, "theme-picker");
                 headless::type_text("cyber terminal");
                 true
@@ -91,7 +120,9 @@ pub(super) fn start(out: String) {
         (
             "select",
             Box::new(|_, w, _| {
-                if w.get_switcher_rows().row_count() != 1 {
+                if w.get_switcher_query() != "cyber terminal"
+                    || w.get_switcher_rows().row_count() != 1
+                {
                     return false;
                 }
                 headless::press(Key::Return);
@@ -125,13 +156,30 @@ pub(super) fn start(out: String) {
             }),
         ),
         (
-            "settings picker",
+            "search Settings",
             Box::new(|_, w, _| {
-                if w.get_surface() != "settings" {
+                if w.get_surface() != "settings" || !w.get_settings_focused() {
                     return false;
                 }
-                crate::settings_view::change(&app_now(), w, "reading-theme", 0);
+                headless::press("/");
                 true
+            }),
+        ),
+        (
+            "find both theme controls",
+            Box::new(|_, w, _| {
+                if !w.get_settings_search_focused() {
+                    return false;
+                }
+                headless::type_text("theme");
+                headless::press(Key::Return);
+                true
+            }),
+        ),
+        (
+            "settings picker",
+            Box::new(|_, w, _| {
+                w.get_settings_query() == "theme" && activate_setting(w, "reading-theme")
             }),
         ),
         (
@@ -144,7 +192,11 @@ pub(super) fn start(out: String) {
                     .get_switcher_rows()
                     .row_data(w.get_switcher_current() as usize);
                 check(
-                    current.is_some_and(|r| r.sample.present && r.label.contains("Cyber Terminal")),
+                    current.is_some_and(|r| {
+                        r.sample.present
+                            && !r.value.is_empty()
+                            && r.label.contains("Cyber Terminal")
+                    }),
                     "Settings opens on the current theme",
                 );
                 headless::press(Key::Escape);
@@ -152,15 +204,24 @@ pub(super) fn start(out: String) {
             }),
         ),
         (
-            "studio",
+            "back to Settings",
             Box::new(|_, w, _| {
-                if w.get_switcher_open() {
+                if w.get_switcher_open() || !w.get_settings_focused() {
                     return false;
                 }
-                check(w.get_surface() == "settings", "Escape returns to Settings");
-                crate::settings_view::change(&app_now(), w, "theme-studio", 0);
+                check(
+                    w.get_surface() == "settings"
+                        && w.get_setting_rows()
+                            .row_data(w.get_setting_current() as usize)
+                            .is_some_and(|r| r.id == "reading-theme"),
+                    "Escape returns to the Theme row in Settings",
+                );
                 true
             }),
+        ),
+        (
+            "studio",
+            Box::new(|_, w, _| activate_setting(w, "theme-studio")),
         ),
         (
             "draft",
