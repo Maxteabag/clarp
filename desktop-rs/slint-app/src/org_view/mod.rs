@@ -260,6 +260,16 @@ pub fn refresh_active(window: &AppWindow) {
 
 /// Opens the Organization surface, loading persisted `OrgConfig` from Settings.
 pub fn open(app: &Rc<App>, window: &AppWindow) {
+    show_workspace(app, window, WorkspaceEntry::Restore);
+}
+
+enum WorkspaceEntry {
+    Restore,
+    // save_auth_session already applied the profile and started its refresh.
+    FreshLogin,
+}
+
+fn show_workspace(app: &Rc<App>, window: &AppWindow, entry: WorkspaceEntry) {
     window.set_surface("organization".into());
     crate::updates_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
@@ -267,6 +277,14 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
 
+    if matches!(entry, WorkspaceEntry::Restore) {
+        restore_account(app, window);
+    }
+    crate::motion::sync(app, window);
+    window.invoke_focus_organization();
+}
+
+fn restore_account(app: &Rc<App>, window: &AppWindow) {
     let saved = OrgConfig::load(app.engine.borrow().settings());
     // In-memory credentials are newer than a pending keyring write. They
     // are also the only copy when the user chose to turn off the keyring.
@@ -294,6 +312,4 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
             run_check_health(window);
         }
     }
-    crate::motion::sync(app, window);
-    window.invoke_focus_organization();
 }

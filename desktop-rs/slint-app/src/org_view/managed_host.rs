@@ -18,7 +18,7 @@ use url::Url;
 use crate::{App, AppWindow, ConnectionBridge, OrgBridge, OrgGovBridge, pump_now};
 
 use super::auth::save_auth_session;
-use super::{STATE, set_error, set_status};
+use super::{STATE, WorkspaceEntry, set_error, set_status, show_workspace};
 
 // The UI thread owns the current stage. Aborting a task alone is insufficient:
 // it may already have queued a callback on the event loop.
@@ -112,7 +112,7 @@ fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: Provisioned
     );
 }
 
-fn show_unassigned_workspace(app: &Rc<App>, window: &AppWindow) {
+fn show_unassigned_workspace(app: &Rc<App>, window: &AppWindow, entry: WorkspaceEntry) {
     STATE.with(|s| s.borrow_mut().managed_login = None);
     let gov = window.global::<OrgGovBridge>();
     gov.set_managed_host_busy(false);
@@ -121,19 +121,28 @@ fn show_unassigned_workspace(app: &Rc<App>, window: &AppWindow) {
     let message = clarp_core::tr!("No Host is assigned yet. You can use rooms or ask your administrator for a Host.");
     gov.set_managed_host_status(message.into());
     let bridge = window.global::<OrgBridge>();
-    bridge.set_error_message(Default::default());
+    // A fresh login cleared the old account's errors. Its own profile
+    // refresh may already have failed while we waited for assignment.
+    if matches!(entry, WorkspaceEntry::Restore) {
+        bridge.set_error_message(Default::default());
+    }
     bridge.set_active_tab("connect".into());
     if window.get_overlay() == "connection" {
         window.global::<ConnectionBridge>().set_dialog_error(Default::default());
         crate::commands::close_overlay(app, window);
     }
     if window.get_surface() != "organization" {
-        super::open(app, window);
+        show_workspace(app, window, entry);
     }
 }
 
 /// Runs `POST /v1/me/host` with `client` and connects Desktop to the provisioned Managed Host.
-fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: OrgHttpClient) {
+fn spawn_provision(
+    window: &AppWindow,
+    runtime: tokio::runtime::Handle,
+    client: OrgHttpClient,
+    entry: WorkspaceEntry,
+) {
     set_managed_busy(window, true);
     // i18n: Managed sign-in, waiting for an assigned Host.
     let status = clarp_core::tr!("Connecting to your assigned Host…");
@@ -146,7 +155,7 @@ fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, client: 
             let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
             match res {
                 Ok(Some(prov)) => connect_provisioned_host(&app, &window, prov),
-                Ok(None) => show_unassigned_workspace(&app, &window),
+                Ok(None) => show_unassigned_workspace(&app, &window, entry),
                 Err(err) => set_managed_error(&window, err),
             }
         });
@@ -217,10 +226,10 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
                     if provision_after {
                         let authed = OrgHttpClient::new(base_url, token);
                         let rt = app.engine.borrow().runtime();
-                        spawn_provision(&window, rt, authed);
+                        spawn_provision(&window, rt, authed, WorkspaceEntry::FreshLogin);
                     } else if window.get_surface() != "organization" {
                         crate::commands::close_overlay(&app, &window);
-                        super::open(&app, &window);
+                        show_workspace(&app, &window, WorkspaceEntry::FreshLogin);
                     }
                 }
                 Err(err) => set_managed_error(&window, err),
@@ -273,7 +282,7 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
                     if let Some(token) = existing_token {
                         let authed = OrgHttpClient::new(base_url, token);
                         let rt = app.engine.borrow().runtime();
-                        spawn_provision(&window, rt, authed);
+                        spawn_provision(&window, rt, authed, WorkspaceEntry::Restore);
                     } else if disc.oidc_enabled {
                         run_oidc_login(&window, base_url, true);
                     } else {
@@ -339,7 +348,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             set_managed_error(&window, clarp_core::tr!("Sign in to your organization first."));
             return;
         }
-        spawn_provision(&window, runtime, client);
+        spawn_provision(&window, runtime, client, WorkspaceEntry::Restore);
     });
 
     gov.on_start_oidc_login(|| {
