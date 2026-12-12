@@ -409,7 +409,7 @@ pub(crate) async fn decide(
             return Err(refused(StatusCode::CONFLICT, "too_late"));
         }
         if let Want::Resolve { hold_ms, .. } = &mut want {
-            if is_agent_token || principal.is_none() || turn.is_some() {
+            if !principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() {
                 return Err(refused(StatusCode::FORBIDDEN, "connector approval requires the user"));
             }
             *hold_ms = 0;

@@ -21,13 +21,9 @@ struct Owner<'a> {
 impl Owner<'_> {
     fn current(&self) -> Result<()> {
         if let Some(id) = &self.device
-            && !self
-                .app
-                .fleet
-                .directory()
-                .devices
-                .values()
-                .any(|d| d.device_id == *id && d.scope == crate::pairing::Scope::Full)
+            && !self.app.fleet.directory().devices.values().any(|d| {
+                d.device_id == *id && !d.agent_issued && d.scope == crate::pairing::Scope::Full
+            })
         {
             return Err(Error::Forbidden);
         }

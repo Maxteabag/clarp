@@ -97,6 +97,7 @@ pub(super) enum Ask {
         answer: Answer<Option<AgentRecord>>,
     },
     Issue {
+        agent_issued: bool,
         device_name: String,
         scope: Scope,
         ttl_seconds: i64,

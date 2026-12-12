@@ -33,12 +33,6 @@ try:
             proc = subprocess.run([sys.executable, base / "pod-connectors", *args, "--json"],
                                   input=json.dumps(body), text=True, capture_output=True, timeout=10)
             return json.loads(proc.stdout)
-        import http.client
-        host = http.client.HTTPConnection(os.environ["CLARP_HOST_ADDR"], timeout=10)
-        host.request("POST","/pairing/issue",json.dumps({"scope":"full"}),
-                     {"Authorization":"Bearer " + os.environ["CLARP_TOOL_TOKEN"], "Content-Type":"application/json"})
-        assert host.getresponse().status == 403
-        host.close()
         assert command("--org","list")["status"] == 403
         info = command("inspect", "demo")
         config = {k: info[k] for k in ("id", "name", "url", "scopes", "read_only_tools")}

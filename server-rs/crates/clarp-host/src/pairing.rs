@@ -57,6 +57,8 @@ impl Scope {
 /// A code that waits to be handed in, as the Host keeps it: under the digest of the code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingCode {
+    #[serde(default)]
+    pub(crate) agent_issued: bool,
     pub device_name: String,
     pub scope: Scope,
     pub created_at: i64,
@@ -76,6 +78,10 @@ pub struct Issued {
 /// A paired device as the Host keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
+    // Retain the issuer on exchange so a turn cannot gain authority to
+    // change or approve its own connector access through a new device.
+    #[serde(default, skip_serializing_if = "owner_issued")]
+    pub(crate) agent_issued: bool,
     pub device_id: String,
     pub name: String,
     /// The digest of the device's token. The token itself is not kept.
@@ -87,11 +93,16 @@ pub struct Device {
     pub revoked_at: Option<i64>,
 }
 
+fn owner_issued(agent_issued: &bool) -> bool {
+    !agent_issued
+}
+
 impl Device {
     /// The device as anyone but the Host's own store may see it.
     pub fn public(&self) -> Self {
         Self {
             token_hash: String::new(),
+            agent_issued: false,
             ..self.clone()
         }
     }
@@ -140,6 +151,7 @@ pub fn issue(
         return Err("pairing expiry must be between 30 and 3600 seconds".to_string());
     }
     let pending = PendingCode {
+        agent_issued: false,
         device_name: tidy(device_name),
         scope,
         created_at: now_ms,
@@ -182,6 +194,7 @@ pub fn redeem(
     };
     let token = format!("{TOKEN_PREFIX}{}", ids::secret(36));
     let device = Device {
+        agent_issued: pending.agent_issued,
         device_id: format!("device_{}", ids::hex(16)),
         name: tidy(named),
         token_hash: digest(&token),

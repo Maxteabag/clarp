@@ -42,6 +42,22 @@ pub enum Principal {
 }
 
 impl Principal {
+    pub(crate) fn connector_owner(&self, app: &App) -> bool {
+        match self {
+            Self::Administrator => true,
+            Self::Device {
+                device_id,
+                scope: Scope::Full,
+            } => app
+                .fleet
+                .directory()
+                .devices
+                .values()
+                .any(|d| d.device_id == *device_id && !d.agent_issued),
+            _ => false,
+        }
+    }
+
     /// An agent's token is never a user's request, even when no turn was named.
     pub(crate) fn is_agent_request(&self, headers: &HeaderMap) -> bool {
         *self == Self::Tools || crate::coordination::from_an_agent(headers)

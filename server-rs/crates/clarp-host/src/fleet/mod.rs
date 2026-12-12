@@ -401,12 +401,13 @@ impl Fleet {
                     let _ = answer.send(self.select(&session, announce));
                 }
                 Ask::Issue {
+                    agent_issued,
                     device_name,
                     scope,
                     ttl_seconds,
                     answer,
                 } => {
-                    let _ = answer.send(Ok(self.issue(&device_name, scope, ttl_seconds)));
+                    let _ = answer.send(Ok(self.issue(&device_name, scope, ttl_seconds, agent_issued)));
                 }
                 Ask::Exchange {
                     code,

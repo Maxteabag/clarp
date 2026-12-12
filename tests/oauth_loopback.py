@@ -193,8 +193,23 @@ def exercise(home, env, base, org, log, restart=None):
             assert any(c["approval_id"] == approval for c in queue)
             assert cli("approve","demo",approval)["status"] == "approved"
         else:
-            answer = request(base + f"/decisions/{approval}/resolve",
-                             {"choice": "accepted", "expected_revision": 1, "undo_ms": 1500}, admin)
+            # Preserve ordinary tool pairing. The device and a second
+            # pairing it issues cannot gain authority over the grant.
+            tool = subprocess.check_output([sys.argv[1], "tool-token"], env=env, text=True).strip()
+            resolve = base + f"/decisions/{approval}/resolve"
+            accept = {"choice": "accepted", "expected_revision": 1, "undo_ms": 1500}
+            for issuer, scope, allowed in [(tool, "full", False), (admin, "limited", False),
+                                           (admin, "full", True)]:
+                for _ in range(2 if issuer == tool else 1):
+                    issued = request(base + "/pairing/issue", {"scope": scope}, issuer)
+                    paired = request(base + "/pairing/exchange", {"code": issued["code"]}, expected=(201,))
+                    issuer = paired["device"]["token"]
+                    request(base + "/server-info", token=issuer)
+                    api("", status=(200,) if allowed else (403,), token=issuer)
+                    if not allowed:
+                        api("/policy", {"require_approval_for_writes": False}, (403,), issuer)
+                        request(resolve, accept, issuer, (403,))
+            answer = request(resolve, accept, issuer)
             assert json.loads(answer["artifact"]["decision"]["context"]) == write["arguments"]
             request(base + f"/decisions/{approval}/undo", {"expected_revision": 2}, admin, (409,))
         api("/call", dict(retry, arguments={"item": 43}), (403,))

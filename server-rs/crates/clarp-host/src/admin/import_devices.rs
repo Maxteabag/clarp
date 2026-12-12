@@ -140,6 +140,7 @@ fn source_device(row: &rusqlite::Row<'_>) -> Result<Device, rusqlite::Error> {
         return Err(invalid);
     }
     Ok(Device {
+        agent_issued: false,
         device_id,
         name: row.get(1)?,
         token_hash,

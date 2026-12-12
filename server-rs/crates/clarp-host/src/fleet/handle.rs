@@ -340,7 +340,18 @@ impl FleetHandle {
         scope: Scope,
         ttl_seconds: i64,
     ) -> Result<Result<Issued, String>, Unavailable> {
+        self.issue_for(device_name, scope, ttl_seconds, false).await
+    }
+
+    pub(crate) async fn issue_for(
+        &self,
+        device_name: String,
+        scope: Scope,
+        ttl_seconds: i64,
+        agent_issued: bool,
+    ) -> Result<Result<Issued, String>, Unavailable> {
         self.ask(|answer| Ask::Issue {
+            agent_issued,
             device_name,
             scope,
             ttl_seconds,

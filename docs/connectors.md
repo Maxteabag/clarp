@@ -3,6 +3,9 @@
 The personal Host exposes `/connectors` with feature `oauth_connectors` from
 contract 246. Organization accounts use `/v1/connectors` on the organization
 server. A personal Host represents one owner shared by that owner's devices.
+New devices paired through an agent retain their other Pod capabilities
+but cannot use connectors, authorize writes or grant that authority to
+another device. Use owner-issued pairing for connector access.
 An enrolled Host uses the organization's service and the identity in its
 verified policy bundle. It never falls back to the local owner while waiting
 for a bundle. A shared group or default Host cannot stand in for one member.
