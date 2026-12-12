@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 00:43+0000\n"
+"PO-Revision-Date: 2026-12-12 01:25+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: nb\n"
 "MIME-Version: 1.0\n"
@@ -4906,6 +4906,10 @@ msgstr "Ingen leder"
 msgid "No links on screen"
 msgstr "Ingen lenker på skjermen"
 
+#. Connection page, state pill: the Host cannot be reached (adjective)
+msgid "No local Host yet"
+msgstr "Ingen lokal Host ennå"
+
 #. process output: no log, with the Host's reason code; {} is that code
 msgid "No log available ({})."
 msgstr "Ingen logg tilgjengelig ({})."
@@ -7585,6 +7589,16 @@ msgstr "Logg inn i organisasjonen din først."
 msgid "Sign in with SSO"
 msgstr "Logg inn med SSO"
 
+#. Connection page, opens work sign-in with SSO or an invitation.
+msgid "Sign in with work"
+msgstr "Logg på med jobbkonto"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid ""
+"Sign in with your organization. To run your own Host, set it up here or pair another computer."
+msgstr ""
+"Logg på via organisasjonen. Hvis du vil bruke din egen Host, kan du installere den her eller koble til en annen datamaskin."
+
 #. Organization sign-in, explains the two browser actions. Host is a Pod Host.
 msgid ""
 "Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
@@ -8987,6 +9001,10 @@ msgstr "Bruksgrensen er nådd"
 msgid "Use"
 msgstr "Bruk"
 
+#. First-run connection page, secondary path for organization members without a managed Host.
+msgid "Use SSO or an invitation without adding a Host."
+msgstr "Bruk SSO eller en invitasjon uten å legge til en Host."
+
 #. New Session dialog, directory picker apply/use folder button
 msgid "Use folder"
 msgstr "Bruk mappe"
@@ -9233,6 +9251,10 @@ msgstr "Advarsel"
 #. processes panel, a background job that watches other work
 msgid "Watcher"
 msgstr "Overvåking"
+
+#. Welcome title on first desktop setup. Keep the product name Pod.
+msgid "Welcome to Pod"
+msgstr "Velkommen til Pod"
 
 #. Settings page and Ctrl+K, the line under the preference “Opening links” saying what it does.
 msgid "What a click on a link (or a link hint) does"

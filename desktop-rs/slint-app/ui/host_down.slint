@@ -64,6 +64,7 @@ export global HostDownBridge {
     callback copy-diagnostics(string);
     callback copy-install();
     callback pair-remote();
+    callback sign-in-with-work(string);
     callback open(string);
     callback close();
 
@@ -281,6 +282,69 @@ export component HostDownCard inherits Rectangle {
 }
 
 // The full page: the same content, centred and larger.
+// The button has a fixed place. A long command wraps inside the remaining
+// space and the clipboard always receives the original single line.
+export component InstallCommandRow inherits HorizontalLayout {
+    in property <string> id-prefix;
+    spacing: 8px;
+    height: 52px;
+    Rectangle {
+        min-width: 0px;
+        horizontal-stretch: 1;
+        clip: true;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Palette.rule;
+        background: Palette.sunken;
+        TextInput {
+            x: 8px;
+            y: 5px;
+            width: parent.width - 16px;
+            height: parent.height - 10px;
+            text: HostDownBridge.install-cmd;
+            read-only: true;
+            text-cursor-width: 0px;
+            wrap: char-wrap;
+            font-family: Palette.code-family;
+            font-size: 11 * Look.unit;
+            color: Palette.text;
+            accessible-id: root.id-prefix + "-install-cmd";
+            // i18n: First-run onboarding accessibility label for the copyable install command
+            accessible-label: @tr("Install Pod Host command");
+        }
+    }
+    TextButton {
+        // i18n: First-run onboarding confirmation after copying the install command
+        text: HostDownBridge.install-copied ? @tr("Copied")
+            // i18n: First-run onboarding action to copy the one-line install command
+            : @tr("Copy");
+        accessible-id: root.id-prefix + "-copy-install";
+        clicked => { HostDownBridge.copy-install(); }
+    }
+}
+
+export component WorkSignInRow inherits HorizontalLayout {
+    in property <string> domain;
+    in property <bool> enabled: true;
+    spacing: 12px;
+    TextButton {
+        // i18n: Connection page, opens work sign-in with SSO or an invitation.
+        text: @tr("Sign in with work");
+        enabled: root.enabled;
+        accessible-id: "onboarding-work-account";
+        clicked => { HostDownBridge.sign-in-with-work(root.domain); }
+    }
+    Text {
+        // i18n: First-run connection page, secondary path for organization members without a managed Host.
+        text: @tr("Use SSO or an invitation without adding a Host.");
+        vertical-alignment: center;
+        color: Palette.muted;
+        font-size: 12 * Look.unit;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+}
+
 export component HostDownPage inherits Rectangle {
     in property <HostDownPanel> panel;
     in property <bool> closable;
@@ -323,7 +387,7 @@ export component HostDownPage inherits Rectangle {
                 if !root.panel.back: Text {
                     text: root.panel.first-run
                         // i18n: First-run onboarding subtitle explaining local install or remote pairing
-                        ? @tr("Pod Desktop connects to a Pod Host running on this computer or a remote machine. Install the Host locally in one line, or pair with a remote Host.")
+                        ? @tr("Sign in with your organization. To run your own Host, set it up here or pair another computer.")
                         : HostDownBridge.body(root.panel);
                     color: Palette.muted;
                     font-size: 14 * Look.unit;
@@ -332,6 +396,7 @@ export component HostDownPage inherits Rectangle {
                     accessible-id: "host-down-page-body";
                     accessible-label: self.text;
                 }
+                if root.panel.first-run && !root.panel.back: WorkSignInRow { }
                 if root.panel.first-run && !root.panel.back: Rectangle {
                     border-radius: 8px;
                     border-width: 1px;
@@ -347,42 +412,7 @@ export component HostDownPage inherits Rectangle {
                             font-size: 12 * Look.unit;
                             font-weight: 600;
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                border-radius: 6px;
-                                border-width: 1px;
-                                border-color: Palette.rule;
-                                background: Palette.sunken;
-                                VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    padding-top: 7px;
-                                    padding-bottom: 7px;
-                                    TextInput {
-                                        text: HostDownBridge.install-cmd;
-                                        read-only: true;
-                                        text-cursor-width: 0px;
-                                        single-line: true;
-                                        font-family: Palette.code-family;
-                                        font-size: 11 * Look.unit;
-                                        color: Palette.text;
-                                        accessible-id: "onboarding-install-cmd";
-                                        // i18n: First-run onboarding accessibility label for the copyable install command
-                                        accessible-label: @tr("Install Pod Host command");
-                                    }
-                                }
-                            }
-                            TextButton {
-                                // i18n: First-run onboarding button after copying the install command (past participle)
-                                text: HostDownBridge.install-copied ? @tr("Copied")
-                                    // i18n: First-run onboarding button to copy the one-line install command (verb)
-                                    : @tr("Copy");
-                                accessible-id: "onboarding-copy-install";
-                                clicked => { HostDownBridge.copy-install(); }
-                            }
-                        }
+                        InstallCommandRow { id-prefix: "onboarding"; }
                         Text {
                             // i18n: First-run onboarding note below the install command
                             text: @tr("Listens on http://127.0.0.1:7690. Pod Desktop probes automatically and connects as soon as the Host starts.");

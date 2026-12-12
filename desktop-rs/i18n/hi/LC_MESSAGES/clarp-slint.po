@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 00:43+0000\n"
+"PO-Revision-Date: 2026-12-12 01:25+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: hi\n"
 "MIME-Version: 1.0\n"
@@ -4896,6 +4896,10 @@ msgstr "कोई लीडर नहीं"
 msgid "No links on screen"
 msgstr "स्क्रीन पर कोई लिंक नहीं"
 
+#. Connection page, state pill: the Host cannot be reached (adjective)
+msgid "No local Host yet"
+msgstr "अभी कोई स्थानीय Host नहीं है"
+
 #. process output: no log, with the Host's reason code; {} is that code
 msgid "No log available ({})."
 msgstr "कोई लॉग उपलब्ध नहीं ({})।"
@@ -7570,6 +7574,16 @@ msgstr "पहले अपने संगठन में साइन इन 
 msgid "Sign in with SSO"
 msgstr "SSO से साइन इन करें"
 
+#. Connection page, opens work sign-in with SSO or an invitation.
+msgid "Sign in with work"
+msgstr "कार्य खाते से साइन इन करें"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid ""
+"Sign in with your organization. To run your own Host, set it up here or pair another computer."
+msgstr ""
+"अपने संगठन से साइन इन करें। अपना Host चलाने के लिए इसे यहाँ सेट अप करें या किसी दूसरे कंप्यूटर को पेयर करें।"
+
 #. Organization sign-in, explains the two browser actions. Host is a Pod Host.
 msgid ""
 "Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
@@ -8968,6 +8982,10 @@ msgstr "इस्तेमाल की सीमा पूरी हो गई"
 msgid "Use"
 msgstr "इस्तेमाल करें"
 
+#. First-run connection page, secondary path for organization members without a managed Host.
+msgid "Use SSO or an invitation without adding a Host."
+msgstr "Host जोड़े बिना SSO या निमंत्रण का उपयोग करें।"
+
 #. New Session dialog, directory picker apply/use folder button
 msgid "Use folder"
 msgstr "फ़ोल्डर इस्तेमाल करें"
@@ -9214,6 +9232,10 @@ msgstr "चेतावनी"
 #. processes panel, a background job that watches other work
 msgid "Watcher"
 msgstr "निगरानी कार्य"
+
+#. Welcome title on first desktop setup. Keep the product name Pod.
+msgid "Welcome to Pod"
+msgstr "Pod में आपका स्वागत है"
 
 #. Settings page and Ctrl+K, the line under the preference “Opening links” saying what it does.
 msgid "What a click on a link (or a link hint) does"

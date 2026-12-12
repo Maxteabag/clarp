@@ -1851,6 +1851,9 @@ class Handler(BaseHTTPRequestHandler):
                     features.append("lanes_live")
             info = {"name": host_name, "clarp_version": "9.9.9", "default_cwd": "/tmp", "server_id": server_id,
                     "capabilities": {"version": 1, "features": features}}
+            if managed := os.environ.get("CLARP_TEST_MANAGED_ORG"):
+                info.update(host_mode="managed", managed_org_name=managed)
+                features.append("host_mode_managed")
             info["previous_server_ids"] = previous_server_ids
             info["contract"] = {"host": 999, "min_ios": 1, "features": {"backend_agy_acp": 165}}
             if artifact_summary["on"]:

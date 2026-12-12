@@ -234,6 +234,16 @@ fn opened(attempt: usize) -> bool {
     std::fs::read_to_string(log).unwrap_or_default().lines().any(|url| url == wanted)
 }
 
+// Both the caption and the edit box use the same accessible name.
+fn address_field() -> Option<super::Rect> {
+    use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+    ElementQuery::from_root(&crate::window()?)
+        .match_predicate(|e| e.accessible_role() == Some(AccessibleRole::TextInput)
+            && e.accessible_label().as_deref() == Some("Organization domain") && e.size().width > 0.)
+        .find_first()
+        .map(|e| super::rect(&e))
+}
+
 fn action(label: &str) {
     let button = super::labelled(label);
     check(button.is_some(), &format!("visible button: {label}"));
@@ -252,7 +262,7 @@ pub fn sso_check(out: String) {
         })),
         ("SSO available", Box::new(move |_, _, _| {
             check(super::labelled("Bootstrap Owner").is_none(), "administrator setup is collapsed on first use");
-            check(super::labelled("Organization domain").is_some_and(|(_, _, _, h)| h > 0. && h <= 38.),
+            check(address_field().is_some_and(|(_, _, _, h)| h > 0. && h <= 38.),
                 "work address has single-line height");
             shot(&first, "01-sso");
             action("Sign in with SSO");
@@ -262,7 +272,7 @@ pub fn sso_check(out: String) {
             if !opened(1) { return false; }
             let gov = window.global::<OrgGovBridge>();
             check(gov.get_managed_host_busy(), "one pending sign-in owns the browser callback");
-            check(super::labelled("Organization domain").is_some_and(|(_, _, _, h)| h > 0. && h <= 38.),
+            check(address_field().is_some_and(|(_, _, _, h)| h > 0. && h <= 38.),
                 "waiting for a browser does not stretch the address field");
             shot(&out, "02-browser");
             action("Cancel");
@@ -370,6 +380,79 @@ pub fn rooms_check() {
             check(bridge.get_busy() && bridge.get_error_message() == "Unrelated result",
                 "a peer resuming the room leaves unrelated work alone");
             signal("room-checked");
+            true
+        })),
+    ];
+    run_stages(stages);
+}
+
+/// A new member starts without a running Host, a saved token or a cached
+/// roster. Use only the public onboarding buttons and the real domain field.
+pub fn first_run_check(out: String) {
+    let first = out.clone();
+    let connected = out.clone();
+    let typed = out.clone();
+    let stages: Vec<Stage> = vec![
+        ("unpaired", Box::new(move |_, window, elapsed| {
+            use i_slint_backend_testing::ElementQuery;
+            use slint::Model;
+            let dialog = window.global::<crate::ConnectionBridge>();
+            if window.get_overlay() != "connection" || dialog.get_dialog_state() != "offline"
+                || elapsed < Duration::from_millis(2300) { return false; }
+            check(dialog.get_saved_hosts().row_count() == 0, "the first-run dialog has no saved Host");
+            check(!dialog.get_dialog_error().contains("/server-info") && !window.get_error().contains("/server-info"),
+                "a routine first local probe does not show a raw transport failure");
+            let (w, h, _) = crate::headless::size_from_env();
+            let width = w as f32;
+            let height = h as f32;
+            let card = ((width / 2. - 280.).max(20.), 20., 560f32.min(width - 40.), height - 40.);
+            let copy = ElementQuery::from_root(window)
+                .match_predicate(|e| e.accessible_id().as_deref() == Some("connection-copy-install"))
+                .find_first().map(|e| super::rect(&e));
+            shot(&first, "01-first-run");
+            check(copy.is_some_and(|r| super::within(&r, &card)), &format!("Copy is inside the dialog: {copy:?}"));
+            check(super::labelled("Pairing code").is_some(), "personal pairing remains available");
+            if let Some((x,y,w,h)) = copy.filter(|r| super::within(r, &card)) {
+                crate::headless::click(x + w / 2., y + h / 2.);
+                let text = std::env::var_os("CLARP_TEST_CLIPBOARD")
+                    .and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+                let command = window.global::<crate::HostDownBridge>().get_install_cmd();
+                check(!command.is_empty() && text == command.as_str(), "Copy puts the entire installer command on the test clipboard");
+            }
+            action("Sign in with work");
+            true
+        })),
+        ("work account", Box::new(move |_, window, _| {
+            if window.get_surface() != "organization" || !window.get_overlay().is_empty() { return false; }
+            let Some((x, y, w, h)) = address_field() else { return false };
+            check(w > 90. && h > 0. && h <= 38., "the work address input is visible on a fresh install");
+            shot(&out, "02-account");
+            crate::headless::click(x + w / 2., y + h / 2.);
+            let server = std::fs::read_to_string(marker("base")).unwrap();
+            crate::headless::type_text(server.trim());
+            true
+        })),
+        ("continue", Box::new(move |_, window, elapsed| {
+            if elapsed < Duration::from_millis(300) { return false; }
+            let server = std::fs::read_to_string(marker("base")).unwrap();
+            shot(&typed, "02-typed");
+            let actual = window.global::<OrgBridge>().get_server_url();
+            check(actual.as_str() == server.trim(), &format!("keyboard input reaches the work address field ({actual:?})"));
+            action("Add Managed Host");
+            true
+        })),
+        ("browser", Box::new(|_, _, _| {
+            if !opened(1) { return false; }
+            signal("return-1");
+            true
+        })),
+        ("connected", Box::new(move |app, window, _| {
+            if app.engine.borrow().connection_state() != "live" || window.get_surface() != "chats" { return false; }
+            let count = std::fs::read_to_string(marker("assigned")).unwrap_or_default().lines().count();
+            check(count == 1, "one domain entry results in one assigned Host");
+            check(app.engine.borrow().is_managed_host(), "the assigned Host keeps its managed status");
+            check(!window.global::<crate::HostDownBridge>().get_full_page(), "the welcome page closes after sign-in");
+            shot(&connected, "03-connected");
             true
         })),
     ];

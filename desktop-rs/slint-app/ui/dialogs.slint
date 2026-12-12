@@ -3,7 +3,7 @@ import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
 import { OrgGovBridge } from "org/enterprise_models.slint";
-import { HostDownBridge } from "host_down.slint";
+import { HostDownBridge, InstallCommandRow, WorkSignInRow } from "host_down.slint";
 
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
 // and a card in the middle. Escape closes it through the keyboard map.
@@ -339,8 +339,15 @@ export component ConnectionPage inherits Modal {
     VerticalLayout {
         padding: 28px;
         spacing: 12px;
-        // i18n: Connection page, title (verb phrase); Pod is the product name
-        Text { text: @tr("Connect to Pod Host"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text {
+            // i18n: Welcome title on first desktop setup. Keep the product name Pod.
+            text: root.show-first-run ? @tr("Welcome to Pod")
+                // i18n: Connection page title when a Host is already configured.
+                : @tr("Connect to Pod Host");
+            color: Palette.text;
+            font-size: 18 * Look.unit;
+            font-weight: 600;
+        }
         // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
         if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Managed · Sign in with your work account to get your assigned Host"); color: Palette.chrome-text; font-size: 12 * Look.unit; font-weight: 600; wrap: word-wrap; }
         if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
@@ -365,6 +372,10 @@ export component ConnectionPage inherits Modal {
                 }
             }
         }
+        if root.show-first-run && root.switch-from == "": WorkSignInRow {
+            domain: root.org-domain-text;
+            enabled: !root.connecting && !OrgGovBridge.managed-host-busy;
+        }
         if OrgGovBridge.managed-host-busy: Text {
             text: OrgGovBridge.managed-host-status;
             color: Palette.muted;
@@ -387,42 +398,7 @@ export component ConnectionPage inherits Modal {
                     font-size: 12 * Look.unit;
                     font-weight: 600;
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: 6px;
-                        border-width: 1px;
-                        border-color: Palette.rule;
-                        background: Palette.sunken;
-                        VerticalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
-                            TextInput {
-                                text: HostDownBridge.install-cmd;
-                                read-only: true;
-                                text-cursor-width: 0px;
-                                single-line: true;
-                                font-family: Palette.code-family;
-                                font-size: 10.5 * Look.unit;
-                                color: Palette.text;
-                                accessible-id: "connection-install-cmd";
-                                // i18n: Connection page accessibility label for the copyable install command
-                                accessible-label: @tr("Install Pod Host command");
-                            }
-                        }
-                    }
-                    TextButton {
-                        // i18n: Connection page button after copying the install command (past participle)
-                        text: HostDownBridge.install-copied ? @tr("Copied")
-                            // i18n: Connection page button to copy the one-line install command (verb)
-                            : @tr("Copy");
-                        accessible-id: "connection-copy-install";
-                        clicked => { HostDownBridge.copy-install(); }
-                    }
-                }
+                InstallCommandRow { id-prefix: "connection"; }
                 Text {
                     // i18n: Connection page first-run note explaining loopback auto-probe
                     text: @tr("Then click Connect to reach http://127.0.0.1:7690 automatically, or pair a remote Host below.");
@@ -521,6 +497,8 @@ export component ConnectionPage inherits Modal {
                         // i18n: Connection page, state pill: the connection dropped and is being made again (a state)
                         : root.state == "reconnecting" ? @tr("reconnecting")
                         // i18n: Connection page, state pill: the Host cannot be reached (adjective)
+                        : root.state == "offline" && root.show-first-run && root.error == "" ? @tr("No local Host yet")
+                        // i18n: Connection page status for an unreachable configured Host.
                         : root.state == "offline" ? @tr("offline")
                         // i18n: Connection page, state pill: the Host refused the token or code (adjective)
                         : root.state == "unauthorized" ? @tr("unauthorized")

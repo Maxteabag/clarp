@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 00:43+0000\n"
+"PO-Revision-Date: 2026-12-12 01:25+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: zh-Hans\n"
 "MIME-Version: 1.0\n"
@@ -4838,6 +4838,10 @@ msgstr "无负责人"
 msgid "No links on screen"
 msgstr "屏幕上没有链接"
 
+#. Connection page, state pill: the Host cannot be reached (adjective)
+msgid "No local Host yet"
+msgstr "暂无本地 Host"
+
 #. process output: no log, with the Host's reason code; {} is that code
 msgid "No log available ({})."
 msgstr "没有可用的日志（{}）。"
@@ -7477,6 +7481,15 @@ msgstr "请先登录你的组织。"
 msgid "Sign in with SSO"
 msgstr "使用 SSO 登录"
 
+#. Connection page, opens work sign-in with SSO or an invitation.
+msgid "Sign in with work"
+msgstr "使用工作账号登录"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid ""
+"Sign in with your organization. To run your own Host, set it up here or pair another computer."
+msgstr "通过组织登录。如需使用自己的 Host，请在此设置或配对另一台电脑。"
+
 #. Organization sign-in, explains the two browser actions. Host is a Pod Host.
 msgid ""
 "Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
@@ -8862,6 +8875,10 @@ msgstr "已达到用量上限"
 msgid "Use"
 msgstr "使用"
 
+#. First-run connection page, secondary path for organization members without a managed Host.
+msgid "Use SSO or an invitation without adding a Host."
+msgstr "通过 SSO 或邀请加入，无需添加 Host。"
+
 #. New Session dialog, directory picker apply/use folder button
 msgid "Use folder"
 msgstr "使用文件夹"
@@ -9104,6 +9121,10 @@ msgstr "警告"
 #. processes panel, a background job that watches other work
 msgid "Watcher"
 msgstr "监视任务"
+
+#. Welcome title on first desktop setup. Keep the product name Pod.
+msgid "Welcome to Pod"
+msgstr "欢迎使用 Pod"
 
 #. Settings page and Ctrl+K, the line under the preference “Opening links” saying what it does.
 msgid "What a click on a link (or a link hint) does"

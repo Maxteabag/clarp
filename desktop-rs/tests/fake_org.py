@@ -7,6 +7,7 @@ import json
 import threading
 import urllib.parse
 import os
+import socket
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -49,7 +50,7 @@ def browser(uri, state, attempt):
             conn.close()
 
     await_marker(f"return-{attempt}")
-    if attempt == 1:
+    if attempt == 1 and not (scratch / "unpaired").exists():
         try:
             redirect(state)
         except (ConnectionRefusedError, ConnectionResetError):
@@ -209,6 +210,12 @@ def credential(operation):
 if __name__ == "__main__" and len(sys.argv) == 3:
     credential(sys.argv[2])
 elif __name__ == "__main__":
+    if os.environ.get("CLARP_TEST_FIRST_RUN"):
+        # Reserve a local port without accepting connections. A new desktop
+        # must reach sign-in when no personal Host has ever answered.
+        unpaired = socket.socket()
+        unpaired.bind(("127.0.0.1", 0))
+        (scratch / "unpaired").write_text(f"http://127.0.0.1:{unpaired.getsockname()[1]}")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     (scratch / "base").write_text(f"http://127.0.0.1:{server.server_port}")
     server.serve_forever()

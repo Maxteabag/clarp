@@ -27,6 +27,9 @@ case $name in artifacts|artifact-open|scroll-jump|live|row-overlap|frame-budget)
 [[ "$name" == notify-daemon || "$name" == notify-restart ]] && export CLARP_TEST_NOTIFY_DAEMON=1
 # The null sink "plays" a clip this long, so a check can pause it.
 case $name in artifacts|artifact-keys) export CLARP_TEST_SILENT_CLIP_MS=4000 ;; esac
+# An assigned Host advertises its own mode on /server-info. Hosts without
+# that field deliberately retain the original self-hosted behavior.
+[ "$name" = organization-first ] && export CLARP_TEST_MANAGED_ORG="Example Studio"
 # roster-stale lets a slow snapshot time out in 1.5 s, not a minute.
 [ "$name" = roster-stale ] && export CLARP_SNAPSHOT_TIMEOUT_MS=1500
 # A peer that goes away shows as unreachable after the outage grace (15 s).
@@ -129,6 +132,11 @@ if [ ! -s "$scratch/port" ]; then
     echo "FAIL fake Host did not publish its listening port" >&2
     exit 1
 fi
+host_url="http://127.0.0.1:$(cat "$scratch/port")"
+host_token=probe-token
+if [[ "$name" == organization-first ]]; then
+    export CLARP_TEST_FIRST_RUN=1 CLARP_OUTAGE_GRACE_MS=1500
+fi
 keyring=off
 if [[ "$name" == organization || "$name" == organization-* ]]; then
     export CLARP_TEST_ORG="$scratch/org"
@@ -145,6 +153,10 @@ if [[ "$name" == organization || "$name" == organization-* ]]; then
     third_party=$!
     for _ in $(seq 50); do [ -s "$CLARP_TEST_ORG/base" ] && break; sleep 0.1; done
     [ -s "$CLARP_TEST_ORG/base" ] || { echo "FAIL fake Organization did not start"; exit 1; }
+fi
+if [[ "$name" == organization-first ]]; then
+    host_url=$(cat "$CLARP_TEST_ORG/unpaired") || exit 1
+    host_token=""
 fi
 # all-hosts: a second paired Host, read beside the first.
 if [ "$name" = all-hosts ]; then
@@ -177,7 +189,7 @@ failed=0
 for pass in "${passes[@]}"; do
 [ "$pass" = once ] || echo "perf pass: $pass"
 status=0
-CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_SESSION_ID CLARP_BASE_URL="http://127.0.0.1:$(cat "$scratch/port")" CLARP_TOKEN=probe-token CLARP_SETTINGS="$settings" \
+CLARP_EXPLORER_FAILURE_OUT="$out" CLARP_CHECK_PASS=$pass env -u WAYLAND_DISPLAY -u DISPLAY -u XDG_SESSION_ID CLARP_BASE_URL="$host_url" CLARP_TOKEN="$host_token" CLARP_SETTINGS="$settings" \
     HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
     XDG_CONFIG_HOME="$scratch/c" XDG_CACHE_HOME="$scratch/k" XDG_DATA_HOME="$scratch/d" XDG_STATE_HOME="$scratch/s" \
     CLARP_AUDIO_OUTPUT=null CLARP_AUDIO_INPUT="file:$scratch/voice.wav" CLARP_KEYRING="$keyring" \

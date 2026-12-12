@@ -17,6 +17,19 @@ impl Engine {
         self.has_stored_credential
     }
 
+    /// A first, unsuccessful local probe is an invitation to set up the
+    /// desktop. Keep actual authentication errors and saved Host failures.
+    pub fn awaiting_local_setup(&self) -> bool {
+        self.connection_state() == "offline"
+            && self.error_is_transport
+            && self.error_source == "server-info"
+            && self.server_id.is_empty()
+            && !self.has_stored_credential
+            && self.roster().agents().is_empty()
+            && clarp_core::settings::is_loopback_url(&self.base_url)
+            && self.saved_hosts().is_empty()
+    }
+
     /// The Hosts this desktop has connected to, most recent first.
     pub fn saved_hosts(&self) -> Vec<clarp_core::hosts::SavedHost> {
         clarp_core::hosts::list(&self.settings)

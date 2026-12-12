@@ -264,6 +264,16 @@ pub fn wire(window: &AppWindow) {
             Err(error) => eprintln!("clarp-slint: could not copy the install command: {error}"),
         }
     });
+    bridge.on_sign_in_with_work(|domain| {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+        app.auto_connection_page.set(false);
+        crate::commands::close_overlay(&app, &window);
+        crate::org_view::open(&app, &window);
+        let account = window.global::<crate::OrgBridge>();
+        if !account.get_signed_in() && !domain.trim().is_empty() {
+            account.set_server_url(domain);
+        }
+    });
     bridge.on_pair_remote(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_connection(&app, &window);

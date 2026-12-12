@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Pod Desktop\n"
-"PO-Revision-Date: 2026-12-12 00:43+0000\n"
+"PO-Revision-Date: 2026-12-12 01:25+0000\n"
 "Last-Translator: Pod contributors\n"
 "Language-Team: fr\n"
 "MIME-Version: 1.0\n"
@@ -4940,6 +4940,10 @@ msgstr "Aucun responsable"
 msgid "No links on screen"
 msgstr "Aucun lien à l’écran"
 
+#. Connection page, state pill: the Host cannot be reached (adjective)
+msgid "No local Host yet"
+msgstr "Aucun Host local pour le moment"
+
 #. process output: no log, with the Host's reason code; {} is that code
 msgid "No log available ({})."
 msgstr "Aucun journal disponible ({})."
@@ -7642,6 +7646,16 @@ msgstr "Connectez-vous d’abord à votre organisation."
 msgid "Sign in with SSO"
 msgstr "Se connecter avec SSO"
 
+#. Connection page, opens work sign-in with SSO or an invitation.
+msgid "Sign in with work"
+msgstr "Connexion professionnelle"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid ""
+"Sign in with your organization. To run your own Host, set it up here or pair another computer."
+msgstr ""
+"Connectez-vous via votre organisation. Pour utiliser votre propre Host, installez-le ici ou associez un autre ordinateur."
+
 #. Organization sign-in, explains the two browser actions. Host is a Pod Host.
 msgid ""
 "Sign in with your work account to use shared rooms and agents. If your organization runs a Host for you, choose Add Managed Host."
@@ -9063,6 +9077,10 @@ msgstr "Limite d’utilisation atteinte"
 msgid "Use"
 msgstr "Utiliser"
 
+#. First-run connection page, secondary path for organization members without a managed Host.
+msgid "Use SSO or an invitation without adding a Host."
+msgstr "Utilisez le SSO ou une invitation sans ajouter de Host."
+
 #. New Session dialog, directory picker apply/use folder button
 msgid "Use folder"
 msgstr "Utiliser ce dossier"
@@ -9310,6 +9328,10 @@ msgstr "Avertissement"
 #. processes panel, a background job that watches other work
 msgid "Watcher"
 msgstr "Tâche de surveillance"
+
+#. Welcome title on first desktop setup. Keep the product name Pod.
+msgid "Welcome to Pod"
+msgstr "Bienvenue dans Pod"
 
 #. Settings page and Ctrl+K, the line under the preference “Opening links” saying what it does.
 msgid "What a click on a link (or a link hint) does"

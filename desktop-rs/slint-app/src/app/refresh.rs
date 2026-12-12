@@ -265,8 +265,11 @@ impl App {
                 }
                 let repair_target = window.get_repair_target();
                 let peer_dialog = !repair_target.is_empty();
+                let setup = engine.awaiting_local_setup();
                 let dialog = if peer_dialog {
                     engine.repair_state(&repair_target)
+                } else if setup {
+                    Some((conn, ""))
                 } else {
                     Some((conn, engine.error()))
                 };
@@ -301,6 +304,7 @@ impl App {
                                 && changes.contains(&Change::Roster)
                         };
                     let should_open = overlay.is_empty()
+                        && window.get_surface() != "organization"
                         && empty
                         && !host_down_page
                         && matches!(conn, "offline" | "unauthorized")
@@ -332,7 +336,7 @@ impl App {
                 let primary_down = engine.host_down(engine.base_url()).is_some();
                 let chat_down = engine.host_down_for_session(&selected).is_some();
                 let conversation_error = conversation_error.filter(|_| !chat_down);
-                let error_str = if engine.error().is_empty() || primary_down {
+                let error_str = if engine.error().is_empty() || primary_down || setup {
                     conversation_error.unwrap_or("")
                 } else {
                     engine.error()
