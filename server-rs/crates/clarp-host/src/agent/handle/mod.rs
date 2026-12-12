@@ -3,12 +3,17 @@
 
 use super::*;
 
-
 mod log;
 mod services;
 
 pub(super) use log::CommittedLogSlot;
-pub(crate) use log::PairCacheStamp;
+
+/// Cache stamp for settled/committed conversation rows of an agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PairCacheStamp {
+    pub(crate) conversation_id: String,
+    pub(crate) head_revision: u64,
+}
 
 impl AgentHandle {
     /// Resolves once the agent's row is its own (issue 935): read from what its log committed,

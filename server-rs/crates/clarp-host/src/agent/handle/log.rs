@@ -3,13 +3,6 @@ use std::sync::RwLock;
 
 use super::super::*;
 
-/// Cache stamp for settled/committed conversation rows of an agent.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PairCacheStamp {
-    pub(crate) conversation_id: String,
-    pub(crate) head_revision: u64,
-}
-
 /// Snapshot of committed delivery receipts so awake `GET /log` requests can annotate user rows
 /// and serve delivery bootstrap feeds without queuing behind an in-flight agent commit (issue 848).
 #[derive(Clone, Default)]
