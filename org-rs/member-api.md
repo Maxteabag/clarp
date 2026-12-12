@@ -98,6 +98,12 @@ Org Host token bound to it receives 403 on `POST /v1/me/host` and
 receive 401. Re-enabling requires a fresh sign-in. It never restores old
 tokens, memberships or suspended assignments.
 
+Open room and chat streams recheck access before delivering queued data.
+Live voice also checks access during connection setup and before forwarding
+content. Idle subscriptions check about once a second while polled. Bytes
+already handed to the transport cannot be recalled. Org still records usage
+incurred before a disconnect.
+
 The member API returns the updated `user`, `counts` and `pending_stops`.
 The append-only `user_offboarded` audit event preserves the actor, target
 and revocation counts. For SCIM, the actor is `scim` and `scim_issuer`
@@ -113,7 +119,8 @@ inactive account records a separate `user_offboard_retry` event.
   suspended personal assignments. `pending_hosts` covers pending creations.
 
 A positive `pending_stops` means access has ended but the platform has not
-confirmed a shutdown. Check the [provisioner contract](docs/host-lifecycle.md)
-for retries. Zero does not prove external shutdown without a configured
-deprovisioner. Manage credentials outside Org, including independent device
+confirmed a shutdown. Desktop and iOS show this in Members after **Offboard**
+or **Disable**. With a [stop hook](docs/host-lifecycle.md#stop) configured,
+Org retries automatically. Without one, a zero count cannot confirm that
+the Host has stopped. Manage credentials outside Org, including independent device
 pairings, shared Host credentials and personal CLI subscriptions, separately.
