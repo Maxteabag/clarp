@@ -6,7 +6,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 const repo = fileURLToPath(new URL('.', import.meta.url));
 const staticDir = path.join(repo, 'static');
 
-// The dev server proxies the API to a running Clarp, so it has to
+// The dev server proxies the API to a running Pod Host, so it has to
 // authenticate like any other client. Read the token the same way the server
 // does rather than making the developer export one.
 function authToken() {

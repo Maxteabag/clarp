@@ -471,7 +471,7 @@ two drivers then share. Named here so that nothing is forgotten:
     the layer's neutral claim spool (`clarp_shim::lane_spool::ClaimSpool`: made exclusively and
     synced before anything reaches the tool, then each line the driver calls, the lane lines,
     and one end);
-  - forks on the lane (`session/fork`) wait until Muse forks exist in Clarp.
+  - forks on the lane (`session/fork`) wait until Muse forks exist in Pod.
 - **OpenCode** (`opencode serve`, issue 763): built, below.
 
 Every driver runs its claims in the lane process, as Codex does. No kept process is lent to a

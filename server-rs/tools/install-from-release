@@ -35,24 +35,24 @@ main() {
     case "$(uname -s)" in
         Linux) os=linux ;;
         Darwin) os=macos ;;
-        *) say "The Clarp Host installs on Linux and macOS only, and this is $(uname -s)."; exit 1 ;;
+        *) say "The Pod Host installs on Linux and macOS only, and this is $(uname -s)."; exit 1 ;;
     esac
     local arch
     case "$(uname -m)" in
         x86_64|amd64) arch=x86_64 ;;
         aarch64|arm64) arch=aarch64 ;;
-        *) say "There is no build of the Clarp Host for $(uname -m); there are builds for x86_64 and aarch64."; exit 1 ;;
+        *) say "There is no build of the Pod Host for $(uname -m). The supported architectures are x86_64 and aarch64."; exit 1 ;;
     esac
     if [ "$os" = linux ]; then
         local glibc
         glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p')"
         if [ -z "$glibc" ]; then
-            say "The Clarp Host's builds need glibc, and this system's C library is another one (musl, as on Alpine)."
+            say "The Pod Host's builds need glibc, and this system's C library is another one (musl, as on Alpine)."
             exit 1
         fi
         # host-release.yml fails a build whose binaries need more than this.
         if [ "$(printf '%s\n' 2.34 "$glibc" | sort -V | head -1)" != 2.34 ]; then
-            say "The Clarp Host's builds need glibc 2.34 or newer, and this system has $glibc."
+            say "The Pod Host's builds need glibc 2.34 or newer, and this system has $glibc."
             exit 1
         fi
     fi

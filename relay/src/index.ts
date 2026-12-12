@@ -1,10 +1,10 @@
 /**
- * Clarp relay: a Worker + one Durable Object per Host.
+ * The Pod relay uses a Worker and one Durable Object per Host.
  *
  * The Host dials OUT with a WebSocket to /connect and keeps it open.
  * Phones talk plain HTTPS to /h/<host_id>/<clarp path>. The Durable Object
  * turns each phone request into frames on the Host socket, the connector on
- * the Host performs it against Clarp on loopback and streams the answer back.
+ * the Host performs it against Pod on loopback and streams the answer back.
  * SSE and chunked audio are plain streamed responses; phone WebSockets
  * (terminal, Oracle realtime) are tunneled as a second stream kind.
  *

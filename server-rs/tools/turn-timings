@@ -175,7 +175,7 @@ def installed_release() -> str:
 
 def own_environment(root: pathlib.Path, secret: str) -> dict:
     """The environment of the disposable Host: the machine's HOME and PATH (the tools' logins),
-    nothing of the Clarp session this script may run in, and folders of its own for the rest."""
+    nothing of the Pod session this script may run in, and folders of its own for the rest."""
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("CLARP_", "CLAUDE_PWA_", "CLAUDE_CODE_", "CODEX_"))
            and key not in ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT")}

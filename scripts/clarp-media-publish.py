@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish an agent-produced image or allowlisted file to the Clarp media store."""
+"""Publish an agent-produced image or allowlisted file to the Pod media store."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11 fallback.
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Upload media/files to Clarp storage and print chat markdown or its URL."
+        description="Upload media/files to Pod storage and print chat markdown or its URL."
     )
     ap.add_argument("files", nargs="+", type=pathlib.Path, help="file(s) to publish")
     ap.add_argument("--session", default=os.environ.get("CLAUDE_PWA_SESSION", ""),

@@ -27,7 +27,7 @@
 #                  the versions it has: to move the agents to another Claude Code or Codex, name
 #                  it here. Claude Code must take --thinking-display (2.1.285 and later do)
 #   --push-relay   the relay that carries pushes to phones (default: the one the Python Host
-#                  uses, Clarp Audio Central), or `off`. A phone that gave this Host a grant of
+#                  uses, Pod Audio Central), or `off`. A phone that gave this Host a grant of
 #                  its own is reached with nothing more. To reach phones that gave none, the
 #                  Host needs a credential of its own at the relay: put
 #                  CLARP_PUSH_CREDENTIAL=... into ~/.config/clarp-host/env yourself. This script
@@ -124,7 +124,7 @@
 # It installs beside a Python Host and touches nothing of it: its own directories
 # (~/.local/share/clarp-host, ~/.config/clarp-host), its own port, its own unit (clarp-host.service).
 #
-# An agent on this Host is fenced from the Python Host's state. The Python Host's Clarp tools
+# An agent on this Host is fenced from the Python Host's state. The Python Host's Pod tools
 # (clarp-goal, clarp-agent-bg and the rest in ~/.local/share/clarp/bin, also linked from
 # ~/.local/bin) write straight into that Host's database, whatever the environment says. Skills
 # call them by name, so this Host's own directory of tools (~/.local/share/clarp-host/tools)
@@ -1331,7 +1331,7 @@ printf '%s\n' "$version" > "$share/data/DEPLOYED_VERSION"
 # (--accounts select; the Host itself decides that at its start): the repository's tree of
 # skills, copied into a place of its own for this version, so that a link an earlier version
 # left reads as outdated and is put right by the Host beside its start. Named to the Host with the
-# releases of the Python Host that kept the tools before (a link it left is Clarp's own too) and
+# releases of the Python Host that kept the tools before (a link it left is Pod's own too) and
 # that Host's record of explicit skill opt-outs, which the Host reads once and never writes.
 # This tool never touches a tool's skill folder. The programs a skill requires are looked up on
 # the unit's PATH below, which is the Python Host's.
@@ -1522,7 +1522,7 @@ for name, kind in (("codex_chat_lane", bool), ("claude_chat_lane", bool), ("muse
 PYTHON
 }
 carried_top="$(_read_carried_top "$config_file")"
-# What the agents' Clarp tools read to find their Host: this one.
+# What the agents' Pod tools read to find their Host: this one.
 (umask 077; {
 cat <<EOF
 # Written by install-host. An agent on the Rust Host finds its Host here: a turn is told
@@ -1572,10 +1572,10 @@ unset tools_token
 socket_written=0
 if [ "$is_macos" = 0 ]; then
 cat > "$units/.$socket_unit.new" <<EOF
-# Written by server-rs/tools/install-host. The port of the Rust Clarp Host, held open while the
+# Written by server-rs/tools/install-host. The port of the Rust Pod Host, held open while the
 # Host is restarted: what comes in meanwhile waits for the next Host instead of being refused.
 [Unit]
-Description=Clarp Host (Rust): its port
+Description=Pod Host (Rust) listening socket
 
 [Socket]
 ListenStream=$listen
@@ -1588,9 +1588,9 @@ socket_written=0
 cmp -s "$units/.$socket_unit.new" "$units/$socket_unit" || socket_written=1
 mv -f "$units/.$socket_unit.new" "$units/$socket_unit"
 cat > "$units/clarp-host.service" <<EOF
-# Written by server-rs/tools/install-host. The Rust Clarp Host, version $version.
+# Written by server-rs/tools/install-host. The Rust Pod Host, version $version.
 [Unit]
-Description=Clarp Host (Rust)
+Description=Pod Host (Rust)
 Requires=clarp-host.socket
 After=network-online.target clarp-host.socket
 
@@ -1612,7 +1612,7 @@ ${claude:+Environment="CLARP_CLAUDE_PROGRAM=$claude"}
 ${codex:+Environment="CLARP_CODEX_PROGRAM=$codex"}
 ${agy:+Environment="CLARP_AGY_PROGRAM=$agy"}
 ${opencode:+Environment="CLARP_OPENCODE_PROGRAM=$opencode"}
-# The fence: what a Clarp tool reads to find its Host names this Host, never a Python Host's files.
+# The fence: what a Pod tool reads to find its Host names this Host, never a Python Host's files.
 # (The Python Host's own tools do not read it. They are off the path above.)
 Environment="CLARP_CONFIG_DIR=$config"
 Environment="CLAUDE_PWA_CONFIG=$config/config.toml"

@@ -31,7 +31,7 @@ pub fn child_environment() -> &'static [(&'static str, Option<std::ffi::OsString
     }
     const NAMES: &[(&str, ChildVariable)] = &[
         (SESSION_ENV, Clear),                // Agent named to provider hooks and skills.
-        ("CLARP_SESSION", Clear),            // Agent calling a Clarp tool.
+        ("CLARP_SESSION", Clear),            // Agent calling a Pod tool.
         (TURN_ENV, Clear),                   // Host-issued identity of the calling turn.
         ("CLARP_PROVIDER_TURN_FILE", Clear), // Where a Codex lane keeps that identity.
         ("CLARP_BACKGROUND_ORIGIN", Clear),  // Originating native Bash invocation.
@@ -39,7 +39,7 @@ pub fn child_environment() -> &'static [(&'static str, Option<std::ffi::OsString
         (MANAGED_AGY_ENV, Clear),            // Managed Antigravity stream owns its callbacks.
         ("CLARP_BACKGROUND_WORKER_PID", Clear), // Worker speaking for a registered job.
         ("CLAUDE_CODE_SESSION_ID", Clear),   // Native Claude session used by adopt and status-fork.
-        ("CLARP_CODE_ROOT", Clear),          // Python code a Clarp tool would import.
+        ("CLARP_CODE_ROOT", Clear),          // Python code a Pod tool would import.
         ("CLAUDE_PWA_DB", Clear),            // Python Host database.
         ("CLAUDE_PWA_LOG_DIR", Clear),       // Python Host logs.
         ("CLARP_CACHE_DIR", Clear),          // Python Host cache.
