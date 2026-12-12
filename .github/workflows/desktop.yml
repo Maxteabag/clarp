@@ -183,14 +183,26 @@ jobs:
           CLARP_KEYRING: "off"
           CLARP_AUDIO_OUTPUT: "null"
           CLARP_BASE_URL: "http://127.0.0.1:1"
+          RUST_BACKTRACE: "1"
         run: |
           $driver = "target/$env:TARGET/debug/clarp-slint.exe"
-          $probe = Start-Process -FilePath $driver -ArgumentList '--check protocol-links' -PassThru
-          if (-not $probe.WaitForExit(90000)) {
-            $probe.Kill($true)
-            throw 'Protocol check timed out'
+          $out = Join-Path $env:RUNNER_TEMP 'protocol.out'
+          $err = Join-Path $env:RUNNER_TEMP 'protocol.err'
+          $probe = Start-Process -FilePath $driver -ArgumentList '--check protocol-links' -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+          try {
+            if (-not $probe.WaitForExit(90000)) {
+              $probe.Refresh()
+              $probe | Select-Object Id,CPU,WorkingSet,MainWindowTitle | Out-Host
+              $probe.Kill($true)
+              throw 'Protocol check timed out'
+            }
+            $probe.WaitForExit()
+            if ($probe.ExitCode -ne 0 -or !(Select-String -Path $out -Pattern '^E2E_PASS' -Quiet)) {
+              throw "Protocol check failed with $($probe.ExitCode)"
+            }
+          } finally {
+            Get-Content $out,$err
           }
-          if ($probe.ExitCode -ne 0) { throw "Protocol check failed with $($probe.ExitCode)" }
       - name: Workspace tests on Windows
         if: github.event_name == 'workflow_dispatch'
         # Match tools/stress-ux. The five latency measurements share a CPU
