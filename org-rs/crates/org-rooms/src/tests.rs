@@ -231,6 +231,19 @@ async fn rooms_acl_max_hops_stop_resume_signing_and_peer_card() {
     assert_eq!(card["protocol_version"], json!("1"));
 }
 
+async fn read_through(response: &mut reqwest::Response, marker: &str) -> String {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut collected = String::new();
+        while !collected.contains(marker) {
+            let chunk = response.chunk().await.unwrap().expect("unexpected SSE EOF");
+            collected.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        collected
+    })
+    .await
+    .expect("missing SSE event")
+}
+
 #[tokio::test]
 async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
     let state = AppState::new_in_memory("Acme SSE").expect("state");
@@ -244,7 +257,16 @@ async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
     )
     .expect("alice");
 
-    let app = router().with_state(state);
+    let (other_id, other_token) = create_test_user_and_token(
+        &state,
+        "other@acme.test",
+        "Other",
+        Role::Member,
+        &["engineering"],
+        &[],
+    )
+    .expect("other member");
+    let app = router().with_state(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -253,7 +275,7 @@ async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
         let _ = axum::serve(listener, app).await;
     });
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let base = format!("http://{addr}");
 
     // Create room.
@@ -309,45 +331,46 @@ async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
         .unwrap_or("");
     assert!(ct.contains("text/event-stream"));
 
-    // Publish a live message and then stop the room.
-    let c2 = client.clone();
-    let base2 = base.clone();
-    let tok2 = tok.clone();
-    let rid2 = room_id.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        let _ = c2
-            .post(format!("{base2}/v1/rooms/{rid2}/messages"))
-            .bearer_auth(&tok2)
-            .json(&json!({"body": "third-live"}))
-            .send()
-            .await;
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        let _ = c2
-            .post(format!("{base2}/v1/rooms/{rid2}/stop"))
-            .bearer_auth(&tok2)
-            .send()
-            .await;
-    });
+    // The second subscriber relies solely on the group. Drain one whole
+    // event before removing that grant while their token remains valid.
+    let mut other = client
+        .get(format!("{base}/v1/rooms/{room_id}/events"))
+        .bearer_auth(&other_token)
+        .header("Last-Event-ID", seq1.to_string())
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(read_through(&mut other, "\n\n").await.contains("second-catchup"));
+    state
+        .db
+        .write(|conn| {
+            let removed = conn.execute("DELETE FROM group_members WHERE user_id=?1", [&other_id])?;
+            assert_eq!(removed, 1);
+            Ok(())
+        })
+        .unwrap();
 
-    // Read SSE chunks until we see catch-up, live message, and room-stopped.
-    let mut collected = String::new();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while tokio::time::Instant::now() < deadline {
-        match tokio::time::timeout(Duration::from_millis(500), sse_resp.chunk()).await {
-            Ok(Ok(Some(chunk))) => {
-                collected.push_str(&String::from_utf8_lossy(&chunk));
-                if collected.contains("second-catchup")
-                    && collected.contains("third-live")
-                    && collected.contains("event: room-stopped")
-                {
-                    break;
-                }
-            }
-            _ => continue,
-        }
-    }
+    client
+        .post(format!("{base}/v1/rooms/{room_id}/messages"))
+        .bearer_auth(&tok)
+        .json(&json!({"body": "third-live"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    client
+        .post(format!("{base}/v1/rooms/{room_id}/stop"))
+        .bearer_auth(&tok)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
 
+    let collected = read_through(&mut sse_resp, "event: room-stopped").await;
     assert!(
         !collected.contains("\"body\":\"first\""),
         "msg 1 must not be re-sent when Last-Event-ID={seq1}"
@@ -355,8 +378,9 @@ async fn rooms_sse_live_delivery_last_event_id_catchup_and_room_stopped() {
     assert!(collected.contains("second-catchup"), "got: {collected}");
     assert!(collected.contains("third-live"), "got: {collected}");
     assert!(collected.contains("event: message"), "got: {collected}");
-    assert!(
-        collected.contains("event: room-stopped"),
-        "got: {collected}"
-    );
+    let next = tokio::time::timeout(Duration::from_secs(3), other.chunk())
+        .await
+        .expect("subscriber with a revoked group grant stayed open")
+        .unwrap();
+    assert!(next.is_none(), "removed member received another SSE frame");
 }
