@@ -131,15 +131,6 @@ A personal Host runs the selected CLI on your machine and streams its output, to
 | Grok Build | `grok` | `grok` |
 | Muse Code | `muse` | `muse` |
 
-### MCP connectors
-
-Use `pod-connectors apply catalog.toml --json` to configure a personal Host,
-or add `--org` for an organization catalog. Each user connects in their
-browser. All CLI backends can discover and call tools through the same
-broker, with approval required for writes by default. See the
-[connector guide](docs/connectors.md) for a sample catalog, consent,
-MCP stdio and revocation.
-
 ### Voice and transcription
 
 - **Voice in (STT):** local `faster-whisper` (`local`), or cloud engines you explicitly configure — ElevenLabs Scribe, Deepgram Nova, Google Chirp, or custom adapters.
