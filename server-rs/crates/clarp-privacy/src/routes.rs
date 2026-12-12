@@ -11,8 +11,8 @@ pub enum Class {
     Words(Names),
     /// SSE event stream: redacted frame by frame.
     Stream,
-    /// Non-JSON surfaces (files, terminals, audio, sockets): allowed only when naming
-    /// readable agents, refused while any agent is withheld from the reader.
+    /// Private operator status and non-JSON surfaces such as files or audio.
+    /// If any agent is withheld, only a named readable agent can be served.
     OwnerOnly(Names),
 }
 
@@ -71,6 +71,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/artifacts/{*rest}", Words(Artifact(1))),
     ("/attention", Words(Query)),
     ("/attention/inbox", Words(Query)),
+    ("/audio-central/status", OwnerOnly(Nobody)),
     ("/audio/", OwnerOnly(Nobody)),
     ("/audio/{*name}", OwnerOnly(Nobody)),
     ("/automation-settings", NoWords),
@@ -111,6 +112,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/harness-providers/models", NoWords),
     ("/heartbeat/settings", NoWords),
     ("/herald/settings", NoWords),
+    ("/host/activity", OwnerOnly(Nobody)),
     ("/host/start", NoWords),
     ("/hotseat/desk", NoWords),
     ("/hotseat/status", NoWords),
