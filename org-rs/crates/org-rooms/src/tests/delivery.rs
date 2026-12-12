@@ -413,3 +413,46 @@ async fn a_later_cursor_cannot_hide_prior_messages_from_other_subscribers() {
     assert_eq!(read_event(&mut newer).await, next);
     assert_eq!(read_event(&mut only_live).await, next);
 }
+
+#[tokio::test]
+async fn signed_replay_rejects_unreadable_lists_instead_of_substituting_empty_ones() {
+    for update in [
+        "UPDATE room_messages SET mentions_json = '[\"broken\"'",
+        "UPDATE room_messages SET artifacts_json = '[42]'",
+    ] {
+        let f = Fixture::new();
+        let (status, sent) = send_json(
+            &f.app,
+            "POST",
+            "/v1/rooms/first/messages",
+            Some(&f.token),
+            Some(json!({"body":"Hello", "mentions":["A"], "artifacts":["B"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            read_event(&mut f.subscribe(Some(0), false).await).await,
+            sent
+        );
+        f.state
+            .db
+            .with_conn(|conn| {
+                assert_eq!(conn.execute(update, [])?, 1);
+                Ok(())
+            })
+            .unwrap();
+
+        for path in ["history", "events?after_seq=0"] {
+            let request = Request::get(format!("/v1/rooms/first/{path}"))
+                .header("Authorization", format!("Bearer {}", f.token))
+                .body(Body::empty())
+                .unwrap();
+            let response = f.app.clone().oneshot(request).await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{path}"
+            );
+        }
+    }
+}

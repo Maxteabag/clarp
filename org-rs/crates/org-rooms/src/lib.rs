@@ -183,7 +183,11 @@ impl rusqlite::types::FromSql for StoredList {
     fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
         Ok(Self(match value.as_str()? {
             "[]" => Vec::new(),
-            text => serde_json::from_str(text).unwrap_or_default(),
+            // Both lists are signed. Substituting [] would replay a different
+            // payload under the original signature.
+            text => serde_json::from_str(text).map_err(|_| {
+                rusqlite::types::FromSqlError::Other("invalid room message list".into())
+            })?,
         }))
     }
 }
