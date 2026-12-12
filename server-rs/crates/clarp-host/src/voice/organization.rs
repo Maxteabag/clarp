@@ -317,8 +317,10 @@ mod tests {
         org.set_verified(policy);
         assert!(matches!(resolve(&config, &org, None), Route::LocalOnly));
         org.set_verified(bundle());
-        let mut record = AgentRecord::default();
-        record.cloud_speech = Some(false);
+        let record = AgentRecord {
+            cloud_speech: Some(false),
+            ..AgentRecord::default()
+        };
         assert!(matches!(
             resolve(&config, &org, Some(&record)),
             Route::LocalOnly

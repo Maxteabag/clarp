@@ -58,9 +58,9 @@ impl Input {
             return Err(());
         }
         let mut pcm = Vec::with_capacity(bytes.len());
-        for pair in bytes.chunks_exact(2) {
+        for &pair in bytes.as_chunks::<2>().0 {
             self.samples.rotate_right(1);
-            self.samples[0] = f64::from(i16::from_le_bytes([pair[0], pair[1]]));
+            self.samples[0] = f64::from(i16::from_le_bytes(pair));
             self.phase = (self.phase + 1) % 3;
             if self.phase == 1 {
                 continue;
