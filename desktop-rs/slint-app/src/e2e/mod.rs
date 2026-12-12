@@ -543,28 +543,27 @@ fn explorer_row(name: &str) -> Option<Rect> {
 /// details the Host left out), a reader scrolling up stops following while
 /// rows arrive, and End resumes it. Needs the fake Host.
 pub fn start_check(name: &str, out: String) {
-    // The other checks drive the classic keymap (J/K onto cards, Space for
-    // the switcher, the composer after a split); the vim check drives vim
-    // mode, which is on by default.
-    if name != "vim" {
-        if let Some(app) = crate::app() {
-            // `row-overlap` exercises Keyboard focus chrome (`[i] Insert` folded
-            // composer, `SETTINGS`, modal shortcut bar labels) alongside font
-            // and interface scaling.
-            if name == "row-overlap" {
-                if let Some(window) = crate::window() {
-                    crate::look::set_pref(&app, &window, "interactionmode", "keyboard");
-                }
-            }
-            app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
-            // Browser-form and external-opener artifact checks exercise the
-            // loopback form server / desktop opener rather than an embedded WebView.
-            if matches!(
-                name,
-                "artifacts" | "artifact-open" | "artifact-summary" | "artifact-keys" | "form-events" | "form-log"
-            ) {
-                app.engine.borrow_mut().settings_mut().set(clarp_core::prefs::IN_PANEL_WEBVIEW_KEY, "off");
-            }
+    // The vim check drives its own keymap. Other checks use classic bindings.
+    if name != "vim" && let Some(app) = crate::app() {
+        // Row overlap measures Keyboard focus chrome alongside font and
+        // interface scaling. The theme probes use Standard mode. Leave an
+        // already Standard window alone so restart observes the startup theme.
+        let mode = match name {
+            "row-overlap" => Some("keyboard"),
+            "theme-studio" | "visual-matrix" if crate::commands::vim_on(&app) => Some("standard"),
+            _ => None,
+        };
+        if let Some(mode) = mode && let Some(window) = crate::window() {
+            crate::look::set_pref(&app, &window, "interactionmode", mode);
+        }
+        app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
+        // Browser-form and external-opener artifact checks exercise the
+        // loopback form server / desktop opener rather than an embedded WebView.
+        if matches!(
+            name,
+            "artifacts" | "artifact-open" | "artifact-summary" | "artifact-keys" | "form-events" | "form-log"
+        ) {
+            app.engine.borrow_mut().settings_mut().set(clarp_core::prefs::IN_PANEL_WEBVIEW_KEY, "off");
         }
     }
     match name {
