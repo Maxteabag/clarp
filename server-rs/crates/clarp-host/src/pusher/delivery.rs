@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// The generic payload builder retains the old wire fixtures. Give it
+/// the current product name only when there is no agent name to display.
+fn notification_name(persona: &str) -> &str {
+    match persona.trim() {
+        "" => "Pod",
+        name => name,
+    }
+}
+
 /// Pushes a ring that begins to ring as an incoming call to the phones that are to have it,
 /// one after the other, and says what became of it as the one who rang is told
 /// (`apns.send_agent_ring_voip`). Without a key of the Host's own nothing is pushed.
@@ -14,7 +23,7 @@ pub(super) fn called(works: &Works, rung: &Rung) -> Value {
     let said = push::Rung {
         ring_id: &ring.ring_id,
         session: &ring.session,
-        persona: &ring.persona,
+        persona: notification_name(&ring.persona),
         reason: &ring.reason,
         expires_at: ring.expires_at,
         show_reason: rung.show_reason,
@@ -65,7 +74,7 @@ pub(super) fn payload<'a>(job: &'a Job, server_id: &str, face: (&str, bool)) -> 
     let (mut value, id): (Value, &str) = match job {
         Job::Turn(told, _) => {
             let mut payload = push::turn_done(&Told {
-                persona: &told.persona,
+                persona: notification_name(&told.persona),
                 title: &told.title,
                 session: &told.session,
                 body: &told.preview,
@@ -88,7 +97,7 @@ pub(super) fn payload<'a>(job: &'a Job, server_id: &str, face: (&str, bool)) -> 
         }
         Job::Request(asked) => (
             push::decision(&Asked {
-                persona: &asked.persona,
+                persona: notification_name(&asked.persona),
                 session: &asked.session,
                 title: &asked.title,
                 question: &asked.question,
@@ -119,7 +128,7 @@ pub(super) fn payload<'a>(job: &'a Job, server_id: &str, face: (&str, bool)) -> 
                 ring_id: &rung.ring.ring_id,
                 state: &rung.ring.state,
                 session: &rung.ring.session,
-                persona: &rung.ring.persona,
+                persona: notification_name(&rung.ring.persona),
                 reason: &rung.ring.reason,
                 opening_line: &rung.ring.opening_line,
                 opening_audio_url: &rung.ring.opening_audio_url,

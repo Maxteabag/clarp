@@ -185,3 +185,47 @@ fn what_became_of_a_ring_follows_it_whatever_the_switch_says_now() {
     // A ring from before a restart is told what became of it.
     assert!(rings.pushed("answered", "r0", false));
 }
+
+#[test]
+fn unnamed_notifications_show_pod_and_explicit_agent_names_survive() {
+    for (name, shown) in [
+        ("", "Pod"),
+        ("   ", "Pod"),
+        ("  Design  ", "Design"),
+        ("Clarp", "Clarp"),
+    ] {
+        let finished = Job::Turn(
+            TurnDone {
+                persona: name.into(),
+                session: "work".into(),
+                ..Default::default()
+            },
+            None,
+        );
+        let decision = Job::Request(Requested {
+            persona: name.into(),
+            session: "work".into(),
+            ..Default::default()
+        });
+        let call = Job::Ring(Box::new(Rung {
+            ring: serde_json::from_value(serde_json::json!({
+                "ring_id": "one", "session": "work", "persona": name, "agent_id": "agent",
+                "reason": "", "opening_line": "", "state": "missed", "created_at": 1, "expires_at": 2,
+            })).unwrap(),
+            kind: "missed",
+            show_reason: false,
+            without: vec![], calls: vec![], calls_asked: false, live_rows: vec![],
+        }), None);
+        for job in [finished, decision, call] {
+            let alert = payload(&job, "host-1", ("", false)).0;
+            assert_eq!(alert["session"], "work");
+            assert_eq!(alert["persona"], shown);
+            assert!(
+                alert["aps"]["alert"]["title"]
+                    .as_str()
+                    .unwrap()
+                    .contains(shown)
+            );
+        }
+    }
+}
