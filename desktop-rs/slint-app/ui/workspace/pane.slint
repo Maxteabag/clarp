@@ -159,17 +159,13 @@ export component Pane inherits Rectangle {
             root.pending-focus = "";
         }
     }
-    // The send animation (Telegram's, timed as the iPhone's: SendFlight).
-    // A copy of the composer's text waits on the composer until the new
-    // bubble is laid out, then springs to the bubble's frame, taking on its
-    // corners, text size and wash; landed, the real bubble shows at once
-    // under it and the copy fades out. The composer clears and shrinks with
-    // a spring of its own. One overlay moves; the chat's rows stay as they
-    // are laid out (the new one hidden until the copy lands on it). Reduce
-    // Motion, a send with no text, one with attachments or a draft longer
-    // than the box shows fades the bubble in instead. No bubble laid out
-    // in time: no copy, the bubble shows. A reader scrolled up gets no copy
-    // (and stays scrolled up unless scroll-on-send is enabled).
+    // At the end of the chat a copy of the text springs from the composer
+    // to the new bubble. The real row stays hidden until the copy lands
+    // or the wait for layout expires. Sends without a usable copy fade in.
+    // Reduce Motion and Send animation off show the row and clear the
+    // composer immediately, including when switched during a flight.
+    property <bool> animate-send: ChatLook.send-animation && !ChatLook.reduced-motion;
+    changed animate-send => { if (!root.animate-send) { root.land(); } }
     property <string> flight-id;
     // A copy flies (else the bubble fades in).
     property <bool> copying;
@@ -185,14 +181,13 @@ export component Pane inherits Rectangle {
     property <bool> boxing;
     property <duration> since-send: root.armed && (root.flight-id != "" || root.boxing) ? animation-tick() - root.sent-at : 0ms;
     property <duration> since-placed: root.placed && root.flight-id != "" ? animation-tick() - root.placed-at : 0ms;
-    // A damped spring's progress `elapsed` into one of `length` and
-    // `bounce` (as SwiftUI's spring(duration:bounce:): a period of
-    // `length`, damping 1 - bounce), taken as there at `length`.
+    // A damped spring reaches its destination at the end of its period.
+    // Zero duration also finishes a spring already in progress.
     pure function spring(elapsed: duration, length: duration, bounce: float) -> float {
-        if (elapsed >= length) { return 1; }
+        if (length <= 0ms || elapsed >= length) { return 1; }
         if (elapsed <= 0ms) { return 0; }
         let w = 2 * 3.14159265 / (length / 1s);
-        let z = 1 - bounce;
+        let z = Math.clamp(1 - bounce, 0, 1);
         let t = elapsed / 1s;
         if (z >= 1) { return 1 - Math.exp(-w * t) * (1 + w * t); }
         let wd = w * Math.sqrt(1 - z * z);
@@ -203,11 +198,12 @@ export component Pane inherits Rectangle {
     property <float> box-t: root.spring(root.since-send, SendFlight.composer, SendFlight.composer-bounce);
     // Landed: the bubble shows under the copy, which fades and is gone.
     property <bool> settled: root.copying && root.placed && root.since-placed >= SendFlight.flight;
-    property <float> copy-opacity: ChatLook.reduced-motion ? 0 : root.settled ? Math.clamp(1 - (root.since-placed - SendFlight.flight) / SendFlight.settle-fade, 0, 1) : 1;
+    property <float> copy-opacity: !root.settled ? 1 : SendFlight.settle-fade <= 0ms ? 0
+        : Math.clamp(1 - (root.since-placed - SendFlight.flight) / SendFlight.settle-fade, 0, 1);
     // Drawn from the send until 0.2 s after landing, to the frame.
-    property <bool> copy-shown: root.copying && !(root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle);
+    property <bool> copy-shown: root.animate-send && root.copying && !(root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle);
     // A fade's progress.
-    property <float> fade-t: root.copying || ChatLook.reduced-motion ? 1 : SendFlight.ease-out(root.since-send / SendFlight.fade);
+    property <float> fade-t: root.copying || SendFlight.fade <= 0ms ? 1 : SendFlight.ease-out(root.since-send / SendFlight.fade);
     property <bool> flight-done: root.armed && (root.copying ? root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle : root.since-send >= SendFlight.fade);
     // Where it flies from (in the pane) and the box's height then.
     property <length> from-x;
@@ -242,15 +238,16 @@ export component Pane inherits Rectangle {
         root.flown-text = text;
         root.land();
         root.sent-id = root.send(text, queue);
-        if (root.sent-id == "" || !ChatLook.send-animation) {
+        if (root.sent-id == "" || !root.animate-send) {
             return;
         }
-        root.boxing = !ChatLook.reduced-motion;
-        root.armed = false;
+        root.boxing = true;
+        // Preserve the reader's scroll position unless scroll-on-send
+        // moved it. A send from above the end never gets a flying copy.
         if (!at-end) {
             return;
         }
-        root.copying = can-fly && !ChatLook.reduced-motion;
+        root.copying = can-fly;
         root.placed = false;
         root.flight-id = root.sent-id;
         SendFlight.id = root.sent-id;
@@ -265,6 +262,7 @@ export component Pane inherits Rectangle {
     // shows as it is.
     function land() {
         root.boxing = false;
+        root.armed = false;
         if (root.flight-id != "") {
             SendFlight.gone-at = animation-tick();
             root.flight-id = "";
@@ -276,7 +274,7 @@ export component Pane inherits Rectangle {
     }
     Timer {
         interval: 16ms;
-        running: root.flight-id != "" || root.boxing;
+        running: root.animate-send && (root.flight-id != "" || root.boxing);
         triggered => {
             if (!root.armed) {
                 root.sent-at = animation-tick();
@@ -424,7 +422,7 @@ export component Pane inherits Rectangle {
             before: root.pane.before;
             marked: root.pane.marked;
             flight-id: root.flight-id;
-            flight-reveal: root.copying ? (root.settled ? 1 : 0) : root.fade-t;
+            flight-reveal: !root.animate-send ? 1 : root.copying ? (root.settled ? 1 : 0) : root.fade-t;
             busy: root.pane.busy;
             link-clicked(url) => { root.link-clicked(url); }
             toggle-activity(id, group) => { root.toggle-activity(id, group); }

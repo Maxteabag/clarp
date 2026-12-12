@@ -64,20 +64,13 @@ export global Motion {
     callback held-changed(bool);
 }
 
-// A send as it is drawn (workspace.slint): how its animations move, the
-// grace period before an unsent message or a queued turn says so (Rust's
-// SEND_STATUS_GRACE), and the last send's animation, for the checks: its
-// row and phase: "wait" (the copy waits on the composer until the bubble
-// is laid out), "flight" (it springs to the bubble), "settle" (landed: the
-// bubble shows under the copy as it fades), "fade" (no copy: the bubble
-// fades in) or "" once it is over; where it started and where it is (in
-// the window). The numbers are the iPhone's (clarp-ios 7bdc0d3), so both
-// move alike.
+// A send can wait for layout, fly to its bubble and settle, or fade in
+// without a copy. The pane reports those phases and the copy's window
+// coordinates for the checks. Reduce Motion skips every phase and shows
+// the real row immediately. The status grace period still applies.
 export global SendFlight {
-    // The flight: once the bubble is laid out, a spring of 0.32 s with a
-    // little bounce (SwiftUI's spring(duration:bounce:)) to the bubble's
-    // frame; on the way the corners go 24 to 8, the text 0.88 to 1 of the
-    // bubble's size and the user wash 0 to 1.
+    // Once the bubble is laid out the copy springs to it in 0.32 s,
+    // adopting the bubble's corners, text size and background on the way.
     out property <duration> flight: ChatLook.reduced-motion ? 0ms : 320ms;
     out property <float> flight-bounce: 1 - Math.min(1, Design.damping);
     out property <length> from-radius: Grid.u12;
@@ -85,7 +78,7 @@ export global SendFlight {
     out property <float> from-text-scale: 0.88;
     // No bubble laid out this long after the send: no copy, the bubble
     // shows.
-    out property <duration> destination-wait: 600ms;
+    out property <duration> destination-wait: ChatLook.reduced-motion ? 0ms : 600ms;
     // Landed, the real bubble shows at once under the copy, which fades
     // over 0.14 s and is gone at 0.2 s.
     out property <duration> settle-fade: ChatLook.reduced-motion ? 0ms : 140ms;
@@ -94,13 +87,12 @@ export global SendFlight {
     // its height moves this way only within 0.6 s of a send.
     out property <duration> composer: ChatLook.reduced-motion ? 0ms : 300ms;
     out property <float> composer-bounce: 0;
-    out property <duration> composer-window: 600ms;
-    // Reduce Motion, or a send with no text (voice), with attachments or
-    // longer than the composer shows: no copy, the bubble fades in,
-    // ease-out 0.2 s.
+    out property <duration> composer-window: ChatLook.reduced-motion ? 0ms : 600ms;
+    // With motion enabled, voice, attachments and drafts taller than
+    // the composer fade in over 0.2 s without a flying copy.
     out property <duration> fade: ChatLook.reduced-motion ? 0ms : 200ms;
-    // An unsent message's status, a queued-turn label: shown only after
-    // the grace period (a failure at once), each fading in, ease-out 0.2 s.
+    // The Host confirmation grace period (SEND_STATUS_GRACE) delays
+    // pending and queued labels. A failure is always shown at once.
     in property <duration> status-grace: 1750ms;
     out property <duration> reveal: ChatLook.reduced-motion ? 0ms : 200ms;
     // Ease-out (CSS's cubic-bezier(0, 0, 0.58, 1), near enough).
@@ -140,26 +132,35 @@ export global SendFlight {
     in-out property <length> composer-height;
 }
 
-// A status line that appears (an unsent or failed message's, a queued
-// turn's): it fades in, ease-out 0.2 s, then holds still. Each reveal is
-// counted in SendFlight (its text, and how long it took), for the checks.
+// A status line fades in over 0.2 s. With Reduce Motion it is fully
+// visible on its first frame and records a zero-time reveal without a timer.
 export component RevealText inherits Text {
     property <duration> born;
-    property <bool> revealing: true;
+    property <duration> reveal-time: SendFlight.reveal;
+    property <bool> revealing;
     init => {
-        self.born = animation-tick();
         SendFlight.reveals += 1;
         SendFlight.reveal-text = self.text;
-    }
-    opacity: self.revealing && SendFlight.reveal > 0ms ? SendFlight.ease-out((animation-tick() - self.born) / SendFlight.reveal) : 1;
-    Timer {
-        interval: Math.max(1ms, SendFlight.reveal);
-        running: root.revealing;
-        triggered => {
-            root.revealing = false;
-            SendFlight.revealed += 1;
-            SendFlight.reveal-took = animation-tick() - root.born;
+        if (self.reveal-time > 0ms) {
+            self.born = animation-tick();
+            self.revealing = true;
+        } else {
+            self.finish-reveal(0ms);
         }
+    }
+    function finish-reveal(took: duration) {
+        root.revealing = false;
+        SendFlight.revealed += 1;
+        SendFlight.reveal-took = took;
+    }
+    changed reveal-time => {
+        if (self.revealing && self.reveal-time <= 0ms) { self.finish-reveal(0ms); }
+    }
+    opacity: self.revealing && self.reveal-time > 0ms ? SendFlight.ease-out((animation-tick() - self.born) / self.reveal-time) : 1;
+    Timer {
+        interval: root.reveal-time;
+        running: root.revealing && root.reveal-time > 0ms;
+        triggered => { root.finish-reveal(animation-tick() - root.born); }
     }
 }
 

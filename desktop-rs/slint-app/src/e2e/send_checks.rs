@@ -1,20 +1,17 @@
-//! `--check send --out DIR`: a send as it is drawn (2026-10-07),
-//! timed as the iPhone's (clarp-ios 7bdc0d3; SendFlight, SEND_STATUS_GRACE).
-//! Benefit of the doubt: the new bubble is drawn at its final size at once,
-//! with no "Sending…" line while the Host takes under the grace period to
-//! confirm it (the row's height never changes), the line shows once a slow
-//! send passes the grace period, and a failure shows at once. The send
-//! animation: the composer's text flies from the editor to the bubble's
-//! final place while the composer shrinks to its empty height, the chat
-//! stays at its end throughout, a reader scrolled up gets no flight,
-//! Ctrl+Enter flies too, Reduce Motion fades the bubble in, and the setting
-//! turns it off. The copy lands 320 ms after the bubble is laid out and is
-//! gone 200 ms later; with no bubble laid out it is dropped at 600 ms; a
-//! send with no text, or longer than the composer shows, fades in;
-//! queued-turn labels wait the grace period too. Mid-flight frames are
-//! saved, and the frames drawn in flight are timed.
+//! `--check send --out DIR` checks a send as it is drawn, from the first
+//! frame through the Host's confirmation (SendFlight, SEND_STATUS_GRACE).
+//! A prompt confirmation leaves the row's height unchanged. Pending and
+//! queued labels wait for the grace period. Failures show immediately.
+//!
+//! Enter and Ctrl+Enter fly the text to the bubble as the composer shrinks.
+//! The chat stays at its end. A reader scrolled up gets no flight. The
+//! copy lands 320 ms after layout and is gone 200 ms later. Without a
+//! destination it drops at 600 ms. Attachments and long drafts fade in.
+//! Reduce Motion and Send animation off skip both the flight and the fade.
+//! With Reduce Motion the first frame must show the row and empty composer.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -70,27 +67,29 @@ thread_local! {
     static QUEUE_SEEN: RefCell<Vec<(Duration, i32, i32, i32)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A draft taller than the composer grows (240px): it scrolls in the box.
+/// A draft taller than the composer grows, so it scrolls in the box.
 const LONG_DRAFT: [&str; 16] = [
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
 ];
+// Three lines clear the action buttons' minimum height even in a short font.
+const FLIGHT_DRAFT: &str = "Lift it out\nof the box\nand into the chat";
+const REDUCED_DRAFT: &str = "Still and quiet\nVisible at once\nOn the first frame";
 
-fn element(id: &str) -> Option<Rect> {
-    use i_slint_backend_testing::ElementQuery;
-    let window = crate::window()?;
-    let id = id.to_owned();
-    ElementQuery::from_root(&window).match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str())).find_first().map(|e| rect(&e))
-}
-
-fn element_label(id: &str) -> Option<String> {
+fn element_handle(id: &str) -> Option<i_slint_backend_testing::ElementHandle> {
     use i_slint_backend_testing::ElementQuery;
     let window = crate::window()?;
     let id = id.to_owned();
     ElementQuery::from_root(&window)
         .match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str()))
         .find_first()
-        .and_then(|e| e.accessible_label())
-        .map(|l| l.to_string())
+}
+
+fn element(id: &str) -> Option<Rect> {
+    element_handle(id).map(|e| rect(&e))
+}
+
+fn editor_is(text: &str) -> bool {
+    element_handle("composer-editor").is_some_and(|e| e.accessible_value().unwrap_or_default() == text)
 }
 
 /// The status line row `id` is drawn with (timestamps are off), as the
@@ -110,11 +109,8 @@ fn composer_box() -> Option<Rect> {
 
 /// Finds the active pane's composer box once, for `composer_drawn`.
 fn bind_composer() {
-    use i_slint_backend_testing::ElementQuery;
-    let Some(window) = crate::window() else { return };
     let want = format!("composer-box:{}", app_now().active_id());
-    let id = want.clone();
-    let found = ElementQuery::from_root(&window).match_predicate(move |e| e.accessible_id().is_some_and(|a| a == id.as_str())).find_first();
+    let found = element_handle(&want);
     COMPOSER.with(|c| *c.borrow_mut() = found.map(|e| (want, e)));
 }
 
@@ -123,6 +119,13 @@ fn last_own() -> Option<(String, bool, bool)> {
     let app = app_now();
     let engine = app.engine.borrow();
     engine.conversation("rachel")?.rows().iter().rev().find(|m| m.role == "user").map(|m| (m.id.clone(), m.pending, m.delivery_failed))
+}
+
+/// Sends to one chat are posted in order. An animation can finish while
+/// the preceding send still occupies the Host request slot.
+fn posted_send(id: &str) -> Option<serde_json::Value> {
+    let client_id = id.strip_prefix("u-")?;
+    super::sends().into_iter().find(|s| s["body"]["client_msg_id"] == client_id)
 }
 
 /// The animation the last send is in ("wait", "flight", "settle", "fade", "" once over).
@@ -163,12 +166,12 @@ fn composer_drawn() -> f32 {
 
 /// Sends what the composer holds (Ctrl+Enter when `queue`) and samples
 /// every frame until `stop_sampling`, saving `shots` on the way.
-fn send_and_sample(queue: bool, shots: &[(u64, &str)], known: Option<String>) {
+fn send_and_sample(queue: bool, shots: &[(u64, &str)]) {
     SAMPLES.with(|s| s.borrow_mut().clear());
     SHOTS.with(|s| *s.borrow_mut() = shots.iter().map(|(ms, name)| (Duration::from_millis(*ms), (*name).to_owned())).collect());
     STARTED.with(|s| s.set(started()));
     JUMPS.with(|j| j.set(unexplained()));
-    let before = known;
+    let before = last_own().map(|(id, ..)| id);
     let sent = Instant::now();
     SENT_AT.with(|s| s.set(Some(sent)));
     if queue {
@@ -308,6 +311,35 @@ fn draft_is(text: &str) -> bool {
     app_now().active_draft() == text
 }
 
+fn reduced_row_id() -> Option<String> {
+    let app = app_now();
+    let engine = app.engine.borrow();
+    engine.conversation("rachel")?.rows().iter().rev()
+        .find(|m| m.role == "user" && m.text == REDUCED_DRAFT)
+        .map(|m| m.id.clone())
+}
+
+/// Capture precisely the first repaint after Return. The 12 ms sampler
+/// alone could miss a row hidden for just one frame.
+fn capture_reduced_frame() -> Option<Rect> {
+    let height = composer_drawn();
+    check(
+        draft_is("") && editor_is("") && near(height, EMPTY.with(Cell::get), 1.0),
+        &format!("first frame has an empty composer at its empty height ({height})"),
+    );
+    check(phase().is_empty() && element("send-flight").is_none(), "first frame has no send overlay or animation phase");
+    let bubble = reduced_row_id().and_then(|id| element(&format!("row:{id}")));
+    let viewport = element(&format!("chat:{}", app_now().active_id()));
+    let visible = bubble.zip(viewport).is_some_and(|((x, y, w, h), (left, top, width, height))| {
+        w > 0.0 && h > 0.0
+            && x >= left - 1.0 && y >= top - 1.0
+            && x + w <= left + width + 1.0 && y + h <= top + height + 1.0
+    });
+    check(visible, &format!("the new row is in the chat on the first frame: {bubble:?} in {viewport:?}"));
+    OUT.with(|out| shot(&out.borrow(), "send-08-reduced"));
+    bubble
+}
+
 fn set_delay(seconds: f64) {
     check(control("/__control/send-delay", &json!({"seconds": seconds})).is_ok(), &format!("the Host takes {seconds} s to confirm a send"));
 }
@@ -339,22 +371,13 @@ fn flight_frames(from: Duration) -> Vec<f64> {
 }
 
 pub fn send_check(out: String) {
-    OUT.with(|o| *o.borrow_mut() = out.clone());
-    let frames_from = std::rc::Rc::new(Cell::new(Duration::ZERO));
-    let (f1, f2) = (frames_from.clone(), frames_from.clone());
-    let previous = std::rc::Rc::new(RefCell::new(None::<String>));
-    let (p1, p2, p3, p4, p5, p6, p6b, p7) = (
-        previous.clone(),
-        previous.clone(),
-        previous.clone(),
-        previous.clone(),
-        previous.clone(),
-        previous.clone(),
-        previous.clone(),
-        previous.clone(),
-    );
-    let scrolled_offset = std::rc::Rc::new(Cell::new(0.0f32));
-    let (so1, so2) = (scrolled_offset.clone(), scrolled_offset.clone());
+    OUT.with(|o| *o.borrow_mut() = out);
+    let flight_start = Rc::new(Cell::new(Duration::ZERO));
+    let frames_from = flight_start.clone();
+    let scroll_offset = Rc::new(Cell::new(0.0f32));
+    let offset_before_send = scroll_offset.clone();
+    let first_row = Rc::new(Cell::new(None::<(u64, Rect)>));
+    let capture = first_row.clone();
     let stages: Vec<Stage> = vec![
         ("rachel open", Box::new(|app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
@@ -388,12 +411,11 @@ pub fn send_check(out: String) {
         })),
         // (a) Confirmed within the grace period: never a status, and the row
         // is as tall when sent as when it first showed.
-        ("quick send", Box::new(move |_, _window, _| {
+        ("quick send", Box::new(|_, _window, _| {
             if !draft_is("Benefit of the doubt") {
                 return false;
             }
-            *p1.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(false, &[], p1.borrow().clone());
+            send_and_sample(false, &[]);
             true
         })),
         ("quick confirmed", Box::new(|_, _window, _| {
@@ -415,13 +437,12 @@ pub fn send_check(out: String) {
             true
         })),
         // Over the grace period: the status shows, once it is due.
-        ("slow send", Box::new(move |_, _window, _| {
+        ("slow send", Box::new(|_, _window, _| {
             if !draft_is("A slow Host") {
                 return false;
             }
-            *p2.borrow_mut() = last_own().map(|(id, ..)| id);
             watch_reveal_of("Sending…");
-            send_and_sample(false, &[(2100, "send-02-sending")], p2.borrow().clone());
+            send_and_sample(false, &[(2100, "send-02-sending")]);
             true
         })),
         ("slow confirmed", Box::new(|_, _window, _| {
@@ -454,12 +475,11 @@ pub fn send_check(out: String) {
             true
         })),
         // A failure shows at once, grace period or not.
-        ("failing send", Box::new(move |_, _window, _| {
+        ("failing send", Box::new(|_, _window, _| {
             if !draft_is("This one fails") {
                 return false;
             }
-            *p3.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(false, &[], p3.borrow().clone());
+            send_and_sample(false, &[]);
             true
         })),
         ("failed", Box::new(|_, _window, _| {
@@ -472,27 +492,25 @@ pub fn send_check(out: String) {
             check(first.is_some_and(|at| at < Duration::from_millis(1000)), &format!("a failed send says Not delivered at once: {first:?}"));
             check(reveal_took("Not delivered"), "fading in over 0.2 s");
             shot(&OUT.with(|o| o.borrow().clone()), "send-03-failed");
-            // (b) The flight: a two-line draft, the Host a little slow so its
-            // reply does not land mid-flight.
+            // Delay the reply until the complete flight has been sampled.
             set_delay(1.6);
-            type_draft("Lift it out of the box\nand into the chat");
+            type_draft(FLIGHT_DRAFT);
             true
         })),
         ("flight", Box::new(move |_, _window, elapsed| {
-            if !draft_is("Lift it out of the box\nand into the chat") || elapsed < Duration::from_millis(300) || !report().at_end {
+            if !draft_is(FLIGHT_DRAFT) || elapsed < Duration::from_millis(300) || !report().at_end {
                 return false;
             }
             let Some(before) = composer_box() else { return false };
             BOX_BEFORE.with(|b| b.set(before.3));
-            check(before.3 > EMPTY.with(Cell::get) + 10.0, &format!("two lines make the composer taller: {} > {}", before.3, EMPTY.with(Cell::get)));
+            check(before.3 > EMPTY.with(Cell::get) + 10.0, &format!("three lines make the composer taller: {} > {}", before.3, EMPTY.with(Cell::get)));
             let now = crate::perf::now();
             BASELINE.with(|b| *b.borrow_mut() = crate::perf::stats().frames.iter().filter(|f| f.at + Duration::from_secs(2) >= now).map(|f| crate::perf::ms(f.took)).collect());
-            f1.set(now);
+            flight_start.set(now);
             MID.with(|m| m.borrow_mut().take());
             LANDING.with(|l| l.borrow_mut().take());
             MID_WANTED.with(|m| m.set(true));
-            *p4.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(false, &[(60, "send-04-flight-early"), (140, "send-05-flight-mid"), (220, "send-06-flight-late")], p4.borrow().clone());
+            send_and_sample(false, &[(60, "send-04-flight-early"), (140, "send-05-flight-mid"), (220, "send-06-flight-late")]);
             true
         })),
         ("landed", Box::new(move |_, window, _| {
@@ -503,7 +521,7 @@ pub fn send_check(out: String) {
                 return false;
             }
             let samples = stop_sampling();
-            let frames = flight_frames(f2.get());
+            let frames = flight_frames(frames_from.get());
             let flying: Vec<&Sample> = samples.iter().filter(|s| s.phase == "flight" && s.flight.is_some()).collect();
             check(flying.len() >= 3, &format!("the text flew, sampled over {} frames", flying.len()));
             // Landed, the copy fades over the real bubble (0.14 s).
@@ -553,7 +571,7 @@ pub fn send_check(out: String) {
             let between = boxes.iter().filter(|h| **h < BOX_BEFORE.with(Cell::get) - 0.5 && **h > empty + 0.5).count();
             check(shrinking && between >= 1, &format!("the composer shrinks smoothly ({between} frames between its heights): {boxes:?}"));
             check(composer_box().is_some_and(|c| near(c.3, empty, 1.0)), &format!("and ends at its empty height {empty}: {:?}", composer_box()));
-            // The iPhone's timing, by the animation's own clock.
+            // Measure the flight with the animation's own clock.
             let ms = |d: i64| d.max(0) as u64;
             // What is drawn follows the clock to the frame; the pane's
             // bookkeeping (when its timer saw each moment) runs up to two
@@ -580,15 +598,15 @@ pub fn send_check(out: String) {
             check(baseline.is_empty() || mean(&frames) <= mean(&baseline) * 1.5 + 4.0, &format!("a flight frame costs about an ordinary one: {:.1} ms against {:.1} ms", mean(&frames), mean(&baseline)));
             shot(&OUT.with(|o| o.borrow().clone()), "send-07-landed");
             // Ctrl+Enter (a queued send) flies too.
+            set_delay(0.8);
             type_draft("Queued behind the turn");
             true
         })),
-        ("queued", Box::new(move |_, _window, elapsed| {
+        ("queued", Box::new(|_, _window, elapsed| {
             if !draft_is("Queued behind the turn") || elapsed < Duration::from_millis(300) || !report().at_end {
                 return false;
             }
-            *p5.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(true, &[], p5.borrow().clone());
+            send_and_sample(true, &[]);
             true
         })),
         ("queued landed", Box::new(|_, window, _| {
@@ -596,9 +614,10 @@ pub fn send_check(out: String) {
             if flight.get_started() <= STARTED.with(Cell::get) || flight.get_landed() < flight.get_started() || since_send() < Duration::from_millis(500) {
                 return false;
             }
+            let Some(post) = posted_send(flight.get_id().as_str()) else { return false };
             let samples = stop_sampling();
             check(samples.iter().any(|s| s.phase == "flight" && s.flight.is_some()), "Ctrl+Enter's send flies too");
-            check(super::sends().last().is_some_and(|s| s["body"]["queue_if_busy"] == true), "and was queued");
+            check(post["body"]["text"] == "Queued behind the turn" && post["body"]["queue_if_busy"] == true, "and was queued");
             // A reader scrolled up: no flight, stays scrolled up by default
             // (conversation/scrollOnSend = false), and jumps to the latest
             // when the setting is turned on.
@@ -618,9 +637,8 @@ pub fn send_check(out: String) {
                 return false;
             }
             check(!report().at_end && !report().follows, "the reader is still scrolled up");
-            so1.set(report().offset);
-            *p6.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(false, &[], p6.borrow().clone());
+            scroll_offset.set(report().offset);
+            send_and_sample(false, &[]);
             true
         })),
         ("no flight", Box::new(move |_, window, _| {
@@ -632,19 +650,19 @@ pub fn send_check(out: String) {
             check(flight.get_started() == STARTED.with(Cell::get) && samples.iter().all(|s| s.flight.is_none()), "scrolled up, a send does not fly");
             check(crate::settings_view::rows(&app_now()).iter().any(|r| r.id == "scrollonsend" && !r.on), "Settings show Scroll to bottom on send off by default");
             check(!report().at_end && !report().follows, "by default, sending while scrolled up stays scrolled up");
-            check(near(report().offset, so2.get(), 1.0), &format!("and keeps the scroll offset: {} vs {}", report().offset, so2.get()));
+            let before = offset_before_send.get();
+            check(near(report().offset, before, 1.0), &format!("and keeps the scroll offset: {} vs {before}", report().offset));
             crate::settings_view::change(&app_now(), window, "scrollonsend", 1);
             type_draft("Jump to bottom on send");
             true
         })),
-        ("send from above with scroll on send", Box::new(move |_, _window, elapsed| {
+        ("send from above with scroll on send", Box::new(|_, _window, elapsed| {
             if !draft_is("Jump to bottom on send") || elapsed < Duration::from_millis(200) {
                 return false;
             }
             check(crate::settings_view::rows(&app_now()).iter().any(|r| r.id == "scrollonsend" && r.on), "Settings show Scroll to bottom on send on");
             check(!report().at_end && !report().follows, "the reader is still scrolled up before sending");
-            *p6b.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(false, &[], p6b.borrow().clone());
+            send_and_sample(false, &[]);
             true
         })),
         ("scrolled down on send", Box::new(|_, window, _| {
@@ -667,7 +685,7 @@ pub fn send_check(out: String) {
             }
             super::LOSE_SEND_ROW.with(|l| l.set(true));
             DROPPED.with(|d| d.set(crate::window().map_or(0, |w| w.global::<crate::SendFlight>().get_dropped())));
-            send_and_sample(false, &[(300, "send-09-waiting")], last_own().map(|(id, ..)| id));
+            send_and_sample(false, &[(300, "send-09-waiting")]);
             true
         })),
         ("dropped", Box::new(|_, window, _| {
@@ -691,7 +709,7 @@ pub fn send_check(out: String) {
             if !ready || !app_now().active_draft().is_empty() || elapsed < Duration::from_millis(300) || !report().at_end {
                 return false;
             }
-            send_and_sample(false, &[(60, "send-10-no-text-fade")], last_own().map(|(id, ..)| id));
+            send_and_sample(false, &[(60, "send-10-no-text-fade")]);
             true
         })),
         ("no text faded", Box::new(|_, window, _| {
@@ -699,9 +717,10 @@ pub fn send_check(out: String) {
             if flight.get_started() <= STARTED.with(Cell::get) || flight.get_landed() < flight.get_started() || since_send() < Duration::from_millis(500) {
                 return false;
             }
+            let Some(post) = posted_send(flight.get_id().as_str()) else { return false };
             let samples = stop_sampling();
             let faded = (flight.get_gone_at() - flight.get_sent_at()) as u64;
-            check(super::sends().last().is_some_and(|s| s["body"]["text"].as_str().is_some_and(|t| t.contains("photo.png"))), "the attachment was sent");
+            check(post["body"]["text"].as_str().is_some_and(|t| t.contains("photo.png")), "the attachment was sent");
             check(samples.iter().any(|s| s.phase == "fade") && samples.iter().all(|s| s.flight.is_none() && s.phase != "wait"), "with no text there is no copy: the bubble fades in");
             check((200..=360).contains(&faded), &format!("over 0.2 s: {faded} ms"));
             // A draft longer than the composer shows: a fade too.
@@ -712,7 +731,7 @@ pub fn send_check(out: String) {
             if !draft_is(&LONG_DRAFT.join("\n")) || elapsed < Duration::from_millis(300) || !report().at_end {
                 return false;
             }
-            send_and_sample(false, &[], last_own().map(|(id, ..)| id));
+            send_and_sample(false, &[]);
             true
         })),
         ("long faded", Box::new(|_, window, _| {
@@ -722,31 +741,66 @@ pub fn send_check(out: String) {
             }
             let samples = stop_sampling();
             check(samples.iter().any(|s| s.phase == "fade") && samples.iter().all(|s| s.flight.is_none()), "a draft longer than the composer shows fades in, no copy");
+            // Keep this row pending long enough to see its status as well.
+            set_delay(2.9);
             live_checks::set_reduced_motion(true);
-            type_draft("Still and quiet");
+            type_draft(REDUCED_DRAFT);
             true
         })),
-        // Reduce Motion: a short fade, the composer cleared at once.
+        // Keep Send animation enabled so Reduce Motion alone must bypass it.
         ("reduced", Box::new(move |_, window, elapsed| {
-            if !draft_is("Still and quiet") || elapsed < Duration::from_millis(300) || !window.global::<crate::ChatLook>().get_reduced_motion() || !report().at_end {
+            let look = window.global::<crate::ChatLook>();
+            if !draft_is(REDUCED_DRAFT) || elapsed < Duration::from_millis(300) || !look.get_reduced_motion() || !report().at_end {
                 return false;
             }
-            *p7.borrow_mut() = last_own().map(|(id, ..)| id);
-            send_and_sample(false, &[(60, "send-08-fade")], p7.borrow().clone());
+            let flight = window.global::<crate::SendFlight>();
+            check(look.get_send_animation(), "Send animation remains enabled");
+            let durations = [
+                flight.get_flight(), flight.get_destination_wait(), flight.get_settle_fade(), flight.get_settle(),
+                flight.get_composer(), flight.get_composer_window(), flight.get_fade(), flight.get_reveal(),
+            ];
+            check(durations.iter().all(|&ms| ms == 0), &format!("Reduce Motion sets all send durations to zero: {durations:?}"));
+            check(editor_is(REDUCED_DRAFT) && composer_drawn() > EMPTY.with(Cell::get) + 10.0, "the multiline draft is visible in a taller composer");
+            send_and_sample(false, &[]);
+            check(draft_is("") && phase().is_empty() && started() == STARTED.with(Cell::get), "Return clears the draft without starting a flight or fade");
+            let frame = headless::frames_drawn() + 1;
+            let capture = capture.clone();
+            headless::after_draw(Some(Box::new(move || {
+                if headless::frames_drawn() == frame {
+                    capture.set(capture_reduced_frame().map(|rect| (frame, rect)));
+                }
+            })));
             true
         })),
-        ("faded", Box::new(|_, window, _| {
-            let flight = window.global::<crate::SendFlight>();
-            if flight.get_started() <= STARTED.with(Cell::get) || flight.get_landed() < flight.get_started() || since_send() < Duration::from_millis(400) {
+        ("reduced visible", Box::new(move |_, _, _| {
+            if since_send() < Duration::from_millis(400)
+                || SAMPLES.with(|s| s.borrow().is_empty())
+                || first_row.get().is_some_and(|(frame, _)| headless::frames_drawn() <= frame)
+            {
                 return false;
             }
+            headless::after_draw(None);
             let samples = stop_sampling();
-            check(samples.iter().any(|s| s.phase == "fade") && samples.iter().all(|s| s.phase != "flight" && s.flight.is_none()), "with Reduce Motion the bubble fades in, nothing flies");
-            let empty = EMPTY.with(Cell::get);
-            let faded = (flight.get_gone_at() - flight.get_sent_at()) as u64;
-            check((200..=360).contains(&faded), &format!("a 0.2 s fade: {faded} ms"));
-            let boxes: Vec<f32> = samples.iter().filter(|s| s.phase == "fade").map(|s| s.composer).collect();
-            check(boxes.first().is_some_and(|h| near(*h, empty, 1.0)), &format!("and the composer is empty at once: {boxes:?}"));
+            check(started() == STARTED.with(Cell::get) && samples.iter().all(|s| s.phase.is_empty() && s.flight.is_none()), "no flight or fade starts later");
+            // Geometry alone cannot tell a transparent row from a visible one.
+            OUT.with(|out| shot(&out.borrow(), "send-08-reduced-later"));
+            let early = first_row.get().and_then(|(_, r)| contrast("send-08-reduced", r));
+            let late = reduced_row_id().and_then(|id| element(&format!("row:{id}"))).and_then(|r| contrast("send-08-reduced-later", r));
+            check(early.zip(late).is_some_and(|(e, l)| l > 40.0 && e >= l * 0.95), &format!("the row has full contrast immediately: {early:?} then {late:?}"));
+            true
+        })),
+        ("reduced status", Box::new(|_, window, _| {
+            let Some(id) = reduced_row_id() else { return false };
+            let label = element_handle(&format!("status:{id}")).and_then(|e| e.accessible_label());
+            if label.as_deref() != Some("Sending…") {
+                return false;
+            }
+            let Some(post) = posted_send(&id) else { return false };
+            check(post["body"]["text"] == REDUCED_DRAFT, "the Host received the reduced-motion draft");
+            let flight = window.global::<crate::SendFlight>();
+            check(flight.get_status_grace() == 1750 && since_send() >= Duration::from_millis(1700), "the unsent status still waits for its grace period");
+            check(flight.get_reveal_text() == "Sending…" && flight.get_reveal_took() == 0, "the status appears without a fade");
+            set_delay(0.8);
             live_checks::set_reduced_motion(false);
             crate::settings_view::change(&app_now(), window, "send-animation", 1);
             type_draft("No animation at all");
@@ -756,8 +810,9 @@ pub fn send_check(out: String) {
             if !draft_is("No animation at all") || elapsed < Duration::from_millis(300) || window.global::<crate::ChatLook>().get_send_animation() {
                 return false;
             }
+            check(!window.global::<crate::ChatLook>().get_reduced_motion() && window.global::<crate::SendFlight>().get_fade() == 200, "normal motion is restored before testing Send animation off");
             check(crate::settings_view::rows(&app_now()).iter().any(|r| r.id == "send-animation" && !r.on), "Settings show Send animation off");
-            send_and_sample(false, &[], last_own().map(|(id, ..)| id));
+            send_and_sample(false, &[]);
             true
         })),
         ("plain", Box::new(|_, window, _| {
@@ -766,7 +821,8 @@ pub fn send_check(out: String) {
             }
             let samples = stop_sampling();
             let flight = window.global::<crate::SendFlight>();
-            check(flight.get_started() == STARTED.with(Cell::get) && samples.iter().all(|s| s.flight.is_none()), "off, a send neither flies nor fades");
+            check(draft_is("") && samples.iter().any(|s| !s.id.is_empty() && s.row.is_some()), "off, the composer empties and a new row appears");
+            check(flight.get_started() == STARTED.with(Cell::get) && samples.iter().all(|s| s.phase.is_empty() && s.flight.is_none()), "off, a send neither flies nor fades");
             crate::settings_view::change(&app_now(), window, "send-animation", 1);
             // A turn queued behind the running one: its labels wait too.
             let queued = json!({"session": "rachel", "set": {"queued_turn_count": 1}});
