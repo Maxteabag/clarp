@@ -1,3 +1,4 @@
+mod identity;
 mod jwt;
 use crate::members::Session;
 use axum::extract::State;
@@ -26,7 +27,7 @@ pub fn router() -> Router<AppState> {
         .route("/v1/auth/oidc/callback", post(oidc_callback))
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OidcConfig {
     pub enabled: bool,
     pub issuer_url: String,
@@ -102,6 +103,8 @@ async fn put_oidc_config(
     let raw = serde_json::to_string(&cfg)?;
     state.db.write(|conn| {
         let principal = check_owner(&session, conn)?;
+        // Invalidate challenges started under the previous issuer or client.
+        conn.execute("DELETE FROM oidc_states", [])?;
         set_meta_conn(conn, "oidc_config", &raw)?;
         record_audit(
             conn,
@@ -184,7 +187,8 @@ async fn oidc_start(
     let now = now_ms();
     let expires_at = now + 10 * 60 * 1000;
 
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        identity::current(conn, &cfg)?;
         conn.execute(
             "INSERT INTO oidc_states (state, redirect_uri, code_challenge, code_challenge_method, device_name, expires_at, used)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
@@ -293,6 +297,7 @@ async fn oidc_callback(
         .ok_or_else(|| ApiError::bad_request("oidc_not_enabled", "OIDC is not enabled"))?;
 
     let (redirect_uri, code_challenge, device_name) = state.db.write(|conn| {
+        identity::current(conn, &cfg)?;
         let row: Option<OidcStateRow> = conn
             .query_row(
                 "SELECT redirect_uri, code_challenge, device_name, expires_at, used
@@ -428,6 +433,7 @@ async fn oidc_callback(
     let sub = claims
         .get("sub")
         .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| ApiError::unauthorized("missing_sub", "ID token missing sub claim"))?
         .to_string();
     let claimed_email = claims
@@ -598,13 +604,17 @@ async fn oidc_callback(
             }
         };
 
+        identity::bind(conn, &cfg, &req.state, &user_id)?;
+
         // Synchronize group memberships from IdP group_claim (never for external_guest).
         if final_role == Role::ExternalGuest {
+            crate::managed_hosts::retire::suspend(conn, &state, &user_id)?;
             crate::members::update_memberships(conn, &user_id, &final_role)?;
         } else {
+            // Preserve grants attached to memberships that did not change.
+            let mut retained = Vec::new();
             conn.execute(
-                "DELETE FROM group_members WHERE user_id = ?1",
-                params![user_id],
+                "UPDATE group_members SET is_group_admin=0 WHERE user_id=?1", [&user_id],
             )?;
             for raw_g in &raw_groups {
                 let slug = slugify(raw_g);
@@ -639,7 +649,12 @@ async fn oidc_callback(
                      ON CONFLICT(group_id, user_id) DO UPDATE SET is_group_admin = MAX(is_group_admin, excluded.is_group_admin)",
                     params![group_id, user_id, is_group_admin],
                 )?;
+                retained.push(group_id);
             }
+            conn.execute(
+                "DELETE FROM group_members WHERE user_id=?1 AND group_id NOT IN (SELECT value FROM json_each(?2))",
+                params![user_id,serde_json::to_string(&retained)?],
+            )?;
             bump_policy_revision_conn(conn)?;
         }
 
@@ -679,6 +694,11 @@ async fn oidc_callback(
         })))
     })??;
 
+    if result["user"]["role"] == "external_guest" {
+        if let Some(id) = result["user"]["id"].as_str() {
+            crate::managed_hosts::retire::flush(&state, id).await?;
+        }
+    }
     Ok(Json(result))
 }
 

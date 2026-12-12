@@ -199,6 +199,9 @@ async fn create_scim_user(
                 "email must be non-empty",
             ));
         }
+        if req.external_id.as_deref().is_some_and(|id| id.trim().is_empty() || id.trim()!=id) {
+            return Err(ApiError::bad_request("invalid_external_id","invalid SCIM externalId"));
+        }
         let dup: i64 = conn.query_row(
             "SELECT COUNT(1) FROM users WHERE email = ?1 COLLATE NOCASE OR external_id = ?2",
             params![email, req.external_id],
@@ -648,8 +651,9 @@ async fn patch_scim_group(
                                 return Err(ApiError::forbidden("owner_required", "SCIM cannot replace owner memberships"));
                             }
                             conn.execute(
-                                "DELETE FROM group_members WHERE group_id = ?1",
-                                params![group_id],
+                                "DELETE FROM group_members WHERE group_id=?1
+                                 AND user_id NOT IN (SELECT value FROM json_each(?2))",
+                                params![group_id,serde_json::to_string(&ids)?],
                             )?;
                             for uid in ids {
                                 check_scim_member(conn, &uid, true)?;
