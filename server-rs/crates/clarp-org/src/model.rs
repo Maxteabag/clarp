@@ -113,6 +113,10 @@ pub struct ModelProfile {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_effort: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_model: Option<String>,
 }
 
 /// Organization-wide model routing policy distributed inside `GET /v1/bundle`.

@@ -121,6 +121,10 @@ async fn carry_at_boundary(
         .await_transit_boundary()
         .await
         .map_err(|why| ("reading", why.0))?;
+    // The boundary may have been held through a grant or profile change.
+    crate::config::EffectiveGateway::for_app(app)
+        .selection(&goal.backend, &goal.model)
+        .map_err(|code| ("switching", code.to_owned()))?;
     let progress = {
         let (hub, clock, id) = (app.hub.clone(), app.clock.clone(), goal.id.clone());
         Progress(Arc::new(move |phase| {
@@ -241,6 +245,9 @@ async fn summarized(
 
 /// A summary by a cheap model, of the older part of the conversation as the Host recorded it.
 async fn by_a_model(app: &App, older: &[transit::Said]) -> Option<transit::Summary> {
+    if crate::config::EffectiveGateway::for_app(app).profiles_only() {
+        return None;
+    }
     let (instructions, asked, schema) = transit::summary_reading(older, MODEL_READS);
     for (backend, model) in SUMMARIZERS {
         let reading = clarp_backend::Reading {

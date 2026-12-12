@@ -35,6 +35,8 @@ pub struct GatewayTurnRequest {
     pub user_id: String,
     pub session: String,
     pub profile: String,
+    pub effort: Option<String>,
+    pub profiles: Vec<clarp_org::ModelProfile>,
     pub dlp_fallback_profile: Option<String>,
     pub system_prompt: Option<String>,
     pub prompt: String,
@@ -203,8 +205,7 @@ pub fn run_gateway_turn(
         }
     }
     if !system_parts.is_empty() {
-        let sys_dlp = scrub_egress(&system_parts.join("\n\n"));
-        messages.push(json!({"role": "system", "content": sys_dlp.scrubbed}));
+        messages.push(json!({"role": "system", "content": system_parts.join("\n\n")}));
     }
 
     emit(&json!({"type": "session", "id": format!("gw-{}", req.session)}));
@@ -362,6 +363,7 @@ fn stream_completion_round(
     cancel: &AtomicBool,
     emit: &mut impl FnMut(&Value),
 ) -> Result<StreamRound, String> {
+    let base_url = base_url.strip_suffix("/v1").unwrap_or(base_url);
     let url = format!("{base_url}/v1/chat/completions");
     let mut payload = json!({
         "model": profile,
@@ -369,6 +371,20 @@ fn stream_completion_round(
         "stream_options": { "include_usage": true },
         "messages": messages,
     });
+    // A tool result can change the destination between rounds. The current
+    // destination, not the original selection, decides the supported payload.
+    if req
+        .profiles
+        .iter()
+        .any(|p| p.id == profile && p.supports_effort)
+    {
+        let effort = req
+            .effort
+            .as_deref()
+            .filter(|effort| clarp_backend::gateway::EFFORTS.contains(effort))
+            .unwrap_or("medium");
+        payload["reasoning_effort"] = json!(effort);
+    }
     if !tools.is_empty() {
         payload["tools"] = Value::Array(tools.to_vec());
     }
@@ -571,10 +587,14 @@ pub(crate) fn run_spool_turn(
     cancel: &AtomicBool,
     notify: &dyn Fn(Told),
 ) {
-    let payload: Value = std::fs::read(&order.stdin_file)
+    let Some(payload) = std::fs::read(&order.stdin_file)
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .filter(|value| value["prompt"].is_string())
+    else {
+        notify(Told::Failed("invalid model request".into()));
+        return;
+    };
     let prompt = payload
         .get("prompt")
         .and_then(Value::as_str)
@@ -588,11 +608,16 @@ pub(crate) fn run_spool_turn(
     let requested_model = payload
         .get("model")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| effective.default_profile_id().map(str::to_owned))
-        .unwrap_or_else(|| "default".to_string());
+        .unwrap_or_default()
+        .trim();
+    let requested_model = match effective.selection(clarp_backend::gateway::ID, requested_model) {
+        Ok("") => "default",
+        Ok(model) => model,
+        Err(code) => {
+            notify(Told::Failed(code.into()));
+            return;
+        }
+    };
     let identity = payload
         .get("identity")
         .and_then(Value::as_str)
@@ -611,7 +636,12 @@ pub(crate) fn run_spool_turn(
         api_key: effective.api_key.clone(),
         user_id,
         session: session.clone(),
-        profile: requested_model,
+        profile: requested_model.to_owned(),
+        profiles: effective.profiles.clone(),
+        effort: payload
+            .get("effort")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         dlp_fallback_profile: effective.dlp_fallback_profile.clone(),
         system_prompt: identity,
         prompt,

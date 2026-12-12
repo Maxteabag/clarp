@@ -108,6 +108,8 @@ pub(crate) struct WireAgentRow {
     pub backend: &'static str,
     pub cwd: String,
     pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_label: Option<String>,
     pub effort: String,
     pub voice_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]

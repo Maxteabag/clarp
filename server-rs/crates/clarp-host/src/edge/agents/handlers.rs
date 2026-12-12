@@ -68,6 +68,7 @@ pub(in crate::edge) async fn one_agent(
             let cartesia_voices = app.mouth.cartesia_voices_ref();
             let ears_profile = app.ears.as_profiled(&directory);
             let key = OneAgentCacheKey {
+                org_generation: app.org.generation(),
                 agent_id: agent_id.clone(),
                 limited,
                 directory_epoch,
@@ -156,6 +157,7 @@ pub(in crate::edge) async fn one_agent(
                 .unwrap_or_default()
         });
         let context = AgentRowContext {
+            routing: &crate::config::EffectiveGateway::for_app(&app),
             directory: &directory,
             families: &families,
             faces: &app.faces,

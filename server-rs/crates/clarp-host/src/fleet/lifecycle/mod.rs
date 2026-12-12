@@ -24,6 +24,10 @@ use super::{
 };
 
 impl Fleet {
+    fn routing(&self) -> crate::config::EffectiveGateway {
+        self.works.org.gateway(&self.works.config.gateway)
+    }
+
     pub(super) fn tell_roster(&self, kind: &str, session: &str) {
         self.works
             .hub
@@ -106,7 +110,12 @@ impl Fleet {
             None if another_tool => String::new(),
             None => before.model.clone(),
         };
-        let efforts = clarp_backend::efforts(&backend);
+        let routing = self.routing();
+        let model = routing
+            .selection(&backend, &model)
+            .map_err(|code| Told::new(400, code, code))?
+            .to_owned();
+        let efforts = routing.efforts(&backend, &model);
         let effort = match &request.effort {
             Some(asked) => match roster::effort(asked, efforts) {
                 Some(effort) => effort,
@@ -371,6 +380,15 @@ impl Fleet {
         contact: Option<ContactAsked>,
         catalogue: &VoiceCatalogue,
     ) -> Result<AgentRecord, NotMade> {
+        let routing = self.routing();
+        if routing.profiles_only()
+            && request
+                .backend
+                .as_deref()
+                .is_none_or(|v| v.trim().is_empty())
+        {
+            request.backend = Some(clarp_backend::gateway::ID.into());
+        }
         if let Some(backend) = request.backend.as_mut() {
             let canonical = clarp_backend::canonical_id(backend.trim());
             if canonical != backend.as_str() {
@@ -474,8 +492,12 @@ impl Fleet {
         if clarp_backend::by_id(&backend).is_none() {
             return Err(format!("this Host has no backend named `{backend}`").into());
         }
+        let model = routing
+            .selection(&backend, request.model.as_deref().unwrap_or("").trim())
+            .map_err(|code| Told::new(400, code, code))?
+            .to_owned();
         let said_effort = request.effort.as_deref().unwrap_or("");
-        let Some(effort) = roster::effort(said_effort, clarp_backend::efforts(&backend)) else {
+        let Some(effort) = roster::effort(said_effort, routing.efforts(&backend, &model)) else {
             let why = "invalid effort for backend";
             return Err(Told::new(400, why, why).into());
         };
@@ -617,7 +639,7 @@ impl Fleet {
             persona,
             backend,
             cwd,
-            model: request.model.unwrap_or_default().trim().to_string(),
+            model,
             effort,
             mcp_servers: request.mcp_servers,
             codex_home,

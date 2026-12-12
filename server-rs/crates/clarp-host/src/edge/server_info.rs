@@ -53,8 +53,7 @@ pub(super) async fn host_start(
 
 /// Who this Host is: what `GET /server-info` answers and what a pairing hands the new device.
 pub(crate) fn identity(app: &App) -> ServerInfo {
-    let bundle = app.org.bundle();
-    let effective = crate::config::EffectiveGateway::resolve(&app.config.gateway, bundle.as_ref());
+    let effective = crate::config::EffectiveGateway::for_app(app);
     ServerInfo {
         server_id: app.server_id.clone(),
         previous_server_ids: app.previous_server_ids.clone(),

@@ -477,15 +477,14 @@ fn finish_told(
             }
         }
     }
-    let bundle = app.org.bundle();
-    let effective = crate::config::EffectiveGateway::resolve(&app.config.gateway, bundle.as_ref());
+    let effective = crate::config::EffectiveGateway::for_app(app);
     if effective.enabled {
         let observed_at = told["observed_at"]
             .as_str()
             .unwrap_or_default()
             .to_string();
         let row = effective.provider_row(&observed_at);
-        if effective.host_mode == crate::config::HostMode::Managed && !effective.allow_raw_models {
+        if effective.profiles_only() {
             let mut only = serde_json::Map::new();
             only.insert(clarp_backend::gateway::ID.to_string(), row);
             told["providers"] = Value::Object(only);
@@ -496,10 +495,27 @@ fn finish_told(
     told
 }
 
+/// A profile-only account has no reason to probe local tools or their logins.
+pub(crate) fn managed_catalogue(app: &App) -> Option<Value> {
+    let effective = crate::config::EffectiveGateway::for_app(app);
+    if !effective.profiles_only() {
+        return None;
+    }
+    let at = crate::wire::to_the_second(app.clock.now_ms());
+    let row = effective.provider_row(&at);
+    Some(catalogue::whole(
+        vec![(clarp_backend::gateway::ID.into(), row)],
+        &at,
+    ))
+}
+
 /// Builds a baseline `/agent-model-options` payload using only local files and the bundled
 /// catalogue (zero external CLI subprocesses), served immediately on cold boot if live CLI
 /// discovery exceeds its bounded wait budget while live discovery finishes in the background.
 pub(crate) async fn told_fast_fallback(app: &App) -> Value {
+    if let Some(catalogue) = managed_catalogue(app) {
+        return catalogue;
+    }
     let now_ms = app.clock.now_ms();
     let observed_at = crate::wire::to_the_second(now_ms);
     let home = crate::config::home();
@@ -582,6 +598,9 @@ pub(crate) async fn told_fast_fallback(app: &App) -> Value {
 /// `GET /agent-model-options`: the tools this Host runs and the models each can run. The Host
 /// that keeps the machine's tools signs them in from an app, and says so of each it can.
 async fn told(State(app): State<App>) -> Json<Value> {
+    if let Some(catalogue) = managed_catalogue(&app) {
+        return Json(catalogue);
+    }
     let (told, auth, quota, claude_default, codex_default) = tokio::join!(
         app.models.told(app.clock.now_ms()),
         crate::logins::sign_in::rows(&app, true, true),

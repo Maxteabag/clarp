@@ -283,8 +283,23 @@ async fn start_for(
             }),
         ));
     }
-    let mut catalogue = app.models.told(app.clock.now_ms()).await;
-    annotate(app, &mut catalogue).await;
+    let routing = crate::config::EffectiveGateway::for_app(app);
+    let requested = optional(asked, "model")?.unwrap_or_default();
+    let model = routing
+        .selection(&backend, &requested)
+        .map_err(|code| refused(StatusCode::BAD_REQUEST, code))?
+        .to_owned();
+    let mut catalogue = if routing.profiles_only() {
+        json!({"providers":{}})
+    } else {
+        let mut catalogue = app.models.told(app.clock.now_ms()).await;
+        annotate(app, &mut catalogue).await;
+        catalogue
+    };
+    if routing.enabled {
+        catalogue["providers"][clarp_backend::gateway::ID] =
+            routing.provider_row(&crate::wire::to_the_second(app.clock.now_ms()));
+    }
     let Some(row) = catalogue["providers"].get(&backend).cloned() else {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_backend"));
     };
@@ -295,7 +310,6 @@ async fn start_for(
             clarp_transit::backend_unavailable_body(&row),
         ));
     }
-    let model = optional(asked, "model")?.unwrap_or_default();
     let offered: Vec<&str> = row["models"]
         .as_array()
         .into_iter()
@@ -309,7 +323,7 @@ async fn start_for(
     {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_model"));
     }
-    let valid = clarp_backend::efforts(&backend);
+    let valid = routing.efforts(&backend, &model);
     let effort = match optional(asked, "effort")? {
         Some(said) if said.is_empty() => String::new(),
         Some(said) => match rules::effort(&said, valid) {

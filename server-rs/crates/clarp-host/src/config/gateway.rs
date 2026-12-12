@@ -123,7 +123,7 @@ impl EffectiveGateway {
             .map(str::to_owned)
             .unwrap_or_else(|| config.base_url.clone());
         let profiles = routing
-            .filter(|r| !r.profiles.is_empty())
+            .filter(|r| bundle_managed || !r.profiles.is_empty())
             .map(|r| r.profiles.clone())
             .unwrap_or_else(|| config.profiles.clone());
         let dlp_fallback_profile = routing
@@ -141,8 +141,8 @@ impl EffectiveGateway {
             });
         let allow_raw_models = if !is_managed {
             true
-        } else if let Some(r) = routing {
-            r.allow_raw_models
+        } else if bundle_managed || routing.is_some() {
+            routing.is_some_and(|r| r.allow_raw_models)
         } else {
             config.allow_raw_models
         };
@@ -161,6 +161,59 @@ impl EffectiveGateway {
             profiles,
             from_org_bundle: bundle_managed || routing.is_some(),
         }
+    }
+
+    pub(crate) fn for_app(app: &crate::edge::App) -> Self {
+        app.org.gateway(&app.config.gateway)
+    }
+
+    pub(crate) fn profiles_only(&self) -> bool {
+        self.host_mode == HostMode::Managed && !self.allow_raw_models
+    }
+
+    pub(crate) fn profile(&self, model: &str) -> Option<&ModelProfile> {
+        let id = if model.trim().is_empty() {
+            self.default_profile_id()?
+        } else {
+            model.trim()
+        };
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    pub(crate) fn model_label(&self, backend: &str, model: &str) -> Option<String> {
+        if backend != clarp_backend::gateway::ID {
+            return None;
+        }
+        self.profile(model).map(|p| p.label.clone())
+    }
+
+    /// Resolve an omitted model before persisting a managed selection. Never accept a
+    /// display label, upstream deployment name or a raw backend as a profile id.
+    pub(crate) fn selection<'a>(
+        &'a self,
+        backend: &str,
+        model: &'a str,
+    ) -> Result<&'a str, &'static str> {
+        if backend == clarp_backend::gateway::ID {
+            if let Some(p) = self.profile(model) {
+                return Ok(&p.id);
+            }
+            if self.profiles_only() {
+                return Err("unknown_model");
+            }
+        } else if self.profiles_only() {
+            return Err("managed_profile_required");
+        }
+        Ok(model)
+    }
+
+    pub(crate) fn efforts(&self, backend: &str, model: &str) -> &'static [&'static str] {
+        if backend == clarp_backend::gateway::ID
+            && !self.profile(model).is_some_and(|p| p.supports_effort)
+        {
+            return &[];
+        }
+        clarp_backend::efforts(backend)
     }
 
     /// Returns the default profile ID (the first profile marked `default`, else the first profile).
@@ -182,6 +235,7 @@ impl EffectiveGateway {
                 description: p.description.clone(),
                 default: p.default,
                 local_only: p.local_only,
+                supports_effort: p.supports_effort,
             })
             .collect()
     }
@@ -210,21 +264,16 @@ impl EffectiveGateway {
                     "description": p.description,
                     "default": p.default,
                     "local_only": p.local_only,
-                    "default_effort": Value::Null,
-                    "supported_efforts": [],
+                    "supports_effort": p.supports_effort,
+                    "default_effort": p.supports_effort.then_some("medium"),
+                    "supported_efforts": self.efforts(clarp_backend::gateway::ID, &p.id),
                     "source": source,
                 })
             })
             .collect();
-        let label = self.managed_org_name.as_deref().map_or_else(
-            || "Pod Gateway".to_string(),
-            |org| format!("{org} Gateway"),
-        );
-        let detail = if self.host_mode == HostMode::Managed {
-            "Organization-managed model profiles routed via Pod Gateway."
-        } else {
-            "OpenAI-compatible model profiles routed via Pod Gateway."
-        };
+        let label = self.managed_org_name.as_deref().unwrap_or("Model profiles");
+        let detail = "Choose a model profile.";
+        let effort = self.profiles.iter().any(|p| p.supports_effort);
         json!({
             "id": clarp_backend::gateway::ID,
             "label": label,
@@ -235,6 +284,7 @@ impl EffectiveGateway {
             "hidden": false,
             "installed": true,
             "availability": "available",
+            "available": true,
             "cli_version": Value::Null,
             "cli_version_source": source,
             "authenticated": true,
@@ -249,9 +299,9 @@ impl EffectiveGateway {
             "supports_auth": false,
             "supports_usage": false,
             "login_kind": "gateway",
-            "effort_ui": "none",
+            "effort_ui": if effort { "picker" } else { "none" },
             "effort_help": "",
-            "supported_efforts": Value::Null,
+            "supported_efforts": effort.then_some(clarp_backend::gateway::EFFORTS),
             "supported_efforts_scope": Value::Null,
             "model_effort_compatibility": Value::Null,
             "runs_through": Value::Null,
@@ -310,6 +360,14 @@ fn parse_profile_table(table: &dyn toml_edit::TableLike) -> Option<ModelProfile>
         description,
         default,
         local_only,
+        supports_effort: table
+            .get("supports_effort")
+            .and_then(toml_edit::Item::as_bool)
+            .unwrap_or(false),
+        upstream_model: table
+            .get("upstream_model")
+            .and_then(toml_edit::Item::as_str)
+            .map(str::to_owned),
     })
 }
 

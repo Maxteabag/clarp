@@ -231,3 +231,73 @@ async fn disable_revoke_and_audit_failure_do_not_leave_a_hidden_grant() {
         })
         .unwrap();
 }
+
+#[tokio::test]
+async fn custom_profiles_are_signed_but_only_capabilities_are_public() {
+    let app = TestOrg::new().await;
+    let (_, owner) = app.person("owner", Role::OrgOwner, &[]);
+    let (_, member) = app.person("member", Role::Member, &[]);
+    let url = format!("{}/v1/routing/org", app.url);
+    let policy = json!({
+        "managed_mode": true,
+        "dlp_fallback_profile": "quiet",
+        "profiles": [
+            {"id":"quiet", "label":"Skjermet", "local_only":true, "supports_effort":false},
+            {"id":"research", "label":"調査", "default":true, "supports_effort":true,
+             "upstream_model":"private/engine"}
+        ]
+    });
+    let put = |value: &Value| app.http.put(&url).bearer_auth(&owner).json(value).send();
+    assert_eq!(put(&policy).await.unwrap().status(), StatusCode::OK);
+    for field in ["id", "label", "default"] {
+        let mut bad = policy.clone();
+        bad["profiles"][0][field] = match field {
+            "id" => json!("quiet\r\nother"),
+            "label" => json!(" "),
+            _ => json!(true),
+        };
+        assert_eq!(put(&bad).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    }
+    let discovery: Value = app
+        .http
+        .get(format!("{}/.well-known/pod-org.json", app.url))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let public = &discovery["routing_profiles"];
+    assert_eq!(public[0]["supports_effort"], false);
+    assert_eq!(public[1]["supports_effort"], true);
+    assert_eq!(public[1]["label"], "調査");
+    assert!(public[1].get("upstream_model").is_none());
+
+    let mut bundle: Value = app
+        .http
+        .get(format!("{}/v1/bundle", app.url))
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signature = bundle.as_object_mut().unwrap().remove("signature").unwrap();
+    let verify = |value: &Value| {
+        OrgSigningKey::verify_b64(
+            &app.state.signing_key.public_key_b64(),
+            &canonical_json_bytes(value),
+            signature.as_str().unwrap(),
+        )
+    };
+    assert!(verify(&bundle));
+    assert_eq!(bundle["routing"]["allow_raw_models"], false);
+    assert_eq!(bundle["routing"]["dlp_fallback_profile"], "quiet");
+    let profiles = &bundle["routing"]["profiles"];
+    assert!(profiles[0].get("supports_effort").is_none());
+    assert_eq!(profiles[1]["supports_effort"], true);
+    assert_eq!(profiles[1]["upstream_model"], "private/engine");
+    bundle["routing"]["profiles"][1]["supports_effort"] = json!(false);
+    assert!(!verify(&bundle));
+}

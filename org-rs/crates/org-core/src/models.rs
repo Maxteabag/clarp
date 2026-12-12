@@ -159,6 +159,8 @@ pub struct ModelProfile {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_effort: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream_model: Option<String>,
 }
@@ -173,6 +175,8 @@ pub struct ModelProfilePublic {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default)]
+    pub supports_effort: bool,
 }
 
 impl From<&ModelProfile> for ModelProfilePublic {
@@ -183,6 +187,7 @@ impl From<&ModelProfile> for ModelProfilePublic {
             description: p.description.clone(),
             default: p.default,
             local_only: p.local_only,
+            supports_effort: p.supports_effort,
         }
     }
 }
@@ -193,7 +198,7 @@ pub struct RoutingPolicy {
     pub managed_mode: bool,
     #[serde(default)]
     pub gateway_url: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub allow_raw_models: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dlp_fallback_profile: Option<String>,
@@ -206,7 +211,7 @@ impl Default for RoutingPolicy {
         Self {
             managed_mode: false,
             gateway_url: String::new(),
-            allow_raw_models: true,
+            allow_raw_models: false,
             dlp_fallback_profile: None,
             profiles: Vec::new(),
         }

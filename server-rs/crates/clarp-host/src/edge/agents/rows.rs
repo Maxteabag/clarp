@@ -13,6 +13,7 @@ pub(crate) fn agent_row_typed(
     call_mode: &'static str,
 ) -> wire::WireAgentRow {
     let AgentRowContext {
+        routing,
         directory,
         families,
         faces,
@@ -188,6 +189,7 @@ pub(crate) fn agent_row_typed(
         persona: record.persona.clone(),
         backend: view.backend,
         cwd: record.cwd.clone(),
+        model_label: routing.model_label(view.backend, &model),
         model,
         effort: record.effort.clone(),
         voice_id: record.voice_id.clone(),
@@ -333,6 +335,7 @@ pub(in crate::edge) async fn agent_rows_typed(
             .unwrap_or_default()
     };
     let context = AgentRowContext {
+        routing: &crate::config::EffectiveGateway::for_app(&app),
         directory,
         families,
         faces: &app.faces,
@@ -559,6 +562,7 @@ pub(in crate::edge) async fn agent_rows(
             .map_or(&[][..], Vec::as_slice)
     };
     let context = AgentRowContext {
+        routing: &crate::config::EffectiveGateway::for_app(&app),
         directory,
         families,
         faces: &app.faces,

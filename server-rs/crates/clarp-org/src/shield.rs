@@ -219,6 +219,16 @@ static EGRESS_DLP_RULES: LazyLock<Vec<(&'static str, Regex, &'static str)>> = La
             "[REDACTED:AWS_KEY]",
         ),
         (
+            "email_address",
+            r"(?i)\b[\w.+%-]+@[\w-]+(?:\.[\w-]+)+\b",
+            "[REDACTED:EMAIL]",
+        ),
+        (
+            "international_phone",
+            r"\+[1-9](?:[ -]?[0-9]){7,14}\b",
+            "[REDACTED:PHONE]",
+        ),
+        (
             "local_home_path",
             r"(?:/home/[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+)(?:/[^\s\x22'`<>|;)]*)?",
             "[REDACTED:LOCAL_PATH]",

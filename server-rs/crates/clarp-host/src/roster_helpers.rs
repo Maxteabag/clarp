@@ -74,6 +74,7 @@ async fn archived(
         .teams
         .read(|teams, _| clarp_kernel::teams::memberships(teams));
     let context = edge::AgentRowContext {
+        routing: &crate::config::EffectiveGateway::for_app(&app),
         directory: &directory,
         families: &families,
         faces: &app.faces,

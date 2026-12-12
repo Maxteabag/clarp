@@ -4,6 +4,7 @@
 //! from [`clarp_org`] and adds the stateful [`OrgBundleClient`] HTTP poller (`ETag` /
 //! `If-None-Match` + monotonic revision guard).
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ pub use clarp_org::{
 #[derive(Clone, Default)]
 pub struct OrgState {
     inner: Arc<RwLock<Option<PolicyBundle>>>,
+    generation: Arc<AtomicU64>,
+    requires_bundle: Arc<AtomicBool>,
 }
 
 impl OrgState {
@@ -37,6 +40,42 @@ impl OrgState {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    pub(crate) fn require_bundle(&self) {
+        self.requires_bundle.store(true, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
+    pub(crate) fn gateway(
+        &self,
+        config: &crate::config::GatewayConfig,
+    ) -> crate::config::EffectiveGateway {
+        let current = self
+            .inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.gateway_for_bundle(config, current.as_ref())
+    }
+
+    pub(crate) fn gateway_for_bundle(
+        &self,
+        config: &crate::config::GatewayConfig,
+        bundle: Option<&PolicyBundle>,
+    ) -> crate::config::EffectiveGateway {
+        // Enrollment starts before the first asynchronous signed policy fetch.
+        // Never expose the personal catalogue in that interval or after a failed fetch.
+        if bundle.is_none() && self.requires_bundle.load(Ordering::Acquire) {
+            let mut pending = crate::config::GatewayConfig::default();
+            pending.managed_mode = true;
+            return crate::config::EffectiveGateway::resolve(&pending, None);
+        }
+        crate::config::EffectiveGateway::resolve(config, bundle)
+    }
+
+    /// A grant or label can change at the same policy revision (including revision zero).
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     /// Returns the revision of the currently active bundle (`0` when none is installed).
@@ -72,24 +111,29 @@ impl OrgState {
             });
         }
         *slot = Some(bundle.clone());
+        self.generation.fetch_add(1, Ordering::Release);
         Ok(bundle)
     }
 
     /// Replaces the active bundle with an already-verified [`PolicyBundle`] (for example returned
     /// by [`OrgBundleClient::fetch_bundle`]).
     pub fn set_verified(&self, bundle: PolicyBundle) {
-        *self
+        let mut slot = self
             .inner
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bundle);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(bundle);
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
     /// Clears the active bundle.
     pub fn clear(&self) {
-        *self
+        let mut slot = self
             .inner
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = None;
+        self.generation.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -236,6 +280,7 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, org_state: OrgState) {
     let Some(host_token) = token else {
         return;
     };
+    org_state.require_bundle();
     let pinned_key = std::env::var("POD_ORG_PUBLIC_KEY")
         .or_else(|_| std::env::var("CLARP_ORG_PUBLIC_KEY"))
         .ok()

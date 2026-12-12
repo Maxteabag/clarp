@@ -120,14 +120,31 @@ fn validate_gateway_url_syntax(raw: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn validate_profiles(profiles: &[ModelProfile]) -> Result<(), ApiError> {
+fn validate_profiles(
+    profiles: &[ModelProfile],
+    fallback: &mut Option<String>,
+) -> Result<(), ApiError> {
+    // A private fallback may deliberately be absent from the selectable list.
+    // It still has to be a valid X-Pod-Profile header value.
+    let valid_id =
+        |id: &str| !id.is_empty() && id == id.trim() && !id.chars().any(char::is_control);
+    *fallback = fallback
+        .take()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty());
+    if fallback.as_deref().is_some_and(|id| !valid_id(id)) {
+        return Err(ApiError::bad_request(
+            "invalid_profile",
+            "invalid fallback profile id",
+        ));
+    }
     let mut seen = BTreeSet::new();
     for p in profiles {
         let id = p.id.trim();
-        if id.is_empty() || p.label.trim().is_empty() {
+        if !valid_id(&p.id) || p.label.trim().is_empty() || p.label.chars().any(char::is_control) {
             return Err(ApiError::bad_request(
                 "invalid_profile",
-                "model profile id and label must be non-empty",
+                "invalid model profile id or label",
             ));
         }
         if !seen.insert(id.to_string()) {
@@ -211,12 +228,13 @@ async fn put_org_routing(
 
     policy.gateway_url = policy.gateway_url.trim().to_string();
     validate_gateway_url_syntax(&policy.gateway_url)?;
-    validate_profiles(&policy.profiles)?;
-    if let Some(ref fb) = policy.dlp_fallback_profile {
-        if fb.trim().is_empty() {
-            policy.dlp_fallback_profile = None;
-        }
+    if policy.profiles.iter().filter(|p| p.default).count() > 1 {
+        return Err(ApiError::bad_request(
+            "invalid_profile",
+            "select only one default profile",
+        ));
     }
+    validate_profiles(&policy.profiles, &mut policy.dlp_fallback_profile)?;
 
     let policy_json = serde_json::to_string(&policy)?;
     let now = now_ms();
@@ -317,12 +335,7 @@ async fn put_group_routing(
         *gw = gw.trim().to_string();
         validate_gateway_url_syntax(gw)?;
     }
-    validate_profiles(&policy.profiles)?;
-    if let Some(ref fb) = policy.dlp_fallback_profile {
-        if fb.trim().is_empty() {
-            policy.dlp_fallback_profile = None;
-        }
-    }
+    validate_profiles(&policy.profiles, &mut policy.dlp_fallback_profile)?;
 
     let now = now_ms();
     let scope = format!("group:{slug}");

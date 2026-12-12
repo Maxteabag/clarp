@@ -20,6 +20,8 @@ pub struct ModelProfile {
     pub default: bool,
     #[serde(default)]
     pub local_only: bool,
+    #[serde(default)]
+    pub supports_effort: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

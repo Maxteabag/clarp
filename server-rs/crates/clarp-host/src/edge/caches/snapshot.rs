@@ -26,6 +26,7 @@ pub(in crate::edge) struct SnapshotCacheKey {
     pub(in crate::edge) without_archived: bool,
     pub(in crate::edge) limited: bool,
     pub(in crate::edge) directory_epoch: u64,
+    pub(in crate::edge) org_generation: u64,
     pub(in crate::edge) computer_jobs_epoch: u64,
     pub(in crate::edge) janitors_kept_epoch: u64,
     pub(in crate::edge) quota_epoch: u64,
@@ -95,6 +96,7 @@ pub(in crate::edge) struct OneAgentCacheKey {
     pub(in crate::edge) agent_id: String,
     pub(in crate::edge) limited: bool,
     pub(in crate::edge) directory_epoch: u64,
+    pub(in crate::edge) org_generation: u64,
     pub(in crate::edge) computer_jobs_epoch: u64,
     pub(in crate::edge) janitors_kept_epoch: u64,
     pub(in crate::edge) alive_ms: Option<i64>,
@@ -709,6 +711,7 @@ pub(in crate::edge) async fn snapshot_cache_key(
     let ears_profile = app.ears.as_profiled(directory);
     Some(SnapshotCacheProbe {
         key: SnapshotCacheKey {
+            org_generation: app.org.generation(),
             without_archived,
             limited,
             directory_epoch,

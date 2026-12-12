@@ -19,6 +19,9 @@ use crate::{Backend, ErrorTail, Interpreter, Launch, LiveReply, SESSION_ENV, Sig
 /// Wire and configuration identifier for the native Rust gateway backend.
 pub const ID: &str = "gateway";
 
+/// The supported subset is empty on profiles without reasoning controls.
+pub const EFFORTS: &[&str] = &["low", "medium", "high"];
+
 /// Prefix for gateway live glimpse identifiers.
 const SHOWN: &str = "gw";
 
@@ -30,6 +33,10 @@ impl Backend for Gateway {
         ID
     }
 
+    fn efforts(&self) -> &'static [&'static str] {
+        EFFORTS
+    }
+
     fn launch(&self, spec: &TurnSpec) -> Launch {
         let payload = json!({
             "agent_id": spec.agent_id,
@@ -37,6 +44,7 @@ impl Backend for Gateway {
             "turn": spec.turn,
             "prompt": spec.prompt,
             "model": spec.model,
+            "effort": spec.effort,
             "identity": spec.identity,
             "backend_session": spec.backend_session,
         });

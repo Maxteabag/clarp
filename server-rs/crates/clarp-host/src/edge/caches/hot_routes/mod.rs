@@ -335,7 +335,7 @@ pub(in crate::edge) async fn hot_route_cache(
             0
         },
         org_revision: if kind == HotRouteKind::ModelOptions {
-            app.org.revision()
+            app.org.generation()
         } else {
             0
         },

@@ -107,6 +107,11 @@ pub(in crate::edge) async fn send_as_with(
     }
     member.agent.accepting_work()?;
     member.agent.require_here()?;
+    // Refuse an obsolete selection before accepting text. Launch checks again for
+    // work already in the queue when a grant or profile is withdrawn.
+    crate::config::EffectiveGateway::for_app(app)
+        .selection(&member.record.backend, &member.record.model)
+        .map_err(|code| ApiError::new(StatusCode::FORBIDDEN, code))?;
     // A tool that takes its message on its command line takes no more than fits there:
     // refused before anything is kept, in the Python Host's words.
     let tool = clarp_backend::by_id(&member.record.backend);

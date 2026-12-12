@@ -254,6 +254,13 @@ pub(crate) async fn make_agent_as(
             .by_session(session)
             .map(|member| member.record.clone())
     });
+    let gateway = crate::config::EffectiveGateway::for_app(app);
+    if gateway.profiles_only()
+        && replacing.is_none()
+        && request.backend.as_deref().is_none_or(str::is_empty)
+    {
+        request.backend = Some(clarp_backend::gateway::ID.into());
+    }
     let backend = request
         .backend
         .as_deref()
@@ -265,6 +272,19 @@ pub(crate) async fn make_agent_as(
         .as_deref()
         .map(clarp_kernel::python::strip)
         .unwrap_or("");
+    let candidate = request
+        .model
+        .as_deref()
+        .or_else(|| {
+            replacing
+                .as_ref()
+                .filter(|r| r.backend == backend)
+                .map(|r| r.model.as_str())
+        })
+        .unwrap_or("");
+    if let Err(code) = gateway.selection(backend, candidate) {
+        return Err(refused(StatusCode::BAD_REQUEST, code, code));
+    }
     // An agent bound to a provider of its own runs on that provider's deployments, which no
     // list of the machine's models has: any name is taken, and with none the tool takes its own.
     let parent_bound = request
@@ -484,6 +504,7 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
             agent_row(
                 member,
                 &AgentRowContext {
+                    routing: &crate::config::EffectiveGateway::for_app(&app),
                     directory: &directory,
                     families: &families,
                     faces: &app.faces,
@@ -508,6 +529,9 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
         })
         .collect();
     let mut agent = agent;
+    if let Some(label) = row.get("model_label") {
+        agent.insert("model_label".into(), label.clone());
+    }
     agent.insert("alive".into(), json!(true));
     agent.insert("last_activity".into(), json!(record.created_at_ms));
     if record.avatar.is_none()

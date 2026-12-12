@@ -240,6 +240,7 @@ pub(crate) fn preview_fields(directory: &Directory, member: &Member) -> Value {
 
 /// The shared inputs used to build agent rows for one response.
 pub(crate) struct AgentRowContext<'a> {
+    pub routing: &'a crate::config::EffectiveGateway,
     pub directory: &'a Directory,
     pub families: &'a Families,
     pub faces: &'a crate::faces::Faces,
@@ -252,6 +253,7 @@ pub(crate) struct AgentRowContext<'a> {
 /// An agent's row in the snapshot: who it is and what it is doing.
 pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value {
     let AgentRowContext {
+        routing,
         directory,
         families,
         faces,
@@ -269,6 +271,11 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
             visibility,
         },
     ) = own_line(directory, member, &view);
+    if let Some(label) =
+        routing.model_label(view.backend, row["model"].as_str().unwrap_or_default())
+    {
+        row["model_label"] = json!(label);
+    }
     wire::mark_stall(&mut row, view.stalled_since);
     wire::mark_stall(&mut row["activity"], view.stalled_since);
     if row["live_activity"].is_object() {

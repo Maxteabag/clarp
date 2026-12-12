@@ -42,11 +42,11 @@ pub fn declared(tool: &str) -> Value {
     if tool == crate::gateway::ID {
         return json!({
             "shown": {
-                "label": "Pod Gateway",
-                "detail": "OpenAI-compatible routing profiles via Pod Gateway.",
+                "label": "Model profiles",
+                "detail": "Choose a model profile.",
                 "supports_mcp": true,
             },
-            "efforts": [],
+            "efforts": crate::gateway::EFFORTS,
         });
     }
     table[tool].clone()

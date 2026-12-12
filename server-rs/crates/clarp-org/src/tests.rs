@@ -406,6 +406,8 @@ fn legacy_bundle_deserializes_with_defaults_and_managed_routing_roundtrips()
                 description: "Default enterprise model".to_string(),
                 default: true,
                 local_only: false,
+                supports_effort: false,
+                upstream_model: None,
             },
             ModelProfile {
                 id: "pod-private".to_string(),
@@ -413,16 +415,27 @@ fn legacy_bundle_deserializes_with_defaults_and_managed_routing_roundtrips()
                 description: "On-prem confidential model".to_string(),
                 default: false,
                 local_only: true,
+                supports_effort: false,
+                upstream_model: None,
             },
         ],
     });
     let signed = sign_bundle(managed, &pair)?;
     verify_bundle_signature(&signed, &pub_b64)?;
+    assert!(
+        signed["routing"]["profiles"][0]
+            .get("supports_effort")
+            .is_none()
+    );
+    let mut changed = signed.clone();
+    changed["routing"]["profiles"][0]["supports_effort"] = json!(true);
+    assert!(verify_bundle_signature(&changed, &pub_b64).is_err());
     let decoded: PolicyBundle = serde_json::from_value(signed)?;
     assert!(decoded.managed_mode);
     let routing = decoded.routing.ok_or("routing missing")?;
     assert_eq!(routing.dlp_fallback_profile.as_deref(), Some("pod-private"));
     assert_eq!(routing.profiles.len(), 2);
     assert!(routing.profiles[1].local_only);
+    assert!(!routing.profiles[0].supports_effort);
     Ok(())
 }

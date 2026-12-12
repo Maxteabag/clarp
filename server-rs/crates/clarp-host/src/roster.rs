@@ -375,10 +375,18 @@ pub(crate) async fn tune(app: &App, asked: &Fields) -> Result<Value, Refusal> {
         return Err(no_such_agent());
     };
     let backend = member.record.backend.clone();
-    let valid = clarp_backend::efforts(&backend);
-    // Which models a tool has, the tool says when a turn runs: any name is taken here.
-    let model = optional(asked, "model", "model must be string or null")?;
+    let routing = crate::config::EffectiveGateway::for_app(app);
+    let asked_model = optional(asked, "model", "model must be string or null")?;
+    let selected = routing
+        .selection(
+            &backend,
+            asked_model.as_deref().unwrap_or(&member.record.model),
+        )
+        .map_err(bad)?;
+    let valid = routing.efforts(&backend, selected);
+    let model = asked_model.as_ref().map(|_| selected.to_owned());
     let effort = match optional(asked, "effort", "effort must be string or null")? {
+        None if backend == clarp_backend::gateway::ID && valid.is_empty() => Some(String::new()),
         None => None,
         Some(said) => match rules::effort(&said, valid) {
             Some(effort) => Some(effort),

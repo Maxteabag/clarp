@@ -17,7 +17,7 @@ use clarp_org::{PolicyBundle, scrub_egress};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::config::{EffectiveGateway, HostMode};
+use crate::config::HostMode;
 use crate::edge::{ApiError, App};
 use crate::mcp::PersonalMcpMeta;
 
@@ -463,7 +463,9 @@ async fn skills_loaded(
     Query(query): Query<LoadedQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let bundle = app.org.bundle();
-    let effective = EffectiveGateway::resolve(&app.config.gateway, bundle.as_ref());
+    let effective = app
+        .org
+        .gateway_for_bundle(&app.config.gateway, bundle.as_ref());
     let host_mode: HostMode = effective.host_mode;
     let managed_rows = crate::managed_skills::status(&app)
         .await

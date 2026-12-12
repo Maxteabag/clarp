@@ -185,6 +185,13 @@ fn gateway_streaming_sse_tool_loop_enforces_allowlist_and_shields_tool_output() 
         user_id: "usr-ada".to_string(),
         session: "sales-helper".to_string(),
         profile: "pod-balanced".to_string(),
+        effort: Some("high".to_string()),
+        profiles: vec![
+            serde_json::from_value(json!({
+                "id":"pod-balanced", "label":"Balanced", "supports_effort":true
+            }))
+            .unwrap(),
+        ],
         dlp_fallback_profile: Some("pod-private".to_string()),
         system_prompt: Some("You are a helpful sales assistant.".to_string()),
         prompt: "What tier is Acme?".to_string(),
@@ -214,6 +221,11 @@ fn gateway_streaming_sse_tool_loop_enforces_allowlist_and_shields_tool_output() 
 
     let captured = gw_reqs.lock().unwrap();
     assert_eq!(captured.len(), 2);
+    assert!(
+        captured
+            .iter()
+            .all(|r| r.body["reasoning_effort"] == "high")
+    );
     assert_eq!(captured[0].path, "/v1/chat/completions");
     assert_eq!(
         captured[0].headers.get("authorization").map(String::as_str),
@@ -315,6 +327,13 @@ fn gateway_dlp_auto_reroutes_to_private_profile_without_leaking_secrets() {
         user_id: "usr-bob".to_string(),
         session: "finance".to_string(),
         profile: "pod-balanced".to_string(),
+        effort: Some("high".to_string()),
+        profiles: vec![
+            serde_json::from_value(json!({
+                "id":"pod-balanced", "label":"Balanced", "supports_effort":true
+            }))
+            .unwrap(),
+        ],
         dlp_fallback_profile: Some("pod-private".to_string()),
         system_prompt: None,
         prompt: format!("Check key {raw_secret} in {raw_path} please"),
@@ -343,6 +362,7 @@ fn gateway_dlp_auto_reroutes_to_private_profile_without_leaking_secrets() {
         Some("pod-private")
     );
     assert_eq!(captured[0].body["model"], json!("pod-private"));
+    assert!(captured[0].body.get("reasoning_effort").is_none());
     let req_serialized = captured[0].body.to_string();
     assert!(!req_serialized.contains(raw_secret));
     assert!(!req_serialized.contains(raw_path));
@@ -397,6 +417,13 @@ fn gateway_refuses_hallucinated_shell_or_unapproved_tools() {
         user_id: "usr-1".to_string(),
         session: "sandbox".to_string(),
         profile: "pod-balanced".to_string(),
+        effort: Some("high".to_string()),
+        profiles: vec![
+            serde_json::from_value(json!({
+                "id":"pod-balanced", "label":"Balanced", "supports_effort":true
+            }))
+            .unwrap(),
+        ],
         dlp_fallback_profile: None,
         system_prompt: None,
         prompt: "Run a shell command".to_string(),
@@ -417,4 +444,58 @@ fn gateway_refuses_hallucinated_shell_or_unapproved_tools() {
         .filter(|ev| ev["type"] == "tool_done" && ev["error"] == json!(true))
         .collect();
     assert_eq!(err_tools.len(), 2);
+}
+
+#[test]
+fn gateway_effort_follows_the_active_route_including_private_defaults() {
+    let profiles = serde_json::from_value::<Vec<clarp_org::ModelProfile>>(json!([
+        {"id":"global", "label":"Global", "supports_effort":true},
+        {"id":"europe", "label":"Europe", "default":true, "supports_effort":true},
+        {"id":"local", "label":"Local", "local_only":true}
+    ]))
+    .unwrap();
+    for (selected, effort, sensitive, expected, sent) in [
+        ("global", None, false, "global", Some("medium")),
+        ("global", Some("low"), true, "europe", Some("low")),
+        ("local", Some("high"), false, "local", None),
+    ] {
+        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}/v1", socket.local_addr().unwrap());
+        let listener = thread::spawn(move || {
+            let (mut stream, _) = socket.accept().unwrap();
+            let request = read_http_request(&mut stream);
+            write_http_response(
+                &mut stream,
+                "application/json",
+                r#"{"choices":[{"message":{"content":"ok"}}]}"#,
+            );
+            request
+        });
+        let request = GatewayTurnRequest {
+            base_url,
+            api_key: String::new(),
+            user_id: "synthetic".into(),
+            session: "research".into(),
+            profile: selected.into(),
+            effort: effort.map(str::to_owned),
+            profiles: profiles.clone(),
+            dlp_fallback_profile: Some("europe".into()),
+            system_prompt: sensitive.then(|| "Contact +1 202 555 0123".into()),
+            prompt: "Say hello".into(),
+            mcp_servers: Vec::new(),
+            org_policy: None,
+            max_tool_rounds: 1,
+        };
+        let result = run_gateway_turn(&request, &AtomicBool::new(false), |_| {}).unwrap();
+        let wire = listener.join().unwrap();
+        assert_eq!(wire.path, "/v1/chat/completions");
+        assert_eq!(wire.headers["x-pod-profile"], expected);
+        assert_eq!(wire.body["model"], expected);
+        assert_eq!(
+            wire.body.get("reasoning_effort"),
+            sent.map(Value::from).as_ref()
+        );
+        assert!(!wire.body.to_string().contains("555 0123"));
+        assert_eq!(result.dlp_rerouted, sensitive);
+    }
 }

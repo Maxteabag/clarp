@@ -49,10 +49,12 @@ fn make_signed_managed_bundle(
             profiles: vec![
                 ModelProfile {
                     id: "pod-balanced".to_string(),
-                    label: "Balanced".to_string(),
+                    label: "Fördjupning".to_string(),
                     description: "General enterprise profile".to_string(),
                     default: true,
                     local_only: false,
+                    supports_effort: true,
+                    upstream_model: Some("private/engine".into()),
                 },
                 ModelProfile {
                     id: "pod-private".to_string(),
@@ -60,6 +62,8 @@ fn make_signed_managed_bundle(
                     description: "Confidential on-prem model".to_string(),
                     default: false,
                     local_only: true,
+                    supports_effort: false,
+                    upstream_model: None,
                 },
             ],
         }),
@@ -200,6 +204,7 @@ label = "Balanced"
 description = "Default model"
 default = true
 local_only = false
+supports_effort = true
 
 [[gateway.profiles]]
 id = "pod-private"
@@ -226,6 +231,8 @@ local_only = true
     assert_eq!(config.gateway.profiles.len(), 2);
     assert!(config.gateway.profiles[0].default);
     assert!(config.gateway.profiles[1].local_only);
+    assert!(config.gateway.profiles[0].supports_effort);
+    assert!(!config.gateway.profiles[1].supports_effort);
 
     let dbg = format!("{:?}", config.gateway);
     assert!(!dbg.contains("gw-secret-key-999"));
@@ -283,6 +290,8 @@ async fn server_info_and_model_options_switch_between_self_hosted_and_managed() 
         description: "Quick profile".to_string(),
         default: true,
         local_only: false,
+        supports_effort: false,
+        upstream_model: None,
     }];
     cfg.gateway = gw;
     app.config = std::sync::Arc::new(cfg);
@@ -323,6 +332,22 @@ async fn server_info_and_model_options_switch_between_self_hosted_and_managed() 
         .filter_map(|m| m["id"].as_str())
         .collect();
     assert_eq!(gw_models, vec!["pod-balanced", "pod-private"]);
+
+    let models = &providers["gateway"]["models"];
+    assert_eq!(models[0]["label"], "Fördjupning");
+    assert_eq!(models[0]["supports_effort"], true);
+    assert_eq!(
+        models[0]["supported_efforts"],
+        json!(["low", "medium", "high"])
+    );
+    assert_eq!(models[0]["default_effort"], "medium");
+    assert_eq!(models[1]["supports_effort"], false);
+    assert_eq!(models[1]["supported_efforts"], json!([]));
+    assert!(models[1]["default_effort"].is_null());
+    assert_eq!(info["routing_profiles"][0]["supports_effort"], true);
+    assert_eq!(info["routing_profiles"][1]["supports_effort"], false);
+    assert!(!info.to_string().contains("private/engine"));
+    assert!(!opts.to_string().contains("private/engine"));
 
     // 4. Managed mode with allow_raw_models == true exposes both gateway and raw CLI backends.
     let (mut signed_allow, pub_allow, _) = make_signed_managed_bundle(true);
@@ -643,3 +668,6 @@ fn home_cwd_never_duplicates_personal_or_managed_skills_as_workspace() {
     );
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[path = "managed_profile_tests.rs"]
+mod managed_profile_tests;
