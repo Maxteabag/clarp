@@ -1,20 +1,18 @@
 mod access;
+mod events;
 
 use access::{authorize_room, can_access, Session};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::stream::{self, Stream, StreamExt};
+use events::stream_events;
 use org_core::{
     canonical_json_bytes, now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent,
 };
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::convert::Infallible;
-use tokio_stream::wrappers::BroadcastStream;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -104,12 +102,6 @@ struct HistoryQuery {
 
 fn default_history_limit() -> i64 {
     50
-}
-
-#[derive(Debug, Deserialize)]
-struct EventsQuery {
-    #[serde(default)]
-    after_seq: Option<i64>,
 }
 
 fn load_messages_after(
@@ -440,75 +432,6 @@ async fn get_history(
         "room_id": room_id,
         "messages": messages,
     })))
-}
-
-fn to_sse_event(ev: RoomSseEvent) -> Result<Event, Infallible> {
-    let built = Event::default()
-        .event(ev.event_type)
-        .id(ev.id)
-        .json_data(ev.data)
-        .unwrap_or_else(|_| Event::default().data("{}"));
-    Ok(built)
-}
-
-async fn stream_events(
-    State(state): State<AppState>,
-    principal: Principal,
-    Path(room_id): Path<String>,
-    headers: HeaderMap,
-    Query(query): Query<EventsQuery>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let last_event_id = headers
-        .get("last-event-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<i64>().ok())
-        .or(query.after_seq);
-
-    // Subscribe BEFORE loading catch-up rows to prevent missing concurrent messages.
-    let rx = state.room_events.subscribe(&room_id);
-
-    let catch_up_msgs = state.db.with_conn(|conn| {
-        let _ = authorize_room(conn, &principal, &room_id)?;
-        if let Some(after_seq) = last_event_id {
-            load_messages_after(conn, &room_id, after_seq, 500)
-        } else {
-            Ok(Vec::new())
-        }
-    })?;
-
-    let max_caught_up_seq = catch_up_msgs.last().map_or(0, |m| m.seq);
-    let catch_up_events: Vec<Result<Event, Infallible>> = catch_up_msgs
-        .into_iter()
-        .map(|msg| {
-            let seq_str = msg.seq.to_string();
-            let data = serde_json::to_value(msg).unwrap_or(Value::Null);
-            to_sse_event(RoomSseEvent {
-                event_type: "message".to_string(),
-                id: seq_str,
-                data,
-            })
-        })
-        .collect();
-
-    let live_stream = BroadcastStream::new(rx).filter_map(move |item| {
-        let next = match item {
-            Ok(ev) => {
-                if ev.event_type == "message" {
-                    if let Ok(seq) = ev.id.parse::<i64>() {
-                        if seq <= max_caught_up_seq {
-                            return std::future::ready(None);
-                        }
-                    }
-                }
-                Some(to_sse_event(ev))
-            }
-            Err(_) => None,
-        };
-        std::future::ready(next)
-    });
-
-    let combined = stream::iter(catch_up_events).chain(live_stream);
-    Ok(Sse::new(combined).keep_alive(KeepAlive::default()))
 }
 
 async fn stop_room(
