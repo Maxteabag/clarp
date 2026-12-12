@@ -214,9 +214,9 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
                 continue;
             }
             match k.as_ref() {
-                "code" | "invite" => out.code = val.to_owned(),
+                "code" | "invite" | "invite_code" => out.code = val.to_owned(),
                 "org_id" | "org" => out.org_id = Some(val.to_owned()),
-                "url" | "server" | "base_url" | "baseUrl" => {
+                "url" | "org_url" | "server" | "base_url" | "baseUrl" => {
                     let candidate = normalize_org_base_url(val);
                     if let Ok(u) = Url::parse(&candidate)
                         && matches!(u.scheme(), "http" | "https")

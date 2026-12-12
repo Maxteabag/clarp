@@ -43,6 +43,8 @@ fn to_rail_item(spec: &NavRailItemSpec, for_sidebar: bool) -> RailItem {
 /// the left `NavRail` and the compact `Sidebar` footer.
 pub fn sync_nav_models(registry: &DesktopFeatureRegistry, window: &AppWindow) {
     let bridge = window.global::<NavBridge>();
+    window.global::<crate::VoiceBridge>().set_input_enabled(registry.is_command_allowed("talk"));
+    window.global::<crate::HostDownBridge>().set_invite_enabled(registry.is_command_allowed("organization"));
 
     let primary: Vec<RailItem> = registry
         .active_nav_items_for(NavPlacement::Primary)

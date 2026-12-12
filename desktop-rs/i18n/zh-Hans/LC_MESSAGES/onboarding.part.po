@@ -1,0 +1,511 @@
+#. Organization, next steps for a signed-in member
+msgid "Connected to {}. Open Rooms or Agents to start chatting."
+msgstr "已连接到 {}。打开“房间”或“智能体”即可开始聊天。"
+
+#. Organization, required fields for a new owner
+msgid "Enter the setup key, name and email."
+msgstr "请输入设置密钥、姓名和电子邮箱。"
+
+#. Organization, destination preview before sharing a private invitation code
+msgid "Join at {}"
+msgstr "将在 {} 加入团队"
+
+#. Organization, success after redeeming an invitation
+msgid "You’ve joined your team."
+msgstr "你已加入团队。"
+
+#. Organization, the pasted value is incomplete or for a different purpose
+msgid "Check the invite link or ask your team for a new one."
+msgstr "请检查邀请链接，或向团队索取新链接。"
+
+#. Organization, invitation contains an unusable destination
+msgid "Ask your team for a link with a valid address."
+msgstr "请向团队索取包含有效地址的链接。"
+
+#. Organization, the invitation code needs a separate address
+msgid "Enter your team’s full address below, including https://."
+msgstr "请在下方输入团队的完整地址，包括 https://。"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+msgid "Record a voice message"
+msgstr "录制语音消息"
+
+#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+msgid "● Recording · Click the mic to send"
+msgstr "● 正在录音 · 点击麦克风发送"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "● Mic to send"
+msgstr "● 点击麦克风发送"
+
+#. Connection page first-run card heading above one-line install command
+msgid "Setting up your own computer?"
+msgstr "要设置自己的电脑吗？"
+
+#. Connection page first-run note explaining loopback auto-probe
+msgid "Run this command in Terminal, then choose Connect."
+msgstr "在终端中运行此命令，然后选择“连接”。"
+
+#. Connection page, placeholder of the optional device token field (not required for local Hosts)
+msgid "Device key (optional on this computer)"
+msgstr "设备密钥（本机可选）"
+
+#. Connection page, accessibility label of the access token field (noun: a secret key)
+msgid "Device key"
+msgstr "设备密钥"
+
+#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+msgid "Paste a pairing link, or enter the address above and a one-time code below."
+msgstr "粘贴配对链接，或在上方输入地址，在下方输入一次性代码。"
+
+#. Pairing field, hint for the one-time secret
+msgid "Pairing link or code"
+msgstr "配对链接或代码"
+
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Sign in through work"
+msgstr "使用工作账号登录"
+
+#. Connection page, placeholder for organization domain or URL to discover a Managed Host
+msgid "Company address (e.g. acme.com)"
+msgstr "公司地址（如 acme.com）"
+
+#. Connection page, state pill: the Host refused the token or code (adjective)
+msgid "Sign in again"
+msgstr "重新登录"
+
+#. Connection status during exchange of the one-time pairing code
+msgid "Pairing…"
+msgstr "正在配对…"
+
+#. Connection page, button (verb phrase): delete the access token this computer has saved
+msgid "Forget device key"
+msgstr "忘记设备密钥"
+
+#. Welcome, button opening the organization invitation form
+msgid "Use an invite"
+msgstr "使用邀请"
+
+#. Welcome, button to close the local sample conversation
+msgid "Close demo"
+msgstr "关闭演示"
+
+#. Welcome, button to reveal a sample conversation without connecting
+msgid "Try the demo"
+msgstr "体验演示"
+
+#. Welcome, a sample user request based on fictional meeting notes
+msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
+msgstr "示例 · 把这些笔记整理成计划。Mia 有报价。Leo 需要订会议室。我们周五开会。"
+
+#. Welcome, sample reply showing how a chat can turn notes into tasks
+msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
+msgstr "周五之前\n1. Mia 分享报价。\n2. Leo 预订会议室。\n周五比较报价并选定方案。"
+
+#. First-run onboarding page title when no local Pod Host is running yet
+msgid "Welcome to Pod"
+msgstr "欢迎使用 Pod"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid "Try a sample chat or connect to the computer that runs Pod."
+msgstr "查看示例对话，或连接运行 Pod 的电脑。"
+
+#. First-run onboarding note below the install command
+msgid "Run this command in Terminal. Pod will connect automatically."
+msgstr "在终端中运行此命令。Pod 将自动连接。"
+
+#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
+msgid "Pair another computer"
+msgstr "配对其他电脑"
+
+#. Organization, first step for an invited employee
+msgid "Join your team"
+msgstr "加入你的团队"
+
+#. Organization, how to use a full link or a separate code
+msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
+msgstr "请粘贴邀请链接。如果只有邀请码，还需在下方输入团队地址。"
+
+#. Organization, secret invitation field
+msgid "Invite link or code"
+msgstr "邀请链接或邀请码"
+
+#. Organization connection, help for entering the organization's server address
+msgid "Enter the address your team sent with your code."
+msgstr "请输入团队随邀请码发来的地址。"
+
+#. Organization connection, button to check whether the server responds
+msgid "Check connection"
+msgstr "检查连接"
+
+#. Organization connection, button to renew the current device's access token
+msgid "Renew access"
+msgstr "续期访问权限"
+
+#. Organization owner setup, description of the single-use credential supplied by the server
+msgid "Only the person setting up the team needs this step."
+msgstr "只有设置团队的人需要完成此步骤。"
+
+#. Organization owner setup, label for the owner's one-time setup credential
+msgid "Owner setup key"
+msgstr "所有者设置密钥"
+
+#. Organization owner setup, hint inside the one-time credential field
+msgid "Paste the setup key"
+msgstr "粘贴设置密钥"
+
+#. Organization owner setup, button to register the first owner and this device
+msgid "Create owner account"
+msgstr "创建所有者账号"
+
+#. Personal computer setup, heading above approval controls
+msgid "Connect a personal computer"
+msgstr "连接个人电脑"
+
+#. empty chat pane welcome heading
+msgid "Ready to chat?"
+msgstr "准备好聊天了吗？"
+
+#. empty chat welcome prompt; {} is the agent's name
+msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
+msgstr "请 {} 起草一份会议议程。在下方输入，或点击麦克风录音，再点一次发送。"
+
+#. empty chat pane welcome subtitle
+msgid "Open a chat in the sidebar or start one below."
+msgstr "从侧边栏打开对话，或在下方开始新对话。"
+
+#. New Session dialog, title (noun: a new chat to start)
+msgid "New chat"
+msgstr "新建对话"
+
+#. Chat starter, draft a meeting agenda
+msgid "Plan a meeting"
+msgstr "安排会议"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a 15-minute agenda for a weekly team check-in."
+msgstr "为每周 15 分钟的团队例会拟一份议程。"
+
+#. Chat starter, plan a project
+msgid "Plan a project"
+msgstr "规划项目"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Ask me three questions to help me plan a project."
+msgstr "问我三个问题，帮我规划项目。"
+
+#. Chat starter, review changes to a project
+msgid "Review changes"
+msgstr "检查改动"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Review my latest code changes and explain any risks in plain language."
+msgstr "检查我最近的代码改动，用通俗的话说明可能存在的风险。"
+
+#. Chat starter, draft an email
+msgid "Draft an email"
+msgstr "起草邮件"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a friendly reminder to send feedback by Friday."
+msgstr "帮我写一条友好提醒，请大家在周五之前反馈。"
+
+#. Instant New Chat Canvas subtitle below the greeting
+msgid "Edit your message below, then send it."
+msgstr "在下方编辑消息，然后发送。"
+
+#. Quick chat setup, instructions before choosing an editable draft
+msgid "Pick a draft or type your own message. Send when you’re ready."
+msgstr "选择草稿或自己输入消息，准备好后再发送。"
+
+#. Instant New Chat Canvas status line while creating the agent session
+msgid "Starting a chat with {}…"
+msgstr "正在与 {} 开始对话…"
+
+#. Quick chat setup, error when the user requests a new chat while disconnected
+msgid "Connect a computer before starting a chat."
+msgstr "请先连接电脑再开始对话。"
+
+#. Connection page, remote computer address field
+msgid "Computer address"
+msgstr "电脑地址"
+
+#. Connection page, button (verb phrase): discover and add an organization-managed Host
+msgid "Sign in"
+msgstr "登录"
+
+#. Welcome, button to hide local installation instructions
+msgid "Hide setup steps"
+msgstr "隐藏设置步骤"
+
+#. Welcome, button to reveal local installation instructions
+msgid "Set up this computer"
+msgstr "设置此电脑"
+
+#. Organization, shortcut for signed-in members
+msgid "Rooms"
+msgstr "房间"
+
+#. Organization Overview tab card subtitle explaining discovery and provisioning
+msgid "Use your company address to connect automatically."
+msgstr "使用公司地址自动连接。"
+
+#. Organization, disclose optional administrator tools
+msgid "Setup and administration"
+msgstr "设置与管理"
+
+#. Organization rooms, guidance before selection or empty history message after selection
+msgid "Loading messages…"
+msgstr "正在加载消息…"
+
+#. Organization, no rooms have been shared yet
+msgid "Ask a teammate to add you to a room."
+msgstr "请让团队成员将你添加到房间。"
+
+#. Organization, a room must be selected first
+msgid "Choose a room to read the conversation."
+msgstr "选择房间即可阅读对话。"
+
+#. Organization, suggest how to begin in an empty room
+msgid "Say hello and share what you’re working on."
+msgstr "打个招呼，聊聊你正在做的事。"
+
+#. empty chat, example request when voice is unavailable
+msgid "Try asking for a meeting agenda in the message box below."
+msgstr "试着在下方的消息框中请对方拟一份会议议程。"
+
+#. Organization, label for this computer in the directory
+msgid "Device Name"
+msgstr "设备名称"
+
+#. Organization, confirm the invitation
+msgid "Join Organization"
+msgstr "加入组织"
+
+#. Organization connection, button to revoke this device's access
+msgid "Revoke Device"
+msgstr "撤销设备访问权限"
+
+#. Organization rooms, transient status while opening the live message stream
+msgid "Connecting"
+msgstr "正在连接"
+
+#. Organization rooms, button creating the selected kind of room
+msgid "Create Room"
+msgstr "创建房间"
+
+#. Organization rooms, room type option for a direct conversation
+msgid "Direct"
+msgstr "私聊"
+
+#. Organization rooms, badge identifying a participant from outside the organization
+msgid "External"
+msgstr "外部"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Message"
+msgstr "消息"
+
+#. Organization rooms, heading for creating a shared conversation
+msgid "New Room"
+msgstr "新建房间"
+
+#. Organization rooms, empty state pointing to the room creation form below
+msgid "No rooms yet. Create one below."
+msgstr "还没有房间。在下方创建一个吧。"
+
+#. Organization rooms, heading above the list of shared conversations
+msgid "Organization Rooms"
+msgstr "组织房间"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Pause Room"
+msgstr "暂停房间"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Resume Room"
+msgstr "恢复房间"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Room is paused"
+msgstr "房间已暂停"
+
+#. Organization rooms, hint for the title of the room
+msgid "Room name"
+msgstr "房间名称"
+
+#. Organization rooms, detail title before a room is selected
+msgid "Select a room"
+msgstr "选择房间"
+
+#. Organization rooms, optional field identifying the team that can access the room
+msgid "Team group (optional)"
+msgstr "团队分组（可选）"
+
+#. composer, accessibility label and tooltip of the universal "+" context menu button
+msgid "Add context, files, or modes"
+msgstr "添加背景信息、文件或模式"
+
+#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
+msgid "Message {}…"
+msgstr "给 {} 发消息…"
+
+#. composer, accessibility label of the inline model & effort selector pill
+msgid "Model: {}"
+msgstr "模型：{}"
+
+#. composer, placeholder of the message editor in Standard mode when no agent name is set
+msgid "Reply…"
+msgstr "回复…"
+
+#. composer, hover tooltip on the Standard-mode Send button
+msgid "Send · right-click to steer or queue"
+msgstr "发送 · 右键点击以调整方向或加入队列"
+
+#. Quick chat setup, accessible name for having the app choose an agent persona
+msgid "Auto persona"
+msgstr "自动选择智能体"
+
+#. Instant New Chat Canvas close button (returns to active chat)
+msgid "Back to chat"
+msgstr "返回对话"
+
+#. Quick chat setup, tooltip for returning to chat with the Escape key
+msgid "Back to chat · Esc"
+msgstr "返回对话 · Esc"
+
+#. Instant New Chat Canvas button that opens the full advanced New Session dialog
+msgid "More options…"
+msgstr "更多选项…"
+
+#. Instant New Chat Canvas greeting heading
+msgid "What would you like to work on?"
+msgstr "你想做什么？"
+
+#. Organization navigation, tab for agents shared with the member's groups
+msgid "Agents"
+msgstr "智能体"
+
+#. Organization, signed-in status badge when the member role has not loaded yet.
+msgid "Connected"
+msgstr "已连接"
+
+#. Organization navigation, tab for administration of organization and group rules
+msgid "Policies"
+msgstr "策略"
+
+#. Organization header, badge for the most recent server connection check
+msgid "Reachable"
+msgstr "可访问"
+
+#. Organization header, button ending this device's organization session
+msgid "Sign out"
+msgstr "退出登录"
+
+#. composer, link beside the transcribing notice (an action: cancel the transcription)
+msgid "Cancel transcription"
+msgstr "取消转写"
+
+#. auxiliary side panel tab for active artifact / editable canvas
+msgid "Canvas"
+msgstr "画布"
+
+#. Message composer, badge showing that in-depth research is selected
+msgid "Deep Research"
+msgstr "深度研究"
+
+#. Message composer, badge showing that planning mode is selected
+msgid "Plan"
+msgstr "计划"
+
+#. Message composer, accessibility label for clearing the Canvas mode selection
+msgid "Remove Canvas mode"
+msgstr "移除画布模式"
+
+#. Message composer, accessibility label for turning off in-depth research
+msgid "Remove Deep Research mode"
+msgstr "移除深度研究模式"
+
+#. Message composer, accessibility label for removing planning mode from the next message
+msgid "Remove Plan mode"
+msgstr "移除计划模式"
+
+#. Invite redemption, no confirmed membership and no automatic repeat
+msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
+msgstr "无法确认邀请。请检查网络连接，或向团队索取新链接。"
+
+#. Pairing, a work invitation or an incomplete pairing link is in the wrong field
+msgid "Check the pairing link. For a work invite, choose Use an invite."
+msgstr "请检查配对链接。如果是工作邀请，请选择“使用邀请”。"
+
+#. Pairing dialog, a code requires the computer's address
+msgid "Enter your computer’s address above or paste the full pairing link."
+msgstr "请在上方输入电脑地址，或粘贴完整的配对链接。"
+
+#. Quick chat setup, fallback error when session creation fails
+msgid "Couldn’t start the chat. Try again."
+msgstr "无法开始对话，请重试。"
+
+#. Welcome, a sample message asking for an email
+msgid "Example · Draft a friendly reminder to send feedback by Friday."
+msgstr "示例 · 帮我写一条友好提醒，请大家在周五之前反馈。"
+
+#. Welcome, sample email reply. No message is sent.
+msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"
+msgstr "大家好，能在周五之前发来反馈吗？简单列几点就好。谢谢大家抽空看看！"
+
+#. Welcome, switch between the two local example chats
+msgid "Show another example"
+msgstr "查看另一个示例"
+
+#. Chat, failed to load the first page
+msgid "We couldn’t load the messages. Check your connection and try again."
+msgstr "无法加载消息。请检查网络连接，然后重试。"
+
+#. Organization, address check confirms which team answered
+msgid "Found {}. Check the team name before joining."
+msgstr "已找到 {}。请在加入前核对团队名称。"
+
+#. Organization, the address check did not reach the team
+msgid "Check your team’s address and your connection, then try again."
+msgstr "请检查团队地址和网络连接，然后重试。"
+
+#. Organization, no saved access to renew
+msgid "Sign in again to renew access."
+msgstr "请重新登录以续期访问权限。"
+
+#. Organization, sign-in renewal succeeded
+msgid "Access renewed."
+msgstr "访问权限已续期。"
+
+#. Organization, team setup has not assigned a computer
+msgid "Ask your team to check which computer is assigned to you."
+msgstr "请让团队确认分配给你的是哪台电脑。"
+
+#. Organization, starting the connection after selecting a work computer
+msgid "Connecting to {}…"
+msgstr "正在连接 {}…"
+
+#. Organization, waiting for a computer to be assigned
+msgid "Getting your work computer ready…"
+msgstr "正在准备你的工作电脑…"
+
+#. Organization, user must finish sign-in in the browser
+msgid "Sign in using your browser, then return to Pod."
+msgstr "请在浏览器中登录，然后返回 Pod。"
+
+#. Organization, looking up the company address
+msgid "Finding your team…"
+msgstr "正在查找你的团队…"
+
+#. Organization, invite sign-in after looking up a company address
+msgid "Found {}. Use your invite to join, then choose Connect my computer."
+msgstr "已找到 {}。请使用邀请加入，然后选择“连接我的电脑”。"
+
+#. Connection dialog, a link was pasted in the company address field
+msgid "Enter your company address or use the pairing field for a computer link."
+msgstr "请输入公司地址，或将电脑链接粘贴到配对栏。"
+
+#. Organization Add Managed Host button to provision a managed Host using the active org session
+msgid "Connect my computer"
+msgstr "连接我的电脑"

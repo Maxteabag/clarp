@@ -580,12 +580,18 @@ fn wire_bridges(window: &AppWindow) {
     });
     conn.on_connect_host(|url, token| {
         with_window(|app, _| {
+            if !app.engine.borrow().connected() && app.engine.borrow().roster().agents().is_empty() {
+                app.auto_connection_page.set(true);
+            }
             app.engine.borrow_mut().connect_to_server(&url, &token);
             pump_now(app);
         })
     });
     conn.on_pair_host(|url, code| {
         with_window(|app, _| {
+            if !app.engine.borrow().connected() && app.engine.borrow().roster().agents().is_empty() {
+                app.auto_connection_page.set(true);
+            }
             app.engine.borrow_mut().pair_device(&url, &code);
             pump_now(app);
         })

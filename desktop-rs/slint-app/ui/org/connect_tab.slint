@@ -9,6 +9,8 @@ import { OrgGovBridge } from "enterprise_models.slint";
 
 export component OrgConnectTab inherits VerticalLayout {
     min-width: 0px;
+    private property <bool> show-setup;
+    private property <bool> show-invite;
     ScrollView {
     vertical-stretch: 1;
     min-width: 0px;
@@ -17,29 +19,90 @@ export component OrgConnectTab inherits VerticalLayout {
         padding-right: 8px;
         padding-bottom: 20px;
 
+        if OrgBridge.signed-in: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            TextButton {
+                // i18n: Organization, shortcut for signed-in members
+                text: @tr("Rooms");
+                accessible-id: "org-start-rooms";
+                primary: true;
+                clicked => { OrgBridge.select-tab("rooms"); }
+            }
+            TextButton {
+                // i18n: Organization, signed-in users can still review another invitation
+                text: @tr("Use an invite");
+                clicked => { root.show-invite = !root.show-invite; }
+            }
+        }
+        if !OrgBridge.signed-in || root.show-invite || OrgBridge.join-input != "": OrgCard {
+            // i18n: Organization, first step for an invited employee
+            title: @tr("Join your team");
+            // i18n: Organization, how to use a full link or a separate code
+            subtitle: @tr("Paste your invite link. If you only have a code, enter your team’s address below too.");
+            // i18n: Organization, secret invitation field
+            FormLabel { text: @tr("Invite link or code"); }
+            Field {
+                text <=> OrgBridge.join-input;
+                input-type: password;
+                input-id: "org-invite-input";
+                enabled: !OrgBridge.busy;
+                // i18n: Organization, accessible name for the invitation field
+                accessible-label: @tr("Invite link or code");
+            }
+            if OrgBridge.join-input != "": Text {
+                text: OrgBridge.invite-preview(OrgBridge.join-input, OrgBridge.server-url);
+                font-size: 12 * Look.unit;
+                color: Palette.chrome-text;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            // i18n: Organization, label for this computer in the directory
+            FormLabel { text: @tr("Device Name"); }
+            // i18n: Organization, device name example
+            Field { text <=> OrgBridge.join-device; placeholder-text: @tr("Pod Desktop"); }
+            HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    accessible-id: "org-invite-join";
+                    // i18n: Organization, confirm redemption of this invitation
+                    text: OrgBridge.busy ? @tr("Connecting…")
+                        // i18n: Organization, confirm the invitation
+                        : @tr("Join Organization");
+                    primary: true;
+                    enabled: !OrgBridge.busy && OrgBridge.join-input != "";
+                    clicked => { OrgBridge.submit-join(); root.show-invite = false; }
+                }
+            }
+        }
+
         // Server URL & Health
         OrgCard {
             // i18n: Organization connection, heading for the server address and session controls
             title: @tr("Server");
             // i18n: Organization connection, help for entering the organization's server address
-            subtitle: @tr("Connect to your organization server.");
+            subtitle: @tr("Enter the address your team sent with your code.");
             HorizontalLayout {
                 spacing: 8px;
                 Field {
+                    input-id: "org-team-address";
                     text <=> OrgBridge.server-url;
                     edited(value) => { OrgConsole.address-edited(); }
-                    placeholder-text: "http://127.0.0.1:7690";
+                    enabled: !OrgBridge.busy;
+                    placeholder-text: "https://team.example.com";
                     accepted => { OrgBridge.check-health(); }
                 }
                 TextButton {
                     // i18n: Organization connection, button to check whether the server responds
-                    text: @tr("Check Health");
+                    text: @tr("Check connection");
+                    enabled: !OrgBridge.busy && OrgBridge.server-url != "";
                     primary: true;
                     clicked => { OrgBridge.check-health(); }
                 }
                 if OrgBridge.signed-in: TextButton {
                     // i18n: Organization connection, button to renew the current device's access token
-                    text: @tr("Refresh Token");
+                    text: @tr("Renew access");
                     clicked => { OrgBridge.refresh-token(); }
                 }
                 if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
@@ -78,9 +141,9 @@ export component OrgConnectTab inherits VerticalLayout {
         // Add Managed Host (Org Discovery -> OIDC / Org session -> POST /v1/me/host)
         OrgCard {
             // i18n: Organization Overview tab card title for adding an organization-managed Host
-            title: @tr("Add Managed Host");
+            title: @tr("Sign in through work");
             // i18n: Organization Overview tab card subtitle explaining discovery and provisioning
-            subtitle: @tr("Enter your organization domain or URL to discover sign-in and connect your managed Pod Host.");
+            subtitle: @tr("Use your company address to connect automatically.");
             HorizontalLayout {
                 spacing: 8px;
                 Field {
@@ -91,14 +154,14 @@ export component OrgConnectTab inherits VerticalLayout {
                 }
                 TextButton {
                     // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
-                    text: OrgGovBridge.managed-host-busy ? @tr("Connecting…") : @tr("Add Managed Host");
+                    text: OrgGovBridge.managed-host-busy ? @tr("Connecting…") : @tr("Sign in");
                     primary: true;
                     enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
                     clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
                 }
                 if OrgBridge.signed-in: TextButton {
                     // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
-                    text: @tr("Provision My Host");
+                    text: @tr("Connect my computer");
                     enabled: !OrgGovBridge.managed-host-busy;
                     clicked => { OrgGovBridge.provision-managed-host(); }
                 }
@@ -143,8 +206,17 @@ export component OrgConnectTab inherits VerticalLayout {
             }
         }
 
-        // Tier 1: Bootstrap Owner + Join with Invite side by side
         HorizontalLayout {
+            alignment: start;
+            TextButton {
+                // i18n: Organization, disclose optional administrator tools
+                text: @tr("Setup and administration");
+                accessible-id: "org-setup";
+                clicked => { root.show-setup = !root.show-setup; }
+            }
+        }
+        // Keep owner, runner and directory forms out of the invitation path.
+        if root.show-setup: HorizontalLayout {
             spacing: 14px;
             OrgCard {
                 horizontal-stretch: 1;
@@ -152,11 +224,11 @@ export component OrgConnectTab inherits VerticalLayout {
                 // i18n: Organization owner setup, heading for creation of the first owner account
                 title: @tr("Set Up Organization Owner");
                 // i18n: Organization owner setup, description of the single-use credential supplied by the server
-                subtitle: @tr("First-time setup using the one-time token from your server.");
+                subtitle: @tr("Only the person setting up the team needs this step.");
                 // i18n: Organization owner setup, label for the owner's one-time setup credential
-                FormLabel { text: @tr("Bootstrap Token"); }
+                FormLabel { text: @tr("Owner setup key"); }
                 // i18n: Organization owner setup, hint inside the one-time credential field
-                Field { text <=> OrgBridge.bootstrap-token; input-type: password; placeholder-text: @tr("Paste bootstrap token"); }
+                Field { text <=> OrgBridge.bootstrap-token; input-type: password; placeholder-text: @tr("Paste the setup key"); }
                 // i18n: Organization owner setup, label for the name shown to teammates
                 FormLabel { text: @tr("Display Name"); }
                 // i18n: Organization owner setup, example name in the member profile field
@@ -172,7 +244,7 @@ export component OrgConnectTab inherits VerticalLayout {
                     alignment: end;
                     TextButton {
                         // i18n: Organization owner setup, button to register the first owner and this device
-                        text: @tr("Bootstrap Owner");
+                        text: @tr("Create owner account");
                         primary: true;
                         clicked => { OrgBridge.submit-bootstrap(); }
                     }
@@ -182,36 +254,8 @@ export component OrgConnectTab inherits VerticalLayout {
             OrgCard {
                 horizontal-stretch: 1;
                 min-width: 0px;
-                // i18n: Join an organization, heading for enrollment using an invitation
-                title: @tr("Join via Invite or Link");
-                // i18n: Join an organization, instructions for pasting a code or link, keep the URL scheme literal
-                subtitle: @tr("Paste an invite code or a pod://org-join?... link to enroll this desktop.");
-                // i18n: Join an organization, invitation field label, keep the example URL format intact
-                FormLabel { text: @tr("Invite Code or pod://org-join Link"); }
-                Field { text <=> OrgBridge.join-input; placeholder-text: "pod://org-join?org_id=...&code=..."; }
-                // i18n: Join an organization, label for the new device's name in the directory
-                FormLabel { text: @tr("Device Name"); }
-                // i18n: Join an organization, suggested name for this installation
-                Field { text <=> OrgBridge.join-device; placeholder-text: @tr("Pod Desktop"); }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        // i18n: Join an organization, button to redeem the invitation on this computer
-                        text: @tr("Join Organization");
-                        primary: true;
-                        clicked => { OrgBridge.submit-join(); }
-                    }
-                }
-
-                Rectangle { height: 1px; background: Palette.rule; }
-
-                Text {
-                    // i18n: Personal Host enrollment, heading for authorizing a computer by device code
-                    text: @tr("Device Code Approval (Personal Pod Host)");
-                    color: Palette.text;
-                    font-size: 13 * Look.unit;
-                    font-weight: 600;
-                }
+                // i18n: Personal computer setup, heading above approval controls
+                title: @tr("Connect a personal computer");
                 HorizontalLayout {
                     spacing: 8px;
                     Field { text <=> OrgBridge.device-user-code; placeholder-text: "XXXX-XXXX"; }
@@ -244,7 +288,7 @@ export component OrgConnectTab inherits VerticalLayout {
         }
 
         // Runner enrollment
-        HorizontalLayout {
+        if root.show-setup: HorizontalLayout {
             spacing: 14px;
             OrgCard {
                 horizontal-stretch: 1;
@@ -283,7 +327,7 @@ export component OrgConnectTab inherits VerticalLayout {
         }
 
         // Tier 2 Enterprise: OIDC/PKCE & SCIM 2.0
-        OrgCard {
+        if root.show-setup: OrgCard {
             // i18n: Organization single sign-on, heading for configuring the identity provider
             title: @tr("Single Sign-On (SSO)");
             // i18n: Organization single sign-on, description of login settings and matching group memberships to roles
@@ -326,7 +370,7 @@ export component OrgConnectTab inherits VerticalLayout {
             Field { text <=> OrgBridge.oidc-role-map; placeholder-text: @tr("Group Role Map (e.g. Sales=member, Platform-Admins=org_admin)"); }
         }
 
-        OrgCard {
+        if root.show-setup: OrgCard {
             // i18n: Organization directory sync, heading for automatic account management via SCIM
             title: @tr("Directory Sync (SCIM)");
             // i18n: Organization directory sync, description of account creation and revocation through the directory

@@ -15,6 +15,7 @@ export struct VoiceItem {
 
 // The voice dialog's state and commands (Rust sets and handles them).
 export global VoiceBridge {
+    in property <bool> input-enabled;
     in property <string> agent-name;
     in property <string> bio;
     in property <bool> loading;

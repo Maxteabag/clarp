@@ -448,7 +448,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
             let agent = !selected.is_empty() && !selected.starts_with("pair:");
             let recording = crate::platform::audio::with(|audio| audio.recording()).unwrap_or(false);
-            if agent || recording {
+            if recording || (agent && !crate::launch_view::is_instant_open()) {
                 crate::platform::audio::with(|audio| audio.toggle_recording_for_session(&selected));
             }
         }

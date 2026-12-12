@@ -264,11 +264,28 @@ pub fn wire(window: &AppWindow) {
             Err(error) => eprintln!("clarp-slint: could not copy the install command: {error}"),
         }
     });
+    bridge.on_open_invite(|| {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+        if !app.features.borrow().is_command_allowed("organization") {
+            return;
+        }
+        if !window.get_overlay().is_empty() {
+            crate::commands::close_overlay(&app, &window);
+        }
+        window.global::<crate::OrgBridge>().set_active_tab("connect".into());
+        crate::commands::run(&app, &window, "organization");
+    });
     bridge.on_pair_remote(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             open_connection(&app, &window);
             window.invoke_open_host_action("".into(), "pair".into());
             app.refresh(&[Change::Connection]);
+        }
+    });
+    bridge.on_retry_conversation(|session| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().refresh_session(&session);
+            crate::pump_now(&app);
         }
     });
     bridge.on_try_again(|url| {

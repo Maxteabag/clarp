@@ -338,6 +338,18 @@ fn connecting_pairing_and_forgetting_a_host() {
     d.until("live", |e| e.connection_state() == "live" && e.roster().agents().len() == 2);
     assert_eq!(d.engine.settings().string("connection/baseUrl", ""), clarp_core::settings::normalized_base_url(&host.base));
 
+    for (base, code) in [
+        (host.base.as_str(), "pod://org-join?code=private"),
+        ("pod://pair?url=https://host.example", ""),
+        ("", "123456"),
+        ("bad address", "123456"),
+    ] {
+        d.engine.pair_device(base, code);
+        assert_eq!(d.engine.base_url(), host.base);
+        assert_eq!(d.engine.connection_state(), "live");
+        assert!(!d.engine.error().is_empty() && !d.engine.error().contains("private"));
+    }
+    assert!(host.requests("POST", "/pairing/exchange").is_empty());
     d.engine.pair_device(&host.base, "999999");
     d.until("pairing refused", |e| e.connection_state() == "offline" && e.error().contains("pairing code expired"));
     d.engine.pair_device(&host.base, "123456");

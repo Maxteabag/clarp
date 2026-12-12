@@ -1,3 +1,5 @@
+import { VoiceBridge } from "../voice.slint";
+import { EmptyChat } from "empty_chat.slint";
 import { Palette, Focus, FocusRing, Frame, PaneFrame, ChatLook, Look, VimBridge, ChatText, SendFlight, ChromeText } from "../theme.slint";
 import { Composer, Attachment, MentionRow, MentionBridge, TipButton, ComposerKeys, QueueStrip, WaitingTurn } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
@@ -5,7 +7,6 @@ import { Transcript, MessageRow, MeasureRow } from "../transcript.slint";
 import { AgentDialogs } from "../agent_dialogs.slint";
 import { TypingIndicator } from "../cells.slint";
 import { ProfileBridge } from "../profile.slint";
-import { AgentAvatar } from "../avatar.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { FindBridge, FindBar } from "../find_bar.slint";
 import { HostDownCard, HostDownPanel, HostDownBridge } from "../host_down.slint";
@@ -431,103 +432,20 @@ export component Pane inherits Rectangle {
             journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
           }
           // Friendly empty-chat / empty-pane welcome view.
-          if root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: Rectangle {
+          if root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: EmptyChat {
             x: root.pane-side;
             y: root.pane-top + root.header-height;
             width: parent.width - 2 * root.pane-side;
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
-            VerticalLayout {
-                width: Math.min(parent.width - 48px, 420px);
-                height: self.preferred-height;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                spacing: 12px;
-                alignment: center;
-                if root.pane.session != "": HorizontalLayout {
-                    alignment: center;
-                    AgentAvatar {
-                        size: 56px;
-                        portrait: root.pane.portrait;
-                        name: root.pane.name;
-                        initial: root.pane.initial;
-                        symbol: root.pane.symbol;
-                        initial-color: Palette.chrome-text;
-                    }
-                }
-                if root.pane.session == "": HorizontalLayout {
-                    alignment: center;
-                    Image {
-                        source: @image-url("../icons/clarp.svg");
-                        width: 44px;
-                        height: 44px;
-                        colorize: Palette.accent;
-                    }
-                }
-                Text {
-                    text: root.pane.session != ""
-                        ? root.pane.name
-                        // i18n: empty chat pane welcome heading
-                        : @tr("No chat selected");
-                    color: Palette.chrome-text;
-                    font-size: 18 * Look.unit;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.pane.session != ""
-                        // i18n: empty chat welcome prompt; {} is the agent's name
-                        ? @tr("Start a conversation with {}", root.pane.name)
-                        // i18n: empty chat pane welcome subtitle
-                        : @tr("Pick a conversation from the sidebar or start a new one.");
-                    color: Palette.muted;
-                    font-size: 13 * Look.unit;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                if root.pane.session == "": HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: empty-new-row.preferred-width;
-                        height: 36px;
-                        border-radius: 18px;
-                        background: empty-new-touch.pressed ? Palette.accent.darker(0.14) : empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        accessible-role: button;
-                        accessible-id: "empty-pane-new-chat";
-                        // i18n: empty pane welcome button that starts a new chat
-                        accessible-label: @tr("New chat");
-                        accessible-action-default => { root.new-agent(); }
-                        empty-new-row := HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 18px;
-                            spacing: 8px;
-                            Image {
-                                source: @image-url("../icons/plus.svg");
-                                width: 14px;
-                                height: 14px;
-                                y: (parent.height - self.height) / 2;
-                                colorize: Palette.accent-text;
-                            }
-                            Text {
-                                // i18n: empty pane welcome button label
-                                text: @tr("New chat");
-                                color: Palette.accent-text;
-                                font-size: 13 * Look.unit;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-                        }
-                        empty-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
-                    }
-                }
-            }
+            pane: root.pane;
+            new-agent => { root.new-agent(); }
           }
           // Zero-friction Instant New Chat Canvas (Blueprint #2): centered
           // 820px stage with compact top pill bar, greeting header, and 4
           // contextual starter chips. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
           if root.instant-here: InstantCanvas {
+            has-draft: composer.draft != "";
             x: root.pane-side;
             y: root.pane-top;
             width: parent.width - 2 * root.pane-side;
@@ -683,6 +601,8 @@ export component Pane inherits Rectangle {
             // i18n: chat composer, note in place of sending while the chat's Host does not answer; {0} is the Host's name
             read-only-note: root.instant-here ? "" : (root.pane.read-only-host == "" ? "" : @tr("host_down.read_only" => "Showing saved messages. You can send again when {0} is back.", root.pane.read-only-host));
             transcribing: root.pane.transcribing;
+            // A new chat has no recipient yet. Never record for the chat behind it.
+            voice-input: VoiceBridge.input-enabled && !root.instant-here && !root.pane.pair && root.pane.read-only-host == "";
             recording: root.pane.recording;
             live-transcript: root.pane.live-transcript;
             playing: root.pane.playing && root.pane.active;

@@ -39,10 +39,10 @@ export component ComposerNotices inherits VerticalLayout {
         spacing: 8px;
         Text {
             text: root.live-transcript == ""
-                // i18n: composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
-                ? @tr("● Recording · Ctrl+Shift+Space sends")
+                // i18n: composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+                ? @tr("● Recording · Click the mic to send")
                 // i18n: composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
-                : @tr("● Live");
+                : @tr("● Mic to send");
             color: Palette.danger;
             font-size: 12 * Look.unit;
             horizontal-stretch: 0;

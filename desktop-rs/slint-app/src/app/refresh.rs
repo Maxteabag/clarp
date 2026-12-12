@@ -297,10 +297,10 @@ impl App {
                         } else {
                             self.auto_connection_page.get()
                                 && conn == "live"
-                                && !empty
                                 && changes.contains(&Change::Roster)
                         };
                     let should_open = overlay.is_empty()
+                        && window.get_surface() != "organization"
                         && empty
                         && !host_down_page
                         && matches!(conn, "offline" | "unauthorized")

@@ -282,6 +282,7 @@ export global OrgBridge {
     callback revoke-device();
     callback sign-out();
     callback submit-bootstrap();
+    pure callback invite-preview(string, string) -> string;
     callback submit-join();
     callback submit-device-approve();
     callback start-device-flow();

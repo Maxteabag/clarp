@@ -180,14 +180,15 @@ pub fn wire(window: &AppWindow) {
         })
     });
     globals.on_instant_starter(|prompt| {
-        with_window(|app, window| {
-            let prompt = prompt.to_string();
-            if app.engine.borrow().connected() {
-                instant_submit(app, window, &prompt);
-            } else {
-                let pane = app.active_id();
-                let len = prompt.len();
-                app.set_draft_at(&pane, &prompt, len);
+        with_window(|app, _| {
+            // A suggestion is an editable draft, even when connected. Recheck
+            // the draft here in case a keystroke beat the next UI refresh.
+            if !instant(|s| s.open && !s.submitting) || !app.active_draft().is_empty() {
+                return;
+            }
+            let pane = app.active_id();
+            if !pane.is_empty() {
+                app.set_draft_at(&pane, &prompt, prompt.len());
                 app.focus_composer();
             }
         })

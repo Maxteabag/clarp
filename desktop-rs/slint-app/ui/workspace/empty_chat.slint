@@ -1,0 +1,113 @@
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { HostDownBridge } from "../host_down.slint";
+import { VoiceBridge } from "../voice.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { PaneView } from "models.slint";
+
+export component EmptyChat inherits Rectangle {
+    in property <PaneView> pane;
+    callback new-agent();
+    VerticalLayout {
+        width: Math.min(parent.width - 48px, 420px);
+        height: self.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        spacing: 12px;
+        alignment: center;
+        if root.pane.session != "": HorizontalLayout {
+            alignment: center;
+            AgentAvatar {
+                size: 56px;
+                portrait: root.pane.portrait;
+                name: root.pane.name;
+                initial: root.pane.initial;
+                symbol: root.pane.symbol;
+                initial-color: Palette.chrome-text;
+            }
+        }
+        if root.pane.session == "": HorizontalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../icons/clarp.svg");
+                width: 44px;
+                height: 44px;
+                colorize: Palette.accent;
+            }
+        }
+        Text {
+            text: root.pane.session != ""
+                ? root.pane.name
+                // i18n: empty chat pane welcome heading
+                : @tr("Ready to chat?");
+            color: Palette.chrome-text;
+            font-size: 18 * Look.unit;
+            font-weight: 700;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            // i18n: Chat, loading the first page of messages
+            text: root.pane.loading-messages ? @tr("Loading messages…")
+                // i18n: Chat, failed to load the first page
+                : root.pane.messages-failed ? @tr("We couldn’t load the messages. Check your connection and try again.")
+                : root.pane.session != ""
+                ? (root.pane.pair || !VoiceBridge.input-enabled || root.pane.read-only-host != ""
+                    // i18n: empty chat, example request when voice is unavailable
+                    ? @tr("Try asking for a meeting agenda in the message box below.")
+                    // i18n: empty chat welcome prompt; {} is the agent's name
+                    : @tr("Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send.", root.pane.name))
+                // i18n: empty chat pane welcome subtitle
+                : @tr("Open a chat in the sidebar or start one below.");
+            color: Palette.muted;
+            font-size: 13 * Look.unit;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.pane.messages-failed && root.pane.session != "": HorizontalLayout {
+            alignment: center;
+            TextButton {
+                // i18n: Chat, reload messages for this conversation
+                text: @tr("Retry");
+                accessible-id: "empty-chat-retry";
+                clicked => { HostDownBridge.retry-conversation(root.pane.session); }
+            }
+        }
+        if root.pane.session == "": HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: empty-new-row.preferred-width;
+                height: 36px;
+                border-radius: 18px;
+                background: empty-new-touch.pressed ? Palette.accent.darker(0.14) : empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                accessible-role: button;
+                accessible-id: "empty-pane-new-chat";
+                // i18n: empty pane welcome button that starts a new chat
+                accessible-label: @tr("New chat");
+                accessible-action-default => { root.new-agent(); }
+                empty-new-row := HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 18px;
+                    spacing: 8px;
+                    Image {
+                        source: @image-url("../icons/plus.svg");
+                        width: 14px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Palette.accent-text;
+                    }
+                    Text {
+                        // i18n: empty pane welcome button label
+                        text: @tr("New chat");
+                        color: Palette.accent-text;
+                        font-size: 13 * Look.unit;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                empty-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+            }
+        }
+    }
+}

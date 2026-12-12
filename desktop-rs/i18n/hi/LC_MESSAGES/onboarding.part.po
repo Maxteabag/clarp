@@ -1,0 +1,511 @@
+#. Organization, next steps for a signed-in member
+msgid "Connected to {}. Open Rooms or Agents to start chatting."
+msgstr "{} से जुड़ गए हैं। चैट शुरू करने के लिए कमरे या एजेंट खोलें।"
+
+#. Organization, required fields for a new owner
+msgid "Enter the setup key, name and email."
+msgstr "सेटअप कुंजी, नाम और ईमेल दर्ज करें।"
+
+#. Organization, destination preview before sharing a private invitation code
+msgid "Join at {}"
+msgstr "{} पर जुड़ें"
+
+#. Organization, success after redeeming an invitation
+msgid "You’ve joined your team."
+msgstr "आप टीम में शामिल हो गए हैं।"
+
+#. Organization, the pasted value is incomplete or for a different purpose
+msgid "Check the invite link or ask your team for a new one."
+msgstr "निमंत्रण लिंक जाँचें या टीम से नया लिंक माँगें।"
+
+#. Organization, invitation contains an unusable destination
+msgid "Ask your team for a link with a valid address."
+msgstr "टीम से सही पते वाला लिंक माँगें।"
+
+#. Organization, the invitation code needs a separate address
+msgid "Enter your team’s full address below, including https://."
+msgstr "नीचे टीम का पूरा पता https:// के साथ दर्ज करें।"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+msgid "Record a voice message"
+msgstr "वॉइस मैसेज रिकॉर्ड करें"
+
+#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+msgid "● Recording · Click the mic to send"
+msgstr "● रिकॉर्डिंग जारी है · भेजने के लिए माइक पर क्लिक करें"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "● Mic to send"
+msgstr "● भेजने के लिए माइक दबाएँ"
+
+#. Connection page first-run card heading above one-line install command
+msgid "Setting up your own computer?"
+msgstr "अपना कंप्यूटर सेट कर रहे हैं?"
+
+#. Connection page first-run note explaining loopback auto-probe
+msgid "Run this command in Terminal, then choose Connect."
+msgstr "टर्मिनल में यह कमांड चलाएँ, फिर कनेक्ट करें चुनें।"
+
+#. Connection page, placeholder of the optional device token field (not required for local Hosts)
+msgid "Device key (optional on this computer)"
+msgstr "डिवाइस कुंजी (इस कंप्यूटर पर वैकल्पिक)"
+
+#. Connection page, accessibility label of the access token field (noun: a secret key)
+msgid "Device key"
+msgstr "डिवाइस कुंजी"
+
+#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+msgid "Paste a pairing link, or enter the address above and a one-time code below."
+msgstr "पेयरिंग लिंक चिपकाएँ या ऊपर पता और नीचे एक बार इस्तेमाल होने वाला कोड दर्ज करें।"
+
+#. Pairing field, hint for the one-time secret
+msgid "Pairing link or code"
+msgstr "पेयरिंग लिंक या कोड"
+
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Sign in through work"
+msgstr "काम के खाते से साइन इन करें"
+
+#. Connection page, placeholder for organization domain or URL to discover a Managed Host
+msgid "Company address (e.g. acme.com)"
+msgstr "कंपनी का पता (जैसे acme.com)"
+
+#. Connection page, state pill: the Host refused the token or code (adjective)
+msgid "Sign in again"
+msgstr "फिर से साइन इन करें"
+
+#. Connection status during exchange of the one-time pairing code
+msgid "Pairing…"
+msgstr "पेयर किया जा रहा है…"
+
+#. Connection page, button (verb phrase): delete the access token this computer has saved
+msgid "Forget device key"
+msgstr "डिवाइस कुंजी भूलें"
+
+#. Welcome, button opening the organization invitation form
+msgid "Use an invite"
+msgstr "निमंत्रण इस्तेमाल करें"
+
+#. Welcome, button to close the local sample conversation
+msgid "Close demo"
+msgstr "डेमो बंद करें"
+
+#. Welcome, button to reveal a sample conversation without connecting
+msgid "Try the demo"
+msgstr "डेमो आज़माएँ"
+
+#. Welcome, a sample user request based on fictional meeting notes
+msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
+msgstr "उदाहरण · इन नोट्स से एक योजना बनाओ। Mia के पास कीमतें हैं। Leo को कमरा बुक करना है। शुक्रवार को हमारी बैठक है।"
+
+#. Welcome, sample reply showing how a chat can turn notes into tasks
+msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
+msgstr "शुक्रवार से पहले\n1. Mia, कीमतें साझा करें।\n2. Leo, कमरा बुक करें।\nशुक्रवार को कीमतों की तुलना करके एक विकल्प चुनें।"
+
+#. First-run onboarding page title when no local Pod Host is running yet
+msgid "Welcome to Pod"
+msgstr "Pod में आपका स्वागत है"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid "Try a sample chat or connect to the computer that runs Pod."
+msgstr "चैट का उदाहरण देखें या उस कंप्यूटर से जुड़ें जिस पर Pod चल रहा है।"
+
+#. First-run onboarding note below the install command
+msgid "Run this command in Terminal. Pod will connect automatically."
+msgstr "टर्मिनल में यह कमांड चलाएँ। Pod अपने आप कनेक्ट हो जाएगा।"
+
+#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
+msgid "Pair another computer"
+msgstr "दूसरा कंप्यूटर जोड़ें"
+
+#. Organization, first step for an invited employee
+msgid "Join your team"
+msgstr "अपनी टीम से जुड़ें"
+
+#. Organization, how to use a full link or a separate code
+msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
+msgstr "निमंत्रण लिंक चिपकाएँ। अगर आपके पास सिर्फ़ कोड है, तो नीचे टीम का पता भी दर्ज करें।"
+
+#. Organization, secret invitation field
+msgid "Invite link or code"
+msgstr "निमंत्रण लिंक या कोड"
+
+#. Organization connection, help for entering the organization's server address
+msgid "Enter the address your team sent with your code."
+msgstr "टीम ने कोड के साथ जो पता भेजा है, वह दर्ज करें।"
+
+#. Organization connection, button to check whether the server responds
+msgid "Check connection"
+msgstr "कनेक्शन जाँचें"
+
+#. Organization connection, button to renew the current device's access token
+msgid "Renew access"
+msgstr "ऐक्सेस का नवीनीकरण करें"
+
+#. Organization owner setup, description of the single-use credential supplied by the server
+msgid "Only the person setting up the team needs this step."
+msgstr "यह चरण सिर्फ़ टीम सेट करने वाले व्यक्ति के लिए है।"
+
+#. Organization owner setup, label for the owner's one-time setup credential
+msgid "Owner setup key"
+msgstr "मालिक की सेटअप कुंजी"
+
+#. Organization owner setup, hint inside the one-time credential field
+msgid "Paste the setup key"
+msgstr "सेटअप कुंजी चिपकाएँ"
+
+#. Organization owner setup, button to register the first owner and this device
+msgid "Create owner account"
+msgstr "मालिक का खाता बनाएँ"
+
+#. Personal computer setup, heading above approval controls
+msgid "Connect a personal computer"
+msgstr "निजी कंप्यूटर जोड़ें"
+
+#. empty chat pane welcome heading
+msgid "Ready to chat?"
+msgstr "चैट शुरू करें?"
+
+#. empty chat welcome prompt; {} is the agent's name
+msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
+msgstr "{} से बैठक का एजेंडा बनाने को कहें। नीचे लिखें या रिकॉर्ड करने के लिए माइक पर क्लिक करें और भेजने के लिए फिर क्लिक करें।"
+
+#. empty chat pane welcome subtitle
+msgid "Open a chat in the sidebar or start one below."
+msgstr "साइडबार से चैट खोलें या नीचे नई चैट शुरू करें।"
+
+#. New Session dialog, title (noun: a new chat to start)
+msgid "New chat"
+msgstr "नई चैट"
+
+#. Chat starter, draft a meeting agenda
+msgid "Plan a meeting"
+msgstr "बैठक की योजना बनाएँ"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a 15-minute agenda for a weekly team check-in."
+msgstr "टीम की 15 मिनट की साप्ताहिक बैठक का एजेंडा बनाओ।"
+
+#. Chat starter, plan a project
+msgid "Plan a project"
+msgstr "प्रोजेक्ट की योजना बनाएँ"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Ask me three questions to help me plan a project."
+msgstr "प्रोजेक्ट की योजना बनाने में मेरी मदद के लिए मुझसे तीन सवाल पूछो।"
+
+#. Chat starter, review changes to a project
+msgid "Review changes"
+msgstr "बदलावों की समीक्षा करें"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Review my latest code changes and explain any risks in plain language."
+msgstr "कोड में मेरे हाल के बदलावों की समीक्षा करके आसान भाषा में जोखिम समझाओ।"
+
+#. Chat starter, draft an email
+msgid "Draft an email"
+msgstr "ईमेल का मसौदा बनाएँ"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a friendly reminder to send feedback by Friday."
+msgstr "शुक्रवार तक फ़ीडबैक भेजने की याद दिलाने के लिए एक विनम्र संदेश लिखो।"
+
+#. Instant New Chat Canvas subtitle below the greeting
+msgid "Edit your message below, then send it."
+msgstr "नीचे अपना मैसेज संपादित करें, फिर भेजें।"
+
+#. Quick chat setup, instructions before choosing an editable draft
+msgid "Pick a draft or type your own message. Send when you’re ready."
+msgstr "मसौदा चुनें या अपना मैसेज लिखें। तैयार होने पर भेजें।"
+
+#. Instant New Chat Canvas status line while creating the agent session
+msgid "Starting a chat with {}…"
+msgstr "{} के साथ चैट शुरू हो रही है…"
+
+#. Quick chat setup, error when the user requests a new chat while disconnected
+msgid "Connect a computer before starting a chat."
+msgstr "चैट शुरू करने से पहले कंप्यूटर जोड़ें।"
+
+#. Connection page, remote computer address field
+msgid "Computer address"
+msgstr "कंप्यूटर का पता"
+
+#. Connection page, button (verb phrase): discover and add an organization-managed Host
+msgid "Sign in"
+msgstr "साइन इन करें"
+
+#. Welcome, button to hide local installation instructions
+msgid "Hide setup steps"
+msgstr "सेटअप के चरण छिपाएँ"
+
+#. Welcome, button to reveal local installation instructions
+msgid "Set up this computer"
+msgstr "यह कंप्यूटर सेट करें"
+
+#. Organization, shortcut for signed-in members
+msgid "Rooms"
+msgstr "कमरे"
+
+#. Organization Overview tab card subtitle explaining discovery and provisioning
+msgid "Use your company address to connect automatically."
+msgstr "अपने आप कनेक्ट होने के लिए कंपनी का पता इस्तेमाल करें।"
+
+#. Organization, disclose optional administrator tools
+msgid "Setup and administration"
+msgstr "सेटअप और प्रबंधन"
+
+#. Organization rooms, guidance before selection or empty history message after selection
+msgid "Loading messages…"
+msgstr "मैसेज लोड हो रहे हैं…"
+
+#. Organization, no rooms have been shared yet
+msgid "Ask a teammate to add you to a room."
+msgstr "टीम के किसी सदस्य से आपको कमरे में जोड़ने के लिए कहें।"
+
+#. Organization, a room must be selected first
+msgid "Choose a room to read the conversation."
+msgstr "बातचीत पढ़ने के लिए कमरा चुनें।"
+
+#. Organization, suggest how to begin in an empty room
+msgid "Say hello and share what you’re working on."
+msgstr "नमस्ते कहें और बताएँ कि आप किस पर काम कर रहे हैं।"
+
+#. empty chat, example request when voice is unavailable
+msgid "Try asking for a meeting agenda in the message box below."
+msgstr "नीचे मैसेज बॉक्स में बैठक का एजेंडा बनाने को कहें।"
+
+#. Organization, label for this computer in the directory
+msgid "Device Name"
+msgstr "डिवाइस का नाम"
+
+#. Organization, confirm the invitation
+msgid "Join Organization"
+msgstr "संगठन में शामिल हों"
+
+#. Organization connection, button to revoke this device's access
+msgid "Revoke Device"
+msgstr "डिवाइस का ऐक्सेस हटाएँ"
+
+#. Organization rooms, transient status while opening the live message stream
+msgid "Connecting"
+msgstr "कनेक्ट हो रहा है"
+
+#. Organization rooms, button creating the selected kind of room
+msgid "Create Room"
+msgstr "कमरा बनाएँ"
+
+#. Organization rooms, room type option for a direct conversation
+msgid "Direct"
+msgstr "सीधा"
+
+#. Organization rooms, badge identifying a participant from outside the organization
+msgid "External"
+msgstr "बाहरी"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Message"
+msgstr "मैसेज"
+
+#. Organization rooms, heading for creating a shared conversation
+msgid "New Room"
+msgstr "नया कमरा"
+
+#. Organization rooms, empty state pointing to the room creation form below
+msgid "No rooms yet. Create one below."
+msgstr "अभी कोई कमरा नहीं है। नीचे एक बनाएँ।"
+
+#. Organization rooms, heading above the list of shared conversations
+msgid "Organization Rooms"
+msgstr "संगठन के कमरे"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Pause Room"
+msgstr "कमरा रोकें"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Resume Room"
+msgstr "कमरा फिर शुरू करें"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Room is paused"
+msgstr "कमरा रुका हुआ है"
+
+#. Organization rooms, hint for the title of the room
+msgid "Room name"
+msgstr "कमरे का नाम"
+
+#. Organization rooms, detail title before a room is selected
+msgid "Select a room"
+msgstr "कमरा चुनें"
+
+#. Organization rooms, optional field identifying the team that can access the room
+msgid "Team group (optional)"
+msgstr "टीम समूह (वैकल्पिक)"
+
+#. composer, accessibility label and tooltip of the universal "+" context menu button
+msgid "Add context, files, or modes"
+msgstr "संदर्भ, फ़ाइलें या मोड जोड़ें"
+
+#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
+msgid "Message {}…"
+msgstr "{} को मैसेज करें…"
+
+#. composer, accessibility label of the inline model & effort selector pill
+msgid "Model: {}"
+msgstr "मॉडल: {}"
+
+#. composer, placeholder of the message editor in Standard mode when no agent name is set
+msgid "Reply…"
+msgstr "जवाब दें…"
+
+#. composer, hover tooltip on the Standard-mode Send button
+msgid "Send · right-click to steer or queue"
+msgstr "भेजें · दिशा देने या कतार में रखने के लिए राइट-क्लिक करें"
+
+#. Quick chat setup, accessible name for having the app choose an agent persona
+msgid "Auto persona"
+msgstr "एजेंट अपने आप चुनें"
+
+#. Instant New Chat Canvas close button (returns to active chat)
+msgid "Back to chat"
+msgstr "चैट पर वापस जाएँ"
+
+#. Quick chat setup, tooltip for returning to chat with the Escape key
+msgid "Back to chat · Esc"
+msgstr "चैट पर वापस जाएँ · Esc"
+
+#. Instant New Chat Canvas button that opens the full advanced New Session dialog
+msgid "More options…"
+msgstr "और विकल्प…"
+
+#. Instant New Chat Canvas greeting heading
+msgid "What would you like to work on?"
+msgstr "आप किस पर काम करना चाहेंगे?"
+
+#. Organization navigation, tab for agents shared with the member's groups
+msgid "Agents"
+msgstr "एजेंट"
+
+#. Organization, signed-in status badge when the member role has not loaded yet.
+msgid "Connected"
+msgstr "कनेक्ट हो गया"
+
+#. Organization navigation, tab for administration of organization and group rules
+msgid "Policies"
+msgstr "नीतियाँ"
+
+#. Organization header, badge for the most recent server connection check
+msgid "Reachable"
+msgstr "उपलब्ध"
+
+#. Organization header, button ending this device's organization session
+msgid "Sign out"
+msgstr "साइन आउट करें"
+
+#. composer, link beside the transcribing notice (an action: cancel the transcription)
+msgid "Cancel transcription"
+msgstr "ट्रांसक्रिप्शन रद्द करें"
+
+#. auxiliary side panel tab for active artifact / editable canvas
+msgid "Canvas"
+msgstr "कैनवास"
+
+#. Message composer, badge showing that in-depth research is selected
+msgid "Deep Research"
+msgstr "गहन शोध"
+
+#. Message composer, badge showing that planning mode is selected
+msgid "Plan"
+msgstr "योजना"
+
+#. Message composer, accessibility label for clearing the Canvas mode selection
+msgid "Remove Canvas mode"
+msgstr "कैनवास मोड हटाएँ"
+
+#. Message composer, accessibility label for turning off in-depth research
+msgid "Remove Deep Research mode"
+msgstr "गहन शोध मोड हटाएँ"
+
+#. Message composer, accessibility label for removing planning mode from the next message
+msgid "Remove Plan mode"
+msgstr "योजना मोड हटाएँ"
+
+#. Invite redemption, no confirmed membership and no automatic repeat
+msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
+msgstr "निमंत्रण की पुष्टि नहीं हो सकी। कनेक्शन जाँचें या टीम से नया लिंक माँगें।"
+
+#. Pairing, a work invitation or an incomplete pairing link is in the wrong field
+msgid "Check the pairing link. For a work invite, choose Use an invite."
+msgstr "पेयरिंग लिंक जाँचें। काम के निमंत्रण के लिए निमंत्रण इस्तेमाल करें चुनें।"
+
+#. Pairing dialog, a code requires the computer's address
+msgid "Enter your computer’s address above or paste the full pairing link."
+msgstr "ऊपर अपने कंप्यूटर का पता दर्ज करें या पूरा पेयरिंग लिंक चिपकाएँ।"
+
+#. Quick chat setup, fallback error when session creation fails
+msgid "Couldn’t start the chat. Try again."
+msgstr "चैट शुरू नहीं हो सकी। फिर कोशिश करें।"
+
+#. Welcome, a sample message asking for an email
+msgid "Example · Draft a friendly reminder to send feedback by Friday."
+msgstr "उदाहरण · शुक्रवार तक फ़ीडबैक भेजने की याद दिलाने के लिए एक विनम्र संदेश लिखो।"
+
+#. Welcome, sample email reply. No message is sent.
+msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"
+msgstr "नमस्ते, क्या आप सभी शुक्रवार तक अपना फ़ीडबैक भेज सकते हैं? कुछ बिंदु ही काफ़ी हैं। समय देने के लिए धन्यवाद!"
+
+#. Welcome, switch between the two local example chats
+msgid "Show another example"
+msgstr "दूसरा उदाहरण देखें"
+
+#. Chat, failed to load the first page
+msgid "We couldn’t load the messages. Check your connection and try again."
+msgstr "मैसेज लोड नहीं हो सके। कनेक्शन जाँचें और फिर कोशिश करें।"
+
+#. Organization, address check confirms which team answered
+msgid "Found {}. Check the team name before joining."
+msgstr "{} मिल गया। शामिल होने से पहले टीम का नाम जाँचें।"
+
+#. Organization, the address check did not reach the team
+msgid "Check your team’s address and your connection, then try again."
+msgstr "टीम का पता और अपना कनेक्शन जाँचकर फिर कोशिश करें।"
+
+#. Organization, no saved access to renew
+msgid "Sign in again to renew access."
+msgstr "ऐक्सेस का नवीनीकरण करने के लिए फिर से साइन इन करें।"
+
+#. Organization, sign-in renewal succeeded
+msgid "Access renewed."
+msgstr "ऐक्सेस का नवीनीकरण हो गया।"
+
+#. Organization, team setup has not assigned a computer
+msgid "Ask your team to check which computer is assigned to you."
+msgstr "अपनी टीम से पूछें कि आपको कौन सा कंप्यूटर दिया गया है।"
+
+#. Organization, starting the connection after selecting a work computer
+msgid "Connecting to {}…"
+msgstr "{} से कनेक्ट हो रहा है…"
+
+#. Organization, waiting for a computer to be assigned
+msgid "Getting your work computer ready…"
+msgstr "काम के लिए आपका कंप्यूटर तैयार हो रहा है…"
+
+#. Organization, user must finish sign-in in the browser
+msgid "Sign in using your browser, then return to Pod."
+msgstr "ब्राउज़र में साइन इन करें, फिर Pod पर वापस आएँ।"
+
+#. Organization, looking up the company address
+msgid "Finding your team…"
+msgstr "आपकी टीम ढूँढी जा रही है…"
+
+#. Organization, invite sign-in after looking up a company address
+msgid "Found {}. Use your invite to join, then choose Connect my computer."
+msgstr "{} मिल गया। निमंत्रण से जुड़ें, फिर मेरा कंप्यूटर जोड़ें चुनें।"
+
+#. Connection dialog, a link was pasted in the company address field
+msgid "Enter your company address or use the pairing field for a computer link."
+msgstr "कंपनी का पता दर्ज करें या कंप्यूटर का लिंक पेयरिंग वाले फ़ील्ड में चिपकाएँ।"
+
+#. Organization Add Managed Host button to provision a managed Host using the active org session
+msgid "Connect my computer"
+msgstr "मेरा कंप्यूटर जोड़ें"

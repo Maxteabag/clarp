@@ -62,6 +62,7 @@ fn an_idle_contact_quick_starts_with_the_launch_values() {
     assert_eq!(d.engine.starting_contact(), "Paula");
     assert!(!d.engine.quick_start_contact("Paula", "", "", ""), "a second start waits for the first");
     d.until_change(&Change::AgentMutated("paula-new".into()));
+    assert!(d.changes.contains(&Change::ChatCreated("paula-new".into())));
     let posts = host.requests("POST", "/agents");
     assert_eq!(posts.len(), 1);
     let body = &posts[0]["body"];
@@ -136,6 +137,7 @@ fn rename_release_and_settings_report_the_mutation() {
     d.engine.rename_agent("rachel", "   ");
     d.engine.rename_agent("rachel", "  Rae  ");
     d.until_change(&Change::AgentMutated("rachel".into()));
+    assert!(!d.changes.iter().any(|change| matches!(change, Change::ChatCreated(_))));
     let renames = host.requests("POST", "/agent-rename");
     assert_eq!(renames.len(), 1, "a blank name is not sent");
     assert_eq!(renames[0]["body"], json!({"session": "rachel", "name": "Rae"}));

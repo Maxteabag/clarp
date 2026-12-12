@@ -1,0 +1,511 @@
+#. Organization, next steps for a signed-in member
+msgid "Connected to {}. Open Rooms or Agents to start chatting."
+msgstr "Connexion à {} établie. Ouvrez Salons ou Agents pour discuter."
+
+#. Organization, required fields for a new owner
+msgid "Enter the setup key, name and email."
+msgstr "Saisissez la clé de configuration, le nom et l’adresse e-mail."
+
+#. Organization, destination preview before sharing a private invitation code
+msgid "Join at {}"
+msgstr "Rejoindre sur {}"
+
+#. Organization, success after redeeming an invitation
+msgid "You’ve joined your team."
+msgstr "Vous avez rejoint votre équipe."
+
+#. Organization, the pasted value is incomplete or for a different purpose
+msgid "Check the invite link or ask your team for a new one."
+msgstr "Vérifiez le lien d’invitation ou demandez-en un nouveau à votre équipe."
+
+#. Organization, invitation contains an unusable destination
+msgid "Ask your team for a link with a valid address."
+msgstr "Demandez à votre équipe un lien avec une adresse valide."
+
+#. Organization, the invitation code needs a separate address
+msgid "Enter your team’s full address below, including https://."
+msgstr "Saisissez ci-dessous l’adresse complète de votre équipe, avec https://."
+
+#. composer, accessibility label and tooltip of the voice dictation button
+msgid "Record a voice message"
+msgstr "Enregistrer un message vocal"
+
+#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+msgid "● Recording · Click the mic to send"
+msgstr "● Enregistrement · Cliquez sur le micro pour envoyer"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "● Mic to send"
+msgstr "● Cliquez sur le micro pour envoyer"
+
+#. Connection page first-run card heading above one-line install command
+msgid "Setting up your own computer?"
+msgstr "Vous configurez votre propre ordinateur ?"
+
+#. Connection page first-run note explaining loopback auto-probe
+msgid "Run this command in Terminal, then choose Connect."
+msgstr "Exécutez cette commande dans le terminal, puis choisissez Se connecter."
+
+#. Connection page, placeholder of the optional device token field (not required for local Hosts)
+msgid "Device key (optional on this computer)"
+msgstr "Clé de l’appareil (facultative sur cet ordinateur)"
+
+#. Connection page, accessibility label of the access token field (noun: a secret key)
+msgid "Device key"
+msgstr "Clé de l’appareil"
+
+#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+msgid "Paste a pairing link, or enter the address above and a one-time code below."
+msgstr "Collez le lien de jumelage ou saisissez l’adresse ci-dessus et le code à usage unique ci-dessous."
+
+#. Pairing field, hint for the one-time secret
+msgid "Pairing link or code"
+msgstr "Lien ou code de jumelage"
+
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Sign in through work"
+msgstr "Connexion avec le compte professionnel"
+
+#. Connection page, placeholder for organization domain or URL to discover a Managed Host
+msgid "Company address (e.g. acme.com)"
+msgstr "Adresse de l’entreprise (ex. acme.com)"
+
+#. Connection page, state pill: the Host refused the token or code (adjective)
+msgid "Sign in again"
+msgstr "Se reconnecter"
+
+#. Connection status during exchange of the one-time pairing code
+msgid "Pairing…"
+msgstr "Jumelage en cours…"
+
+#. Connection page, button (verb phrase): delete the access token this computer has saved
+msgid "Forget device key"
+msgstr "Oublier la clé de l’appareil"
+
+#. Welcome, button opening the organization invitation form
+msgid "Use an invite"
+msgstr "Utiliser une invitation"
+
+#. Welcome, button to close the local sample conversation
+msgid "Close demo"
+msgstr "Fermer la démo"
+
+#. Welcome, button to reveal a sample conversation without connecting
+msgid "Try the demo"
+msgstr "Essayer la démo"
+
+#. Welcome, a sample user request based on fictional meeting notes
+msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
+msgstr "Exemple · Fais un plan à partir de ces notes. Mia a les tarifs. Leo doit réserver une salle. On se voit vendredi."
+
+#. Welcome, sample reply showing how a chat can turn notes into tasks
+msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
+msgstr "Avant vendredi\n1. Mia, partage les tarifs.\n2. Leo, réserve une salle.\nVendredi, comparez les tarifs et faites votre choix."
+
+#. First-run onboarding page title when no local Pod Host is running yet
+msgid "Welcome to Pod"
+msgstr "Bienvenue dans Pod"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid "Try a sample chat or connect to the computer that runs Pod."
+msgstr "Découvrez un exemple de discussion ou connectez-vous à l’ordinateur sur lequel fonctionne Pod."
+
+#. First-run onboarding note below the install command
+msgid "Run this command in Terminal. Pod will connect automatically."
+msgstr "Exécutez cette commande dans le terminal. Pod se connectera automatiquement."
+
+#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
+msgid "Pair another computer"
+msgstr "Jumeler un autre ordinateur"
+
+#. Organization, first step for an invited employee
+msgid "Join your team"
+msgstr "Rejoignez votre équipe"
+
+#. Organization, how to use a full link or a separate code
+msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
+msgstr "Collez le lien d’invitation. Si vous avez seulement un code, saisissez aussi l’adresse de votre équipe ci-dessous."
+
+#. Organization, secret invitation field
+msgid "Invite link or code"
+msgstr "Lien ou code d’invitation"
+
+#. Organization connection, help for entering the organization's server address
+msgid "Enter the address your team sent with your code."
+msgstr "Saisissez l’adresse envoyée par votre équipe avec le code."
+
+#. Organization connection, button to check whether the server responds
+msgid "Check connection"
+msgstr "Vérifier la connexion"
+
+#. Organization connection, button to renew the current device's access token
+msgid "Renew access"
+msgstr "Renouveler l’accès"
+
+#. Organization owner setup, description of the single-use credential supplied by the server
+msgid "Only the person setting up the team needs this step."
+msgstr "Cette étape concerne uniquement la personne qui configure l’équipe."
+
+#. Organization owner setup, label for the owner's one-time setup credential
+msgid "Owner setup key"
+msgstr "Clé de configuration du propriétaire"
+
+#. Organization owner setup, hint inside the one-time credential field
+msgid "Paste the setup key"
+msgstr "Collez la clé de configuration"
+
+#. Organization owner setup, button to register the first owner and this device
+msgid "Create owner account"
+msgstr "Créer le compte propriétaire"
+
+#. Personal computer setup, heading above approval controls
+msgid "Connect a personal computer"
+msgstr "Connecter un ordinateur personnel"
+
+#. empty chat pane welcome heading
+msgid "Ready to chat?"
+msgstr "On commence ?"
+
+#. empty chat welcome prompt; {} is the agent's name
+msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
+msgstr "Demandez à {} de préparer un ordre du jour. Écrivez ci-dessous ou cliquez sur le micro pour enregistrer, puis à nouveau pour envoyer."
+
+#. empty chat pane welcome subtitle
+msgid "Open a chat in the sidebar or start one below."
+msgstr "Ouvrez une discussion dans la barre latérale ou démarrez-en une ci-dessous."
+
+#. New Session dialog, title (noun: a new chat to start)
+msgid "New chat"
+msgstr "Nouvelle discussion"
+
+#. Chat starter, draft a meeting agenda
+msgid "Plan a meeting"
+msgstr "Préparer une réunion"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a 15-minute agenda for a weekly team check-in."
+msgstr "Prépare un ordre du jour pour notre point d’équipe hebdomadaire de 15 minutes."
+
+#. Chat starter, plan a project
+msgid "Plan a project"
+msgstr "Planifier un projet"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Ask me three questions to help me plan a project."
+msgstr "Pose-moi trois questions pour m’aider à planifier un projet."
+
+#. Chat starter, review changes to a project
+msgid "Review changes"
+msgstr "Examiner les changements"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Review my latest code changes and explain any risks in plain language."
+msgstr "Examine mes dernières modifications de code et explique les risques en termes simples."
+
+#. Chat starter, draft an email
+msgid "Draft an email"
+msgstr "Rédiger un e-mail"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a friendly reminder to send feedback by Friday."
+msgstr "Rédige un rappel cordial pour demander des retours d’ici vendredi."
+
+#. Instant New Chat Canvas subtitle below the greeting
+msgid "Edit your message below, then send it."
+msgstr "Modifiez votre message ci-dessous, puis envoyez-le."
+
+#. Quick chat setup, instructions before choosing an editable draft
+msgid "Pick a draft or type your own message. Send when you’re ready."
+msgstr "Choisissez un brouillon ou écrivez votre message. Envoyez-le quand vous le souhaitez."
+
+#. Instant New Chat Canvas status line while creating the agent session
+msgid "Starting a chat with {}…"
+msgstr "Ouverture d’une discussion avec {}…"
+
+#. Quick chat setup, error when the user requests a new chat while disconnected
+msgid "Connect a computer before starting a chat."
+msgstr "Connectez un ordinateur avant de commencer une discussion."
+
+#. Connection page, remote computer address field
+msgid "Computer address"
+msgstr "Adresse de l’ordinateur"
+
+#. Connection page, button (verb phrase): discover and add an organization-managed Host
+msgid "Sign in"
+msgstr "Se connecter"
+
+#. Welcome, button to hide local installation instructions
+msgid "Hide setup steps"
+msgstr "Masquer les étapes"
+
+#. Welcome, button to reveal local installation instructions
+msgid "Set up this computer"
+msgstr "Configurer cet ordinateur"
+
+#. Organization, shortcut for signed-in members
+msgid "Rooms"
+msgstr "Salons"
+
+#. Organization Overview tab card subtitle explaining discovery and provisioning
+msgid "Use your company address to connect automatically."
+msgstr "Utilisez l’adresse de votre entreprise pour vous connecter automatiquement."
+
+#. Organization, disclose optional administrator tools
+msgid "Setup and administration"
+msgstr "Configuration et administration"
+
+#. Organization rooms, guidance before selection or empty history message after selection
+msgid "Loading messages…"
+msgstr "Chargement des messages…"
+
+#. Organization, no rooms have been shared yet
+msgid "Ask a teammate to add you to a room."
+msgstr "Demandez à un collègue de vous ajouter à un salon."
+
+#. Organization, a room must be selected first
+msgid "Choose a room to read the conversation."
+msgstr "Choisissez un salon pour lire la discussion."
+
+#. Organization, suggest how to begin in an empty room
+msgid "Say hello and share what you’re working on."
+msgstr "Dites bonjour et expliquez sur quoi vous travaillez."
+
+#. empty chat, example request when voice is unavailable
+msgid "Try asking for a meeting agenda in the message box below."
+msgstr "Essayez de demander un ordre du jour dans le champ ci-dessous."
+
+#. Organization, label for this computer in the directory
+msgid "Device Name"
+msgstr "Nom de l’appareil"
+
+#. Organization, confirm the invitation
+msgid "Join Organization"
+msgstr "Rejoindre l’organisation"
+
+#. Organization connection, button to revoke this device's access
+msgid "Revoke Device"
+msgstr "Révoquer l’accès"
+
+#. Organization rooms, transient status while opening the live message stream
+msgid "Connecting"
+msgstr "Connexion en cours"
+
+#. Organization rooms, button creating the selected kind of room
+msgid "Create Room"
+msgstr "Créer un salon"
+
+#. Organization rooms, room type option for a direct conversation
+msgid "Direct"
+msgstr "Direct"
+
+#. Organization rooms, badge identifying a participant from outside the organization
+msgid "External"
+msgstr "Externe"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Message"
+msgstr "Message"
+
+#. Organization rooms, heading for creating a shared conversation
+msgid "New Room"
+msgstr "Nouveau salon"
+
+#. Organization rooms, empty state pointing to the room creation form below
+msgid "No rooms yet. Create one below."
+msgstr "Aucun salon pour le moment. Créez-en un ci-dessous."
+
+#. Organization rooms, heading above the list of shared conversations
+msgid "Organization Rooms"
+msgstr "Salons de l’organisation"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Pause Room"
+msgstr "Suspendre le salon"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Resume Room"
+msgstr "Réactiver le salon"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Room is paused"
+msgstr "Salon suspendu"
+
+#. Organization rooms, hint for the title of the room
+msgid "Room name"
+msgstr "Nom du salon"
+
+#. Organization rooms, detail title before a room is selected
+msgid "Select a room"
+msgstr "Choisir un salon"
+
+#. Organization rooms, optional field identifying the team that can access the room
+msgid "Team group (optional)"
+msgstr "Groupe de l’équipe (facultatif)"
+
+#. composer, accessibility label and tooltip of the universal "+" context menu button
+msgid "Add context, files, or modes"
+msgstr "Ajouter du contexte, des fichiers ou des modes"
+
+#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
+msgid "Message {}…"
+msgstr "Écrire à {}…"
+
+#. composer, accessibility label of the inline model & effort selector pill
+msgid "Model: {}"
+msgstr "Modèle : {}"
+
+#. composer, placeholder of the message editor in Standard mode when no agent name is set
+msgid "Reply…"
+msgstr "Répondre…"
+
+#. composer, hover tooltip on the Standard-mode Send button
+msgid "Send · right-click to steer or queue"
+msgstr "Envoyer · clic droit pour guider ou mettre en attente"
+
+#. Quick chat setup, accessible name for having the app choose an agent persona
+msgid "Auto persona"
+msgstr "Choix automatique de l’agent"
+
+#. Instant New Chat Canvas close button (returns to active chat)
+msgid "Back to chat"
+msgstr "Retour à la discussion"
+
+#. Quick chat setup, tooltip for returning to chat with the Escape key
+msgid "Back to chat · Esc"
+msgstr "Retour à la discussion · Esc"
+
+#. Instant New Chat Canvas button that opens the full advanced New Session dialog
+msgid "More options…"
+msgstr "Plus d’options…"
+
+#. Instant New Chat Canvas greeting heading
+msgid "What would you like to work on?"
+msgstr "Sur quoi souhaitez-vous travailler ?"
+
+#. Organization navigation, tab for agents shared with the member's groups
+msgid "Agents"
+msgstr "Agents"
+
+#. Organization, signed-in status badge when the member role has not loaded yet.
+msgid "Connected"
+msgstr "Connecté"
+
+#. Organization navigation, tab for administration of organization and group rules
+msgid "Policies"
+msgstr "Politiques"
+
+#. Organization header, badge for the most recent server connection check
+msgid "Reachable"
+msgstr "Accessible"
+
+#. Organization header, button ending this device's organization session
+msgid "Sign out"
+msgstr "Se déconnecter"
+
+#. composer, link beside the transcribing notice (an action: cancel the transcription)
+msgid "Cancel transcription"
+msgstr "Annuler la transcription"
+
+#. auxiliary side panel tab for active artifact / editable canvas
+msgid "Canvas"
+msgstr "Canevas"
+
+#. Message composer, badge showing that in-depth research is selected
+msgid "Deep Research"
+msgstr "Recherche approfondie"
+
+#. Message composer, badge showing that planning mode is selected
+msgid "Plan"
+msgstr "Plan"
+
+#. Message composer, accessibility label for clearing the Canvas mode selection
+msgid "Remove Canvas mode"
+msgstr "Retirer le mode canevas"
+
+#. Message composer, accessibility label for turning off in-depth research
+msgid "Remove Deep Research mode"
+msgstr "Retirer le mode recherche approfondie"
+
+#. Message composer, accessibility label for removing planning mode from the next message
+msgid "Remove Plan mode"
+msgstr "Retirer le mode plan"
+
+#. Invite redemption, no confirmed membership and no automatic repeat
+msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
+msgstr "Impossible de confirmer l’invitation. Vérifiez votre connexion ou demandez un nouveau lien à votre équipe."
+
+#. Pairing, a work invitation or an incomplete pairing link is in the wrong field
+msgid "Check the pairing link. For a work invite, choose Use an invite."
+msgstr "Vérifiez le lien de jumelage. Pour une invitation professionnelle, choisissez Utiliser une invitation."
+
+#. Pairing dialog, a code requires the computer's address
+msgid "Enter your computer’s address above or paste the full pairing link."
+msgstr "Saisissez l’adresse de l’ordinateur ci-dessus ou collez le lien de jumelage complet."
+
+#. Quick chat setup, fallback error when session creation fails
+msgid "Couldn’t start the chat. Try again."
+msgstr "Impossible de démarrer la discussion. Réessayez."
+
+#. Welcome, a sample message asking for an email
+msgid "Example · Draft a friendly reminder to send feedback by Friday."
+msgstr "Exemple · Rédige un rappel cordial pour demander des retours d’ici vendredi."
+
+#. Welcome, sample email reply. No message is sent.
+msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"
+msgstr "Bonjour à tous, pourriez-vous me faire part de vos retours d’ici vendredi ? Quelques lignes suffisent. Merci d’y jeter un œil !"
+
+#. Welcome, switch between the two local example chats
+msgid "Show another example"
+msgstr "Voir un autre exemple"
+
+#. Chat, failed to load the first page
+msgid "We couldn’t load the messages. Check your connection and try again."
+msgstr "Impossible de charger les messages. Vérifiez votre connexion et réessayez."
+
+#. Organization, address check confirms which team answered
+msgid "Found {}. Check the team name before joining."
+msgstr "Équipe trouvée : {}. Vérifiez son nom avant de la rejoindre."
+
+#. Organization, the address check did not reach the team
+msgid "Check your team’s address and your connection, then try again."
+msgstr "Vérifiez l’adresse de l’équipe et votre connexion, puis réessayez."
+
+#. Organization, no saved access to renew
+msgid "Sign in again to renew access."
+msgstr "Reconnectez-vous pour renouveler votre accès."
+
+#. Organization, sign-in renewal succeeded
+msgid "Access renewed."
+msgstr "Accès renouvelé."
+
+#. Organization, team setup has not assigned a computer
+msgid "Ask your team to check which computer is assigned to you."
+msgstr "Demandez à votre équipe de vérifier quel ordinateur vous est attribué."
+
+#. Organization, starting the connection after selecting a work computer
+msgid "Connecting to {}…"
+msgstr "Connexion à {}…"
+
+#. Organization, waiting for a computer to be assigned
+msgid "Getting your work computer ready…"
+msgstr "Préparation de votre ordinateur de travail…"
+
+#. Organization, user must finish sign-in in the browser
+msgid "Sign in using your browser, then return to Pod."
+msgstr "Connectez-vous dans votre navigateur, puis revenez dans Pod."
+
+#. Organization, looking up the company address
+msgid "Finding your team…"
+msgstr "Recherche de votre équipe…"
+
+#. Organization, invite sign-in after looking up a company address
+msgid "Found {}. Use your invite to join, then choose Connect my computer."
+msgstr "Équipe trouvée : {}. Utilisez votre invitation, puis choisissez Connecter mon ordinateur."
+
+#. Connection dialog, a link was pasted in the company address field
+msgid "Enter your company address or use the pairing field for a computer link."
+msgstr "Saisissez l’adresse de l’entreprise ou collez le lien de l’ordinateur dans le champ de jumelage."
+
+#. Organization Add Managed Host button to provision a managed Host using the active org session
+msgid "Connect my computer"
+msgstr "Connecter mon ordinateur"

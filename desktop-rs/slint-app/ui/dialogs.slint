@@ -1,4 +1,6 @@
-import { ListView, TextEdit } from "std-widgets.slint";
+import { OrgGovBridge } from "org/enterprise_models.slint";
+import { FirstSteps } from "first_steps.slint";
+import { ScrollView, ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
@@ -316,6 +318,7 @@ export component ConnectionPage inherits Modal {
     private property <string> switch-from;
     private property <string> org-domain-text;
     function submit(pairing: bool) {
+        if (root.connecting) { return; }
         if (root.repair-target != "") {
             root.repair(root.repair-target, server.text, pairing ? code.text : token.text, pairing);
         } else if (pairing) { root.pair(server.text, code.text); }
@@ -332,208 +335,234 @@ export component ConnectionPage inherits Modal {
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
     card-width: 560px;
-    card-height: (root.show-first-run ? 660px : 550px) + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
-    dismissed => { if (root.can-cancel) { root.cancel(); } }
-    VerticalLayout {
-        padding: 28px;
-        spacing: 12px;
-        // i18n: Connection page, title (verb phrase); Pod is the product name
-        Text { text: @tr("Connect to Pod Host"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
-        if root.show-first-run: Rectangle {
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: Palette.border;
-            background: Palette.raised;
-            VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
-                Text {
-                    // i18n: Connection page first-run card heading above one-line install command
-                    text: @tr("New to Pod? Install the Host on this computer:");
-                    color: Palette.chrome-text;
-                    font-size: 12 * Look.unit;
-                    font-weight: 600;
-                }
-                HorizontalLayout {
+    card-height: (root.show-first-run ? 730px : 550px) + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
+    dismissed => { if (root.can-cancel || root.state == "live" || root.show-first-run) { root.cancel(); } }
+    ScrollView {
+        VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            // i18n: Connection page, title (verb phrase); Pod is the product name
+            Text { text: @tr("Connect to Pod"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+            if root.show-first-run: FirstSteps {
+                prefix: "connection-";
+                show-install <=> HostDownBridge.show-install;
+                invite-enabled: HostDownBridge.invite-enabled;
+                invite => { HostDownBridge.open-invite(); }
+            }
+            if root.show-first-run && HostDownBridge.show-install: Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.raised;
+                VerticalLayout {
+                    padding: 12px;
                     spacing: 8px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        border-radius: 6px;
-                        border-width: 1px;
-                        border-color: Palette.rule;
-                        background: Palette.sunken;
-                        VerticalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            padding-top: 6px;
-                            padding-bottom: 6px;
-                            TextInput {
-                                text: HostDownBridge.install-cmd;
-                                read-only: true;
-                                text-cursor-width: 0px;
-                                single-line: true;
-                                font-family: Palette.code-family;
-                                font-size: 10.5 * Look.unit;
-                                color: Palette.text;
-                                accessible-id: "connection-install-cmd";
-                                // i18n: Connection page accessibility label for the copyable install command
-                                accessible-label: @tr("Install Pod Host command");
+                    Text {
+                        // i18n: Connection page first-run card heading above one-line install command
+                        text: @tr("Setting up your own computer?");
+                        color: Palette.chrome-text;
+                        font-size: 12 * Look.unit;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: Palette.rule;
+                            background: Palette.sunken;
+                            VerticalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                padding-top: 6px;
+                                padding-bottom: 6px;
+                                TextInput {
+                                    text: HostDownBridge.install-cmd;
+                                    read-only: true;
+                                    text-cursor-width: 0px;
+                                    single-line: true;
+                                    font-family: Palette.code-family;
+                                    font-size: 10.5 * Look.unit;
+                                    color: Palette.text;
+                                    accessible-id: "connection-install-cmd";
+                                    // i18n: Connection page accessibility label for the copyable install command
+                                    accessible-label: @tr("Install Pod Host command");
+                                }
                             }
                         }
+                        TextButton {
+                            // i18n: Connection page button after copying the install command (past participle)
+                            text: HostDownBridge.install-copied ? @tr("Copied")
+                                // i18n: Connection page button to copy the one-line install command (verb)
+                                : @tr("Copy");
+                            accessible-id: "connection-copy-install";
+                            clicked => { HostDownBridge.copy-install(); }
+                        }
                     }
-                    TextButton {
-                        // i18n: Connection page button after copying the install command (past participle)
-                        text: HostDownBridge.install-copied ? @tr("Copied")
-                            // i18n: Connection page button to copy the one-line install command (verb)
-                            : @tr("Copy");
-                        accessible-id: "connection-copy-install";
-                        clicked => { HostDownBridge.copy-install(); }
+                    Text {
+                        // i18n: Connection page first-run note explaining loopback auto-probe
+                        text: @tr("Run this command in Terminal, then choose Connect.");
+                        color: Palette.faint;
+                        font-size: 11 * Look.unit;
+                        wrap: word-wrap;
                     }
                 }
-                Text {
-                    // i18n: Connection page first-run note explaining loopback auto-probe
-                    text: @tr("Then click Connect to reach http://127.0.0.1:7690 automatically, or pair a remote Host below.");
-                    color: Palette.faint;
-                    font-size: 11 * Look.unit;
-                    wrap: word-wrap;
+            }
+            // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
+            if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: 11 * Look.unit; }
+            // At most six (the app sends no more); Ctrl+K finds every saved Host.
+            for host in root.hosts: HorizontalLayout {
+                visible: root.repair-target == "" && host.url != root.switch-from;
+                height: self.visible ? 40px : 0px;
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: (host.current ? "● " : "") + host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
+                        color: host.current ? Palette.success : Palette.text;
+                        font-size: 12 * Look.unit;
+                        overflow: elide;
+                        // i18n: Connection page, accessibility label of the Host this app is connected to now; {} is its name
+                        accessible-label: host.current ? @tr("Connected Host {}", host.name)
+                            // i18n: Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
+                            : @tr("Saved Host {}", host.name);
+                    }
+                    Text { text: host.url; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
+                }
+                if !host.current || root.switch-from != "": TextButton {
+                    // i18n: Connection page, saved Host row, button (verb): connect to this Host
+                    text: @tr("Connect");
+                    enabled: !root.connecting;
+                    clicked => { if (root.switch-from != "") { root.switch-content(host.url); } else { root.connect(host.url, ""); } }
+                }
+                TextButton {
+                    // i18n: Connection page, saved Host row, button (verb): forget this saved Host
+                    text: @tr("Remove");
+                    danger: true;
+                    enabled: !host.current;
+                    clicked => { root.remove(host.url); }
                 }
             }
-        }
-        // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
-        if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: 11 * Look.unit; }
-        // At most six (the app sends no more); Ctrl+K finds every saved Host.
-        for host in root.hosts: HorizontalLayout {
-            visible: root.repair-target == "" && host.url != root.switch-from;
-            height: self.visible ? 40px : 0px;
-            spacing: 8px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                Text {
-                    text: (host.current ? "● " : "") + host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
-                    color: host.current ? Palette.success : Palette.text;
-                    font-size: 12 * Look.unit;
-                    overflow: elide;
-                    // i18n: Connection page, accessibility label of the Host this app is connected to now; {} is its name
-                    accessible-label: host.current ? @tr("Connected Host {}", host.name)
-                        // i18n: Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
-                        : @tr("Saved Host {}", host.name);
-                }
-                Text { text: host.url; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
+            server := Field {
+                input-id: "connection-address";
+                // i18n: Connection page, remote computer address field
+                placeholder-text: @tr("Computer address");
+                // i18n: Connection page, accessibility label of the field for the Host's address (noun)
+                accessible-label: @tr("Server");
             }
-            if !host.current || root.switch-from != "": TextButton {
-                // i18n: Connection page, saved Host row, button (verb): connect to this Host
-                text: @tr("Connect");
-                enabled: !root.connecting;
-                clicked => { if (root.switch-from != "") { root.switch-content(host.url); } else { root.connect(host.url, ""); } }
-            }
-            TextButton {
-                // i18n: Connection page, saved Host row, button (verb): forget this saved Host
-                text: @tr("Remove");
-                danger: true;
-                enabled: !host.current;
-                clicked => { root.remove(host.url); }
-            }
-        }
-        server := Field {
-            placeholder-text: "http://127.0.0.1:7690";
-            // i18n: Connection page, accessibility label of the field for the Host's address (noun)
-            accessible-label: @tr("Server");
-        }
-        token := Field {
-            // i18n: Connection page, placeholder of the optional device token field (not required for local Hosts)
-            placeholder-text: @tr("Device token (optional for local Host)");
-            input-type: password;
-            // i18n: Connection page, accessibility label of the access token field (noun: a secret key)
-            accessible-label: @tr("Token");
-            accepted => { root.submit(false); }
-        }
-        Rectangle { height: 1px; background: Palette.border; }
-        // i18n: Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
-        Text { text: @tr("Pair a remote Host with a one-time code or pod://pair link"); color: Palette.muted; font-size: 11 * Look.unit; }
-        HorizontalLayout {
-            spacing: 8px;
-            code := Field {
-                placeholder-text: "clp_…";
+            token := Field {
+                // i18n: Connection page, placeholder of the optional device token field (not required for local Hosts)
+                placeholder-text: @tr("Device key (optional on this computer)");
                 input-type: password;
-                // i18n: Connection page, accessibility label of the one-time pairing code field (noun)
-                accessible-label: @tr("Pairing code");
-                accepted => { root.submit(true); }
+                // i18n: Connection page, accessibility label of the access token field (noun: a secret key)
+                accessible-label: @tr("Device key");
+                accepted => { root.submit(false); }
             }
-            TextButton {
-                // i18n: Connection page, button (verb): pair with the Host using the one-time code
-                text: @tr("Pair");
-                enabled: code.text != "" && !root.connecting;
-                clicked => { root.submit(true); }
-            }
-        }
-        if root.repair-target == "" && root.switch-from == "": Rectangle { height: 1px; background: Palette.border; }
-        // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
-        if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Add Managed Host (Organization)"); color: Palette.muted; font-size: 11 * Look.unit; }
-        if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
-            spacing: 8px;
-            Field {
-                text <=> root.org-domain-text;
-                // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
-                placeholder-text: @tr("Organization domain or URL (e.g. acme.com)");
-                // i18n: Connection page, accessibility label for organization domain input
-                accessible-label: @tr("Organization domain");
-                accepted => { if (root.org-domain-text != "") { root.add-managed(root.org-domain-text); } }
-            }
-            TextButton {
-                // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
-                text: @tr("Add Managed Host");
-                enabled: root.org-domain-text != "" && !root.connecting;
-                clicked => { root.add-managed(root.org-domain-text); }
-            }
-        }
-        if root.error != "": Text { text: root.error; color: Palette.danger; font-size: 11 * Look.unit; wrap: word-wrap; }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: 8px;
-            Rectangle {
-                width: pill.preferred-width + 16px;
-                height: 24px;
-                y: 4px;
-                border-radius: 12px;
-                background: root.state == "live" ? Palette.success.with-alpha(0.2) : Palette.warning.with-alpha(0.2);
-                // The connection state in the reader's language; an unknown
-                // state is shown as the engine names it.
-                pill := Text {
-                    text:
-                        // i18n: Connection page, state pill: connected and up to date (adjective)
-                        root.state == "live" ? @tr("live")
-                        // i18n: Connection page, state pill: connecting to the Host now (a state)
-                        : root.state == "connecting" ? @tr("connecting")
-                        // i18n: Connection page, state pill: the connection dropped and is being made again (a state)
-                        : root.state == "reconnecting" ? @tr("reconnecting")
-                        // i18n: Connection page, state pill: the Host cannot be reached (adjective)
-                        : root.state == "offline" ? @tr("offline")
-                        // i18n: Connection page, state pill: the Host refused the token or code (adjective)
-                        : root.state == "unauthorized" ? @tr("unauthorized")
-                        : root.state;
-                    color: root.state == "live" ? Palette.success : Palette.warning;
-                    font-size: 11 * Look.unit;
+            Rectangle { height: 1px; background: Palette.border; }
+            // i18n: Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+            Text { text: @tr("Paste a pairing link, or enter the address above and a one-time code below."); color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                code := Field {
+                    input-id: "connection-code";
+                    // i18n: Pairing field, hint for the one-time secret
+                    placeholder-text: @tr("Pairing link or code");
+                    input-type: password;
+                    // i18n: Connection page, accessibility label of the one-time pairing code field (noun)
+                    accessible-label: @tr("Pairing code");
+                    accepted => { root.submit(true); }
+                }
+                TextButton {
+                    accessible-id: "connection-pair";
+                    // i18n: Connection page, button (verb): pair with the Host using the one-time code
+                    text: @tr("Pair");
+                    enabled: code.text != "" && !root.connecting;
+                    clicked => { root.submit(true); }
                 }
             }
-            Rectangle { horizontal-stretch: 1; }
-            // i18n: Connection page, button (verb): close the page without connecting
-            if root.can-cancel: TextButton { text: @tr("Cancel"); clicked => { root.cancel(); } }
-            if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: TextButton {
-                // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
-                text: @tr("Forget device token");
-                danger: true;
-                enabled: !root.connecting;
-                clicked => { token.text = ""; code.text = ""; root.forget(); }
+            if root.repair-target == "" && root.switch-from == "": Rectangle { height: 1px; background: Palette.border; }
+            // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
+            if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Sign in through work"); color: Palette.muted; font-size: 11 * Look.unit; }
+            if root.repair-target == "" && root.switch-from == "": HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    text <=> root.org-domain-text;
+                    enabled: !OrgGovBridge.managed-host-busy;
+                    // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
+                    placeholder-text: @tr("Company address (e.g. acme.com)");
+                    // i18n: Connection page, accessibility label for organization domain input
+                    accessible-label: @tr("Organization domain");
+                    accepted => { if (root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy) { root.add-managed(root.org-domain-text); } }
+                }
+                TextButton {
+                    // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
+                    text: @tr("Sign in");
+                    enabled: root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy;
+                    clicked => { root.add-managed(root.org-domain-text); }
+                }
             }
-            TextButton {
-                // i18n: Connection page, main button while connecting (a state)
-                text: root.connecting ? @tr("Connecting…")
-                    // i18n: Connection page, main button (verb): connect to the Host with the address and token above
-                    : @tr("Connect");
-                primary: true;
-                enabled: !root.connecting;
-                clicked => { root.submit(false); }
+            if OrgGovBridge.managed-host-busy && root.org-domain-text != "": Text {
+                text: OrgGovBridge.managed-host-status;
+                color: Palette.text;
+                font-size: 12 * Look.unit;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            if !OrgGovBridge.managed-host-busy && root.error != "": Text { text: root.error; color: Palette.danger; font-size: 11 * Look.unit; wrap: word-wrap; }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: pill.preferred-width + 16px;
+                    height: 24px;
+                    y: 4px;
+                    border-radius: 12px;
+                    background: root.state == "live" ? Palette.success.with-alpha(0.2) : Palette.warning.with-alpha(0.2);
+                    // The connection state in the reader's language; an unknown
+                    // state is shown as the engine names it.
+                    pill := Text {
+                        text:
+                            // i18n: Connection page, state pill: connected and up to date (adjective)
+                            root.state == "live" ? @tr("live")
+                            // i18n: Connection page, state pill: connecting to the Host now (a state)
+                            : root.state == "connecting" ? @tr("connecting")
+                            // i18n: Connection page, state pill: the connection dropped and is being made again (a state)
+                            : root.state == "reconnecting" ? @tr("reconnecting")
+                            // i18n: Connection page, state pill: the Host cannot be reached (adjective)
+                            : root.state == "offline" ? @tr("offline")
+                            // i18n: Connection page, state pill: the Host refused the token or code (adjective)
+                            : root.state == "unauthorized" ? @tr("Sign in again")
+                            // i18n: Connection status during exchange of the one-time pairing code
+                            : root.state == "pairing" ? @tr("Pairing…")
+                            : root.state;
+                        color: root.state == "live" ? Palette.success : Palette.warning;
+                        font-size: 11 * Look.unit;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // i18n: Connection page, button (verb): close the page without connecting
+                if root.can-cancel || root.state == "live" || root.show-first-run: TextButton { accessible-id: "connection-cancel"; text: @tr("Cancel"); clicked => { root.cancel(); } }
+                if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: TextButton {
+                    // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
+                    text: @tr("Forget device key");
+                    danger: true;
+                    enabled: !root.connecting;
+                    clicked => { token.text = ""; code.text = ""; root.forget(); }
+                }
+                TextButton {
+                    // i18n: Connection page, main button while connecting (a state)
+                    text: root.connecting ? @tr("Connecting…")
+                        // i18n: Connection page, when a code has been entered, the main action pairs the computer
+                        : code.text != "" ? @tr("Pair")
+                        // i18n: Connection page, main button to connect to a saved computer
+                        : @tr("Connect");
+                    primary: true;
+                    enabled: !root.connecting;
+                    clicked => { root.submit(code.text != ""); }
+                }
             }
         }
     }

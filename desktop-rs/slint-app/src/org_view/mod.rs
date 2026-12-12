@@ -159,7 +159,8 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     bridge.set_scim_users(Default::default());
     bridge.set_created_runner_info("".into());
     bridge.set_device_flow_result("".into());
-    let base = cfg.effective_base_url();
+    // Never suggest the local management address as an employee's team.
+    let base = org_client::normalize_org_base_url(&cfg.base_url);
     if bridge.get_server_url().as_str() != base.as_str() {
         bridge.set_server_url(base.into());
     }

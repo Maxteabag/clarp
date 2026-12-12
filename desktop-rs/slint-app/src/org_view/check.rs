@@ -9,7 +9,7 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
 
-fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
+pub(crate) fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
     fn find(item: ItemRc, id: &str) -> Option<ItemRc> {
         if item
             .accessible_string_property(AccessibleStringProperty::Id)
@@ -32,7 +32,7 @@ fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
     )
 }
 
-fn center(w: &AppWindow, id: &str) -> (f32, f32) {
+pub(crate) fn center(w: &AppWindow, id: &str) -> (f32, f32) {
     let item = item(w, id).unwrap_or_else(|| panic!("missing control {id}"));
     let rect = item.geometry();
     let p = item.map_to_window(rect.origin);
@@ -52,7 +52,7 @@ fn center(w: &AppWindow, id: &str) -> (f32, f32) {
     ((p.x + right) / 2., (p.y + bottom) / 2.)
 }
 
-fn click(w: &AppWindow, id: &str) {
+pub(crate) fn click(w: &AppWindow, id: &str) {
     let (x, y) = center(w, id);
     headless::click(x, y);
 }

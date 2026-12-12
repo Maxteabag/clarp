@@ -300,7 +300,9 @@ pub(crate) fn run() {
         crate::e2e::start(out);
     } else if let Some(name) = check {
         let out = arg("--out").unwrap_or_else(|| ".".into());
-        if name == "org-console" {
+        if matches!(name.as_str(), "onboarding" | "first-draft") {
+            crate::onboarding_checks::start(&name, out);
+        } else if name == "org-console" {
             crate::org_view::check::start(out);
         } else {
             crate::e2e::start_check(&name, out);

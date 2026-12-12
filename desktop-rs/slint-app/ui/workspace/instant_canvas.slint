@@ -2,9 +2,72 @@ import { Palette, Look } from "../theme.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
 
+struct Suggestion {
+    id: string,
+    title: string,
+    prompt: string,
+}
+
+component Starter inherits Rectangle {
+    in property <Suggestion> item;
+    in property <bool> compact;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    height: root.compact ? 44px : 62px;
+    border-radius: 12px;
+    background: touch.has-hover ? Palette.hover : Palette.raised;
+    border-width: 1px;
+    border-color: touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
+    accessible-role: button;
+    accessible-id: root.item.id;
+    accessible-label: root.item.title;
+    accessible-description: root.item.prompt;
+    accessible-action-default => { LaunchHub.instant-starter(root.item.prompt); }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        alignment: center;
+        spacing: 3px;
+        Text { text: root.item.title; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
+        if !root.compact: Text { text: root.item.prompt; color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter(root.item.prompt); } }
+}
+
 // Instant New Chat Canvas: compact top pill bar, greeting header, and 4 starter chips.
 export component InstantCanvas inherits Rectangle {
     in property <bool> has-session;
+    in property <bool> has-draft;
+    private property <[Suggestion]> starters: [
+        {
+            id: "instant-starter-1",
+            // i18n: Chat starter, draft a meeting agenda
+            title: @tr("Plan a meeting"),
+            // i18n: Chat starter, editable request inserted into the message box
+            prompt: @tr("Draft a 15-minute agenda for a weekly team check-in."),
+        },
+        {
+            id: "instant-starter-2",
+            // i18n: Chat starter, plan a project
+            title: @tr("Plan a project"),
+            // i18n: Chat starter, editable request inserted into the message box
+            prompt: @tr("Ask me three questions to help me plan a project."),
+        },
+        {
+            id: "instant-starter-3",
+            // i18n: Chat starter, review changes to a project
+            title: @tr("Review changes"),
+            // i18n: Chat starter, editable request inserted into the message box
+            prompt: @tr("Review my latest code changes and explain any risks in plain language."),
+        },
+        {
+            id: "instant-starter-4",
+            // i18n: Chat starter, draft an email
+            title: @tr("Draft an email"),
+            // i18n: Chat starter, editable request inserted into the message box
+            prompt: @tr("Draft a friendly reminder to send feedback by Friday."),
+        },
+    ];
     callback open-persona-popup();
     background: Palette.window;
     accessible-role: groupbox;
@@ -172,165 +235,35 @@ export component InstantCanvas inherits Rectangle {
             }
             Text {
                 // i18n: Instant New Chat Canvas subtitle below the greeting
-                text: @tr("Type below, use / for skills or @ to mention. Your session starts when you send.");
+                text: root.has-draft ? @tr("Edit your message below, then send it.")
+                    // i18n: Quick chat setup, instructions before choosing an editable draft
+                    : @tr("Pick a draft or type your own message. Send when you’re ready.");
                 color: Palette.muted;
                 font-size: 13 * Look.unit;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
         }
-        // 4 Contextual Starter Chips (2x2 grid on wide panes, stacked when narrow)
-        if !root.narrow-stage: VerticalLayout {
+        if !root.has-draft && !LaunchHub.instant-launching && !root.narrow-stage: VerticalLayout {
             spacing: 10px;
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    height: 62px;
-                    border-radius: 12px;
-                    background: s1-touch.has-hover ? Palette.hover : Palette.raised;
-                    border-width: 1px;
-                    border-color: s1-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
-                    accessible-role: button;
-                    accessible-id: "instant-starter-1";
-                    // i18n: Quick chat setup, accessible name for the code review suggestion
-                    accessible-label: @tr("Review current repo changes");
-                    VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        alignment: center;
-                        spacing: 3px;
-                        // i18n: Quick chat setup, suggestion to review local repository changes
-                        Text { text: @tr("Review current repo changes"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
-                        // i18n: Quick chat setup, supporting text describing the code review task
-                        Text { text: @tr("Check uncommitted diff for bugs & edge cases"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
-                    }
-                    s1-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Review the uncommitted changes in this repository and flag any bugs or edge cases."); } }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    height: 62px;
-                    border-radius: 12px;
-                    background: s2-touch.has-hover ? Palette.hover : Palette.raised;
-                    border-width: 1px;
-                    border-color: s2-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
-                    accessible-role: button;
-                    accessible-id: "instant-starter-2";
-                    // i18n: Quick chat setup, accessible name for the feature planning suggestion
-                    accessible-label: @tr("Summarize & plan a feature");
-                    VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        alignment: center;
-                        spacing: 3px;
-                        // i18n: Quick chat setup, suggestion to plan a new feature
-                        Text { text: @tr("Summarize & plan a feature"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
-                        // i18n: Quick chat setup, supporting text describing what a feature plan covers
-                        Text { text: @tr("Scope milestones and architecture step by step"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
-                    }
-                    s2-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me scope and plan this feature step by step before writing code."); } }
-                }
+                Starter { item: root.starters[0]; }
+                Starter { item: root.starters[1]; }
             }
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    height: 62px;
-                    border-radius: 12px;
-                    background: s3-touch.has-hover ? Palette.hover : Palette.raised;
-                    border-width: 1px;
-                    border-color: s3-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
-                    accessible-role: button;
-                    accessible-id: "instant-starter-3";
-                    // i18n: Quick chat setup, accessible name for the troubleshooting suggestion
-                    accessible-label: @tr("Debug a failing build or log");
-                    VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        alignment: center;
-                        spacing: 3px;
-                        // i18n: Quick chat setup, suggestion to diagnose a build or log failure
-                        Text { text: @tr("Debug a failing build or log"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
-                        // i18n: Quick chat setup, supporting text describing the desired diagnosis
-                        Text { text: @tr("Pinpoint root causes and propose a clean fix"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
-                    }
-                    s3-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me diagnose this failing build or error log and pinpoint the root cause."); } }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    height: 62px;
-                    border-radius: 12px;
-                    background: s4-touch.has-hover ? Palette.hover : Palette.raised;
-                    border-width: 1px;
-                    border-color: s4-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
-                    accessible-role: button;
-                    accessible-id: "instant-starter-4";
-                    // i18n: Quick chat setup, accessible name for the writing suggestion
-                    accessible-label: @tr("Draft a report or email");
-                    VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        alignment: center;
-                        spacing: 3px;
-                        // i18n: Quick chat setup, suggestion to draft a report or message
-                        Text { text: @tr("Draft a report or email"); color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; overflow: elide; }
-                        // i18n: Quick chat setup, supporting text describing the proposed draft
-                        Text { text: @tr("Write a concise summary with clear next steps"); color: Palette.muted; font-size: 11.5 * Look.unit; overflow: elide; }
-                    }
-                    s4-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me draft a clear, concise summary report with key takeaways and next steps."); } }
-                }
+                Starter { item: root.starters[2]; }
+                Starter { item: root.starters[3]; }
             }
         }
-        if root.narrow-stage: VerticalLayout {
+        if !root.has-draft && !LaunchHub.instant-launching && root.narrow-stage: VerticalLayout {
             spacing: 8px;
-            Rectangle {
-                height: 44px;
-                border-radius: 10px;
-                background: sn1-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
-                border-color: Palette.rule;
-                // i18n: Quick chat setup, compact layout label for the code review suggestion
-                Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Review current repo changes"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
-                sn1-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Review the uncommitted changes in this repository and flag any bugs or edge cases."); } }
-            }
-            Rectangle {
-                height: 44px;
-                border-radius: 10px;
-                background: sn2-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
-                border-color: Palette.rule;
-                // i18n: Quick chat setup, compact layout label for the feature planning suggestion
-                Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Summarize & plan a feature"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
-                sn2-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me scope and plan this feature step by step before writing code."); } }
-            }
-            Rectangle {
-                height: 44px;
-                border-radius: 10px;
-                background: sn3-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
-                border-color: Palette.rule;
-                // i18n: Quick chat setup, compact layout label for the troubleshooting suggestion
-                Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Debug a failing build or log"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
-                sn3-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me diagnose this failing build or error log and pinpoint the root cause."); } }
-            }
-            Rectangle {
-                height: 44px;
-                border-radius: 10px;
-                background: sn4-touch.has-hover ? Palette.hover : Palette.raised;
-                border-width: 1px;
-                border-color: Palette.rule;
-                // i18n: Quick chat setup, compact layout label for the writing suggestion
-                Text { x: 12px; width: parent.width - 24px; height: parent.height; text: @tr("Draft a report or email"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
-                sn4-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter("Help me draft a clear, concise summary report with key takeaways and next steps."); } }
-            }
+            for suggestion in root.starters: Starter { item: suggestion; compact: true; }
         }
         if LaunchHub.instant-launching: Text {
             // i18n: Instant New Chat Canvas status line while creating the agent session
-            text: @tr("Starting {} session…", LaunchHub.instant-backend-label);
+            text: @tr("Starting a chat with {}…", LaunchHub.instant-backend-label);
             color: Palette.accent;
             font-size: 12 * Look.unit;
             horizontal-alignment: center;

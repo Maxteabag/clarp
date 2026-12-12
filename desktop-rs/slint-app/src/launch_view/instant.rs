@@ -19,7 +19,7 @@ pub(super) struct InstantState {
     pub(super) effort: String,
     pub(super) directory: String,
     pub(super) persona: String,
-    pub(super) saved_draft: Option<(String, String)>,
+    pub(super) prior_pane: Option<(String, String)>,
     pub(super) pending_prompt: Option<String>,
     pub(super) error: String,
 }
@@ -124,7 +124,10 @@ pub fn open_instant(app: &Rc<App>, window: &AppWindow) {
     if overlay_is(app, HUB) {
         close_hub(app, window);
     }
-    let already_open = instant(|s| s.open);
+    if is_instant_open() {
+        app.focus_composer();
+        return;
+    }
     let (directory, backend) = {
         let engine = app.engine.borrow();
         let dir = engine.last_working_directory();
@@ -134,10 +137,10 @@ pub fn open_instant(app: &Rc<App>, window: &AppWindow) {
         )
     };
     let active_pane = app.active_id();
-    let prev_draft = if !already_open && !active_pane.is_empty() {
+    let prev_draft = if !active_pane.is_empty() {
         Some((
             active_pane.to_string(),
-            app.with_pane(&active_pane, |p| p.draft.clone()).unwrap_or_default(),
+            app.session_of(&active_pane),
         ))
     } else {
         None
@@ -153,7 +156,7 @@ pub fn open_instant(app: &Rc<App>, window: &AppWindow) {
         s.pending_prompt = None;
         s.error.clear();
         if let Some(saved) = prev_draft {
-            s.saved_draft = Some(saved);
+            s.prior_pane = Some(saved);
         }
     });
     if !active_pane.is_empty() {
@@ -175,12 +178,14 @@ pub fn close_instant(app: &Rc<App>, window: &AppWindow) {
         s.submitting = false;
         s.pending_prompt = None;
         s.error.clear();
-        s.saved_draft.take()
+        s.prior_pane.take()
     });
     window.global::<LaunchHub>().set_instant_open(false);
-    if let Some((pane_id, draft)) = saved {
-        let len = draft.len();
-        app.set_draft_at(&pane_id, &draft, len);
+    if let Some((pane_id, session)) = saved
+        && app.session_of(&pane_id) == session
+    {
+        let draft = app.engine.borrow().draft(&session);
+        app.set_draft_at(&pane_id, &draft, draft.len());
     }
     crate::mention_view::sync_model_pill(app, window);
 }
@@ -258,13 +263,13 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
     if prompt.trim().is_empty() {
         return;
     }
-    if instant(|s| s.submitting) {
+    if instant(|s| !s.open || s.submitting) {
         return;
     }
     let connected = app.engine.borrow().connected();
     if !connected {
         // i18n: Quick chat setup, error when the user requests a new chat while disconnected
-        instant(|s| s.error = tr!("Connect to the Host before starting a chat"));
+        instant(|s| s.error = tr!("Connect a computer before starting a chat."));
         show_instant(app, window);
         return;
     }
@@ -305,7 +310,7 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
             s.pending_prompt = None;
             s.error = if err.is_empty() {
                 // i18n: Quick chat setup, fallback error when session creation fails
-                tr!("Could not start a new session.")
+                tr!("Couldn’t start the chat. Try again.")
             } else {
                 err
             };
@@ -315,9 +320,17 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
     show_instant(app, window);
 }
 
-pub(super) fn dispatch_pending_instant_prompt(session: String, prompt: String) {
+pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt: String) {
+    let server = app.engine.borrow().server_id().to_owned();
+    let address = app.engine.borrow().base_url().to_owned();
     slint::Timer::single_shot(Duration::ZERO, move || {
         crate::with_window(|app, window| {
+            {
+                let engine = app.engine.borrow();
+                if engine.server_id() != server || engine.base_url() != address {
+                    return;
+                }
+            }
             let sent = app.engine.borrow_mut().send_composer_with_mode(
                 &session,
                 &session,

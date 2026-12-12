@@ -54,19 +54,22 @@ pub(super) fn run_check_health(window: &AppWindow) {
                     match me_res {
                         Some(Ok(profile)) => {
                             apply_profile_to_bridge(&window, &profile);
-                            set_status(&window, format!("Connected to {}", h.org_name));
+                            // i18n: Organization, next steps for a signed-in member
+                            set_status(&window, clarp_core::tr!("Connected to {}. Open Rooms or Agents to start chatting.", h.org_name));
                         }
                         Some(Err(_)) => {
                             console::denied(&window);
                         }
                         None => {
-                            set_status(&window, format!("Server reachable: {}", h.org_name));
+                            // i18n: Organization, address check confirms which team answered
+                            set_status(&window, clarp_core::tr!("Found {}. Check the team name before joining.", h.org_name));
                         }
                     }
                 }
-                Err(err) => {
+                Err(_) => {
                     window.global::<OrgBridge>().set_server_healthy(false);
-                    set_error(&window, err);
+                    // i18n: Organization, the address check did not reach the team
+                    set_error(&window, clarp_core::tr!("Check your team’s address and your connection, then try again."));
                 }
             }
         });
@@ -109,7 +112,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         if cfg.refresh_token.is_empty() {
-            set_error(&window, "No refresh token stored.");
+            // i18n: Organization, no saved access to renew
+            set_error(&window, clarp_core::tr!("Sign in again to renew access."));
             return;
         }
         set_busy(&window, true);
@@ -132,7 +136,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             }
                             sync_config_to_bridge(&window, &st.config);
                         });
-                        set_status(&window, "Access and refresh tokens rotated.");
+                        // i18n: Organization, sign-in renewal succeeded
+                        set_status(&window, clarp_core::tr!("Access renewed."));
                         run_check_health(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -210,7 +215,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let email = b.get_bootstrap_email().to_string();
         let device = b.get_bootstrap_device().to_string();
         if token.trim().is_empty() || name.trim().is_empty() || email.trim().is_empty() {
-            set_error(&window, "Enter bootstrap token, display name, and email.");
+            // i18n: Organization, required fields for a new owner
+            set_error(&window, clarp_core::tr!("Enter the setup key, name and email."));
             return;
         }
         set_busy(&window, true);
@@ -238,32 +244,33 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
+    bridge.on_invite_preview(|input, address| {
+        match invitation(&input, &address) {
+            // i18n: Organization, destination preview before sharing a private invitation code
+            Ok((_, target)) => clarp_core::tr!("Join at {}", target).into(),
+            Err(message) => message.into(),
+        }
+    });
     bridge.on_submit_join(|| {
         let Some(window) = crate::window() else { return };
         let b = window.global::<OrgBridge>();
-        let raw_input = b.get_join_input().to_string();
-        let device = b.get_join_device().to_string();
-        let parsed = org_client::parse_org_join_link(&raw_input);
-        if parsed.code.is_empty() {
-            set_error(&window, "Paste an invite code or pod://org-join link.");
+        if b.get_busy() {
             return;
         }
+        let device = b.get_join_device().to_string();
+        let (parsed, target_url) = match invitation(&b.get_join_input(), &b.get_server_url()) {
+            Ok(invite) => invite,
+            Err(message) => {
+                set_error(&window, message);
+                return;
+            }
+        };
         let Some(app) = crate::app() else { return };
         let runtime = app.engine.borrow().runtime();
-        let target_url = parsed
-            .server_url
-            .clone()
-            .unwrap_or_else(|| {
-                let current = org_client::normalize_org_base_url(&b.get_server_url());
-                if current.is_empty() {
-                    org_client::DEFAULT_ORG_BASE_URL.to_owned()
-                } else {
-                    current
-                }
-            });
         // Use an unauthenticated client for invite redemption and do not overwrite
         // active org base_url or leak old org tokens before join_invite succeeds.
         let client = clarp_net::org::OrgHttpClient::new(target_url.clone(), "");
+        b.set_error_message(SharedString::new());
         set_busy(&window, true);
         let generation = console::epoch();
         runtime.spawn(async move {
@@ -277,7 +284,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 if generation != console::epoch() { return; }
                 match res {
-                    Ok(session) => {
+                    Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => {
                         if let Some(app) = crate::app() {
                             STATE.with(|s| {
                                 let mut st = s.borrow_mut();
@@ -290,9 +297,11 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         let bridge = window.global::<OrgBridge>();
                         bridge.set_server_url(target_url.into());
                         bridge.set_join_input(SharedString::new());
-                        save_auth_session(&window, session, "Joined organization successfully.");
+                        // i18n: Organization, success after redeeming an invitation
+                        save_auth_session(&window, session, &clarp_core::tr!("You’ve joined your team."));
                     }
-                    Err(err) => set_error(&window, err),
+                    // i18n: Invite redemption, no confirmed membership and no automatic repeat
+                    Ok(_) | Err(_) => set_error(&window, clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your team for a new link.")),
                 }
             });
         });
@@ -611,4 +620,57 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 
+}
+
+// Preview and submit must agree. A pasted link with a broken destination
+// must never silently send its code to the last organization instead.
+fn invitation(input: &str, address: &str) -> Result<(org_client::OrgJoinLink, String), String> {
+    let raw = input.trim();
+    let parsed = org_client::parse_org_join_link(raw);
+    if parsed.code.is_empty() || (raw.contains("://") && parsed.code == raw) {
+        // i18n: Organization, the pasted value is incomplete or for a different purpose
+        return Err(clarp_core::tr!("Check the invite link or ask your team for a new one."));
+    }
+    if url::Url::parse(raw).is_ok_and(|link| {
+        let destinations = link.query_pairs().filter(|(key, _)| {
+            matches!(key.as_ref(), "url" | "org_url" | "server" | "base_url" | "baseUrl")
+        }).count();
+        destinations > 1 || (destinations == 1 && parsed.server_url.is_none())
+    }) {
+        // i18n: Organization, invitation contains an unusable destination
+        return Err(clarp_core::tr!("Ask your team for a link with a valid address."));
+    }
+    let target = parsed.server_url.clone().unwrap_or_else(|| org_client::normalize_org_base_url(address));
+    if !url::Url::parse(&target).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https") && u.host_str().is_some()
+            && u.username().is_empty() && u.password().is_none()
+            && u.query().is_none() && u.fragment().is_none()
+    }) {
+        // i18n: Organization, the invitation code needs a separate address
+        return Err(clarp_core::tr!("Enter your team’s full address below, including https://."));
+    }
+    Ok((parsed, target))
+}
+
+#[cfg(test)]
+mod invite_tests {
+    use super::invitation;
+
+    #[test]
+    fn invite_preview_uses_the_same_destination_as_join() {
+        let old = "https://old.example";
+        for scheme in ["pod", "clarp"] {
+            let link = format!("{scheme}://org-join?code=a%2Bb&url=https%3A%2F%2Fteam.example%2F");
+            let (invite, target) = invitation(&link, old).unwrap();
+            assert_eq!(invite.code, "a+b");
+            assert_eq!(target, "https://team.example");
+        }
+        assert_eq!(invitation(" 1234 ", old).unwrap().1, old);
+        for bad in ["pod://org-join?code=1234&url=https://old.example&server=https://new.example",
+                    "pod://pair?code=1234", "pod://org-join?code=1234&url=file:///secret",
+                    "pod://org-join?url=https://team.example", "pod://org-join?code=1234&url="] {
+            assert!(invitation(bad, old).is_err());
+        }
+        assert!(invitation("1234", "").is_err());
+    }
 }

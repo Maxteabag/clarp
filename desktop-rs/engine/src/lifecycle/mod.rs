@@ -589,6 +589,7 @@ impl Engine {
 
     pub(super) fn finish_created(&mut self, session: &str) {
         self.select(session);
+        self.changes.push(Change::ChatCreated(session.to_owned()));
         self.changes.push(Change::AgentMutated(session.to_owned()));
     }
 

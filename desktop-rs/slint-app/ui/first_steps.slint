@@ -1,0 +1,80 @@
+import { Palette, Look } from "theme.slint";
+import { TextButton } from "kit/buttons.slint";
+
+// Shared by both fresh-install entry points. The example is entirely local.
+// i18n-screen: onboarding
+export component FirstSteps inherits VerticalLayout {
+    in property <string> prefix: "onboarding-";
+    in property <bool> invite-enabled;
+    callback invite();
+    in-out property <bool> show-install;
+    private property <bool> demo;
+    private property <bool> reminder;
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 8px;
+        if root.invite-enabled: TextButton {
+            // i18n: Welcome, button opening the organization invitation form
+            text: @tr("Use an invite");
+            accessible-id: root.prefix + "invite";
+            primary: true;
+            clicked => { root.invite(); }
+        }
+        TextButton {
+            // i18n: Welcome, button to close the local sample conversation
+            text: root.demo ? @tr("Close demo")
+                // i18n: Welcome, button to reveal a sample conversation without connecting
+                : @tr("Try the demo");
+            accessible-id: root.prefix + "demo";
+            clicked => { root.reminder = false; root.demo = !root.demo; }
+        }
+    }
+    if root.demo: Rectangle {
+        background: Palette.sunken;
+        border-radius: Look.r-card;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 6px;
+            Text {
+                // i18n: Welcome, a sample message asking for an email
+                text: root.reminder ? @tr("Example · Draft a friendly reminder to send feedback by Friday.")
+                    // i18n: Welcome, a sample user request based on fictional meeting notes
+                    : @tr("Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday.");
+                color: Palette.muted;
+                font-size: 12 * Look.unit;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            Text {
+                // i18n: Welcome, sample email reply. No message is sent.
+                text: root.reminder ? @tr("Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!")
+                    // i18n: Welcome, sample reply showing how a chat can turn notes into tasks
+                    : @tr("Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option.");
+                color: Palette.text;
+                font-size: 13 * Look.unit;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-id: root.prefix + "demo-reply";
+                accessible-label: self.text;
+            }
+            HorizontalLayout {
+                alignment: start;
+                TextButton {
+                    // i18n: Welcome, switch between the two local example chats
+                    text: @tr("Show another example");
+                    accessible-id: root.prefix + "demo-next";
+                    clicked => { root.reminder = !root.reminder; }
+                }
+            }
+        }
+    }
+    TextButton {
+        // i18n: Welcome, button to hide local installation instructions
+        text: root.show-install ? @tr("Hide setup steps")
+            // i18n: Welcome, button to reveal local installation instructions
+            : @tr("Set up this computer");
+        accessible-id: root.prefix + "show-install";
+        clicked => { root.show-install = !root.show-install; }
+    }
+}

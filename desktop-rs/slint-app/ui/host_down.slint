@@ -5,6 +5,8 @@
 // centred page. Rust gives codes, the Host's label and times; the words are
 // here, the spec's `host_down.*` keys as @tr contexts. Info grey for most
 // reasons, warning yellow where the user must act; never red.
+import { ScrollView } from "std-widgets.slint";
+import { FirstSteps } from "first_steps.slint";
 import { Palette, Look } from "theme.slint";
 import { TextButton } from "kit/buttons.slint";
 
@@ -59,11 +61,15 @@ export global HostDownBridge {
     // "Copied" shows briefly after copying the install command.
     in property <bool> install-copied;
     callback try-again(string);
+    callback retry-conversation(string);
     callback act(string, string);
     callback switch-host(string);
     callback copy-diagnostics(string);
     callback copy-install();
     callback pair-remote();
+    in property <bool> invite-enabled;
+    in-out property <bool> show-install;
+    callback open-invite();
     callback open(string);
     callback close();
 
@@ -289,138 +295,146 @@ export component HostDownPage inherits Rectangle {
     accessible-id: "host-down-page";
     accessible-label: HostDownBridge.title(root.panel);
     TouchArea { }
+    ScrollView {
+        y: root.closable ? 56px : 0px;
+        height: root.height - self.y;
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: Math.min(560px, root.width - 48px);
+                    spacing: 10px;
+                    DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: 40px; height: 40px; }
+                    Text {
+                        // i18n: First-run onboarding page title when no local Pod Host is running yet
+                        text: root.panel.first-run && !root.panel.back ? @tr("Welcome to Pod") : HostDownBridge.title(root.panel);
+                        color: Palette.chrome-text;
+                        font-size: 18 * Look.unit;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-id: "host-down-page-title";
+                        accessible-label: self.text;
+                    }
+                    if !root.panel.back && root.panel.last-seen != "": Text {
+                        text: HostDownBridge.last-seen(root.panel);
+                        color: Palette.faint;
+                        font-size: 12 * Look.unit;
+                    }
+                    if !root.panel.back: Text {
+                        text: root.panel.first-run
+                            // i18n: First-run onboarding subtitle explaining local install or remote pairing
+                            ? @tr("Try a sample chat or connect to the computer that runs Pod.")
+                            : HostDownBridge.body(root.panel);
+                        color: Palette.muted;
+                        font-size: 14 * Look.unit;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-id: "host-down-page-body";
+                        accessible-label: self.text;
+                    }
+                    if root.panel.first-run && !root.panel.back: FirstSteps {
+                        show-install <=> HostDownBridge.show-install;
+                        invite-enabled: HostDownBridge.invite-enabled;
+                        invite => { HostDownBridge.open-invite(); }
+                    }
+                    if root.panel.first-run && !root.panel.back && HostDownBridge.show-install: Rectangle {
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: Palette.raised;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            Text {
+                                // i18n: First-run onboarding card heading above the one-line install command
+                                text: @tr("Setting up your own computer?");
+                                color: Palette.chrome-text;
+                                font-size: 12 * Look.unit;
+                                font-weight: 600;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: Palette.rule;
+                                    background: Palette.sunken;
+                                    VerticalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        padding-top: 7px;
+                                        padding-bottom: 7px;
+                                        TextInput {
+                                            text: HostDownBridge.install-cmd;
+                                            read-only: true;
+                                            text-cursor-width: 0px;
+                                            single-line: true;
+                                            font-family: Palette.code-family;
+                                            font-size: 11 * Look.unit;
+                                            color: Palette.text;
+                                            accessible-id: "onboarding-install-cmd";
+                                            // i18n: First-run onboarding accessibility label for the copyable install command
+                                            accessible-label: @tr("Install Pod Host command");
+                                        }
+                                    }
+                                }
+                                TextButton {
+                                    // i18n: First-run onboarding button after copying the install command (past participle)
+                                    text: HostDownBridge.install-copied ? @tr("Copied")
+                                        // i18n: First-run onboarding button to copy the one-line install command (verb)
+                                        : @tr("Copy");
+                                    accessible-id: "onboarding-copy-install";
+                                    clicked => { HostDownBridge.copy-install(); }
+                                }
+                            }
+                            Text {
+                                // i18n: First-run onboarding note below the install command
+                                text: @tr("Run this command in Terminal. Pod will connect automatically.");
+                                color: Palette.faint;
+                                font-size: 11 * Look.unit;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    if !root.panel.back && (!root.panel.first-run || HostDownBridge.show-install): StatusLine { line: HostDownBridge.status-line(root.panel); back: root.panel.back; size: 12; }
+                    Rectangle { height: 4px; }
+                    if root.panel.first-run && !root.panel.back: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        if HostDownBridge.show-install: TextButton {
+                            // i18n: First-run onboarding primary button (verb): probe local Host again now
+                            text: @tr("Retry");
+                            accessible-id: "host-down-try:" + root.panel.url;
+                            clicked => { HostDownBridge.try-again(root.panel.url); }
+                        }
+                        TextButton {
+                            // i18n: First-run onboarding button (verb phrase): open remote pairing / connection dialog
+                            text: @tr("Pair another computer");
+                            accessible-id: "onboarding-pair-remote";
+                            clicked => { HostDownBridge.pair-remote(); }
+                        }
+                        if HostDownBridge.show-install: TextButton {
+                            // i18n: Host-down panel, button (verb): copies a short private-data-free report to the clipboard
+                            text: @tr("host_down.copy_diagnostics" => "Copy diagnostics");
+                            accessible-id: "host-down-copy:" + root.panel.url;
+                            clicked => { HostDownBridge.copy-diagnostics(root.panel.url); }
+                        }
+                    }
+                    if !root.panel.first-run && !root.panel.back: Actions { panel: root.panel; }
+                    if !root.panel.back && (!root.panel.first-run || HostDownBridge.show-install) && root.panel.detail != "": Details { detail: root.panel.detail; }
+                }
+            }
+        }
+    }
     if root.closable: TextButton {
         x: parent.width - self.width - 16px;
         y: 16px;
         // i18n: Host-down full page, button (verb) at the top right: closes the page
         text: @tr("Close");
         clicked => { HostDownBridge.close(); }
-    }
-    VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            VerticalLayout {
-                width: Math.min(560px, root.width - 48px);
-                spacing: 10px;
-                DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: 40px; height: 40px; }
-                Text {
-                    // i18n: First-run onboarding page title when no local Pod Host is running yet
-                    text: root.panel.first-run && !root.panel.back ? @tr("Connect to Pod Host") : HostDownBridge.title(root.panel);
-                    color: Palette.chrome-text;
-                    font-size: 18 * Look.unit;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                    accessible-role: text;
-                    accessible-id: "host-down-page-title";
-                    accessible-label: self.text;
-                }
-                if !root.panel.back && root.panel.last-seen != "": Text {
-                    text: HostDownBridge.last-seen(root.panel);
-                    color: Palette.faint;
-                    font-size: 12 * Look.unit;
-                }
-                if !root.panel.back: Text {
-                    text: root.panel.first-run
-                        // i18n: First-run onboarding subtitle explaining local install or remote pairing
-                        ? @tr("Pod Desktop connects to a Pod Host running on this computer or a remote machine. Install the Host locally in one line, or pair with a remote Host.")
-                        : HostDownBridge.body(root.panel);
-                    color: Palette.muted;
-                    font-size: 14 * Look.unit;
-                    wrap: word-wrap;
-                    accessible-role: text;
-                    accessible-id: "host-down-page-body";
-                    accessible-label: self.text;
-                }
-                if root.panel.first-run && !root.panel.back: Rectangle {
-                    border-radius: 8px;
-                    border-width: 1px;
-                    border-color: Palette.border;
-                    background: Palette.raised;
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        Text {
-                            // i18n: First-run onboarding card heading above the one-line install command
-                            text: @tr("Install Pod Host on this computer");
-                            color: Palette.chrome-text;
-                            font-size: 12 * Look.unit;
-                            font-weight: 600;
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                border-radius: 6px;
-                                border-width: 1px;
-                                border-color: Palette.rule;
-                                background: Palette.sunken;
-                                VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    padding-top: 7px;
-                                    padding-bottom: 7px;
-                                    TextInput {
-                                        text: HostDownBridge.install-cmd;
-                                        read-only: true;
-                                        text-cursor-width: 0px;
-                                        single-line: true;
-                                        font-family: Palette.code-family;
-                                        font-size: 11 * Look.unit;
-                                        color: Palette.text;
-                                        accessible-id: "onboarding-install-cmd";
-                                        // i18n: First-run onboarding accessibility label for the copyable install command
-                                        accessible-label: @tr("Install Pod Host command");
-                                    }
-                                }
-                            }
-                            TextButton {
-                                // i18n: First-run onboarding button after copying the install command (past participle)
-                                text: HostDownBridge.install-copied ? @tr("Copied")
-                                    // i18n: First-run onboarding button to copy the one-line install command (verb)
-                                    : @tr("Copy");
-                                accessible-id: "onboarding-copy-install";
-                                clicked => { HostDownBridge.copy-install(); }
-                            }
-                        }
-                        Text {
-                            // i18n: First-run onboarding note below the install command
-                            text: @tr("Listens on http://127.0.0.1:7690. Pod Desktop probes automatically and connects as soon as the Host starts.");
-                            color: Palette.faint;
-                            font-size: 11 * Look.unit;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-                if !root.panel.back: StatusLine { line: HostDownBridge.status-line(root.panel); back: root.panel.back; size: 12; }
-                Rectangle { height: 4px; }
-                if root.panel.first-run && !root.panel.back: HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    TextButton {
-                        // i18n: First-run onboarding primary button (verb): probe local Host again now
-                        text: @tr("Retry");
-                        primary: true;
-                        accessible-id: "host-down-try:" + root.panel.url;
-                        clicked => { HostDownBridge.try-again(root.panel.url); }
-                    }
-                    TextButton {
-                        // i18n: First-run onboarding button (verb phrase): open remote pairing / connection dialog
-                        text: @tr("Pair / Connect Remote Host");
-                        accessible-id: "onboarding-pair-remote";
-                        clicked => { HostDownBridge.pair-remote(); }
-                    }
-                    TextButton {
-                        // i18n: Host-down panel, button (verb): copies a short private-data-free report to the clipboard
-                        text: @tr("host_down.copy_diagnostics" => "Copy diagnostics");
-                        accessible-id: "host-down-copy:" + root.panel.url;
-                        clicked => { HostDownBridge.copy-diagnostics(root.panel.url); }
-                    }
-                }
-                if !root.panel.first-run && !root.panel.back: Actions { panel: root.panel; }
-                if !root.panel.back && root.panel.detail != "": Details { detail: root.panel.detail; }
-            }
-        }
     }
 }
 

@@ -150,6 +150,7 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
             Change::Conversation(s) => keyed.insert((1, s.clone())),
             Change::Live(s) => keyed.insert((2, s.clone())),
             Change::Composer(s) => keyed.insert((3, s.clone())),
+            Change::ChatCreated(s) => keyed.insert((10, s.clone())),
             Change::AgentMutated(s) => keyed.insert((4, s.clone())),
             Change::Queue(s) => keyed.insert((5, s.clone())),
             Change::AssignmentSucceeded(s) => keyed.insert((6, s.clone())),

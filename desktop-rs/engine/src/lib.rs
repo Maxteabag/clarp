@@ -163,6 +163,9 @@ pub enum Change {
     /// A create, rename, release or other agent setting succeeded (Qt
     /// `agentMutationSucceeded`), for this session.
     AgentMutated(String),
+    /// A new chat appeared on the primary Host. A settings update or a
+    /// rename must never claim a first message awaiting chat creation.
+    ChatCreated(String),
     /// This chat's turn queue changed (items, paused, loading or error).
     Queue(String),
     /// The UI should offer contact assignment for a chat.

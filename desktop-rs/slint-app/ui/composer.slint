@@ -84,6 +84,7 @@ export component Composer inherits FocusScope {
     in property <bool> playing;
     // This chat's dictation is recording.
     in property <bool> recording;
+    in property <bool> voice-input: true;
     // Real-time live transcript preview while recording ("" when inactive or before first words).
     in property <string> live-transcript;
     callback silence();
@@ -485,16 +486,16 @@ export component Composer inherits FocusScope {
                                     }
                                 }
                             }
-                            if !root.typing && (!root.busy || root.width >= 320px): TipButton {
+                            if (root.recording || root.voice-input) && !root.typing && (!root.busy || root.width >= 320px): TipButton {
                                 width: 32px;
                                 height: 32px;
                                 corner-radius: 16px;
                                 icon-size: 16px;
                                 icon: @image-url("icons/voice.svg");
                                 // i18n: composer, accessibility label and tooltip of the voice dictation button
-                                label: root.recording ? @tr("Stop recording") : @tr("Voice input");
+                                label: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
                                 // i18n: Message composer, microphone tooltip toggling between starting and ending a recording
-                                tip: root.recording ? @tr("Stop recording") : @tr("Voice input");
+                                tip: root.recording ? @tr("Stop and send") : @tr("Record a voice message");
                                 tint: root.recording ? Palette.danger : Palette.muted;
                                 accessible-id: "composer-voice";
                                 clicked => { root.talk(); }

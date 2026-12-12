@@ -182,10 +182,10 @@ impl App {
         self.panes.set_row_data(index, view);
     }
 
-    /// An empty pane has no composer to type into; its transcript keeps
-    /// the keyboard so shortcuts still reach the map.
+    /// An empty pane has a composer only while starting a new chat.
     pub fn focus_composer(&self) {
-        self.bump(|p| if p.session.is_empty() { p.focus_transcript += 1 } else { p.focus_composer += 1 });
+        let starting = crate::launch_view::is_instant_open();
+        self.bump(|p| if p.session.is_empty() && !starting { p.focus_transcript += 1 } else { p.focus_composer += 1 });
     }
     pub fn focus_transcript(&self) {
         self.bump(|p| p.focus_transcript += 1);
@@ -349,6 +349,9 @@ impl App {
         }) else {
             return;
         };
+        if crate::launch_view::is_instant_open() && self.active_id() == id {
+            return;
+        }
         self.engine.borrow_mut().set_draft(&session, text);
         self.replace_draft(&session, text, Some(id));
     }
@@ -404,6 +407,9 @@ impl App {
             }
             pane.session.clone()
         };
+        if crate::launch_view::is_instant_open() && self.active_id() == id {
+            return;
+        }
         self.engine.borrow_mut().set_draft(&session, text);
         self.replace_draft(&session, text, Some(id));
     }

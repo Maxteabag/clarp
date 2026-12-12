@@ -172,7 +172,14 @@ export component OrgRoomsTab inherits HorizontalLayout {
                     padding-right: 6px;
                     if OrgBridge.room-messages.length == 0: Text {
                         // i18n: Organization rooms, guidance before selection or empty history message after selection
-                        text: OrgBridge.selected-room-id == "" ? @tr("Pick a room on the left to inspect history and live messages.") : @tr("No messages in this room yet.");
+                        text: OrgBridge.busy ? @tr("Loading messages…")
+                            // i18n: Organization, no rooms have been shared yet
+                            : OrgBridge.rooms.length == 0 ? @tr("Ask a teammate to add you to a room.")
+                            // i18n: Organization, a room must be selected first
+                            : OrgBridge.selected-room-id == "" ? @tr("Choose a room to read the conversation.")
+                            // i18n: Organization, suggest how to begin in an empty room
+                            : @tr("Say hello and share what you’re working on.");
+                        wrap: word-wrap;
                         color: Palette.muted;
                         font-size: 12.5 * Look.unit;
                     }

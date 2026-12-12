@@ -324,6 +324,10 @@ impl App {
             }
             if full_conv || (live_only && !self.try_fast_live_update(pane)) {
                 self.messages(pane);
+                let engine = self.engine.borrow();
+                let chat = engine.conversation(&session);
+                pane.view.loading_messages = chat.is_some_and(|c| c.loading());
+                pane.view.messages_failed = chat.is_some_and(|c| !c.loading() && !c.error().is_empty());
             }
             // A portrait made since: the header's avatar takes it.
             if avatar_only {

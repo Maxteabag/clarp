@@ -578,24 +578,17 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
                     fallback_anonymous =
                         Some(instant(|s| (s.backend.clone(), s.model.clone(), s.effort.clone())));
                 }
-                Change::AgentMutated(session) if instant(|s| s.submitting) => {
-                    let target = if session.is_empty() {
-                        app.engine.borrow().selected_session().to_owned()
-                    } else {
-                        session.clone()
-                    };
+                Change::ChatCreated(session) if !session.is_empty() && instant(|s| s.submitting) => {
                     let prompt = instant(|s| {
                         s.open = false;
                         s.submitting = false;
-                        s.saved_draft = None;
+                        s.prior_pane = None;
                         s.error.clear();
                         s.pending_prompt.take()
                     });
                     window.global::<LaunchHub>().set_instant_open(false);
-                    if let Some(prompt) = prompt
-                        && !target.is_empty()
-                    {
-                        dispatch = Some((target, prompt));
+                    if let Some(prompt) = prompt {
+                        dispatch = Some((session.clone(), prompt));
                     }
                     break;
                 }
@@ -620,7 +613,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
                 .start_anonymous_agent(&backend, &model, &effort);
         }
         if let Some((session, prompt)) = dispatch {
-            dispatch_pending_instant_prompt(session, prompt);
+            dispatch_pending_instant_prompt(app, session, prompt);
         } else if dirty && is_instant_open() {
             show_instant(app, window);
             crate::mention_view::sync_model_pill(app, window);
