@@ -8,7 +8,7 @@ const APPROVALS: &str = "/v1/approvals";
 const PUBLIC: &str = "Review the release log before publishing.";
 
 impl Server {
-    async fn publication(&self, user: &str, scope: &str, content: &str) -> String {
+    pub(super) async fn publication(&self, user: &str, scope: &str, content: &str) -> String {
         self.post(
             "/v1/artifacts",
             user,

@@ -29,6 +29,7 @@ async fn unconsented_sensitive_and_malformed_drafts_never_enter_storage_or_error
         ("name", "../../oops"),
         ("description", "pod_ht_test1234"),
         ("version", "pod_rt_hidden"),
+        ("version", "123.45.6789"),
         ("scope", "personal:other"),
     ] {
         let mut d = draft("group:ops");

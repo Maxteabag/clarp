@@ -55,7 +55,13 @@ impl Draft {
         {
             return Err(invalid());
         }
-        for field in [&self.name, &self.description, &self.content, &self.scope] {
+        for field in [
+            &self.name,
+            &self.description,
+            &self.content,
+            &self.scope,
+            &self.version,
+        ] {
             check_text(field)?;
         }
         if self.content.trim_start().starts_with("---") {

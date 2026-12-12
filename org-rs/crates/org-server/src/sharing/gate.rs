@@ -12,7 +12,7 @@ const MASK: &str = "[REDACTED]";
 // common ways a copy/paste can obscure an address or credential.
 const RULES: &[&str] = &[
     r"(?i)\b(?:pod|clarp)[_-](?:at|rt|ht|rtk|scim|boot|enr|token|key|invite|auth|session|secret|device|turn)[_-][\w.-]+",
-    r"(?i)\b(?:usr|dev|grp|inv|agt|org|hst|host|runner|session|agent|room|user|internal|private|token|secret)[_-][a-z0-9_-]*\d[a-z0-9_-]*\b",
+    r"(?i)\b(?:usr|dev|grp|inv|agt|org|hst|host|runner|session|agent|room|user|internal|private|token|secret|code|dc|prop|skl)[_-][a-z0-9_-]*\d[a-z0-9_-]*\b",
     r"(?i)\b(?:internal|private|api|access|auth|bearer|refresh|session|client|signing|ssh|enrollment|device)[-_. ]*(?:token|key|secret|code|cookie|password)\b[^\r\n]*",
     r#"(?i)\b(?:\w*[_-])?(?:pwd|pass(?:word|phrase|wd)?|token|key|secret|signature|auth(?:orization)?|cookie|credentials?|dsn|connection[-_ ]?string|session[-_ ]?id)\s*["']?\s*(?:[:=]|\bis\b)\s*[^\r\n]+"#,
     r"(?i)(?:--(?:password|token|key|secret)\s+|\b(?:bearer|basic)\s+|\b(?:secret|password|token)[_-])[\w.+/=_~-]+",
@@ -20,7 +20,7 @@ const RULES: &[&str] = &[
     r"(?i)\b(?:ssh-[\w-]+|ecdsa-[\w-]+)\s+\S+",
     r"(?i)\beyj[\w-]+\.[\w-]+\.[\w-]+",
     r"(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|[0-9a-fA-F]{16,}",
-    r"(?i)\b[a-z]{2,10}[-_][a-z0-9_+/=-]{12,}|[A-Za-z0-9_+/=]{28,}",
+    r"(?i)\b(?:sk|pk|pat|key|token|secret|pwd|session|internal)[-_][a-z0-9_+/=-]{4,}|[A-Za-z0-9_+/=]{28,}",
     r"(?i)\S*[@＠﹫]\S*|[\w.%-]+\s*[\[(]\s*at\s*[\])]\s*[\w.-]+",
     r"(?i)\b\w+\s+at\s+\w+\s+(?:dot\s+|\.)\w+",
     r"(?i)(?:https?|s?ftp|file|ssh|[a-z]+db)://\S+|(?:^|[\s(])(?:localhost|[\w.-]+\.(?:local|lan|internal|corp|intranet|private))\b\S*",
@@ -29,6 +29,8 @@ const RULES: &[&str] = &[
     r"(?:\+?\d[\s.()/\-]*){7,}",
     r"(?i)\b(?:ssn|dob|passport|date of birth|born on|tax[-_ ]?id|national[-_ ]?id|personal[-_ ]?id|employee[-_ ]?(?:id|number)|iban|credit card|full name|first name|last name|home address|street address|phone number|mobile number)\b[^\r\n]*",
     r"(?i)\b\d{1,6}\s+[\p{L}. ]{1,64}\s(?:st|ave|rd|dr|ln|street|road|avenue|lane|drive|boulevard)\b",
+    r"(?i)\b(?:my name is|i am called|customer name|patient name|account number|client id|tenant id|street address|social security number)\b[^\r\n]*",
+    r"(?i)\b(?:password|passcode|token|secret|key)\s+\S*\d\S*",
     r"(?i)\b(?:contact|customer|patient|employee|username|e-?mail|phone|address|owner|author|manager|user|assistant|system)\s*[:=]\s*[^\r\n]+",
     r"\b\p{Lu}\p{Ll}+(?:[-']\p{L}+)?[ \t]+(?:\p{Lu}\.[ \t]+)?\p{Lu}\p{Ll}+(?:[-']\p{L}+)?\b",
     r"(?i)(?:%[0-9a-f]{2}|&#(?:x[0-9a-f]+|\d+);?|&(?:commat|period);|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}))",
@@ -51,6 +53,17 @@ pub fn redact_text(text: &str) -> Result<String, ApiError> {
     for rule in rules()? {
         if rule.is_match(&output) {
             output = rule.replace_all(&output, MASK).into_owned();
+        }
+    }
+    // Unlabelled generated values with no recognized issuer are still
+    // unsafe when they combine digits and mixed-case letters.
+    for word in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.len() >= 16
+            && word.bytes().any(|c| c.is_ascii_digit())
+            && word.bytes().any(|c| c.is_ascii_lowercase())
+            && word.bytes().any(|c| c.is_ascii_uppercase())
+        {
+            output = output.replace(word, MASK);
         }
     }
     Ok(output)
@@ -85,6 +98,11 @@ mod tests {
             "secret_key='x'",
             "KEY = example",
             "token: xyz",
+            "token A451bc",
+            "internal-abcde",
+            "Name: Alice Example",
+            "My name is alex smith",
+            "bAc1vgTUZPs845xS",
             "Authorization: Basic YQ==",
             "Bearer abc",
             concat!("-----BEGIN ", "TEST PRIVATE KEY-----\nvalue"),
@@ -115,6 +133,7 @@ mod tests {
     fn permits_readable_sanitized_instructions() {
         for input in [
             "Use [REDACTED] for the example.",
+            "release-verification-checklist",
             "1. Check the build.\n2. Compare the release tags.\n",
             "Run the test suite on the isolated worker.",
             "Review the team's changes before merging.",
