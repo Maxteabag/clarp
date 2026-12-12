@@ -133,6 +133,11 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/invites":
+            # The service knows its organization ID, not the public proxy
+            # address through which this client signed in.
+            return self.reply({"invite_id": "i", "code": "sample",
+                               "join_url": "pod://org-join?org_id=example&code=sample"}, 201)
         if self.path == "/v1/agents/a/turns":
             (scratch / "turn-requested").touch()
             await_marker("send-turn")

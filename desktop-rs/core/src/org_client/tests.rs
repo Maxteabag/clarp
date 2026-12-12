@@ -337,3 +337,21 @@ data: {"room_id":"r","stopped":false,"snapshot":true}
         Some(OrgRoomStreamEvent::RoomStopped { stopped: false, snapshot: true, .. })
     ));
 }
+
+#[test]
+fn shared_invitations_keep_one_destination_and_escape_the_deployment_path() {
+    let mut invitation = OrgInviteCreated {
+        invite_id: "i".into(),
+        code: "example".into(),
+        join_url: "pod://org-join?org_id=studio&code=example".into(),
+    };
+    let base = "https://org.example.org:8443/team+one";
+    let shared = invitation.url_for_sharing(base);
+    assert_eq!(parse_org_join_link(&shared).server_url.as_deref(), Some(base));
+    assert!(shared.contains("%2B"));
+    assert_eq!(invitation.url_for_sharing("https://org.example.org?key=private"), invitation.join_url);
+    for alias in ["url", "org_url", "server", "baseUrl", "%75rl"] {
+        invitation.join_url = format!("clarp://org-join?code=example&{alias}=https%3A%2F%2Fother.example.org");
+        assert_eq!(invitation.url_for_sharing(base), invitation.join_url);
+    }
+}

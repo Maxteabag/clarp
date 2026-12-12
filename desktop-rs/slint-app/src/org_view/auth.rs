@@ -341,7 +341,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
 
     bridge.on_submit_create_invite(|| {
         let Some(window) = crate::window() else { return };
-        let Some((runtime, client, _)) = current_client(&window) else {
+        let Some((runtime, client, cfg)) = current_client(&window) else {
             return;
         };
         let b = window.global::<OrgBridge>();
@@ -363,8 +363,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 match res {
                     Ok(inv) => {
                         let b = window.global::<OrgBridge>();
+                        b.set_created_invite_url(inv.url_for_sharing(&cfg.base_url).into());
                         b.set_created_invite_code(inv.code.into());
-                        b.set_created_invite_url(inv.join_url.into());
                         set_status(&window, "Invite created (valid for 1 hour).");
                     }
                     Err(err) => set_error(&window, err),

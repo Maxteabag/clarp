@@ -292,6 +292,22 @@ fn parse_invite(link: &Url) -> Option<OrgJoinLink> {
     Some(OrgJoinLink { code: code.filter(|c| !c.is_empty())?, org_id, server_url })
 }
 
+impl OrgInviteCreated {
+    /// The service may be behind a reverse proxy and issues a code without
+    /// a public address. Include the address the administrator signed in to
+    /// unless this invitation already has one.
+    pub fn url_for_sharing(&self, address: &str) -> String {
+        let Ok(mut url) = Url::parse(&self.join_url) else { return self.join_url.clone() };
+        let Some(invite) = parse_invite(&url) else { return self.join_url.clone() };
+        let base = normalize_org_domain_or_url(address);
+        if invite.code != self.code || invite.server_url.is_some() || base.is_empty() {
+            return self.join_url.clone();
+        }
+        url.query_pairs_mut().append_pair("url", &base);
+        url.into()
+    }
+}
+
 /// Formats a human-readable DLP scrubber summary after graduating a local agent.
 pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[String]) -> String {
     if redactions_count == 0 {

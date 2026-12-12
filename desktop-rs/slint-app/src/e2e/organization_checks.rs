@@ -149,6 +149,23 @@ pub fn selection_check() {
             start_join(window);
             true
         })),
+        ("invite", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if !bridge.get_signed_in() || bridge.get_busy() { return false; }
+            bridge.set_invite_email("next@example.org".into());
+            bridge.set_invite_name("Next member".into());
+            bridge.invoke_submit_create_invite();
+            true
+        })),
+        ("share invite", Box::new(|_, window, _| {
+            let bridge = window.global::<OrgBridge>();
+            if bridge.get_created_invite_url().is_empty() { return false; }
+            let entry = clarp_core::org_client::parse_org_join_link(&bridge.get_created_invite_url());
+            let base = std::fs::read_to_string(marker("base")).unwrap();
+            check(entry.server_url.as_deref() == Some(base.trim()), "a new member receives the sign-in address with the invitation");
+            check(entry.org_id.as_deref() == Some("example") && entry.code == "sample", "the invitation still selects the intended organization and code");
+            true
+        })),
         ("load agents", Box::new(|_, window, _| {
             let bridge = window.global::<OrgBridge>();
             if !bridge.get_signed_in() || bridge.get_busy() { return false; }
