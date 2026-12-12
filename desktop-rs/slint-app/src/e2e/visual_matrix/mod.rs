@@ -49,13 +49,32 @@ impl Case {
             _ => return Err(format!("unknown sidebar {layout}")),
         };
         let scale = match env::var("CLARP_VISUAL_SCALE").as_deref() {
+            Ok("0.85") => 0.85,
             Ok("1.25") => 1.25,
+            Ok("1.5") => 1.5,
+            Ok("1.8") => 1.8,
             Ok("1") | Err(env::VarError::NotPresent) => 1.0,
-            _ => return Err("expected scale 1 or 1.25".into()),
+            _ => return Err("expected scale 0.85, 1, 1.25, 1.5 or 1.8".into()),
         };
+        // Compare both the literal input (the driver checks this against
+        // disk) and the verified bytes. An OKLCH-only change is observable.
+        let source = [
+            include_str!("../../../../core/src/reading_themes.json"),
+            include_str!("../../../../core/src/personalities.json"),
+        ]
+        .into_iter()
+        .flat_map(|doc| serde_json::from_str::<Vec<beauty_compiler::Object>>(doc).unwrap())
+        .find(|item| item["id"] == theme)
+        .ok_or("missing source document")?;
+        let normalized = beauty_compiler::validate(source.clone())?;
+        if normalized.spec != *reading_theme::theme(&theme) {
+            return Err(format!(
+                "compiled theme differs from normalized source for {theme}"
+            ));
+        }
         let manifest = json!({
             "themes": ids, "theme": theme, "scale": scale, "layout": layout,
-            "definition": reading_theme::theme(&theme), "scenes": SCENES,
+            "definition": normalized.spec, "source": source, "scenes": SCENES,
         });
         fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         fs::write(format!("{out}/case.json"), manifest.to_string()).map_err(|e| e.to_string())?;

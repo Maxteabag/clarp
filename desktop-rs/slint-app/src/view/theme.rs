@@ -160,6 +160,8 @@ pub(crate) fn apply_app_theme(app: &crate::App, window: &AppWindow) {
     let chosen = crate::font_view::previewed().or_else(|| engine.font_override(&theme));
     drop(engine);
     apply_theme(window, &theme, chosen.as_ref());
+    // Font discovery and live font previews also invalidate saved row heights.
+    crate::look::apply(app, window);
 }
 
 pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOverride>) {

@@ -36,7 +36,7 @@ thread_local! {
     static EDITING: RefCell<Option<Editing>> = const { RefCell::new(None) };
     /// What changes a row's height, as last applied: when it changes, the
     /// chat measures its rows again.
-    static SHAPE: RefCell<String> = const { RefCell::new(String::new()) };
+    static SHAPE: RefCell<Option<ShapeInputs>> = const { RefCell::new(None) };
     /// The settings file's last change seen (its mtime and length).
     pub(super) static SEEN: RefCell<Option<(std::time::SystemTime, u64)>> = const { RefCell::new(None) };
     pub(super) static WATCH: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
@@ -65,10 +65,6 @@ fn notice(lines: Vec<String>) {
         eprintln!("clarp-slint: settings: {line}");
     }
     NOTICES.with(|n| *n.borrow_mut() = lines);
-}
-
-fn text_of(settings: &clarp_core::settings::Settings, name: &str) -> String {
-    prefs::find(name).map(|spec| prefs::current(settings, spec, &prefs::theme_of(settings))).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
 /// The theme's colours with the user's overrides, and the font size, over
@@ -137,37 +133,25 @@ fn reading_has_no_focus(theme: &str) -> bool {
     clarp_core::reading_theme::theme(theme).get("focus").is_none()
 }
 
-struct ShapeInputs<'a> {
+/// Use the same effective dimensions as the Slint transcript. A change
+/// invalidates both the current height map and saved maps from other chats.
+#[derive(Clone, Debug, PartialEq)]
+struct ShapeInputs {
     code_size: f32,
     paragraph_spacing: f32,
     heading_scale: f32,
     measure: f32,
     bubble_width: f32,
     message_spacing: f32,
-    code_font: &'a str,
-    font_weight: &'a str,
+    code_font: SharedString,
+    font_weight: String,
     body_size: f32,
-    body_family: &'a str,
-}
-
-fn format_shape_key(s: &ShapeInputs<'_>) -> String {
-    use std::fmt::Write;
-    let mut out = String::with_capacity(96);
-    let _ = write!(
-        out,
-        "{}/{}/{}/{}/{}/{}/{}/{}/{}/{}",
-        s.code_size,
-        s.paragraph_spacing,
-        s.heading_scale,
-        s.measure,
-        s.bubble_width,
-        s.message_spacing,
-        s.code_font,
-        s.font_weight,
-        s.body_size,
-        s.body_family,
-    );
-    out
+    body_family: SharedString,
+    chrome_family: String,
+    keyboard_focus: bool,
+    unit: f32,
+    zoom: f32,
+    layout: SharedString,
 }
 
 /// Applies every preference to the window, guarding Slint global property
@@ -196,9 +180,10 @@ pub fn apply(app: &App, window: &AppWindow) {
     let heading_scale = n("headingscale");
     let raw_measure = n("measure");
     let bubble_width = n("bubblewidth");
-    let message_spacing = if settings.get("layout/messageSpacing").is_some() { n("messagespacing") } else { n("messagespacing") * window.global::<crate::Design>().get_stream_spacing() };
+    let message_spacing = n("messagespacing");
     let font_weight = choice("fontweight");
-    let code = text_of(settings, "codefont");
+    let theme_id = prefs::theme_of(settings);
+    let palette = window.global::<Palette>();
     let body = window.global::<Palette>().get_body_size();
     let family = window.global::<Palette>().get_body_family();
     let family_str = family.as_str();
@@ -207,7 +192,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     let measure_px = if raw_measure > 0.0 {
         raw_measure * body * advance
     } else if settings.get("typography/measure").is_none() {
-        clarp_core::reading_theme::effective(&prefs::theme_of(settings))["measure"].as_f64().unwrap() as f32
+        clarp_core::reading_theme::effective(&theme_id)["measure"].as_f64().unwrap() as f32
     } else {
         0.0
     };
@@ -241,24 +226,30 @@ pub fn apply(app: &App, window: &AppWindow) {
     set_if!(look.get_follow(), |v| look.set_follow(v), flag("follow"));
     set_if!(look.get_line_step(), |v| look.set_line_step(v), 40.0 * n("scrollspeed") / 100.0);
     set_if!(look.get_zoom(), |v| look.set_zoom(v), n("chatzoom") / 100.0);
-    let shape = format_shape_key(&ShapeInputs {
+    let chrome_family = crate::view::chrome_family(&theme_id, keyboard_focus);
+    let shape = ShapeInputs {
         code_size,
         paragraph_spacing,
         heading_scale,
-        measure: raw_measure,
+        measure: measure_px,
         bubble_width,
         message_spacing,
-        code_font: &code,
-        font_weight: &font_weight,
+        code_font: palette.get_code_family(),
+        font_weight,
         body_size: body,
-        body_family: family_str,
-    });
-    let reshaped = SHAPE.with(|s| {
-        let changed = *s.borrow() != shape;
-        if changed {
-            *s.borrow_mut() = shape;
+        body_family: family,
+        chrome_family: chrome_family.clone(),
+        keyboard_focus,
+        unit: look.get_unit(),
+        zoom: look.get_zoom(),
+        layout: window.global::<crate::Design>().get_layout_key(),
+    };
+    let reshaped = SHAPE.with_borrow_mut(|saved| {
+        if saved.as_ref() == Some(&shape) {
+            return false;
         }
-        changed
+        *saved = Some(shape);
+        true
     });
     if reshaped {
         look.set_generation(look.get_generation().wrapping_add(1));
@@ -271,9 +262,6 @@ pub fn apply(app: &App, window: &AppWindow) {
         |v| look.set_show_attention_numbers(v),
         prefs::show_attention_numbers(settings)
     );
-    let theme_id = prefs::theme_of(settings);
-    let chrome_family = crate::view::chrome_family(&theme_id, keyboard_focus);
-    let palette = window.global::<Palette>();
     if palette.get_chrome_family().as_str() != chrome_family {
         palette.set_chrome_family(chrome_family.into());
     }
@@ -684,7 +672,7 @@ pub use files::*;
 
 #[cfg(test)]
 mod tests {
-    use super::{ShapeInputs, format_shape_key};
+    use super::ShapeInputs;
 
     #[test]
     fn shape_key_encodes_all_layout_dimensions_deterministically() {
@@ -695,16 +683,20 @@ mod tests {
             measure: 72.0,
             bubble_width: 80.0,
             message_spacing: 14.0,
-            code_font: "JetBrains Mono",
-            font_weight: "400",
+            code_font: "JetBrains Mono".into(),
+            font_weight: "400".into(),
             body_size: 15.0,
-            body_family: "Inter",
+            body_family: "Inter".into(),
+            chrome_family: "Inter".into(),
+            keyboard_focus: false,
+            unit: 1.0,
+            zoom: 1.0,
+            layout: "bubble/regular/1.4".into(),
         };
-        let a = format_shape_key(&base);
-        let b = format_shape_key(&base);
-        let c = format_shape_key(&ShapeInputs { font_weight: "500", ..base });
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-        assert_eq!(a, "95/10/115/72/80/14/JetBrains Mono/400/15/Inter");
+        assert_eq!(base, base.clone());
+        assert_ne!(base, ShapeInputs { measure: 450., ..base.clone() });
+        assert_ne!(base, ShapeInputs { layout: "bubble/regular/1.55".into(), ..base.clone() });
+        assert_ne!(base, ShapeInputs { font_weight: "500".into(), ..base.clone() });
+        assert_ne!(base, ShapeInputs { zoom: 1.25, ..base.clone() });
     }
 }

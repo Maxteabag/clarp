@@ -87,11 +87,7 @@ def render(folder, axes, definitions, out):
 
     try:
         case = read(folder / "case.json")
-        raw = definitions[axes["theme"]]
-        # The compiler converts imported OKLCH triples to verified sRGB bytes.
-        same = all(case["definition"].get(k) == v for k, v in raw.items()
-                   if not (isinstance(v, list) and k != "fontFamilies"))
-        if case["themes"] != list(definitions) or not same:
+        if case["themes"] != list(definitions) or case["source"] != definitions[axes["theme"]]:
             errors.append("compiled reading themes differ from source, check binary")
         if case["scenes"] != SCENES or any(case[k] != v for k, v in axes.items()):
             errors.append("unexpected scene list or case identity")
@@ -131,7 +127,7 @@ def main():
     definitions = {entry["id"]: entry for entry in themes}
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path)
-    for axis, choices in [("theme", list(definitions)), ("layout", LAYOUTS), ("scale", SCALES)]:
+    for axis, choices in [("theme", list(definitions)), ("layout", LAYOUTS), ("scale", SCALES + ["0.85", "1.5", "1.8"])]:
         parser.add_argument("--" + axis, action="append", choices=choices, help="repeat to select several")
     args = parser.parse_args()
     if not definitions or len(definitions) != len(themes):

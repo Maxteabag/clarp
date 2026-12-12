@@ -46,6 +46,25 @@ pub fn inspect(source: &str) -> Result<(), String> {
             let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
             problems.push(format!("{line}:{column} · {value} · {rule}"));
         }
+        if node.kind() == K::PropertyDeclaration
+            && let Some(expr) = node.child_node(K::BindingExpression)
+        {
+            let value = expr.text().to_string();
+            let simple = value
+                .trim()
+                .trim_end_matches(';')
+                .trim()
+                .trim_matches(['(', ')'])
+                .trim();
+            let name = node
+                .child_node(K::DeclaredIdentifier)
+                .map(|id| id.text().to_string());
+            if matches!(simple, "Grid.pixel" | "Look.unit")
+                && !matches!(name.as_deref().map(str::trim), Some("unit" | "stroke"))
+            {
+                problems.push(format!("pixel unit alias · {}", node.text()));
+            }
+        }
         if node.kind() == K::BinaryExpression && node.child_token(K::Star).is_some() {
             // Look.unit is reserved for type and Grid.pixel for converting
             // measured coordinates. Reject constant pixel arithmetic even
@@ -108,8 +127,9 @@ pub fn inspect(source: &str) -> Result<(), String> {
             }
             "spacing" | "padding" | "padding-left" | "padding-right" | "padding-top"
             | "padding-bottom" | "border-radius"
-                if value.contains("Look.unit") || value.contains("Grid.pixel") => {
-                    problems.push(format!("{key} must use a semantic length · {value}"));
+                if value.contains("Look.unit") || value.contains("Grid.pixel") =>
+            {
+                problems.push(format!("{key} must use a semantic length · {value}"));
             }
             _ => {}
         }
@@ -188,6 +208,7 @@ mod tests {
             "color: rebeccapurple;",
             "padding: 7 * Look.unit;",
             "property <length> gap: 7 * Grid.pixel; spacing: self.gap;",
+            "property <length> px-unit: Grid.pixel; property <length> gap: 7 * self.px-unit; spacing: self.gap;",
             "animate x { duration: Design.duration; easing: cubic-bezier(0, -1, 1, 2); }",
             "animate x { easing: ease-out; }",
             "color: rgb(0, 1, 2);",

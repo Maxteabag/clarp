@@ -190,7 +190,7 @@ export component Sidebar inherits Surface {
                 Button {
                     y: (parent.height - self.height) / 2;
                     min-width: 0px;
-                    height: Design.target;
+                    height: Look.header-target;
                     horizontal-stretch: 1;
                     tinted: true;
                     down: new-touch.pressed;
@@ -222,7 +222,7 @@ export component Sidebar inherits Surface {
                 if root.minimal || root.compact: Button {
                     y: (parent.height - self.height) / 2;
                     width: self.height;
-                    height: Design.target;
+                    height: Look.header-target;
                     down: filter-touch.pressed;
                     hovered: filter-touch.has-hover;
                     selected: root.searching || search.text != "";
@@ -281,7 +281,7 @@ export component Sidebar inherits Surface {
             spacing: Space.small;
             vertical-stretch: 0;
             Button {
-                height: Design.target;
+                height: Look.header-target;
                 horizontal-stretch: 1;
                 tinted: true;
                 down: kf-new-touch.pressed;

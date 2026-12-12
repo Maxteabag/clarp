@@ -41,9 +41,14 @@ fn set_source(window: &AppWindow, source: String) {
 }
 
 fn preview(window: &AppWindow, source: &str) {
+    show_result(window, beauty_compiler::parse(source));
+}
+
+fn show_result(window: &AppWindow, result: Result<beauty_compiler::Verified, String>) {
     let studio = window.global::<Studio>();
+    studio.set_pending(false);
     studio.set_save_failed(false);
-    match beauty_compiler::parse(source) {
+    match result {
         Ok(theme) => {
             studio.set_valid(true);
             studio.set_feedback(theme.feedback().into());
@@ -62,6 +67,9 @@ fn apply(app: &Rc<App>, window: &AppWindow) {
         return;
     }
     let studio = window.global::<Studio>();
+    if studio.get_pending() || !studio.get_valid() {
+        return;
+    }
     let source = studio.get_source();
     let Ok(verified) = beauty_compiler::parse(&source) else {
         preview(window, &source);
@@ -92,10 +100,70 @@ fn apply(app: &Rc<App>, window: &AppWindow) {
     crate::settings_view::show(app, window);
 }
 
+fn load_error(window: &AppWindow, error: String) {
+    let studio = window.global::<Studio>();
+    studio.set_save_failed(true);
+    studio.set_valid(false);
+    // i18n: Settings, Theme Studio, a file could not be opened, {} is the reason
+    studio.set_feedback(
+        clarp_core::tr!(
+            "Could not open the file. Your draft is unchanged. Edit it to resume. {}",
+            error
+        )
+        .into(),
+    );
+}
+
+fn read_theme(path: &std::path::Path) -> Result<beauty_compiler::Verified, String> {
+    if !std::fs::metadata(path)
+        .map_err(|e| e.to_string())?
+        .is_file()
+    {
+        return Err("Expected a regular theme file".into());
+    }
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    // Stream JSON so an accidentally selected array or binary is rejected
+    // before reading the entire file. TOML needs its original source spans.
+    if path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+    {
+        let object = serde_json::from_reader(std::io::BufReader::new(file))
+            .map_err(|e| format!("JSON · {e}"))?;
+        beauty_compiler::validate(object)
+    } else {
+        beauty_compiler::parse(&std::io::read_to_string(file).map_err(|e| e.to_string())?)
+    }
+}
+
+fn edited(app: &App, window: &AppWindow, source: slint::SharedString) {
+    let studio = window.global::<Studio>();
+    let epoch = studio.get_epoch().wrapping_add(1);
+    studio.set_epoch(epoch);
+    studio.set_pending(true);
+    let source = source.to_string();
+    let handle = app.engine.borrow().runtime();
+    handle.spawn_blocking(move || {
+        let result = beauty_compiler::parse(&source);
+        let _ = slint::invoke_from_event_loop(move || {
+            with_window(|_, window| {
+                if window.get_overlay() == OVERLAY && window.global::<Studio>().get_epoch() == epoch
+                {
+                    show_result(window, result);
+                }
+            });
+        });
+    });
+}
+
 fn load(window: &AppWindow) {
     let studio = window.global::<Studio>();
     let epoch = studio.get_epoch().wrapping_add(1);
     studio.set_epoch(epoch);
+    if studio.get_pending() {
+        preview(window, &studio.get_source());
+    }
     let before = studio.get_source().to_string();
     let result = std::thread::Builder::new()
         .name("theme-file".into())
@@ -106,7 +174,11 @@ fn load(window: &AppWindow) {
             else {
                 return;
             };
-            let source = std::fs::read_to_string(&path);
+            let source = read_theme(&path).and_then(|verified| {
+                let text =
+                    serde_json::to_string_pretty(&verified.spec).map_err(|e| e.to_string())?;
+                Ok((text, verified))
+            });
             let _ = slint::invoke_from_event_loop(move || {
                 with_window(|_, window| {
                     let studio = window.global::<Studio>();
@@ -117,20 +189,23 @@ fn load(window: &AppWindow) {
                         return;
                     }
                     match source {
-                        Ok(source) => set_source(window, source),
-                        Err(e) => studio.set_feedback(format!("{} · {e}", path.display()).into()),
+                        Ok((source, verified)) => {
+                            studio.set_source(source.into());
+                            show_result(window, Ok(verified));
+                        }
+                        Err(e) => load_error(window, format!("{} · {e}", path.display())),
                     }
                 });
             });
         });
     if let Err(e) = result {
-        studio.set_feedback(e.to_string().into());
+        load_error(window, e.to_string());
     }
 }
 
 pub fn wire(window: &AppWindow) {
     let studio = window.global::<Studio>();
-    studio.on_edited(|source| with_window(|_, window| preview(window, &source)));
+    studio.on_edited(|source| with_window(|app, window| edited(app, window, source)));
     studio.on_apply(|| with_window(apply));
     studio.on_load(|| with_window(|_, window| load(window)));
     studio.on_cancel(|| with_window(|app, window| commands::close_overlay(app, window)));
